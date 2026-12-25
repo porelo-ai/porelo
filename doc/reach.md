@@ -24,7 +24,7 @@ The numbers here are checked against the code by a test.
 | An empty `egress` section | Deny, never a default that widens with a release | control |
 | A `project.yml` or an adapter's answer about a checkout | Opens nothing and chooses no package until a person says yes at a terminal to that text, read once; a start reads this machine's copy of it, and a change in the checkout asks again; an organization's project takes its signed file. A repository's `porelo.yml` is not part of that question | control |
 | A reach for an address nobody allowed | Blocked, and raises a clearance prompt: the closest thing on the machine to a hijack alarm | control |
-| The git gate, the task's resolver and its proxy | One address and a port each on this machine, never "the machine", and none of another task | control |
+| The git gate, the credential broker, the task's resolver and its proxy | One address and a port each on this machine, never "the machine", and none of another task | control |
 | A declared `egress.host_services` name | Reaches the host's loopback on TCP 443 only, beside those ports, including offline | control |
 | Another task | No path: separate containers, no shared workspace. Messages between tasks go through the filter and the peer table, both on the host | control |
 | The host's files | Nothing outside what Porelo itself mounts or writes | control |
@@ -155,7 +155,7 @@ withdrawal.
 ### Host and link-local addresses
 
 **This host, as the task reaches it, is never asked about**, nor is any other IPv4 link-local address, such as a
-cloud's metadata service. The firewall opens only the ports of the task's gate, resolver and proxy and, for a declared
+cloud's metadata service. The firewall opens only the ports of the task's gate, credential broker, resolver and proxy and, for a declared
 host service, TCP 443 there;
 an Allow would open every other port the host listens on. A connection to one of them is a line in `events.jsonl`
 and a Deny in the journal by `host`, and no answer from an interface allows it.

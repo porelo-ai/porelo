@@ -165,7 +165,7 @@ the helpers were recorded in:
 | `name` | The helper |
 |---|---|
 | `gate` | Takes the task's pushes. |
-| `broker` | Lends the agent its provider's credentials, its relay included. |
+| `broker` | Lends the agent its provider's credentials, the relay of an agent that takes a socket included. |
 | `repository` | Lends the credentials of the package repositories, its relay included. |
 | `clearance` | Watches the connections the network block stops. |
 | `mcp` | Serves the task's MCP tools. |

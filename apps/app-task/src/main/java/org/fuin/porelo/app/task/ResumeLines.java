@@ -113,6 +113,14 @@ final class ResumeLines {
                 return 0;
             }
             case NEEDS_VAULT -> {
+                if (!result.problems().isEmpty()) {
+                    result.problems().forEach(line -> err.println("porelo: " + line));
+                    err.println(
+                            "       It is put back from the vault, which is locked. Unlock it with");
+                    err.println("       'porelo vault unlock', then start the task again.");
+                    err.flush();
+                    return 69;
+                }
                 err.println(
                         "porelo: the machine restarted since "
                                 + container
@@ -124,10 +132,15 @@ final class ResumeLines {
                 return 69;
             }
             case TOKENS_NOT_KEPT -> {
-                err.println(
-                        "porelo: the machine restarted since "
-                                + container
-                                + " last ran, and its tokens were not");
+                if (result.problems().isEmpty()) {
+                    err.println(
+                            "porelo: the machine restarted since "
+                                    + container
+                                    + " last ran, and its tokens were not");
+                } else {
+                    result.problems().forEach(line -> err.println("porelo: " + line));
+                    err.println("       and " + container + "'s tokens were not");
+                }
                 err.println(
                         "       kept - the vault was locked or absent when it started - so it cannot come back");
                 err.println("       whole. The workspace is still inside it:");

@@ -956,7 +956,7 @@ class McpGrantJudgeTest {
         final Path socket = home.resolve(task).resolve("s" + proxies.size() + ".sock");
         final VaultProxy proxy =
                 new VaultProxy(
-                        socket,
+                        VaultProxy.Listening.on(socket),
                         "http://127.0.0.1:1",
                         presented ->
                                 TOKEN.equals(presented)

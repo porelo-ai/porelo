@@ -32,7 +32,6 @@ import org.fuin.porelo.runtime.RuntimeUnreachable;
 import org.fuin.porelo.runtime.container.RunAnswer;
 import org.fuin.porelo.runtime.container.TaskRestarts;
 import org.fuin.porelo.shield.TaskEntry;
-import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -88,12 +87,13 @@ final class TaskResumer {
      *
      * @param saved The helpers its start saved.
      * @param tokens What the vault kept for it.
-     * @return {@code true} when its gate or its vault proxy would start without its token.
+     * @return {@code true} when its gate or its credential broker would start without a token.
      */
     static boolean tokensLost(TaskHelpers saved, TaskSecrets.Tokens tokens) {
         final boolean gated = saved.helpers().stream().anyMatch(h -> "gate".equals(h.name()));
-        final boolean proxied = saved.helpers().stream().anyMatch(h -> "vault".equals(h.name()));
-        return gated && tokens.gate() == null || proxied && tokens.provider() == null;
+        return gated && tokens.gate() == null
+                || BrokerTokens.of(saved, Path.of("")).stream()
+                        .anyMatch(needed -> needed.kept(tokens) == null);
     }
 
     /**
@@ -243,6 +243,110 @@ final class TaskResumer {
                 List.of(java.util.Objects.requireNonNullElse(said, "runtime did not answer")));
     }
 
+    /**
+     * Puts back the token files of the task's broker that are missing or empty, each from the
+     * vault, before anything of the task is touched. The broker makes none on a resume: a new token
+     * would be worth nothing to the container, which holds the one it was made with.
+     *
+     * @return The refusal, or {@code null} when every file holds its token.
+     */
+    private @Nullable Resumed tokensPutBack(
+            final String container, final TaskHelpers recorded, final Path state) {
+        final List<BrokerTokens.Needed> missing = BrokerTokens.missing(recorded, state);
+        if (missing.isEmpty()) {
+            return null;
+        }
+        final java.util.Optional<TaskSecrets.Tokens> kept =
+                new TaskSecrets(context).read(container);
+        final List<BrokerTokens.Needed> lost =
+                missing.stream()
+                        .filter(needed -> kept.isEmpty() || needed.kept(kept.get()) == null)
+                        .toList();
+        if (!lost.isEmpty()) {
+            return new Resumed(
+                    kept.isEmpty() ? Outcome.NEEDS_VAULT : Outcome.TOKENS_NOT_KEPT,
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    state,
+                    lost.stream().map(needed -> needed.said() + " is missing").toList());
+        }
+        try {
+            for (final BrokerTokens.Needed needed : missing) {
+                BrokerTokens.write(
+                        needed.file(),
+                        java.util.Objects.requireNonNull(needed.kept(kept.orElseThrow()), "kept"));
+            }
+        } catch (IOException ex) {
+            return new Resumed(
+                    Outcome.HELPERS_INCOMPLETE,
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    state,
+                    List.of("a missing token could not be put back: " + ex.getMessage()));
+        }
+        return null;
+    }
+
+    /** The ports of the account's other running tasks, each with its task's name. */
+    private java.util.Map<Integer, String> othersRunning(final String container) {
+        try {
+            return new TaskPorts(context).ofRunning(container);
+        } catch (final IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    /**
+     * Has the task's ports held again, under the lock every choice of ports is made under: two
+     * tasks that come back at once, or a start beside them, then never share one.
+     *
+     * @return Whether they are held, or the task is recorded with none.
+     */
+    private boolean portsHeld(
+            final String container,
+            final TaskHelpers recorded,
+            final Path state,
+            final List<String> problems,
+            final List<ProcessHandle> own,
+            final HelperStarts starts) {
+        final List<TaskHelpers.Helper> keepers =
+                recorded.helpers().stream()
+                        .filter(helper -> NetworkServices.KEEPER.equals(helper.name()))
+                        .toList();
+        if (keepers.isEmpty()) {
+            return true;
+        }
+        try {
+            return FileLocks.holding(
+                    context.paths().tasks().portsLock(),
+                    () -> {
+                        if (!TaskLifecycle.alive(state.resolve(NetworkServices.KEEPER + ".pid"))) {
+                            final String taken =
+                                    NetworkServices.taken(
+                                            recorded.helpers(), othersRunning(container));
+                            if (taken != null) {
+                                problems.add(taken);
+                                return false;
+                            }
+                        }
+                        return start(
+                                        recorded,
+                                        keepers::contains,
+                                        null,
+                                        state,
+                                        problems,
+                                        own,
+                                        starts)
+                                == keepers.size();
+                    });
+        } catch (final IOException ex) {
+            problems.add("the task's ports could not be held: " + ex.getMessage());
+            return false;
+        }
+    }
+
     private Resumed resumeHeld(
             final String container, final HelperStarts starts, final boolean weighed) {
         final TaskIdentities.Result identity;
@@ -326,7 +430,7 @@ final class TaskResumer {
 
         final java.util.Optional<NetworkServices.Ports> networkPorts =
                 NetworkServices.recorded(known.helpers());
-        final String portTaken = NetworkServices.taken(known.helpers());
+        final String portTaken = NetworkServices.taken(known.helpers(), othersRunning(container));
         if (portTaken != null
                 && !TaskLifecycle.alive(state.resolve(NetworkServices.HELPER + ".pid"))) {
             return new Resumed(
@@ -398,6 +502,20 @@ final class TaskResumer {
                     null,
                     logs,
                     List.of(unreached.get()));
+        }
+
+        if (context.host().isEmpty()
+                && known.helpers().stream()
+                        .anyMatch(helper -> CredentialWiring.BROKER.equals(helper.name()))) {
+            return new Resumed(
+                    Outcome.GUARANTEE_MISSING,
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    logs,
+                    List.of(
+                            org.fuin.porelo.app.base.RuntimeRole.HOST.refusal(
+                                    "a task with a brokered credential")));
         }
 
         final String memoryShort =
@@ -506,32 +624,11 @@ final class TaskResumer {
                 // A mount whose source is gone fails the container's start: the screen's directory
                 // was in the runtime directory the restart emptied.
                 ScreenFile.prepare(state);
-                if (tokens.provider() != null) {
-                    final Path file = state.resolve(TaskSecrets.PROVIDER_FILE);
-                    Files.writeString(
-                            file, tokens.provider(), java.nio.charset.StandardCharsets.UTF_8);
-                    Files.setPosixFilePermissions(
-                            file,
-                            java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-                }
-                // The other credentials' tokens too: the container still holds them in its
-                // environment.
-                if (!tokens.routes().isEmpty()) {
-                    final Path routes =
-                            Directories.create(state.resolve(TaskSecrets.ROUTES_DIRECTORY));
-                    Files.setPosixFilePermissions(
-                            routes,
-                            java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-                    for (final java.util.Map.Entry<String, String> route :
-                            tokens.routes().entrySet()) {
-                        final Path file = routes.resolve(route.getKey() + ".token");
-                        Files.writeString(
-                                file, route.getValue(), java.nio.charset.StandardCharsets.UTF_8);
-                        Files.setPosixFilePermissions(
-                                file,
-                                java.nio.file.attribute.PosixFilePermissions.fromString(
-                                        "rw-------"));
-                    }
+                // The container still holds the same tokens in its environment.
+                for (final BrokerTokens.Needed needed : BrokerTokens.of(savedHelpers, state)) {
+                    BrokerTokens.write(
+                            needed.file(),
+                            java.util.Objects.requireNonNull(needed.kept(tokens), "kept"));
                 }
                 recorded = withGateToken(state, tokens.gate());
             } catch (IOException ex) {
@@ -552,6 +649,11 @@ final class TaskResumer {
             }
             logs = state;
             restored = true;
+        } else {
+            final Resumed lost = tokensPutBack(container, recorded, state);
+            if (lost != null) {
+                return lost;
+            }
         }
 
         if (NoAgent.recorded(context, container)) {
@@ -610,7 +712,18 @@ final class TaskResumer {
         // The helpers the container or its relay need come first, as at the first start; the relay,
         // which binds the agent's socket inside the task, follows the container it binds in.
         final List<ProcessHandle> own = new ArrayList<>();
-        int started = start(recorded, TaskHelpers.BEFORE, null, state, problems, own, starts);
+        // Counted by the start of the others, among which it runs already.
+        int started =
+                portsHeld(container, recorded, state, problems, own, starts)
+                        ? start(
+                                recorded,
+                                helper -> TaskHelpers.BEFORE.equals(helper.phase()),
+                                null,
+                                state,
+                                problems,
+                                own,
+                                starts)
+                        : 0;
         final long before =
                 recorded.helpers().stream()
                         .filter(helper -> TaskHelpers.BEFORE.equals(helper.phase()))
@@ -641,6 +754,25 @@ final class TaskResumer {
                     rulesDiffer(container, state, own, started, recorded, drift, logs, problems);
             if (differ != null) {
                 return differ;
+            }
+            // Before anything is put into the container: refused here, it is as it was.
+            final String brokerUnreached =
+                    recorded.helpers().stream()
+                                    .anyMatch(
+                                            helper -> CredentialWiring.BROKER.equals(helper.name()))
+                            ? CredentialWiring.unreached(TaskRunner.of(context), container)
+                            : null;
+            if (brokerUnreached != null) {
+                problems.add(brokerUnreached);
+                return new Resumed(
+                        unwind(container, state, own, true, problems)
+                                ? Outcome.HELPERS_INCOMPLETE
+                                : Outcome.NOT_TAKEN_BACK,
+                        started,
+                        recorded.helpers().size(),
+                        drift,
+                        logs,
+                        List.copyOf(problems));
             }
             if (networkPorts.isPresent()) {
                 try {
@@ -688,7 +820,15 @@ final class TaskResumer {
                         List.copyOf(problems));
             }
 
-            started += start(recorded, TaskHelpers.AFTER, process, state, problems, own, starts);
+            started +=
+                    start(
+                            recorded,
+                            helper -> TaskHelpers.AFTER.equals(helper.phase()),
+                            process,
+                            state,
+                            problems,
+                            own,
+                            starts);
         } catch (RuntimeException ex) {
             final List<String> left = new ArrayList<>();
             try {
@@ -1168,10 +1308,10 @@ final class TaskResumer {
     }
 
     /**
-     * Starts the helpers of one phase.
+     * Starts the helpers of one phase, or fewer.
      *
      * @param recorded What the task wrote down.
-     * @param phase Which phase to start.
+     * @param which Which to start.
      * @param process Container identity for helpers after its start; null before its start.
      * @param state The task's state directory.
      * @param problems Collects what could not be started, for a caller with no terminal.
@@ -1181,7 +1321,7 @@ final class TaskResumer {
      */
     private int start(
             TaskHelpers recorded,
-            String phase,
+            java.util.function.Predicate<TaskHelpers.Helper> which,
             @Nullable TaskEntry process,
             Path state,
             List<String> problems,
@@ -1191,7 +1331,7 @@ final class TaskResumer {
         int started = 0;
         final List<java.util.Map.Entry<String, Process>> coming = new ArrayList<>();
         for (final TaskHelpers.Helper helper : keeperFirst(recorded.helpers())) {
-            if (!phase.equals(helper.phase())) {
+            if (!which.test(helper)) {
                 continue;
             }
             // One that is still alive is not started again: every helper of a given name writes the
@@ -1365,9 +1505,13 @@ final class TaskResumer {
             return true;
         }
         final String taken =
-                (NetworkServices.HELPER.equals(name) || NetworkServices.KEEPER.equals(name))
+                (NetworkServices.HELPER.equals(name)
+                                        || NetworkServices.KEEPER.equals(name)
+                                        || CredentialWiring.BROKER.equals(name))
                                 && !begun.isAlive()
-                        ? NetworkServices.taken(recorded.helpers())
+                        ? NetworkServices.taken(
+                                recorded.helpers(),
+                                othersRunning(String.valueOf(state.getFileName())))
                         : null;
         // Signalled is not yet gone: the resume answers once it no longer runs, killed when it did
         // not go when asked.
@@ -1498,7 +1642,9 @@ final class TaskResumer {
         final org.fuin.porelo.wire.Sidecar sidecar = sidecar(container);
         final boolean today =
                 sidecar == null || org.fuin.porelo.wire.Sidecar.NETWORK.equals(sidecar.network());
-        return today && !NetworkServices.withoutLookupPort(known.helpers())
+        return today
+                        && !NetworkServices.withoutLookupPort(known.helpers())
+                        && !NetworkServices.withoutBrokerPort(known.helpers())
                 ? null
                 : container
                         + " was made with an earlier form of its network, which this Porelo no"

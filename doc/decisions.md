@@ -691,19 +691,27 @@ person's account there.
 
 ## A task's ports on this host are held for as long as it runs
 
-The task's firewall opens a few ports of this host's loopback: its resolver's, its proxy's and its git gate's. Linux
-gives a port nobody has to any account's program. So a helper of the task binds each of them without listening, and
-`porelod` does the same beside it. The programs that serve them bind them too, which Linux allows to the same account
-alone (`SO_REUSEPORT`).
+The task's firewall opens a few ports of this host's loopback: its resolver's, its proxy's, its git gate's and its
+credential broker's. Linux gives a port nobody has to any account's program. So a helper of the task binds each of
+them without listening, and `porelod` does the same beside it. The programs that serve them bind them too, which Linux
+allows to the same account alone (`SO_REUSEPORT`).
 
 **Measured** on Ubuntu 26.04 (kernel 7.0) with two accounts: a port nobody held was taken by the other account
 whatever options it set; a held one was refused in all 18 tries, while it was served and after its server had ended. A
 connection to a held port nobody served was refused.
 
+**All ports of a task are chosen together, under one lock of the account**, before any other helper of it starts, and
+those another task is recorded with, running or stopped, are left out. Two programs of one account share a port without
+a word, so nothing but the records tells that another task has it.
+
+**A credential broker is reached at such a port, not through a socket of the host.** gVisor opens no socket file of the
+host unless it is told to, and most agents take an address and no socket. What the socket's owner-only directory kept
+out, the broker now closes by looking up each connection's account, as the proxy and the gate do. Measured with 200
+connections at once from a task, under crun and gVisor on Ubuntu and Fedora: each was found to be the person's own.
+
 **Not chosen:**
 
-- **Sockets in an owner-only directory**, as the vault has: the forwarder, the firewall's rules and the gate's address
-  would all change.
+- **Sockets in an owner-only directory**: the forwarder, the firewall's rules and the gate's address would all change.
 - **Noticing the end and cutting the task off**: the port is free from the end until it is noticed.
 
 **Accepted exposure:** a port is free once the helper, `porelod` and the program that serves it are all gone at once.

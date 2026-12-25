@@ -25,6 +25,8 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class CredentialWiringTest {
 
+    private static final String BROKER = "http://host.containers.internal:41234";
+
     @Test
     void aRelayNeverStartsInAReusedPid(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
             throws Exception {
@@ -67,8 +69,6 @@ class CredentialWiringTest {
                                             new org.fuin.porelo.runtime.Podman(runner)),
                                     "porelo-uc-example",
                                     dir.resolve("broker.sock"),
-                                    true,
-                                    true,
                                     new java.io.PrintWriter(java.io.Writer.nullWriter()),
                                     new java.io.PrintWriter(err, true)))
                     .isFalse();
@@ -119,8 +119,6 @@ class CredentialWiringTest {
                                     TaskRunner.of(context),
                                     "porelo-uc-example",
                                     dir.resolve("broker.sock"),
-                                    true,
-                                    true,
                                     new java.io.PrintWriter(java.io.Writer.nullWriter()),
                                     new java.io.PrintWriter(err, true)))
                     .as("the start fails, never goes on without its relay")
@@ -308,36 +306,40 @@ class CredentialWiringTest {
                                         "PROVIDER_B_API_KEY",
                                         "porelo_pt_test",
                                         org.fuin.porelo.agent.api.ProviderRoute.of(
-                                                google, addsItself.provider()))
+                                                google, addsItself.provider()),
+                                        41234)
                                 .get("PROVIDER_B_BASE_URL"))
                 .as("adds_path: true gets the broker's bare address in base_url_env")
-                .isEqualTo(TaskWiring.VAULT_URL);
+                .isEqualTo(BROKER);
         assertThat(
                         CredentialWiring.agentEnvironment(
                                         takesPath,
                                         "PROVIDER_B_API_KEY",
                                         "porelo_pt_test",
                                         org.fuin.porelo.agent.api.ProviderRoute.of(
-                                                google, takesPath.provider()))
+                                                google, takesPath.provider()),
+                                        41234)
                                 .get("PROVIDER_B_BASE_URL"))
                 .as("without adds_path, base_url_env includes the dialect's path")
-                .isEqualTo(TaskWiring.VAULT_URL + "/v1beta");
+                .isEqualTo(BROKER + "/v1beta");
         assertThat(
                         CredentialWiring.endpointFor(
                                 org.fuin.porelo.agent.api.ProviderRoute.of(
                                         google, addsItself.provider()),
                                 true,
+                                41234,
                                 java.util.Map.of()))
                 .as("the endpoint the agent's setup is told is the same bare address")
-                .isEqualTo(TaskWiring.VAULT_URL);
+                .isEqualTo(BROKER);
         assertThat(
                         CredentialWiring.endpointFor(
                                 org.fuin.porelo.agent.api.ProviderRoute.of(
                                         google, takesPath.provider()),
                                 false,
+                                41234,
                                 java.util.Map.of()))
                 .as("and with the path for an agent that does not add it")
-                .isEqualTo(TaskWiring.VAULT_URL + "/v1beta");
+                .isEqualTo(BROKER + "/v1beta");
     }
 
     @Test
@@ -392,28 +394,32 @@ class CredentialWiringTest {
                 org.fuin.porelo.agent.api.ProviderRoute.of(googleSignIn, agent.provider());
         final java.util.Map<String, String> signInEnv =
                 CredentialWiring.agentEnvironment(
-                        agent, "GOOGLE_SIGN_IN_TOKEN", "porelo_pt_test", signInRoute);
+                        agent, "GOOGLE_SIGN_IN_TOKEN", "porelo_pt_test", signInRoute, 41234);
         assertThat(signInEnv)
                 .as(
                         "the chosen secondary dialect's variable carries the bare origin when adds_path is true")
-                .containsEntry("CLOUDCODE_URL", TaskWiring.VAULT_URL)
+                .containsEntry("CLOUDCODE_URL", BROKER)
                 .doesNotContainKey("PROVIDER_B_API_BASE_URL");
-        assertThat(CredentialWiring.endpointFor(signInRoute, signInRoute.addsPath(), signInEnv))
+        assertThat(
+                        CredentialWiring.endpointFor(
+                                signInRoute, signInRoute.addsPath(), 41234, signInEnv))
                 .as("endpointFor uses the chosen secondary dialect's adds_path")
-                .isEqualTo(TaskWiring.VAULT_URL);
+                .isEqualTo(BROKER);
 
         final org.fuin.porelo.agent.api.ProviderRoute googleRoute =
                 org.fuin.porelo.agent.api.ProviderRoute.of(google, agent.provider());
         final java.util.Map<String, String> googleEnv =
                 CredentialWiring.agentEnvironment(
-                        agent, "PROVIDER_B_API_KEY", "porelo_pt_test", googleRoute);
+                        agent, "PROVIDER_B_API_KEY", "porelo_pt_test", googleRoute, 41234);
         assertThat(googleEnv)
                 .as("the primary dialect's variable carries the path when its adds_path is false")
-                .containsEntry("PROVIDER_B_API_BASE_URL", TaskWiring.VAULT_URL + "/v1beta")
+                .containsEntry("PROVIDER_B_API_BASE_URL", BROKER + "/v1beta")
                 .doesNotContainKey("CLOUDCODE_URL");
-        assertThat(CredentialWiring.endpointFor(googleRoute, googleRoute.addsPath(), googleEnv))
+        assertThat(
+                        CredentialWiring.endpointFor(
+                                googleRoute, googleRoute.addsPath(), 41234, googleEnv))
                 .as("endpointFor uses the primary dialect's adds_path")
-                .isEqualTo(TaskWiring.VAULT_URL + "/v1beta");
+                .isEqualTo(BROKER + "/v1beta");
     }
 
     @Test
@@ -503,8 +509,6 @@ class CredentialWiringTest {
                                     runner, paths, new org.fuin.porelo.runtime.Podman(runner)),
                             container,
                             state.resolve("vault.sock"),
-                            true,
-                            true,
                             new java.io.PrintWriter(new java.io.StringWriter()),
                             new java.io.PrintWriter(err, true));
 
@@ -524,9 +528,7 @@ class CredentialWiringTest {
                         .containsExactly("relay");
                 assertThat(commands.getFirst())
                         .containsSequence("--pid-started", processes.process.format())
-                        .containsSequence("--bind-in", "4242", "--at", TaskWiring.VAULT_SOCKET)
-                        .as("the port's relay is told the process too")
-                        .containsSequence("--pid", "4242");
+                        .containsSequence("--bind-in", "4242", "--at", TaskWiring.VAULT_SOCKET);
             } else {
                 assertThat(recorded).as("nothing named for a resume").isEmpty();
                 assertThat(err.toString()).contains("was not released");
@@ -570,5 +572,65 @@ class CredentialWiringTest {
         assertThat(CredentialWiring.vaultValues(context))
                 .as("open")
                 .hasValue(java.util.List.of(org.fuin.porelo.app.PlantedLog.STORED));
+    }
+
+    @Test
+    void aBrokerThatEndedBeforeItsTaskStartedIsSaidWithTheEndOfItsLog(
+            @TempDir java.nio.file.Path dir) throws Exception {
+        // Harm: a task whose image took minutes to build starts without its broker, and its agent
+        // only sees each request fail.
+        final PoreloContext context = plain(dir, new org.fuin.porelo.testing.FakeCommandRunner());
+        final java.nio.file.Path state =
+                java.nio.file.Files.createDirectories(
+                        context.paths().tasks().containerState("porelo-uc-example"));
+        org.fuin.porelo.wire.HelperPid.record(state.resolve("vault.pid"));
+        assertThat(CredentialWiring.ended(context, "porelo-uc-example")).as("it serves").isNull();
+
+        java.nio.file.Files.writeString(state.resolve("vault.pid"), "999999999 1");
+        java.nio.file.Files.writeString(
+                state.resolve("vault.log"), "porelo: a listener failed, so it ends\n");
+
+        assertThat(CredentialWiring.ended(context, "porelo-uc-example"))
+                .contains("ended before the task started", "a listener failed");
+    }
+
+    @Test
+    void whetherATaskReachesItsBrokerIsReadFromItsOwnHostsFile(@TempDir java.nio.file.Path dir) {
+        final var reached =
+                new org.fuin.porelo.testing.FakeCommandRunner()
+                        .answering("/etc/hosts", "169.254.1.2\thost.containers.internal\n");
+        final var elsewhere =
+                new org.fuin.porelo.testing.FakeCommandRunner()
+                        .answering("/etc/hosts", "10.1.0.194\thost.containers.internal\n");
+        final var unnamed =
+                new org.fuin.porelo.testing.FakeCommandRunner()
+                        .answering("/etc/hosts", "127.0.0.1\tlocalhost\n");
+        final var unread =
+                new org.fuin.porelo.testing.FakeCommandRunner()
+                        .failing("/etc/hosts", 126, "refused");
+
+        assertThat(unreached(dir, reached)).isNull();
+        assertThat(unreached(dir, elsewhere)).contains("10.1.0.194", "credential broker");
+        assertThat(unreached(dir, unnamed)).contains("no host.containers.internal", "broker");
+        assertThat(unreached(dir, unread)).contains("could not be read (exit code 126)");
+    }
+
+    private static @org.jspecify.annotations.Nullable String unreached(
+            final java.nio.file.Path dir, final org.fuin.porelo.testing.FakeCommandRunner runner) {
+        final PoreloContext context = plain(dir, runner);
+        return CredentialWiring.unreached(
+                new TaskRunner(runner, context.paths(), new org.fuin.porelo.runtime.Podman(runner)),
+                "porelo-uc-example");
+    }
+
+    private static PoreloContext plain(
+            final java.nio.file.Path dir, final org.fuin.porelo.testing.FakeCommandRunner runner) {
+        return new PoreloContext(
+                runner,
+                new PoreloPaths(
+                        org.fuin.porelo.core.config.XdgPaths.of(
+                                TaskProcessFixture.inside(dir)::apply, dir),
+                        dir.resolve("bin")),
+                arguments -> 0);
     }
 }

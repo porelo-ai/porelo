@@ -745,7 +745,7 @@ final class GateWiring {
                 if (code != 0) {
                     return null;
                 }
-                return TaskWorkspace.verify(java.nio.file.Files.readString(out));
+                return TaskWorkspace.verify(java.nio.file.Files.readString(out), "git gate");
             } finally {
                 java.nio.file.Files.deleteIfExists(out);
             }

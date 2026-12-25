@@ -88,16 +88,98 @@ Feature: A task in a guarded project, from its image to what it hands back
         # Which service its prompts go to is the task's own record, answerable after the start has scrolled away.
         When a script runs "porelo task status {task} --json" about the task
         Then its JSON answer has "provider" equal to "provider-a"
-        # The stub asks the provider through the socket it was pointed at, with the token it was given.
+        # The stub asks the provider at the address it was pointed at, with the token it was given.
         When the task's container runs:
             """
-            test -S "$PORELO_STUB_SOCKET" && echo "the broker's socket is in the container"
+            echo "its broker: $PORELO_STUB_BASE_URL"
             porelo-stub-cli
             """
-        Then its output contains "the broker's socket is in the container"
+        Then its output has a line matching "its broker: http://host\.containers\.internal:[0-9]+"
         And its output contains "authentication_error"
         And its output does not contain "porelo:"
         And its output does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+
+    Scenario: its broker and its gate serve this account alone, and a removed task's token is worth nothing
+        When a task called "served" is started in "guarded" for the "stub" agent and left running
+        # An account of this host's beside the person's own: one of those podman maps for it. The token goes to it
+        # over standard input, so it is on no command line.
+        And a script runs about the task:
+            """
+            cat > "$HOME/ask.py" <<'EOF'
+            import socket, sys
+            token = sys.stdin.read().strip()
+            for what, port in zip(sys.argv[1::2], sys.argv[2::2]):
+                got = b""
+                try:
+                    with socket.create_connection(("127.0.0.1", int(port)), 5) as one:
+                        one.settimeout(10)
+                        one.sendall(("GET /porelo-acceptance HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+                                     + ("Authorization: Bearer %s\r\nx-api-key: %s\r\n" % (token, token) if token else "")
+                                     + "\r\n").encode())
+                        got = one.recv(100)
+                except socket.timeout:
+                    got = b"HTTP/1.1 timeout"
+                except (ConnectionResetError, BrokenPipeError):
+                    pass
+                print("%s: %s" % (what, got.split()[1].decode() if got else "closed unanswered"))
+            EOF
+            cat > "$HOME/many.py" <<'EOF'
+            import socket, sys, time
+            port, opened, until = int(sys.argv[1]), [], time.monotonic() + 8
+            while time.monotonic() < until:
+                while len(opened) < 2000:
+                    one = socket.socket()
+                    one.setblocking(False)
+                    one.connect_ex(("127.0.0.1", port))
+                    opened.append(one)
+                time.sleep(0.5)
+                for one in opened[:1000]:
+                    one.close()
+                del opened[:1000]
+            print("2,000 at once: done")
+            EOF
+            another() { podman unshare setpriv --reuid 1000 --regid 1000 --clear-groups python3 -I "$@"; }
+            word() { tr '\0' '\n' < "/proc/$(cut -d' ' -f1 {state}/"$1".pid)/cmdline" | grep -A1 -x -- --port | tail -n 1; }
+            broker=$(word vault); gate=$(word gate)
+            behind=$(ss -tlnpH "src 127.0.0.1" | grep "pid=$(cut -d' ' -f1 {state}/gate.pid)," | awk '{ sub(/.*:/, "", $4); print $4 }' | grep -vx "$gate" | head -n 1)
+            ports=("broker" "$broker" "gate" "$gate" "gate's own port" "$behind")
+            chmod 644 "$HOME/ask.py" "$HOME/many.py"
+            echo "refused before anybody asked: $(cat {state}/vault.log {state}/gate.log | grep -c 'refused a connection')"
+            python3 -I "$HOME/ask.py" "${ports[@]}" < /dev/null | sed 's/^/this account, no token: /'
+            another -c "$(cat "$HOME/ask.py")" "${ports[@]}" < {state}/vault.token | sed 's/^/another account: /'
+            grep -q 'refused a connection of another account, uid [0-9]' {state}/vault.log && echo "vault.log names the other account"
+            grep -q 'refused a connection of another account, uid [0-9]' {state}/gate.log && echo "gate.log names the other account"
+            another -c "$(cat "$HOME/many.py")" "$broker" & many=$!
+            sleep 2
+            case "$(podman exec --user agent {task} porelo-stub-cli 2>&1)" in
+                *porelo:*) echo "beside them: refused" ;;
+                *authentication_error*) echo "beside them: the agent's request is passed on" ;;
+                *) echo "beside them: no answer" ;;
+            esac
+            wait $many
+            kill -0 "$(cut -d' ' -f1 {state}/vault.pid)" && echo "the broker still runs"
+            old=$(cat {state}/vault.token)
+            porelo task remove {task} --force >/dev/null 2>&1
+            timeout 600 porelo task start served --project guarded --repository guarded --agent stub --detach --clearance deny >/dev/null 2>&1; echo "started again: $?"
+            printf '%s\n' "$old" | python3 -I "$HOME/ask.py" "the removed task's token" "$(word vault)"
+            [ "$old" = "$(cat {state}/vault.token)" ] && echo "the token is the same" || echo "the token is another"
+            rm -f "$HOME/ask.py" "$HOME/many.py"
+            """
+        Then its output contains "refused before anybody asked: 0"
+        And its output contains "this account, no token: broker: 401"
+        And its output contains "this account, no token: gate: 401"
+        And its output contains "this account, no token: gate's own port: 401"
+        And its output contains "another account: broker: closed unanswered"
+        And its output contains "another account: gate: closed unanswered"
+        And its output contains "another account: gate's own port: closed unanswered"
+        And its output contains "vault.log names the other account"
+        And its output contains "gate.log names the other account"
+        And its output contains "2,000 at once: done"
+        And its output contains "beside them: the agent's request is passed on"
+        And its output contains "the broker still runs"
+        And its output contains "started again: 0"
+        And its output contains "the removed task's token: 401"
+        And its output contains "the token is another"
 
     Scenario: every name the agent asks for is one it declared, and the one it declared refused stays refused
         When a task called "names" is started in "guarded" for the "stub" agent and left running

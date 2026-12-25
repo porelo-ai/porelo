@@ -18,8 +18,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
@@ -30,6 +28,7 @@ import org.fuin.porelo.shield.NamePolicy;
 import org.fuin.porelo.supervisor.EgressProxy;
 import org.fuin.porelo.supervisor.HeldPorts;
 import org.fuin.porelo.supervisor.HostName;
+import org.fuin.porelo.supervisor.LookupTurns;
 import org.fuin.porelo.supervisor.NameResolver;
 import org.fuin.porelo.supervisor.PeerOwners;
 import org.fuin.porelo.supervisor.PortRelay;
@@ -200,14 +199,21 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
             final Consumer<String> questions = log(RESOLVER_LOG, opened);
             final Consumer<String> connections = log(PROXY_LOG, opened);
             final PortRelay.Admission admission =
-                    inTurn(
-                            SameAccount.ofThisProcess(
-                                    connecting,
-                                    uid ->
+                    new LookupTurns(
+                                    context.limits().machines(java.time.Duration.ofSeconds(10)),
+                                    () ->
                                             refused(
                                                     connections,
-                                                    "another account connected, uid " + uid)),
-                            connections);
+                                                    "too many connections wait for their account's"
+                                                            + " check"))
+                            .of(
+                                    SameAccount.ofThisProcess(
+                                            connecting,
+                                            uid ->
+                                                    refused(
+                                                            connections,
+                                                            "another account connected, uid "
+                                                                    + uid)));
             final SameAccount asking =
                     SameAccount.ofThisProcess(
                             connecting,
@@ -309,32 +315,6 @@ public class ShieldServeCommand implements Callable<Integer>, PoreloFactory.Cont
                     ? 0
                     : refuse(70, "a listener failed, so the task's names and connections end");
         }
-    }
-
-    /**
-     * Has the connections' owners looked up one after another: the socket tables are read for each,
-     * and a lookup that has to wait for its turn there is refused after a moment.
-     */
-    private PortRelay.Admission inTurn(
-            PortRelay.Admission admission, Consumer<String> connections) {
-        final ReentrantLock turn = new ReentrantLock(true);
-        final long patience = context.limits().machines(java.time.Duration.ofSeconds(10)).toNanos();
-        return client -> {
-            try {
-                if (!turn.tryLock(patience, TimeUnit.NANOSECONDS)) {
-                    refused(connections, "too many connections wait for their account's check");
-                    return false;
-                }
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
-            try {
-                return admission.admits(client);
-            } finally {
-                turn.unlock();
-            }
-        };
     }
 
     /** Writes the line of a connection refused before anything of it was read. */

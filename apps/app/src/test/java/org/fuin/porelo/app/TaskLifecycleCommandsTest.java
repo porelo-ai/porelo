@@ -156,6 +156,28 @@ class TaskLifecycleCommandsTest {
         return command;
     }
 
+    /**
+     * What a broker's recorded command ends in, with the file of its token in the task's state: the
+     * account it serves and the port the container holds in its environment.
+     */
+    private java.util.List<String> brokering(final Path state, final java.util.List<String> command)
+            throws IOException {
+        Files.createDirectories(state);
+        Files.writeString(state.resolve(TaskSecrets.PROVIDER_FILE), "a-token");
+        runner.answering("/usr/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
+        final java.util.List<String> all = new java.util.ArrayList<>(command);
+        try (java.net.ServerSocket free =
+                new java.net.ServerSocket(0, 1, java.net.InetAddress.ofLiteral("127.0.0.1"))) {
+            all.addAll(
+                    java.util.List.of(
+                            "--credential",
+                            "an-account",
+                            "--port",
+                            String.valueOf(free.getLocalPort())));
+        }
+        return all;
+    }
+
     private void tasks(String rows) {
         runner.answering("ps", LegacyTaskFixture.listed(rows, "c0ffeec0ffee"));
     }
@@ -1432,12 +1454,14 @@ class TaskLifecycleCommandsTest {
                         java.util.List.of(
                                 new TaskHelpers.Helper(
                                         "vault",
-                                        java.util.List.of(
-                                                "/bin/sh",
-                                                "-c",
-                                                writesItsPid(state, "vault"),
-                                                "--token-file",
-                                                "x"),
+                                        brokering(
+                                                state,
+                                                java.util.List.of(
+                                                        "/bin/sh",
+                                                        "-c",
+                                                        writesItsPid(state, "vault"),
+                                                        "--token-file",
+                                                        "x")),
                                         java.util.Map.of(),
                                         TaskHelpers.BEFORE),
                                 new TaskHelpers.Helper(
@@ -1738,7 +1762,7 @@ class TaskLifecycleCommandsTest {
                         java.util.List.of(
                                 new TaskHelpers.Helper(
                                         "vault",
-                                        comesUp(state, "vault"),
+                                        brokering(state, comesUp(state, "vault")),
                                         java.util.Map.of(),
                                         TaskHelpers.BEFORE)))
                 .writeTo(state);
@@ -1884,10 +1908,12 @@ class TaskLifecycleCommandsTest {
                                         TaskHelpers.BEFORE),
                                 new TaskHelpers.Helper(
                                         "vault",
-                                        java.util.List.of(
-                                                silent.toString(),
-                                                "--pid-file",
-                                                state.resolve("vault.pid").toString()),
+                                        brokering(
+                                                state,
+                                                java.util.List.of(
+                                                        silent.toString(),
+                                                        "--pid-file",
+                                                        state.resolve("vault.pid").toString())),
                                         java.util.Map.of(),
                                         TaskHelpers.BEFORE),
                                 new TaskHelpers.Helper(
@@ -1916,7 +1942,7 @@ class TaskLifecycleCommandsTest {
     }
 
     @Test
-    void aSocketHelperStartsBeforeTheContainer(@TempDir Path dir) throws Exception {
+    void aBrokerStartsBeforeTheContainer(@TempDir Path dir) throws Exception {
 
         // A bind mount is bound to the file that exists when the container starts. Measured: with
         // the container first, it held the previous run's deleted socket and every request through
@@ -1931,13 +1957,15 @@ class TaskLifecycleCommandsTest {
                         java.util.List.of(
                                 new TaskHelpers.Helper(
                                         "vault",
-                                        java.util.List.of(
-                                                "/bin/sh",
-                                                "-c",
-                                                "echo vault >> "
-                                                        + order
-                                                        + "; "
-                                                        + writesItsPid(state, "vault")),
+                                        brokering(
+                                                state,
+                                                java.util.List.of(
+                                                        "/bin/sh",
+                                                        "-c",
+                                                        "echo vault >> "
+                                                                + order
+                                                                + "; "
+                                                                + writesItsPid(state, "vault"))),
                                         java.util.Map.of(),
                                         TaskHelpers.BEFORE)))
                 .writeTo(state);
@@ -2231,14 +2259,16 @@ class TaskLifecycleCommandsTest {
                         java.util.List.of(
                                 new TaskHelpers.Helper(
                                         "vault",
-                                        java.util.List.of(
-                                                "/bin/sh",
-                                                "-c",
-                                                "echo \"$@\" > "
-                                                        + marker
-                                                        + "; "
-                                                        + writesItsPid(state, "vault"),
-                                                "sh"),
+                                        brokering(
+                                                state,
+                                                java.util.List.of(
+                                                        "/bin/sh",
+                                                        "-c",
+                                                        "echo \"$@\" > "
+                                                                + marker
+                                                                + "; "
+                                                                + writesItsPid(state, "vault"),
+                                                        "sh")),
                                         java.util.Map.of(),
                                         TaskHelpers.BEFORE)))
                 .writeTo(state);

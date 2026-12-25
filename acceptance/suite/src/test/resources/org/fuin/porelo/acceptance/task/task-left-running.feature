@@ -26,7 +26,7 @@ Feature: A task left running, and what it holds
             """
         Then it exits zero
         And its output contains "handed in: stub-model"
-        # The stub's CLI posts to the provider through the socket it was given; that request is the broker's to log.
+        # The stub's CLI posts to the provider at the address it was given; that request is the broker's to log.
         When the task's container runs:
             """
             porelo-stub-cli
@@ -46,12 +46,6 @@ Feature: A task left running, and what it holds
         And its output contains "nothing was opened"
         And its output contains "no relay record"
         And no log the task left contains the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
-        # The task's own relay, released by its starter on rootless podman, still serves.
-        When the task's container runs:
-            """
-            porelo-stub-cli
-            """
-        Then the task's broker saw a request
         # The broker holds the real credential: it cannot be core-dumped or read by a debugger of the same user. Its own
         # entries under /proc then belong to root, which is how the kernel shows a process that is not dumpable.
         When a script runs:

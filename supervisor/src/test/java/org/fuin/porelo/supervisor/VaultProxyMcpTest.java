@@ -1063,7 +1063,7 @@ class VaultProxyMcpTest {
                             default -> new TokenExchange.Rejected();
                         };
         return new VaultProxy(
-                socket,
+                VaultProxy.Listening.on(socket),
                 "http://127.0.0.1:1",
                 exchange,
                 "Authorization",

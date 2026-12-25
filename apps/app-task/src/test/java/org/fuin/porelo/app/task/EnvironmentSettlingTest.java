@@ -132,7 +132,7 @@ class EnvironmentSettlingTest {
                             wired(null, environment));
 
             assertThat(((StepOutcome.GoOn<EnvironmentSettled>) outcome).value())
-                    .isEqualTo(new EnvironmentSettled(null, false));
+                    .isEqualTo(new EnvironmentSettled(null));
         }
         assertThat(environment).containsOnlyKeys("AGENT_TOKEN");
         assertThat(environment.get("AGENT_TOKEN")).isNotBlank().isNotEqualTo(SECRET);
@@ -165,11 +165,7 @@ class EnvironmentSettlingTest {
         final Map<String, String> environment = new LinkedHashMap<>();
         final CredentialWiring.CredentialPlumbing plumbing =
                 new CredentialWiring.CredentialPlumbing(
-                        dir.resolve("vault.sock"),
-                        "api.example",
-                        Map.of("AGENT_TOKEN", "phantom"),
-                        true,
-                        false);
+                        dir.resolve("vault.sock"), "api.example", Map.of("AGENT_TOKEN", "phantom"));
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
             final StepOutcome<EnvironmentSettled> outcome =
                     run(
@@ -177,10 +173,7 @@ class EnvironmentSettlingTest {
                             AgentSideFixture.project(""),
                             Map.of(),
                             wired(plumbing, environment));
-
-            assertThat(((StepOutcome.GoOn<EnvironmentSettled>) outcome).value().needsRelay())
-                    .as("a broker that serves others is reached over the URL")
-                    .isTrue();
+            assertThat(outcome).isInstanceOf(StepOutcome.GoOn.class);
         }
         assertThat(environment).containsExactly(Map.entry("AGENT_TOKEN", "phantom"));
         assertThat(world.notices.lines)

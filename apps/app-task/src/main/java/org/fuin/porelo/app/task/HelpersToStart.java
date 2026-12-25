@@ -16,7 +16,6 @@ import org.jspecify.annotations.Nullable;
  * @param toolFiles The tool settings to place in the container.
  * @param plumbing How the task's credentials are reached, or {@code null} for none.
  * @param repositories How the task's tool repositories are reached, or {@code null} for none.
- * @param needsRelay Whether the credential plumbing needs a relay of its own.
  * @param issued The certificate the task was issued, or {@code null} for an uncertified task.
  * @param mcp The task's MCP endpoint, or {@code null} for none.
  * @param startsFromBranch Whether the workspace settled a branch to start from.
@@ -28,7 +27,6 @@ record HelpersToStart(
         List<ContainerFile> toolFiles,
         CredentialWiring.@Nullable CredentialPlumbing plumbing,
         CredentialWiring.@Nullable RepositoryPlumbing repositories,
-        boolean needsRelay,
         TaskCertification.@Nullable Issued issued,
         McpWiring.@Nullable Endpoint mcp,
         boolean startsFromBranch) {

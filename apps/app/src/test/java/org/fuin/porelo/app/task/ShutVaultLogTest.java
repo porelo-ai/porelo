@@ -63,6 +63,7 @@ class ShutVaultLogTest {
                                 GateMode.GATEKEEPING,
                                 null),
                         "127.0.0.1");
+        workspace.listensOn(41234);
     }
 
     @Test

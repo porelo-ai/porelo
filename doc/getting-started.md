@@ -151,7 +151,7 @@ task           myproject
 project        default
 security class guarded
 agent     agent-a 2.1.236
-vault     /run/user/1000/porelo/porelo-default_myproject/vault.sock -> https://api.provider-a.example
+vault     127.0.0.1:41873 -> https://api.provider-a.example
 token     PROVIDER_A_API_KEY
 provider  api.provider-a.example reachable; the credential is not, only a task-scoped token
 container porelo-default_myproject

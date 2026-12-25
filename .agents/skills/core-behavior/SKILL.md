@@ -86,8 +86,9 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
   starting with a colon.
 - **An agent needs its base-URL variable as well as its socket variable**, or it uses its compiled-in endpoint; DNS
   lookups for the provider are not a bypass, the proxy's request log is the evidence.
-- **An agent that takes only a URL gets `porelo vault relay`** on `127.0.0.1` in the task's namespace, forwarding to
-  the broker, which keeps the host's DNS, egress and credential.
+- **A task reaches its credential broker at `http://host.containers.internal:<port>`**, a port of this host held for
+  the task like its gate's; an agent that declares a socket gets that too, bound in the task by `porelo vault relay`.
+  A resume keeps port and tokens: the container holds both in its environment, so neither is ever made anew.
 - **A provider is data, a YAML file under `/usr/share/porelo/providers`; an agent is code.** The dialect's path
   belongs to the endpoint, never to the agent; an agent whose client adds that path to its base URL itself declares
   `provider.adds_path: true` and gets the broker's bare address in `base_url_env`.

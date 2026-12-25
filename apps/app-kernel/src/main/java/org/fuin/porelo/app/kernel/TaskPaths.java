@@ -181,7 +181,26 @@ public record TaskPaths(PoreloPaths paths) {
      * @return The directory.
      */
     public Path taskRecord(String container) {
-        return paths.xdg().state().resolve("tasks").resolve(container);
+        return taskRecords().resolve(container);
+    }
+
+    /**
+     * Returns the directory holding what {@link #taskRecord(String)} names for each task.
+     *
+     * @return The directory.
+     */
+    public Path taskRecords() {
+        return paths.xdg().state().resolve("tasks");
+    }
+
+    /**
+     * Returns the lock under which a task's ports on this host are chosen, and taken again when it
+     * comes back: two tasks of the account never get the same.
+     *
+     * @return The lock file, in this account's lasting state.
+     */
+    public Path portsLock() {
+        return paths.xdg().state().resolve("task-ports.lock");
     }
 
     /** Returns the host-only completion record, outside every directory mounted into the task. */

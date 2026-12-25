@@ -349,7 +349,7 @@ class StubAgentTest {
         final java.nio.file.Path asked = dir.resolve("asked.txt");
         final java.nio.file.Path bin = java.nio.file.Files.createDirectories(dir.resolve("bin"));
         final java.nio.file.Path written = dir.resolve("written.txt");
-        // A curl that writes down what it was asked, standing in for the provider's socket. A step
+        // A curl that writes down what it was asked, standing in for the provider's address. A step
         // calls it before it writes, so it finds the last step's file whole, its size and its time.
         java.nio.file.Files.writeString(
                 bin.resolve("curl"),
@@ -365,7 +365,7 @@ class StubAgentTest {
                         .redirectErrorStream(true)
                         .redirectOutput(screen.toFile());
         attached.environment().put("PORELO_STUB_WORKSPACE", workspace.toString());
-        attached.environment().put("PORELO_STUB_SOCKET", dir.resolve("provider.sock").toString());
+        attached.environment().put("PORELO_STUB_BASE_URL", "http://broker.test:41234");
         attached.environment().put("PATH", bin + ":" + System.getenv("PATH"));
         final Process process = attached.start();
         // Two steps, or a disk that grows at each would still read as one step's.
@@ -379,7 +379,7 @@ class StubAgentTest {
 
         assertThat(java.nio.file.Files.readString(asked))
                 .as("a request at every step")
-                .contains("--unix-socket " + dir.resolve("provider.sock"))
+                .contains("http://broker.test:41234/v1/messages")
                 .contains("\"stream\":true");
         final List<String> steps = java.nio.file.Files.readAllLines(written);
         assertThat(steps.subList(0, 2)).allMatch(each -> each.startsWith((8L * 1024 * 1024) + " "));
@@ -460,7 +460,7 @@ class StubAgentTest {
                         .redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
         run.environment().put("HOME", dir.resolve("home").toString());
         run.environment().put("PATH", bin + ":" + System.getenv("PATH"));
-        run.environment().remove("PORELO_STUB_SOCKET");
+        run.environment().remove("PORELO_STUB_BASE_URL");
         run.environment().remove("PORELO_STUB_WORKSPACE");
         run.environment().remove("PORELO_STUB_MAIL");
         run.environment().remove("PORELO_STUB_GUIDE");
@@ -1554,11 +1554,19 @@ class StubAgentTest {
     }
 
     @Test
-    void redeemsItsTokenThroughTheSocketTheProviderSectionNames() throws Exception {
-        final String socketVariable = agent.definition().provider().socketEnvironment();
+    void redeemsItsTokenAtTheAddressTheProviderSectionNames() throws Exception {
+        final var provider = agent.definition().provider();
 
-        assertThat(socketVariable).isNotNull();
-        assertThat(renderedScript()).contains("--unix-socket \"$" + socketVariable + "\"");
+        assertThat(provider.socketEnvironment()).as("it takes an address, no socket").isNull();
+        assertThat(renderedScript())
+                .contains("\"$" + provider.baseUrlEnvironment() + "/v1/messages\"")
+                .doesNotContain("--unix-socket");
+    }
+
+    @Test
+    void withoutAnAddressItSaysSoAndAsksNobody(@TempDir final java.nio.file.Path dir)
+            throws Exception {
+        assertThat(runUnattended(dir, "a prompt")).contains("stub: no provider address");
     }
 
     @Test

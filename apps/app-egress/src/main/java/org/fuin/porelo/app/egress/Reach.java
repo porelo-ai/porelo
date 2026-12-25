@@ -286,7 +286,8 @@ public final class Reach {
                         Kind.CONTROL),
                 new Row(
                         Part.REACH,
-                        "The git gate, the task's resolver and its proxy",
+                        "The git gate, the credential broker, the task's resolver and its"
+                                + " proxy",
                         "One address and a port each on this machine, never \"the machine\", and"
                                 + " none of another task",
                         Kind.CONTROL),

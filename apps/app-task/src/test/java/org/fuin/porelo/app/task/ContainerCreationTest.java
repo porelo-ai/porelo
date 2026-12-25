@@ -226,9 +226,16 @@ class ContainerCreationTest {
     }
 
     private TaskWorkspace workspace() {
-        return TaskWorkspace.gated(
-                new GitGate(world.runner, dir.resolve("mirror.git"), GateMode.GATEKEEPING, null),
-                "127.0.0.1");
+        final TaskWorkspace workspace =
+                TaskWorkspace.gated(
+                        new GitGate(
+                                world.runner,
+                                dir.resolve("mirror.git"),
+                                GateMode.GATEKEEPING,
+                                null),
+                        "127.0.0.1");
+        workspace.listensOn(41234);
+        return workspace;
     }
 
     @Test
@@ -484,9 +491,7 @@ class ContainerCreationTest {
                 new CredentialWiring.CredentialPlumbing(
                         dir.resolve("vault.sock"),
                         "api.example",
-                        Map.of("PORELO_TOKEN_FORGE", "phantom"),
-                        true,
-                        false);
+                        Map.of("PORELO_TOKEN_FORGE", "phantom"));
 
         run(
                 asked(

@@ -6,11 +6,20 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.junit.jupiter.api.Test;
@@ -38,6 +47,7 @@ class GitGateTest extends GitGateFixture {
         final GitHttpServer server =
                 new GitHttpServer(
                         new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        (from, here) -> true,
                         mirror,
                         token,
                         new GitSubprocess(),
@@ -94,6 +104,122 @@ class GitGateTest extends GitGateFixture {
     }
 
     @Test
+    void anotherAccountWithTheTasksTokenFetchesAndPushesNothing() throws Exception {
+        // Harm: a program of another account that got the token reads the task's work, or hands in
+        // its own as the task's.
+        final GitGate gate = gate(GateMode.GATEKEEPING, null);
+        final TaskToken token = TaskToken.mint();
+        final String own = GitGate.INCOMING + "task-1";
+        final AtomicBoolean another = new AtomicBoolean(true);
+        try (GitHttpServer server =
+                new GitHttpServer(
+                        new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        (from, here) -> !another.get(),
+                        mirror,
+                        token,
+                        new GitSubprocess(),
+                        own)) {
+            server.start();
+            git(root, "init", work.toString());
+            git(work, "config", "http.extraHeader", "Authorization: " + token.basicAuthorization());
+            makeCommit("agent.txt", "written by the agent");
+
+            assertThatThrownBy(() -> git(work, "ls-remote", url(server)))
+                    .as("a fetch")
+                    .isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(() -> git(work, "push", url(server), "HEAD:" + own))
+                    .as("a push")
+                    .isInstanceOf(RuntimeException.class);
+            assertThat(gate.resolves(own)).as("whether the push arrived").isFalse();
+
+            another.set(false);
+            git(work, "push", url(server), "HEAD:" + own);
+            assertThat(gate.resolves(own)).as("this account's push").isTrue();
+        }
+    }
+
+    @Test
+    void aCallerIsCheckedBeforeItTakesAPlaceAndBeforeItsToken() throws Exception {
+        // Harm: another account keeps the task from its gate by asking it for more than it serves.
+        final TaskToken token = TaskToken.mint();
+        final Set<Integer> others = ConcurrentHashMap.newKeySet();
+        final CountDownLatch checked = new CountDownLatch(GitHttpServer.AT_ONCE + 1);
+        final CountDownLatch goOn = new CountDownLatch(1);
+        final List<Socket> asking = new ArrayList<>();
+        try (GitHttpServer server =
+                new GitHttpServer(
+                        new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        (from, here) -> {
+                            if (!others.contains(from.getPort())) {
+                                return true;
+                            }
+                            checked.countDown();
+                            try {
+                                goOn.await();
+                            } catch (final InterruptedException ex) {
+                                Thread.currentThread().interrupt();
+                            }
+                            return false;
+                        },
+                        mirror,
+                        token,
+                        (arguments, input) -> new byte[0])) {
+            server.start();
+            for (int i = 0; i < GitHttpServer.AT_ONCE + 1; i++) {
+                final Socket other = new Socket();
+                asking.add(other);
+                other.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+                others.add(other.getLocalPort());
+                asked(other, server, null);
+            }
+            assertThat(checked.await(30, TimeUnit.SECONDS)).as("all of them ask").isTrue();
+
+            try (Socket own = new Socket()) {
+                asked(own, server, token);
+                assertThat(read(own)).as("this account's request").startsWith("HTTP/1.1 200");
+            }
+            goOn.countDown();
+
+            for (final Socket each : asking) {
+                assertThat(read(each)).as("neither 503 nor 401").isEmpty();
+            }
+        } finally {
+            goOn.countDown();
+            for (final Socket each : asking) {
+                each.close();
+            }
+        }
+    }
+
+    /** Asks for the gate's refs, with a token or none. */
+    private static void asked(
+            final Socket client, final GitHttpServer server, final TaskToken token)
+            throws IOException {
+        client.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), server.port()));
+        client.setSoTimeout(30_000);
+        client.getOutputStream()
+                .write(
+                        ("GET /mirror.git/info/refs?service=git-upload-pack HTTP/1.1\r\nHost: gate"
+                                        + "\r\nConnection: close\r\n"
+                                        + (token == null
+                                                ? ""
+                                                : "Authorization: "
+                                                        + token.basicAuthorization()
+                                                        + "\r\n")
+                                        + "\r\n")
+                                .getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /** Reads an answer to its end; a connection closed without one reads empty. */
+    private static String read(final Socket client) throws IOException {
+        try {
+            return new String(client.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        } catch (final SocketException ex) {
+            return "";
+        }
+    }
+
+    @Test
     void aGateToldToRefusePushesTakesNoPushOfItsTaskYetServesItsFetches() throws IOException {
 
         // The gate of a task whose start recorded no right to push: nothing it sends is taken,
@@ -112,6 +238,7 @@ class GitGateTest extends GitGateFixture {
         final GitHttpServer server =
                 new GitHttpServer(
                                 new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                                (from, here) -> true,
                                 mirror,
                                 token,
                                 new GitSubprocess(),
@@ -168,6 +295,7 @@ class GitGateTest extends GitGateFixture {
         try (GitHttpServer server =
                 new GitHttpServer(
                                 new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                                (from, here) -> true,
                                 mirror,
                                 token,
                                 new GitSubprocess(),
@@ -239,6 +367,7 @@ class GitGateTest extends GitGateFixture {
         try (GitHttpServer server =
                 new GitHttpServer(
                         new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        (from, here) -> true,
                         mirror,
                         token,
                         new GitSubprocess(),
@@ -597,6 +726,7 @@ class GitGateTest extends GitGateFixture {
         try (GitHttpServer server =
                 new GitHttpServer(
                         new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        (from, here) -> true,
                         mirror,
                         token,
                         new GitSubprocess(),

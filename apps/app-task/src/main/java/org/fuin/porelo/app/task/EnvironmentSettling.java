@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.InstalledAgent;
-import org.fuin.porelo.agent.api.ProviderRoute;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.vault.PhantomToken;
@@ -92,11 +91,6 @@ final class EnvironmentSettling implements LaunchStep<EnvironmentAsked, Environm
         if (repositories != null) {
             environmentCache.putAll(repositories.environment());
         }
-        // The agent's URL endpoint, or any other credential: those are always reached over the
-        // URL.
-        final boolean needsRelay =
-                serving != null && serving.route().endpoint() == ProviderRoute.Endpoint.URL
-                        || plumbing != null && plumbing.servesOthers();
         if (plumbing != null) {
             environmentCache.putAll(plumbing.environment());
             // Left reachable. Withholding it stopped every agent that checks the provider is up
@@ -120,7 +114,7 @@ final class EnvironmentSettling implements LaunchStep<EnvironmentAsked, Environm
                 environmentCache.put(parameter.env(), given.joined());
             }
         }
-        return new StepOutcome.GoOn<>(new EnvironmentSettled(repositories, needsRelay));
+        return new StepOutcome.GoOn<>(new EnvironmentSettled(repositories));
     }
 
     private Map<String, String> environment(

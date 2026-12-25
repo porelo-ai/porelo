@@ -102,18 +102,21 @@ class HelperTraceTest {
                             told.putAll(builder.environment());
                             throw new IOException("none is started here");
                         });
+        final TaskWorkspace workspace =
+                TaskWorkspace.gated(
+                        new GitGate(
+                                new FakeCommandRunner(),
+                                dir.resolve("mirror.git"),
+                                GateMode.GATEKEEPING,
+                                null),
+                        "127.0.0.1");
+        workspace.listensOn(41234);
         try (RecordedHere here = new RecordedHere();
                 Span start = here.span()) {
             final boolean started =
                     wiring.startGate(
                             TaskRunner.of(context),
-                            TaskWorkspace.gated(
-                                    new GitGate(
-                                            new FakeCommandRunner(),
-                                            dir.resolve("mirror.git"),
-                                            GateMode.GATEKEEPING,
-                                            null),
-                                    "127.0.0.1"),
+                            workspace,
                             container,
                             "example",
                             ProjectReader.read(

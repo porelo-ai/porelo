@@ -619,17 +619,21 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                                                             .multipliedBy(2));
                                                         }
                                                     })));
+            // One for both listeners: the task's port and the server's behind it.
+            final GateCallers callers = GateCallers.of(context.limits(), err);
             try (sources;
                     GitHttpServer server =
                             pinned != null
                                     ? GitHttpServer.reviewing(
                                             new InetSocketAddress(bound, 0),
+                                            callers,
                                             java.util.Objects.requireNonNull(pinnedRepository),
                                             token,
                                             new GitSubprocess(context.limits()),
                                             pinned)
                                     : new GitHttpServer(
                                             new InetSocketAddress(bound, 0),
+                                            callers,
                                             gate.mirror(),
                                             token,
                                             new GitSubprocess(context.limits()),
@@ -638,7 +642,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                             GitHttpServer.PACE);
                     GateListener listener =
                             GateListener.open(
-                                    new InetSocketAddress(bound, port), server.port(), err)) {
+                                    new InetSocketAddress(bound, port), server.port(), callers)) {
                 server.limitedBy(context.limits())
                         .within(
                                 org.fuin.porelo.core.process.OwnMemory.ofThisProcess(

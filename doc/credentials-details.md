@@ -11,11 +11,12 @@ For commands and examples, see [Credentials](credentials.md).
 
 ## What a container gets instead
 
-![the container holds a phantom token and presents it to a proxy on a unix socket; the proxy reads the real credential from the vault, drops every credential header the agent sent, adds the real one and reissues the request over TLS; a dashed path shows a direct attempt denied by the ruleset](images/auth-broker.svg)
+![the container holds a phantom token and presents it to a proxy on a port of the host held for the task; the proxy reads the real credential from the vault, drops every credential header the agent sent, adds the real one and reissues the request over TLS; a dashed path shows a direct attempt denied by the ruleset](images/auth-broker.svg)
 
 - The agent gets a **phantom token**: random, scoped to its one task, and accepted for a bounded time
-  (`--token-hours`, eight by default). It presents that to a proxy on a unix socket inside the container,
-  bound there by Porelo's relay, which forwards to the proxy on the host.
+  (`--token-hours`, eight by default). It presents that to a proxy on this host, at
+  `http://host.containers.internal:<port>`, an address of the task's own. An agent that takes a socket instead gets
+  one inside the container, bound there by Porelo's relay, which forwards to the same proxy.
 - Per request, the proxy reads the real credential, drops every credential header the agent sent
   (`authorization`, `x-api-key`, `private-token`, `proxy-authorization`), adds the right one, and sends the
   request upstream over TLS. A leaked phantom token stops working when the task ends.
@@ -26,11 +27,21 @@ For commands and examples, see [Credentials](credentials.md).
   the service wants in a header of its own, such as `x-goog-api-key`, is recognized as this task's rather
   than refused.
 
-- **A socket, not a port.** The filesystem decides who may connect. The socket is world-writable
-  and its parent directory is `0700`, because a rootless container's user is a subordinate uid that
+- **A port of this host's loopback, held for the task.** The proxy looks up which account each connection comes from
+  and closes another account's before it reads a byte; the task's firewall opens this port to this task alone. The
+  phantom token is asked for on every request. [Who may stand in for it](security.md#who-may-stand-in-for-porelos-sockets)
+  says what remains.
+- **64 requests at once.** The next one waits until one of them has ended, so a task that fills them holds up itself
+  and no other.
+- **A socket, for an agent that takes one.** There the filesystem decides who may connect: the socket is
+  world-writable and its parent directory is `0700`, because a rootless container's user is a subordinate uid that
   cannot open a `0600` socket.
-- **The firewall must deny the provider's host too.** Otherwise an agent with a compiled-in base URL
-  ignores the socket and sends the phantom token straight to the provider.
+- **The address and the token stay the same for the container's life.** A task brought back finds its proxy on the port
+  it had and with the token it holds. Where another program or another running task has the port, the task is not
+  brought back and the port is named. A token file that is missing is put back from the vault; one the vault does not
+  keep is named, and the task is not brought back.
+- **The provider's host stays reachable.** Agents ask whether it is up. One with a compiled-in base URL ignores the
+  address and sends the phantom token straight to the provider, where it is worth nothing.
 - **An API key and a subscription token are not interchangeable.** They go in different headers.
   Sending one as the other fails like a wrong key. Each provider declares this once in
   the provider's file (`auth_header`, `auth_prefix`, with an `oauth:` entry beside `_default:`).

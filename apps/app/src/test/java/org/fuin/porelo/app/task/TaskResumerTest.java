@@ -18,6 +18,8 @@ import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.runtime.TestRuntimes;
+import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.TaskPid;
 import org.fuin.porelo.shield.recording.RecordingEnforcement;
 import org.fuin.porelo.telemetry.Span;
@@ -1238,7 +1240,11 @@ class TaskResumerTest {
                             List.of(
                                     program.toString(),
                                     "--pid-file",
-                                    state.resolve(name + ".pid").toString()),
+                                    state.resolve(name + ".pid").toString(),
+                                    "--credential",
+                                    "an-account",
+                                    "--port",
+                                    String.valueOf(freePort())),
                             Map.of(
                                     "TRACEPARENT",
                                     "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
@@ -1247,6 +1253,7 @@ class TaskResumerTest {
                             TaskHelpers.BEFORE));
         }
         new TaskHelpers(brokers).writeTo(state);
+        Files.writeString(state.resolve(TaskSecrets.PROVIDER_FILE), "a-token");
 
         try (RecordedHere here = new RecordedHere();
                 Span resume = here.span()) {
@@ -2090,6 +2097,347 @@ class TaskResumerTest {
         } finally {
             HelperStandIn.stop(helpers);
         }
+    }
+
+    private static int freePort() throws Exception {
+        try (java.net.ServerSocket free = new java.net.ServerSocket(0, 1, LOOPBACK)) {
+            return free.getLocalPort();
+        }
+    }
+
+    private static final char[] PASSPHRASE = "a-test-passphrase".toCharArray();
+
+    /** Where the stand-ins of the task's credential broker are. */
+    private Path brokerStandIns() {
+        return dir.resolve("broker");
+    }
+
+    /** The task's credential broker as its start records it, for one account and one route. */
+    private TaskHelpers.Helper broker(final Path state, final int port) throws Exception {
+        return new TaskHelpers.Helper(
+                "vault",
+                List.of(
+                        HelperStandIn.write(brokerStandIns(), true).toString(),
+                        "--pid-file",
+                        state.resolve("vault.pid").toString(),
+                        "--credential",
+                        "an-account",
+                        "--route",
+                        "a-service=https://service.example",
+                        "--port",
+                        String.valueOf(port)),
+                Map.of(),
+                TaskHelpers.BEFORE);
+    }
+
+    /** A stopped task with its network's services and a broker, its token files not there. */
+    private PoreloContext brokered(final PoreloContext context) throws Exception {
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        new TaskHelpers(List.of(services(context), broker(state, freePort()))).writeTo(state);
+        runner.answering("/usr/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
+        comesUp();
+        return context;
+    }
+
+    private static Path accountToken(final Path state) {
+        return state.resolve(TaskSecrets.PROVIDER_FILE);
+    }
+
+    private static Path routeToken(final Path state) {
+        return state.resolve(TaskSecrets.ROUTES_DIRECTORY).resolve("a-service.token");
+    }
+
+    private static void bothTokens(final Path state) throws Exception {
+        Files.writeString(accountToken(state), "account-token");
+        Files.createDirectories(state.resolve(TaskSecrets.ROUTES_DIRECTORY));
+        Files.writeString(routeToken(state), "route-token");
+    }
+
+    /** The context with a vault that is open and keeps the tokens given for the task. */
+    private PoreloContext keeping(final PoreloContext context, final TaskSecrets.Tokens tokens)
+            throws Exception {
+        final PoreloContext open = context.asking(prompt -> PASSPHRASE.clone());
+        Files.createDirectories(open.vault().path().getParent());
+        open.vault().write(Map.of(), PASSPHRASE.clone());
+        assertThat(open.openerAsking(false, new java.io.PrintWriter(java.io.Writer.nullWriter())))
+                .isPresent();
+        assertThat(new TaskSecrets(open).keep(CONTAINER, tokens, java.util.Set.of(CONTAINER)))
+                .isEmpty();
+        return open;
+    }
+
+    private void nothingStarted() throws Exception {
+        assertThat(HelperStandIn.started(brokerStandIns())).as("its broker").isZero();
+        assertThat(HelperStandIn.started(network())).as("its resolver and proxy").isZero();
+        assertThat(runner.lines()).noneMatch(line -> line.contains("podman start"));
+    }
+
+    @Test
+    void aTaskWithABrokerComesBackOnItsRecordedPortAndLeavesItsTokensAsTheyAre() throws Exception {
+        final PoreloContext context = brokered(task("Exited (0)"));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        bothTokens(state);
+        final Object account = Files.getAttribute(accountToken(state), "unix:ino");
+        final Object route = Files.getAttribute(routeToken(state), "unix:ino");
+        final List<String> recorded = TaskHelpers.readFrom(state).helpers().getLast().command();
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome())
+                    .as("%s", resumed.problems())
+                    .isEqualTo(TaskControl.Outcome.RESUMED);
+            assertThat(HelperStandIn.started(brokerStandIns())).isEqualTo(1);
+            assertThat(TaskHelpers.readFrom(state).helpers().getLast().command())
+                    .as("the container holds this port in its environment")
+                    .isEqualTo(recorded);
+            assertThat(Files.getAttribute(accountToken(state), "unix:ino")).isEqualTo(account);
+            assertThat(Files.getAttribute(routeToken(state), "unix:ino")).isEqualTo(route);
+        } finally {
+            HelperStandIn.stop(brokerStandIns());
+        }
+    }
+
+    @Test
+    void aBrokersPortTakenMeanwhileRefusesTheResumeNamingItAndStartsNothing() throws Exception {
+        // Harm: the task's agent sends its token to whatever program has the port now.
+        final PoreloContext context = brokered(task("Exited (0)"));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        bothTokens(state);
+        try (java.net.ServerSocket other = new java.net.ServerSocket(0, 1, LOOPBACK)) {
+            new TaskHelpers(List.of(services(context), broker(state, other.getLocalPort())))
+                    .writeTo(state);
+
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.HELPERS_INCOMPLETE);
+            assertThat(resumed.problems())
+                    .singleElement()
+                    .asString()
+                    .contains(
+                            "port " + other.getLocalPort(), "credential broker", "another program");
+            nothingStarted();
+        }
+    }
+
+    @Test
+    void aBrokersPortThatAnotherRunningTaskHasRefusesTheResumeNamingThatTask() throws Exception {
+        // Harm: two brokers of one account share the port without a word, and each task's token
+        // reaches the other's.
+        final PoreloContext context = brokered(task("Exited (0)"));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        bothTokens(state);
+        final int port = freePort();
+        new TaskHelpers(List.of(services(context), broker(state, port))).writeTo(state);
+        final String name = "porelo-other_one";
+        final Path other = context.paths().tasks().containerState(name);
+        Files.createDirectories(other);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "ports",
+                                        List.of("porelo", "--tcp", String.valueOf(port)),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE)))
+                .writeTo(other);
+        org.fuin.porelo.wire.HelperPid.record(other.resolve("ports.pid"));
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.HELPERS_INCOMPLETE);
+        assertThat(resumed.problems())
+                .singleElement()
+                .asString()
+                .contains("port " + port, "credential broker", "the running task " + name);
+        nothingStarted();
+    }
+
+    @Test
+    void aBrokeredTaskIsNotResumedWhereItsRuntimeGivesNoWayToThisHost() throws Exception {
+        final PoreloContext context = brokered(task("Exited (0)"));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final PoreloContext without =
+                context.withRuntimes(
+                        settings -> withoutHost(TestRuntimes.PODMAN.runtime(settings)));
+
+        final TaskControl.Resumed resumed = new TaskResumer(without).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.GUARANTEE_MISSING);
+        assertThat(resumed.problems())
+                .singleElement()
+                .asString()
+                .contains("a task with a brokered credential");
+        assertThat(accountToken(state)).as("nothing was put back").doesNotExist();
+        nothingStarted();
+    }
+
+    /** The runtime given, but for its role of reaching this host. */
+    private static ContainerRuntime withoutHost(final ContainerRuntime runtime) {
+        return (ContainerRuntime)
+                java.lang.reflect.Proxy.newProxyInstance(
+                        ContainerRuntime.class.getClassLoader(),
+                        new Class<?>[] {ContainerRuntime.class},
+                        (proxy, method, arguments) -> {
+                            if ("host".equals(method.getName())) {
+                                return java.util.Optional.empty();
+                            }
+                            try {
+                                return method.invoke(runtime, arguments);
+                            } catch (final java.lang.reflect.InvocationTargetException ex) {
+                                throw ex.getCause();
+                            }
+                        });
+    }
+
+    @Test
+    void aTaskWhoseBrokerHasNoRecordedPortIsRefusedNamingTheWayToItsFiles() throws Exception {
+        final PoreloContext context = brokered(task("Exited (0)"));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        bothTokens(state);
+        final List<String> command = broker(state, 1).command();
+        new TaskHelpers(
+                        List.of(
+                                services(context),
+                                new TaskHelpers.Helper(
+                                        "vault",
+                                        command.subList(0, command.indexOf("--port")),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE)))
+                .writeTo(state);
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isNotEqualTo(TaskControl.Outcome.RESUMED);
+        assertThat(resumed.problems()).anyMatch(said -> said.contains("earlier form"));
+        nothingStarted();
+    }
+
+    @Test
+    void aMissingOrEmptyTokenFileIsPutBackFromTheVaultBeforeTheBrokerStarts() throws Exception {
+        // Harm: a broker that makes a token anew answers to one the container does not hold.
+        final PoreloContext context =
+                keeping(
+                        brokered(task("Exited (0)")),
+                        new TaskSecrets.Tokens(
+                                null, "account-token", Map.of("a-service", "route-token")));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        Files.writeString(accountToken(state), "");
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome())
+                    .as("%s", resumed.problems())
+                    .isEqualTo(TaskControl.Outcome.RESUMED);
+            assertThat(accountToken(state)).hasContent("account-token");
+            assertThat(routeToken(state)).hasContent("route-token");
+            assertThat(Files.getPosixFilePermissions(routeToken(state)))
+                    .isEqualTo(
+                            java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        } finally {
+            context.forgetTyped();
+            HelperStandIn.stop(brokerStandIns());
+        }
+    }
+
+    @Test
+    void aMissingTokenTheVaultDoesNotKeepRefusesTheResumeNamingItAndChangesNothing()
+            throws Exception {
+        final PoreloContext context =
+                keeping(
+                        brokered(task("Exited (0)")),
+                        new TaskSecrets.Tokens(null, "account-token"));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        final Map<Path, String> before = contents(state);
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.TOKENS_NOT_KEPT);
+            assertThat(resumed.problems())
+                    .as("the one that is lost, not the one the vault keeps")
+                    .singleElement()
+                    .asString()
+                    .contains("'a-service'", routeToken(state).toString())
+                    .doesNotContain("account-token");
+            assertThat(contents(state)).as("not even the other one put back").isEqualTo(before);
+            nothingStarted();
+        } finally {
+            context.forgetTyped();
+        }
+    }
+
+    @Test
+    void aMissingTokenBehindAShutVaultAsksForTheVaultNamingTheToken() throws Exception {
+        final PoreloContext context = brokered(task("Exited (0)"));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        bothTokens(state);
+        Files.delete(accountToken(state));
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault().write(Map.of(), PASSPHRASE.clone());
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.NEEDS_VAULT);
+        assertThat(resumed.problems())
+                .singleElement()
+                .asString()
+                .contains("'an-account'", accountToken(state).toString());
+        nothingStarted();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "'127.0.0.1 localhost', 0, no host.containers.internal entry",
+        "'10.0.2.2 host.containers.internal', 0, 10.0.2.2",
+        "'', 1, could not be read (exit code 1)"
+    })
+    void aResumedTaskThatDoesNotReachItsBrokerIsStoppedAndSaysWhy(
+            final String hosts, final int code, final String why) throws Exception {
+        // Harm: the task is handed back, and every call of its agent fails with no word of why.
+        final PoreloContext context = brokered(task("Exited (0)"));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        bothTokens(state);
+        if (code == 0) {
+            runner.answering("/usr/bin/cat /etc/hosts", hosts + "\n");
+        } else {
+            runner.failing("/usr/bin/cat /etc/hosts", code, "refused");
+        }
+        try {
+            final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+            assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.HELPERS_INCOMPLETE);
+            assertThat(resumed.problems())
+                    .anyMatch(said -> said.contains(why) && said.contains("credential broker"));
+            assertThat(runner.lines()).anyMatch(line -> line.contains("podman stop"));
+            assertThat(state.resolve("vault.pid")).as("its broker ended with it").doesNotExist();
+            assertThat(runner.lines())
+                    .as("nothing was put into the container")
+                    .filteredOn(line -> line.contains("podman exec"))
+                    .singleElement()
+                    .asString()
+                    .contains("/etc/hosts");
+        } finally {
+            HelperStandIn.stop(brokerStandIns());
+        }
+    }
+
+    @Test
+    void aBrokersTokenIsLostWhereOneOfItsCredentialsWasNotKept() throws Exception {
+        final TaskHelpers brokered = new TaskHelpers(List.of(broker(dir, 1)));
+
+        assertThat(TaskResumer.tokensLost(brokered, new TaskSecrets.Tokens(null, "marker")))
+                .as("the route's is missing")
+                .isTrue();
+        assertThat(
+                        TaskResumer.tokensLost(
+                                brokered,
+                                new TaskSecrets.Tokens(null, null, Map.of("a-service", "marker"))))
+                .as("the account's is missing")
+                .isTrue();
+        assertThat(
+                        TaskResumer.tokensLost(
+                                brokered,
+                                new TaskSecrets.Tokens(
+                                        null, "marker", Map.of("a-service", "marker"))))
+                .isFalse();
     }
 
     @Test

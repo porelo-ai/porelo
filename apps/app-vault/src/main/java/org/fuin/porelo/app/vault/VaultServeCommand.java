@@ -25,6 +25,8 @@ import org.fuin.porelo.core.project.ToolRelease;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.supervisor.McpGrantJudge;
+import org.fuin.porelo.supervisor.SameAccount;
+import org.fuin.porelo.supervisor.SupervisorException;
 import org.fuin.porelo.supervisor.TokenExchange;
 import org.fuin.porelo.supervisor.VaultProxy;
 import org.fuin.porelo.vault.PhantomToken;
@@ -38,7 +40,7 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
 /**
- * Serves the vault proxy for one task, on a unix socket the task's relay forwards to.
+ * Serves the vault proxy for one task, on a port of this host's loopback, a unix socket, or both.
  *
  * <p><strong>This process mints the phantom token, not the caller.</strong> The token and the real
  * credential then live in the same place, which is what lets the credential be read per request and
@@ -52,7 +54,8 @@ import picocli.CommandLine.Spec;
 @Command(
         name = "serve",
         mixinStandardHelpOptions = true,
-        description = "Serves the credential proxy for one task on a unix socket.")
+        description =
+                "Serves the credential proxy for one task on a loopback port, a unix socket, or both.")
 public class VaultServeCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
     private static final String SIDECAR = "sidecar.json";
@@ -75,11 +78,20 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
     private @Nullable Path usageFile;
 
     @Option(
+            names = "--port",
+            paramLabel = "<n>",
+            description =
+                    "Port on 127.0.0.1 to listen on; only this account's connections are served."
+                            + " Zero picks a free one.")
+    private @Nullable Integer port;
+
+    @Option(
             names = "--socket",
             paramLabel = "<file>",
-            required = true,
-            description = "Unix socket to bind, created owner-only.")
-    private Path socket;
+            description =
+                    "Unix socket to bind, created owner-only. Needed without --port, and served"
+                            + " beside it.")
+    private @Nullable Path socket;
 
     @Option(
             names = "--credential",
@@ -187,8 +199,9 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
     @Option(
             names = "--reuse-token",
             description =
-                    "Adopts the token already in --token-file instead of minting a new one,"
-                            + " for a task being resumed.")
+                    "Adopts the tokens already in --token-file and --route-tokens instead of"
+                            + " minting new ones, for a task being resumed. The files stay as they"
+                            + " are; one that is missing or empty ends this.")
     private boolean reuseToken;
 
     @Option(
@@ -309,17 +322,34 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
     }
 
     /**
-     * Reads the token a previous run left, or {@code null} when there is none to reuse.
+     * Reads every token a resumed task holds, the agent's first. One that is gone is never minted
+     * anew: the container keeps the old one, which this broker would then refuse.
      *
-     * @return Token value.
+     * @param routes The routes' names.
+     * @param err Where a token that is missing is said, by its credential's name and file.
+     * @return The tokens by file, or {@code null} when one is missing.
      */
-    private @Nullable String readToken() {
-        try {
-            final String value = java.nio.file.Files.readString(tokenFile).strip();
-            return value.isEmpty() ? null : value;
-        } catch (java.io.IOException ex) {
-            return null;
+    private @Nullable Map<Path, String> heldTokens(
+            final java.util.Set<String> routes, final PrintWriter err) {
+        final Map<Path, String> names = new java.util.LinkedHashMap<>();
+        names.put(tokenFile, credential);
+        routes.forEach(name -> names.put(routeTokenFile(name), name));
+        final Map<Path, String> held = new java.util.LinkedHashMap<>();
+        for (final Map.Entry<Path, String> each : names.entrySet()) {
+            final String value = read(each.getKey());
+            if (value == null) {
+                err.println(
+                        "porelo: the token of "
+                                + each.getValue()
+                                + " is missing in "
+                                + each.getKey()
+                                + ", and the task still holds the old one");
+                err.flush();
+                return null;
+            }
+            held.put(each.getKey(), value);
         }
+        return held;
     }
 
     @Override
@@ -327,6 +357,20 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
 
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
+
+        final Integer number = port;
+        if (number == null && socket == null) {
+            err.println(
+                    "porelo: --port or --socket is needed, the place the credential proxy listens"
+                            + " at");
+            err.flush();
+            return 2;
+        }
+        if (number != null && (number < 0 || number > 65535)) {
+            err.println("porelo: --port takes a port number, 0 to 65535");
+            err.flush();
+            return 2;
+        }
 
         final Map<String, String> credentials = new java.util.LinkedHashMap<>();
         final PhantomToken token;
@@ -396,6 +440,11 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
         // or a debugger of the same user attached, is a copy of each. Process-wide, and kept for
         // its life.
         org.fuin.porelo.core.hardening.ProcessHardening.disableDumping();
+        // Before the vault is read, so nothing is minted for a task that cannot be served.
+        final Map<Path, String> adopted = reuseToken ? heldTokens(routes.keySet(), err) : Map.of();
+        if (adopted == null) {
+            return 2;
+        }
         // What the proxy routes: the --credential too where its messages are read.
         final Map<String, VaultProxy.Route> routed = new java.util.LinkedHashMap<>(routes);
         final McpGrantJudge judge = judges.get(credential);
@@ -550,13 +599,13 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             broker = new TokenBroker(() -> credentials);
             // A resumed task holds a token from before, in a container environment that cannot be
             // changed. Minting a new one would look to the agent exactly like a bad credential.
-            final String existing = reuseToken ? readToken() : null;
+            final String existing = adopted.get(tokenFile);
             token =
                     existing == null
                             ? broker.mint(credential, task, Duration.ofHours(hours))
                             : broker.adopt(existing, credential, task, Duration.ofHours(hours));
             for (final String name : routes.keySet()) {
-                final String before = reuseToken ? read(routeTokenFile(name)) : null;
+                final String before = adopted.get(routeTokenFile(name));
                 routeTokenValues.put(
                         name,
                         before == null
@@ -584,7 +633,11 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                 : UsageAdapter.open(context, agent, err);
                 VaultProxy proxy =
                         new VaultProxy(
-                                socket,
+                                new VaultProxy.Listening(
+                                        socket,
+                                        number == null
+                                                ? null
+                                                : new VaultProxy.Port(number, account(err))),
                                 upstream,
                                 exchange(
                                         broker,
@@ -637,6 +690,10 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             if (!recordedThenPublished(
                     pidFile,
                     () -> {
+                        if (reuseToken) {
+                            // The task holds these: a write cut off would lose them.
+                            return;
+                        }
                         // The routes' tokens before the agent's own: the agent's is what a caller
                         // waits for.
                         routeTokenValues.forEach(
@@ -648,7 +705,12 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                 return 70;
             }
 
-            out.println("socket    " + socket);
+            if (number != null) {
+                out.println("port      127.0.0.1:" + proxy.port());
+            }
+            if (socket != null) {
+                out.println("socket    " + socket);
+            }
             out.println("upstream  " + upstream);
             out.println("scope     " + credential + "/" + task);
             out.println(authQuery == null ? "header    " + authHeader : "query     " + authQuery);
@@ -665,8 +727,27 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             } else {
                 serving.join();
             }
+            if (!serving.isAlive() && !proxy.closed()) {
+                err.println("porelo: a listener failed, so the task's credential proxy ends");
+                err.flush();
+                return 70;
+            }
+        } catch (SupervisorException ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 70;
         }
         return 0;
+    }
+
+    /** The check of who connects to the port, each refusal said in the task's {@code vault.log}. */
+    private static SameAccount account(PrintWriter err) {
+        return SameAccount.ofThisProcess(
+                SameAccount.saying(
+                        line -> {
+                            err.println(line);
+                            err.flush();
+                        }));
     }
 
     /**

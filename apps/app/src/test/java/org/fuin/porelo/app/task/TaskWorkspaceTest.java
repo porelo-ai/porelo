@@ -862,6 +862,8 @@ class TaskWorkspaceTest {
                                 runner, mirror, org.fuin.porelo.gate.GateMode.GATEKEEPING, null),
                         "127.0.0.1");
 
+        workspace.listensOn(41234);
+
         assertThat(workspace.environment(project, "t"))
                 .containsEntry("GIT_CONFIG_COUNT", "1")
                 .doesNotContainKey("PORELO_GATE_URL");
@@ -895,16 +897,14 @@ class TaskWorkspaceTest {
                                     nickname: "Sea Lion"
                                 """),
                         "test");
-        final Map<String, String> environment =
+        final TaskWorkspace gated =
                 TaskWorkspace.gated(
-                                java.util.Objects.requireNonNull(project.repository("backend")),
-                                new org.fuin.porelo.gate.GitGate(
-                                        runner,
-                                        mirror,
-                                        org.fuin.porelo.gate.GateMode.GATEKEEPING,
-                                        null),
-                                "127.0.0.1")
-                        .environment(project, "t");
+                        java.util.Objects.requireNonNull(project.repository("backend")),
+                        new org.fuin.porelo.gate.GitGate(
+                                runner, mirror, org.fuin.porelo.gate.GateMode.GATEKEEPING, null),
+                        "127.0.0.1");
+        gated.listensOn(41234);
+        final Map<String, String> environment = gated.environment(project, "t");
         final Map<String, String> container = new java.util.HashMap<>();
         container.put("PORELO_GIT_NAME", environment.get("PORELO_GIT_NAME"));
         container.put("PORELO_REMOTE_URL", mirror.toString());
@@ -1053,7 +1053,7 @@ class TaskWorkspaceTest {
                 """;
 
         // When & Then
-        assertThat(TaskWorkspace.verify(hosts)).isNull();
+        assertThat(TaskWorkspace.verify(hosts, "git gate")).isNull();
     }
 
     @Test
@@ -1063,7 +1063,7 @@ class TaskWorkspaceTest {
         final String hosts = "10.0.2.2\thost.containers.internal\n";
 
         // When
-        final String result = TaskWorkspace.verify(hosts);
+        final String result = TaskWorkspace.verify(hosts, "git gate");
 
         // Then
         assertThat(result).contains("10.0.2.2").contains("firewalled off");
@@ -1076,7 +1076,7 @@ class TaskWorkspaceTest {
         final String hosts = "127.0.0.1\tlocalhost\n";
 
         // When
-        final String result = TaskWorkspace.verify(hosts);
+        final String result = TaskWorkspace.verify(hosts, "git gate");
 
         // Then
         assertThat(result).contains("no host.containers.internal entry");
@@ -1094,6 +1094,6 @@ class TaskWorkspaceTest {
                 """;
 
         // When & Then
-        assertThat(TaskWorkspace.verify(hosts)).isNull();
+        assertThat(TaskWorkspace.verify(hosts, "git gate")).isNull();
     }
 }

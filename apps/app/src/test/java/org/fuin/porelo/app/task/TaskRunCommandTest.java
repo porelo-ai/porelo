@@ -21,6 +21,7 @@ import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.PlacedFixture;
 import org.fuin.porelo.app.PlantedLog;
 import org.fuin.porelo.app.PoreloCli;
+import org.fuin.porelo.app.PortStandIn;
 import org.fuin.porelo.app.ProviderRecords;
 import org.fuin.porelo.app.StoppingCommandRunner;
 import org.fuin.porelo.app.TaskIdentityFixture;
@@ -472,7 +473,19 @@ public class TaskRunCommandTest {
                                         "gate",
                                         List.of("unused-helper"),
                                         java.util.Map.of(),
-                                        TaskHelpers.AFTER)))
+                                        TaskHelpers.AFTER),
+                                new TaskHelpers.Helper(
+                                        "vault",
+                                        List.of(
+                                                "unused-helper",
+                                                "--credential",
+                                                "account",
+                                                "--route",
+                                                "forge=https://forge.example",
+                                                "--port",
+                                                "41234"),
+                                        java.util.Map.of(),
+                                        TaskHelpers.BEFORE)))
                 .writeTo(durable);
         runner.answering("ps", actual + "\tExited (0)\t\t\tuc\tguarded\tuc\t\t" + id + "\n");
         runner.answering("{{.Id}}", id);
@@ -8189,6 +8202,7 @@ public class TaskRunCommandTest {
                     esac
                     previous=$argument
                   done
+                %4$s
                 %1$s
                 fi
                 if [ "$1" = vault ] && [ "$2" = repositories ]; then
@@ -8204,7 +8218,8 @@ public class TaskRunCommandTest {
                         .formatted(
                                 HelperStandIn.lines(HelperStandIn.registry(helpers), true),
                                 HelperStandIn.lines(HelperStandIn.registry(helpers), false),
-                                shellArgument(ownPorelo)));
+                                shellArgument(ownPorelo),
+                                PortStandIn.lines()));
         Files.setPosixFilePermissions(
                 program, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         return program;
@@ -8772,11 +8787,13 @@ public class TaskRunCommandTest {
                   done
                 %s
                 %s
+                %s
                 fi
                 exec %s "$@"
                 """
                         .formatted(
                                 givesToken ? "echo stand-in-token > \"$argument\"" : ":",
+                                PortStandIn.lines(),
                                 stubborn ? "trap '' TERM" : "",
                                 HelperStandIn.lines(HelperStandIn.registry(helpers), recordsItsPid),
                                 shellArgument(ownPorelo)));

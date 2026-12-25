@@ -83,6 +83,21 @@ public final class SameAccount implements PortRelay.Admission {
     }
 
     /**
+     * Has each refused connection said in one line.
+     *
+     * @param line Takes the line, which holds the peer's uid and nothing it sent.
+     * @return What a check tells of its refusals.
+     */
+    public static Consumer<String> saying(Consumer<String> line) {
+        return uid -> {
+            // Tables that cannot be read refuse each connection too, which is said of each.
+            if (!UNREAD.equals(uid)) {
+                line.accept("porelo: refused a connection of another account, uid " + uid);
+            }
+        };
+    }
+
+    /**
      * Admits only the account a process status names.
      *
      * <p>Refused for root and for the overflow uid: the socket tables write uid 0 for a socket no

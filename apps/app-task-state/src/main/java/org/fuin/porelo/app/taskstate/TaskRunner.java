@@ -216,7 +216,7 @@ public class TaskRunner {
 
     /**
      * What of this host the task may reach beside the services its project declares: its gate, its
-     * resolver and its proxy.
+     * credential broker, its resolver and its proxy.
      */
     private static List<org.fuin.porelo.shield.HostEndpoint> hostEndpoints(
             final TaskWiring wiring) {
@@ -228,6 +228,15 @@ public class TaskRunner {
                             "gate",
                             address,
                             wiring.gatePort(),
+                            org.fuin.porelo.shield.Destination.Protocol.TCP));
+        }
+        // On its own, not with the gate: a task without one has a broker too.
+        if (wiring.brokerPort() > 0) {
+            endpoints.add(
+                    new org.fuin.porelo.shield.HostEndpoint(
+                            "credential broker",
+                            ContainerDescription.HOST_LOOPBACK,
+                            wiring.brokerPort(),
                             org.fuin.porelo.shield.Destination.Protocol.TCP));
         }
         endpoints.addAll(wiring.services());
@@ -778,6 +787,21 @@ public class TaskRunner {
             Path log,
             java.time.Duration timeout) {
         return podman.commands().execute(container, environment, command, log, timeout, null);
+    }
+
+    /**
+     * Reads a running container's {@code /etc/hosts}, as the agent sees it.
+     *
+     * @param container Container name.
+     * @return What was read and the exit code; a runtime that cannot be run throws {@link
+     *     org.fuin.porelo.core.process.CommandException}.
+     */
+    public org.fuin.porelo.core.process.CommandResult hosts(final String container) {
+        return podman.commands()
+                .ask(
+                        container,
+                        java.util.Map.of(),
+                        java.util.List.of("/usr/bin/cat", "/etc/hosts"));
     }
 
     /**

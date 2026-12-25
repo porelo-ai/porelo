@@ -166,7 +166,7 @@ class OutgoingSpanTest {
     private VaultProxy vault(Path dir, String upstream) {
         final VaultProxy proxy =
                 new VaultProxy(
-                        dir.resolve("gateway/vault.sock"),
+                        VaultProxy.Listening.on(dir.resolve("gateway/vault.sock")),
                         upstream,
                         presented -> new TokenExchange.Granted("the-real-key", "model"),
                         "x-api-key",

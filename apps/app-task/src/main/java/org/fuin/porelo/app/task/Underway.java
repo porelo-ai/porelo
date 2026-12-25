@@ -69,8 +69,6 @@ final class Underway {
     private final Value<CredentialWiring.RepositoryPlumbing> repositories =
             new Value<>("repositories");
 
-    private final Value<Boolean> needsRelay = new Value<>("needsRelay");
-
     private final Value<TaskCertification.Issued> issued = new Value<>("issued");
 
     /**
@@ -486,24 +484,6 @@ final class Underway {
      */
     void repositories(final CredentialWiring.@Nullable RepositoryPlumbing value) {
         repositories.set(value);
-    }
-
-    /**
-     * Whether the broker is reached through a relay inside the task.
-     *
-     * @return It, as its step settled it.
-     */
-    boolean needsRelay() {
-        return java.util.Objects.requireNonNull(needsRelay.get(), "needsRelay");
-    }
-
-    /**
-     * Settles needsRelay.
-     *
-     * @param value Whether the broker is reached through a relay inside the task.
-     */
-    void needsRelay(final boolean value) {
-        needsRelay.set(value);
     }
 
     /**

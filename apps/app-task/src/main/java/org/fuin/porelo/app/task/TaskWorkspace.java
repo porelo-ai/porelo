@@ -43,8 +43,8 @@ public class TaskWorkspace {
 
     private final String host;
 
-    /** The gate's port. */
-    private final int port;
+    /** The gate's port, once {@link #listensOn} said it; zero before. */
+    private int port;
 
     /**
      * Which of the project's repositories the agent has open, or {@code null} for its own.
@@ -80,7 +80,6 @@ public class TaskWorkspace {
         this.gate = gate;
         this.host = host;
         this.token = TaskToken.mint();
-        this.port = freePort();
         gate.initialize();
         // Before the task clones its workspace from the mirror: what was approved and forwarded
         // since is its base.
@@ -139,6 +138,9 @@ public class TaskWorkspace {
      * @return Port number.
      */
     public int port() {
+        if (port == 0) {
+            throw new IllegalStateException("the gate's port is not chosen yet");
+        }
         return port;
     }
 
@@ -152,19 +154,12 @@ public class TaskWorkspace {
     }
 
     /**
-     * Picks a free port by binding one and letting it go.
+     * Tells the workspace the port its gate will listen on, chosen and held with the task's others.
      *
-     * <p>There is a race between this and the gate binding it, and it is accepted: the alternative
-     * is starting the gate first and reading its port, which cannot be done before the firewall
-     * rule that needs the port is written.
+     * @param chosen The port.
      */
-    private static int freePort() {
-        try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
-            return socket.getLocalPort();
-        } catch (java.io.IOException ex) {
-            throw new org.fuin.porelo.gate.GateException(
-                    "Cannot find a free port for the gate", ex);
-        }
+    void listensOn(final int chosen) {
+        port = chosen;
     }
 
     /**
@@ -645,10 +640,11 @@ public class TaskWorkspace {
      * Checks the address the firewall was opened for against what a running container sees.
      *
      * @param hosts Content of the container's {@code /etc/hosts}.
+     * @param service What the task reaches there, as the message names it.
      * @return {@code null} if the mapping is as expected, otherwise a message naming the
      *     difference.
      */
-    public static @Nullable String verify(String hosts) {
+    public static @Nullable String verify(String hosts, String service) {
         final String expected = gateAddress();
         for (final String line : hosts.split("\n")) {
             final String entry = line.strip();
@@ -664,12 +660,15 @@ public class TaskWorkspace {
                                     + fields[0]
                                     + ", not "
                                     + expected
-                                    + "; the git gate is firewalled off";
+                                    + "; the "
+                                    + service
+                                    + " is firewalled off";
                 }
             }
         }
         return "the container has no "
                 + containerVisibleHost()
-                + " entry, so it cannot reach the git gate";
+                + " entry, so it cannot reach the "
+                + service;
     }
 }

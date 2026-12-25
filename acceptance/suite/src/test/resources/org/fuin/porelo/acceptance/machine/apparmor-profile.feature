@@ -94,16 +94,16 @@ Feature: The AppArmor profile a task runs in, on a machine Porelo was installed 
         When I log off
         And the task's container runs:
             """
-            [ -S /run/porelo-vault/vault.sock ] && echo "a socket at /run/porelo-vault/vault.sock"
-            echo "the agent is given $PORELO_STUB_SOCKET"
+            echo "the agent is given $PORELO_STUB_BASE_URL"
+            [ -e /run/porelo-vault ] || echo "no socket of the vault is in the task"
             """
-        Then its output contains "a socket at /run/porelo-vault/vault.sock"
-        And its output contains "the agent is given /run/porelo-vault/vault.sock"
+        Then its output has a line matching "the agent is given http://host\.containers\.internal:[0-9]+"
+        And its output contains "no socket of the vault is in the task"
         # A restart of the host holds the account's unattended starts until the person says Go on.
         When a script runs "porelo lift restart"
         Then it exits zero
         # The agent's own unattended run, which Porelo puts into porelo-task as it does the session: its last
-        # act is one call to its provider through that socket, and only a call that got through the vault
+        # act is one call to its provider at that address, and only a call that got through the vault
         # proxy comes back with the provider's refusal of the fake key.
         When a script runs:
             """

@@ -612,7 +612,7 @@ class PassedOnTest {
             Path dir, String upstream, Map<String, VaultProxy.Route> routes, HttpObserver told) {
         final VaultProxy proxy =
                 new VaultProxy(
-                        dir.resolve("gateway/vault.sock"),
+                        VaultProxy.Listening.on(dir.resolve("gateway/vault.sock")),
                         upstream,
                         presented ->
                                 new TokenExchange.Granted(

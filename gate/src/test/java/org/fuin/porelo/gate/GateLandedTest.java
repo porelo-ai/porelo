@@ -266,6 +266,7 @@ class GateLandedTest {
         final GitHttpServer server =
                 new GitHttpServer(
                         new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        (from, here) -> true,
                         mirror,
                         token,
                         new GitSubprocess(),
@@ -390,6 +391,7 @@ class GateLandedTest {
         final GitHttpServer server =
                 new GitHttpServer(
                         new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        (from, here) -> true,
                         mirror,
                         token,
                         new GitSubprocess(),
@@ -468,6 +470,7 @@ class GateLandedTest {
         final GitHttpServer server =
                 new GitHttpServer(
                                 new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                                (from, here) -> true,
                                 mirror,
                                 token,
                                 new GitSubprocess(),
@@ -524,6 +527,7 @@ class GateLandedTest {
         final GitHttpServer server =
                 new GitHttpServer(
                                 new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                                (from, here) -> true,
                                 mirror,
                                 token,
                                 new GitSubprocess(),

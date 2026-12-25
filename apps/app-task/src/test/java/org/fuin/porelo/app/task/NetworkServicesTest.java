@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.runtime.ForwarderSockets;
@@ -56,6 +57,24 @@ class NetworkServicesTest {
 
     private final RecordingRuntime runtime = new RecordingRuntime();
 
+    /** What each choice was told never to choose, in order. */
+    private final List<Set<Integer>> leftOutAsked = new ArrayList<>();
+
+    private Set<Integer> othersPorts = Set.of();
+
+    private final NetworkServices.OtherTasks others =
+            new NetworkServices.OtherTasks() {
+                @Override
+                public Path lock() {
+                    return dir.resolve("task-ports.lock");
+                }
+
+                @Override
+                public Set<Integer> recorded(final String container) {
+                    return othersPorts;
+                }
+            };
+
     @AfterEach
     void endWhatWasStarted() {
         begun.forEach(Process::destroyForcibly);
@@ -92,7 +111,9 @@ class NetworkServicesTest {
 
         assertThat(begun).as("what holds the ports, and the program once").hasSize(2);
         assertThat(begun).noneMatch(Process::isAlive);
-        assertThat(recorded).as("a resume starts nothing that never ran").isEmpty();
+        assertThat(recorded)
+                .as("a resume starts nothing that never ran")
+                .noneMatch(helper -> "egress".equals(helper.name()));
         assertThat(state().resolve("egress.pid")).doesNotExist();
     }
 
@@ -218,7 +239,7 @@ class NetworkServicesTest {
                             ports -> {
                                 assertThat(ports.resolver()).isEqualTo(free);
                             });
-            assertThat(NetworkServices.taken(recorded)).isNull();
+            assertThat(NetworkServices.taken(recorded, Map.of())).isNull();
         }
     }
 
@@ -356,6 +377,23 @@ class NetworkServicesTest {
     }
 
     @Test
+    void onlyAProgramThatListensOnThisHostsLoopbackIsFoundAtAPort() {
+        // Harm: the start goes on before its broker listens, or logs its own question as a refusal.
+        final String heading = "  sl  local_address rem_address   st tx_queue rx_queue tr\n";
+        final String listens = "   0: 0100007F:A02D 00000000:0000 0A 00000000:00000000 00:00000000";
+        final String connected = listens.replace(" 0A ", " 01 ");
+        final String elsewhere = listens.replace("0100007F", "0200007F");
+        final String mapped = listens.replace("0100007F", "0000000000000000FFFF00000100007F");
+
+        assertThat(NetworkServices.listensOnHost(heading + listens, 41005)).isTrue();
+        assertThat(NetworkServices.listensOnHost(heading + mapped, 41005)).isTrue();
+        assertThat(NetworkServices.listensOnHost(heading + listens, 41006)).isFalse();
+        assertThat(NetworkServices.listensOnHost(heading + connected, 41005)).isFalse();
+        assertThat(NetworkServices.listensOnHost(heading + elsewhere, 41005)).isFalse();
+        assertThat(NetworkServices.listensOnHost("", 41005)).isFalse();
+    }
+
+    @Test
     void aRecordedPortAnotherProgramHoldsIsNamed() throws IOException {
         // Harm: a task comes back with its firewall open to another program's port.
         try (ServerSocket one = shared();
@@ -364,31 +402,138 @@ class NetworkServicesTest {
             final int free = one.getLocalPort();
             final int second = two.getLocalPort();
             final int port = other.getLocalPort();
-            assertThat(taken(new NetworkServices.Ports(port, free, 0, 0), 0))
+            assertThat(taken(new NetworkServices.Ports(port, free, 0, 0), Map.of()))
                     .contains("port " + port, "resolver", "another program");
-            assertThat(taken(new NetworkServices.Ports(free, port, 0, 0), 0))
+            assertThat(taken(new NetworkServices.Ports(free, port, 0, 0), Map.of()))
                     .contains("port " + port, "lookup listener", "another program");
-            assertThat(taken(new NetworkServices.Ports(free, second, 0, 0), port))
+            assertThat(taken(new NetworkServices.Ports(free, second, 0, 0, port, 0), Map.of()))
                     .contains("port " + port, "git gate", "another program");
+            assertThat(taken(new NetworkServices.Ports(free, second, 0, 0, 0, port), Map.of()))
+                    .contains("port " + port, "credential broker", "another program");
         }
     }
 
+    @Test
+    void aRecordedPortOfAnotherRunningTaskIsNamedThoughTheAccountMayShareIt() throws IOException {
+        // Harm: two tasks of one account share a port, and one's token goes to the other's broker.
+        try (ServerSocket one = shared();
+                ServerSocket two = shared();
+                ServerSocket broker = shared()) {
+            final NetworkServices.Ports ports =
+                    new NetworkServices.Ports(
+                            one.getLocalPort(), two.getLocalPort(), 0, 0, 0, broker.getLocalPort());
+
+            assertThat(taken(ports, Map.of())).as("shared within the account").isNull();
+            assertThat(taken(ports, Map.of(broker.getLocalPort(), "porelo-uc-other")))
+                    .contains(
+                            "port " + broker.getLocalPort(),
+                            "credential broker",
+                            "the running task porelo-uc-other");
+        }
+    }
+
+    @Test
+    void allPortsOfATaskAreChosenAndHeldAtOnceWithoutThoseOfOtherTasks() {
+        othersPorts = Set.of(60, 61);
+
+        final NetworkServices.Ports ports =
+                services("record; exec sleep 60")
+                        .hold(CONTAINER, SecurityClass.GUARDED, true, true);
+
+        assertThat(ports).isEqualTo(new NetworkServices.Ports(41, 45, 42, 43, 47, 48));
+        assertThat(leftOutAsked).containsExactly(Set.of(60, 61));
+        assertThat(asked)
+                .as("held before anything serves")
+                .singleElement()
+                .asList()
+                .contains("hold");
+        assertThat(NetworkServices.keeper(recorded))
+                .hasValueSatisfying(
+                        keeper ->
+                                assertThat(keeper.ports()).containsExactly(41, 45, 42, 43, 47, 48));
+    }
+
+    @Test
+    void aChoiceNeverOffersAPortLeftOut() throws IOException {
+        // The system offers 60 first, which another task has, and then goes on from 61.
+        final java.util.concurrent.atomic.AtomicInteger next =
+                new java.util.concurrent.atomic.AtomicInteger(60);
+
+        assertThat(NetworkServices.free(3, Set.of(60), () -> offering(next.getAndIncrement())))
+                .containsExactly(61, 62, 63);
+    }
+
+    /** A socket that says it is bound at this port, and binds nothing. */
+    private static java.net.ServerSocket offering(final int port) throws IOException {
+        return new java.net.ServerSocket() {
+            @Override
+            public int getLocalPort() {
+                return port;
+            }
+        };
+    }
+
+    @Test
+    void aBrokerRecordedWithoutAPortIsOfAnEarlierForm() {
+        assertThat(
+                        NetworkServices.withoutBrokerPort(
+                                List.of(
+                                        new TaskHelpers.Helper(
+                                                "vault",
+                                                List.of(
+                                                        "porelo",
+                                                        "vault",
+                                                        "serve",
+                                                        "--socket",
+                                                        "s"),
+                                                Map.of(),
+                                                TaskHelpers.BEFORE))))
+                .isTrue();
+        assertThat(
+                        NetworkServices.withoutBrokerPort(
+                                List.of(serving("vault", 46, TaskHelpers.BEFORE))))
+                .isFalse();
+        assertThat(NetworkServices.withoutBrokerPort(List.of())).as("nothing brokered").isFalse();
+    }
+
     /** What is said of the ports a task was recorded with. */
-    private String taken(final NetworkServices.Ports ports, final int gate) {
+    private String taken(final NetworkServices.Ports ports, final Map<Integer, String> running) {
+        return NetworkServices.taken(recordedWith(ports), running);
+    }
+
+    /** The helpers a task with these ports is recorded with. */
+    private List<TaskHelpers.Helper> recordedWith(final NetworkServices.Ports ports) {
         final NetworkServices.Names names =
                 new NetworkServices.Names(SecurityClass.OFFLINE, List.of(), List.of(), List.of());
-        return NetworkServices.taken(
-                List.of(
-                        new TaskHelpers.Helper(
-                                "ports",
-                                NetworkServices.holding(state(), ports, gate),
-                                Map.of(),
-                                TaskHelpers.BEFORE),
-                        new TaskHelpers.Helper(
-                                "egress",
-                                NetworkServices.command(state(), names, ports),
-                                Map.of(),
-                                TaskHelpers.BEFORE)));
+        final List<TaskHelpers.Helper> helpers =
+                new ArrayList<>(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "ports",
+                                        NetworkServices.holding(state(), ports),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE),
+                                new TaskHelpers.Helper(
+                                        "egress",
+                                        NetworkServices.command(state(), names, ports),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE)));
+        if (ports.gate() > 0) {
+            helpers.add(serving("gate", ports.gate(), TaskHelpers.AFTER));
+        }
+        if (ports.broker() > 0) {
+            helpers.add(serving("vault", ports.broker(), TaskHelpers.BEFORE));
+        }
+        return helpers;
+    }
+
+    private static TaskHelpers.Helper serving(
+            final String name, final int port, final String phase) {
+        return new TaskHelpers.Helper(
+                name,
+                List.of("porelo", name, "serve", "--port", String.valueOf(port)),
+                Map.of(),
+                phase);
     }
 
     private static NetworkServices.Names guarded(final String... allowed) {
@@ -436,7 +581,8 @@ class NetworkServicesTest {
         return new NetworkServices(
                 new NetworkServices.Parts(
                         container -> dir.resolve(container),
-                        taken -> choices.removeFirst(),
+                        others,
+                        this::chosen,
                         builder -> begin(builder, program),
                         (name, command, environment, phase) ->
                                 recorded.add(
@@ -444,6 +590,21 @@ class NetworkServicesTest {
                         commands,
                         () -> limits,
                         List::of));
+    }
+
+    /** The next choice's ports, as many as are asked for. */
+    private List<Integer> chosen(final int count, final Set<Integer> leftOut) {
+        leftOutAsked.add(leftOut);
+        final NetworkServices.Ports next = choices.removeFirst();
+        final List<Integer> all = new ArrayList<>(List.of(next.resolver(), next.lookup()));
+        if (count > 3) {
+            all.addAll(List.of(next.http(), next.https()));
+        }
+        // The gate's and the broker's follow the program's own.
+        for (int more = 1; all.size() < count; more++) {
+            all.add(next.resolver() + 5 + more);
+        }
+        return all.subList(0, count);
     }
 
     private Process begin(final ProcessBuilder builder, final String program) throws IOException {

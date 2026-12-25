@@ -153,10 +153,10 @@ Feature: An agent's usage limit is listed until a normal answer clears it
             token_env=$(awk '$1 == "token_env:" { inside = 1; next } inside && $1 == "_default:" { print $2; exit }' \
                 "$fixture/provider-a.yaml.kept")
             test -n "$token_env" || { echo "provider-a names no token variable" >&2; exit 1; }
-            # As the stub's own script asks its provider: through the broker's socket, with the token it was given.
+            # As the stub's own script asks its provider: at the broker's address, with the token it was given.
             answer() {
                 podman exec --user agent "$task" sh -c 'curl -s -o /dev/null -w "%{http_code}" --max-time 30 \
-                    --unix-socket "$PORELO_STUB_SOCKET" -H "x-api-key: $(printenv "$1")" \
+                    -H "x-api-key: $(printenv "$1")" \
                     -H "content-type: application/json" -X POST "$PORELO_STUB_BASE_URL/v1/stub-answers" -d "{}"' \
                     sh "$token_env"
             }

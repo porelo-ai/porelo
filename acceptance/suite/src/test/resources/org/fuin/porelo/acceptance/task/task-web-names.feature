@@ -142,6 +142,7 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             tried "its resolver" 169.254.1.2 "$(port resolver)"
             tried "its lookups" 169.254.1.2 "$(port lookup)"
             tried "its proxy" 169.254.1.2 "$(port https)"
+            tried "its broker" 169.254.1.2 "$(tr '\0' '\n' < "/proc/$(cut -d' ' -f1 {state}/vault.pid)/cmdline" | grep -A1 -x -- --port | tail -n 1)"
             tried "another port of this host" 169.254.1.2 "$other"
             podman exec --user agent {task} getent ahostsv4 forge.host-service.test | awk '{ print "the host service is " $1; exit }'
             podman exec --user agent {task} dig +noall +comments undeclared.example | grep -o 'status: [A-Z]*' | sed 's/^/an undeclared name: /'
@@ -149,6 +150,7 @@ Feature: A task reaches the web by the names it declared, through a resolver and
         Then its output contains "its resolver: open"
         And its output contains "its lookups: open"
         And its output contains "its proxy: <proxy>"
+        And its output contains "its broker: open"
         And its output contains "another port of this host: closed"
         And its output contains "the host service is 169.254.1.2"
         And its output contains "an undeclared name: status: NXDOMAIN"
@@ -158,7 +160,7 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             | guarded | open   |
             | offline | closed |
 
-    Scenario: two tasks at once do not reach each other's resolver and proxy, and nothing of either outlives it
+    Scenario: two tasks at once do not reach each other's ports, and nothing of either outlives it
         Given a project called "webpair" of class "guarded" whose project file also says:
             """
             egress:
@@ -175,6 +177,11 @@ Feature: A task reaches the web by the names it declared, through a resolver and
                 podman exec --user agent {task} timeout 5 bash -c "echo > /dev/tcp/169.254.1.2/$(port one $kind)" 2>/dev/null; rc=$?
                 case $rc in 0) echo "the other's $kind: open" ;; 1|124) echo "the other's $kind: closed" ;; *) echo "the other's $kind: could not be tried ($rc)" ;; esac
             done
+            of() { tr '\0' '\n' < "/proc/$(cut -d' ' -f1 "$states/porelo-webpair_$1/$2.pid")/cmdline" | grep -A1 -x -- "$3" | tail -n 1; }
+            podman exec --user agent {task} timeout 5 bash -c "echo > /dev/tcp/169.254.1.2/$(of one vault --port)" 2>/dev/null; rc=$?
+            case $rc in 0) echo "the other's broker: open" ;; 1|124) echo "the other's broker: closed" ;; *) echo "the other's broker: could not be tried ($rc)" ;; esac
+            both="$(of one ports --tcp),$(of two ports --tcp)"
+            echo "held by the two: $(echo "$both" | tr ',' '\n' | wc -l), of them different: $(echo "$both" | tr ',' '\n' | sort -u | wc -l)"
             one=$(pid_of one); two=$(pid_of two)
             ports_one="$(port one resolver) $(port one lookup) $(port one http) $(port one https)"
             ports_two="$(port two resolver) $(port two lookup) $(port two http) $(port two https)"
@@ -193,6 +200,8 @@ Feature: A task reaches the web by the names it declared, through a resolver and
         And its output contains "the other's lookup: closed"
         And its output contains "the other's http: closed"
         And its output contains "the other's https: closed"
+        And its output contains "the other's broker: closed"
+        And its output contains "held by the two: 12, of them different: 12"
         And its output contains "stopped: no program was left"
         And its output contains "stopped: its ports were looked at"
         And its output contains "the other task still reaches its host"
@@ -281,6 +290,15 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             word() { tr '\0' '\n' < "/proc/$(cut -d' ' -f1 {state}/ports.pid)/cmdline" | grep -A1 -x -- "$1" | tail -n 1; }
             tcp=$(word --tcp)
             lookup=$(tr '\0' '\n' < "/proc/$(cut -d' ' -f1 {state}/egress.pid)/cmdline" | grep -A1 -x -- --lookup-port | tail -n 1)
+            # The provider refuses this suite's made-up key; the broker's own refusal of a token says "porelo:".
+            asked() {
+                case "$(podman exec --user agent {task} porelo-stub-cli 2>&1)" in
+                    *porelo:*) echo "$1: its broker refuses its token" ;;
+                    *authentication_error*) echo "$1: its broker passes its request on" ;;
+                    *) echo "$1: its broker does not answer" ;;
+                esac
+            }
+            asked "at first"
             echo "held ports: $(echo "$tcp" | tr ',' '\n' | wc -l)"
             cat > "$HOME/take.py" <<'EOF'
             import itertools, os, socket, sys
@@ -312,7 +330,7 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             for i in $(seq 1 90); do [ "$(ss -tanHB "sport = :$lookup" | wc -l)" -ge 2 ] && break; sleep 1; done
             echo "holders of the lookups' port: $(ss -tanHB "sport = :$lookup" | wc -l)"
             other "all run"
-            kill "$(cut -d' ' -f1 {state}/egress.pid)" "$(cut -d' ' -f1 {state}/gate.pid)"; sleep 2
+            kill "$(cut -d' ' -f1 {state}/egress.pid)" "$(cut -d' ' -f1 {state}/gate.pid)" "$(cut -d' ' -f1 {state}/vault.pid)"; sleep 2
             other "helpers ended"
             podman exec --user agent {task} curl -sk -o /dev/null --max-time 10 -w '%{time_appconnect}' https://salsa.debian.org/ | grep -q '[1-9]' && echo "ended: open" || echo "ended: closed"
             held=$(cut -d' ' -f1 {state}/ports.pid)
@@ -328,9 +346,16 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             porelo task start {task} --detach --json >/dev/null 2>&1; echo "resumed: $?"
             podman exec --user agent {task} curl -sk -o /dev/null --max-time 20 -w '%{time_appconnect}' https://salsa.debian.org/ | grep -q '[1-9]' && echo "resumed: open"
             podman exec --user agent --workdir /workspace {task} git ls-remote origin >/dev/null 2>&1 && echo "resumed: its gate answers"
+            asked resumed
+            before=$(sha256sum < {state}/vault.token)
+            porelo task stop {task} >/dev/null 2>&1
+            : > {state}/vault.token
+            porelo task start {task} --detach --json >/dev/null 2>&1; echo "resumed without its token file: $?"
+            [ "$(sha256sum < {state}/vault.token)" = "$before" ] && echo "its token was put back"
+            asked "with its token put back"
             rm -f "$HOME/take.py"
             """
-        Then its output contains "held ports: 5"
+        Then its output contains "held ports: 6"
         And its output contains "holders of the lookups' port: 2"
         And its output contains "all run: as another account"
         And its output contains "all run: a free port is taken"
@@ -342,6 +367,13 @@ Feature: A task reaches the web by the names it declared, through a resolver and
         And its output contains "resumed: 0"
         And its output contains "resumed: open"
         And its output contains "resumed: its gate answers"
+        # At the address and with the token its container was made with: a broker on another port or with a new token
+        # passes nothing on.
+        And its output contains "at first: its broker passes its request on"
+        And its output contains "resumed: its broker passes its request on"
+        And its output contains "resumed without its token file: 0"
+        And its output contains "its token was put back"
+        And its output contains "with its token put back: its broker passes its request on"
 
     Scenario Outline: an undeclared name stays closed while clearance is <mode>
         Given a project called "webmodes" of class "guarded" whose project file also says:

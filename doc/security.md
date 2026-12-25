@@ -526,7 +526,7 @@ A person's Allow of an address is replayed on resume as it was given.
 refused, and what was started for it is ended. Where they end while the task runs, nothing resolves and no
 web connection gets out; the next resume starts them again.
 
-**Their ports, and the git gate's, stay held for the task until it stops**, so no other account's program can answer
+**Their ports, the git gate's and the credential broker's, stay held for the task until it stops**, so no other account's program can answer
 in their place. A small helper of the task holds them from its start on, and `porelod` holds them beside it from its
 next look on, which it takes once a minute. Where it finds the helper ended, it starts it again; where a port cannot
 be had back, it stops the task.
@@ -779,8 +779,26 @@ so installing a transport trusts it as a program of that account. These limits a
 
 ## Who may stand in for Porelo's sockets
 
-A task's agent reaches the vault proxy through one unix socket, `/run/porelo-vault/vault.sock`. Porelo's relay binds
-it inside the task's own mount namespace, through the container's root, in a directory only the task's root writes;
+A task's agent reaches its credential broker at a port of this host's loopback, held for the task like its gate's. The
+broker looks up the account each connection comes from and closes one of another account, or of one it cannot tell,
+before it reads a byte; `vault.log` names the uid, or `unknown`, and nothing that was sent. The git gate does the same
+at its port, and the server behind it answers another account nothing. What remains:
+
+- **A program of the same account** can connect, as the browser can, and gets nothing without the task's token. It can
+  also listen on the same port beside the broker and be given some of the task's requests, prompts among them: Linux
+  shares a port among one account's programs.
+- **Another account's program** gets the port only once everything that holds it is gone at the same time, as said for
+  [the task's other ports](#what-happens-when-they-do-not-come-up). It then receives what the task sends next.
+- **Another account's program that keeps connecting** makes the task's requests wait, or fail, while it goes on: each
+  connection's account is looked up first. The same holds for the task's names, web connections and gate. Measured with
+  2,000 connections kept up at the port for names: 500 of 1,000 names were answered at the first try under crun and 24
+  under gVisor; without them all 1,000 were.
+- **The way to the broker is plain HTTP** on this host's loopback, which root can read.
+- **A proxy a project sets itself**, in its image or its environment, is given the requests to the broker with the
+  task's token, unless it leaves `host.containers.internal` out.
+
+An agent that takes a socket reaches the broker through one unix socket too, `/run/porelo-vault/vault.sock`. Porelo's
+relay binds it inside the task's own mount namespace, through the container's root, in a directory only the task's root writes;
 it is not mounted from the host. The agent can connect to it and cannot remove or replace it, and a process of the
 account on the host has to join the task to put another socket in its place.
 

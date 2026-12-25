@@ -2,12 +2,14 @@ package org.fuin.porelo.app.task;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.RuntimeRole;
 import org.fuin.porelo.app.egress.EgressReport;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.mailbox.Mailbox;
@@ -15,6 +17,7 @@ import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.SecurityClass;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -72,19 +75,41 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
         String keepMcpKey(String container, String key);
 
         /**
-         * Starts the credential broker.
+         * Decides what is brokered for the task; nothing is started for it.
          *
          * @param selected The agent, or {@code null}.
-         * @param container The task's container name.
          * @param extras The credentials the task is given.
          * @param mcpRoute The MCP route the broker is told, or {@code null}.
-         * @return The broker, or {@code null} when none was asked for.
+         * @return It, or {@code null} when nothing is.
          */
-        CredentialWiring.@Nullable CredentialPlumbing startVault(
+        CredentialWiring.@Nullable Brokered brokered(
                 @Nullable InstalledAgent selected,
-                String container,
                 Map<String, Destination> extras,
                 CredentialWiring.@Nullable McpRoute mcpRoute);
+
+        /**
+         * Chooses all ports of the task and has them held.
+         *
+         * @param container The task's container name.
+         * @param securityClass Its class.
+         * @param gate Whether it has a git gate.
+         * @param broker Whether anything is brokered for it.
+         * @return Them.
+         * @throws NetworkServices.Down When they could not be held.
+         */
+        NetworkServices.Ports held(
+                String container, SecurityClass securityClass, boolean gate, boolean broker);
+
+        /**
+         * Starts the credential broker.
+         *
+         * @param brokered What it serves.
+         * @param container The task's container name.
+         * @param port The port held for it.
+         * @return What the container is given.
+         */
+        CredentialWiring.CredentialPlumbing startVault(
+                CredentialWiring.Brokered brokered, String container, int port);
 
         /**
          * Writes the values the task was started with, each with its origin.
@@ -113,6 +138,16 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
          * @param names The credentials' names.
          */
         void recordGrants(String container, String project, Set<String> names);
+    }
+
+    /** A credential was to be brokered on a runtime where a task does not reach this host. */
+    static final class NoHost extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        NoHost(final String why) {
+            super(why);
+        }
     }
 
     private final PoreloContext context;
@@ -145,16 +180,8 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
         mailbox.create();
         ports.informed(project, container);
 
-        final TaskWiring taskWiring =
-                new TaskWiring(
-                        workspace == null ? null : TaskWorkspace.gateAddress(),
-                        workspace == null ? 0 : workspace.port(),
-                        mailbox.box());
         final Map<String, String> environmentCache = new LinkedHashMap<>();
 
-        // An agent that can only address a URL still gets the broker on its socket: only the
-        // listening end moves into the container's namespace, and that is a relay started after
-        // the container exists.
         final SelectedProvider serving = ports.provider(selected);
         ports.servingName(serving == null ? null : serving.name());
         // Every destination carries where it came from, so the report at the end of this can
@@ -178,8 +205,26 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
                 throw new McpWiring.Refused(McpWiring.Refusal.KEY_NOT_KEPT, unkept);
             }
         }
+        final CredentialWiring.Brokered brokered =
+                ports.brokered(selected, input.extras(), mcpRoute);
+        if (brokered != null && context.host().isEmpty()) {
+            throw new NoHost(RuntimeRole.HOST.refusal("a task with a brokered credential"));
+        }
+        // Before any helper: from here no other account's program can take one of them.
+        final NetworkServices.Ports held =
+                ports.held(container, project.securityClass(), workspace != null, brokered != null);
+        if (workspace != null) {
+            workspace.listensOn(held.gate());
+        }
+        final TaskWiring taskWiring =
+                new TaskWiring(
+                        workspace == null ? null : TaskWorkspace.gateAddress(),
+                        held.gate(),
+                        held.broker(),
+                        mailbox.box(),
+                        List.of());
         final CredentialWiring.CredentialPlumbing plumbing =
-                ports.startVault(selected, container, input.extras(), mcpRoute);
+                brokered == null ? null : ports.startVault(brokered, container, held.broker());
         if (mcp != null && plumbing == null) {
             throw new McpWiring.Refused(
                     McpWiring.Refusal.NO_GATEWAY,

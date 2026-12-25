@@ -110,6 +110,7 @@ class SeveralRepositoriesTest {
         try (GitHttpServer server =
                 new GitHttpServer(
                         new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        (from, here) -> true,
                         mirror,
                         token,
                         new GitSubprocess())) {

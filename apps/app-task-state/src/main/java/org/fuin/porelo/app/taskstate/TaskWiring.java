@@ -15,6 +15,8 @@ import org.jspecify.annotations.Nullable;
  * @param gateAddress Address the git gate listens on, or {@code null} when the task has no
  *     workspace.
  * @param gatePort Port the git gate listens on, or zero.
+ * @param brokerPort Port the task's credential broker listens on, or zero where nothing is
+ *     brokered.
  * @param mailbox Host path of the half of the task's mailbox that is mounted, or {@code null} when
  *     the task exchanges no messages. Never the mailbox's root: what the host keeps - the refused
  *     originals above all - stays outside the mount.
@@ -23,6 +25,7 @@ import org.jspecify.annotations.Nullable;
 public record TaskWiring(
         @Nullable String gateAddress,
         int gatePort,
+        int brokerPort,
         @Nullable Path mailbox,
         List<HostEndpoint> services) {
 
@@ -32,7 +35,7 @@ public record TaskWiring(
     }
 
     /**
-     * Constructor for a task whose resolver and proxy are not up yet.
+     * Constructor for a task without a credential broker, whose resolver and proxy are not up yet.
      *
      * @param gateAddress Address the git gate listens on, or {@code null}.
      * @param gatePort Port the git gate listens on, or zero.
@@ -40,7 +43,7 @@ public record TaskWiring(
      */
     public TaskWiring(
             final @Nullable String gateAddress, final int gatePort, final @Nullable Path mailbox) {
-        this(gateAddress, gatePort, mailbox, List.of());
+        this(gateAddress, gatePort, 0, mailbox, List.of());
     }
 
     /**
@@ -50,30 +53,26 @@ public record TaskWiring(
      */
     public static final String VAULT_SOCKET = "/run/porelo-vault/vault.sock";
 
-    /**
-     * Base URL handed to an agent alongside {@link #VAULT_SOCKET}.
-     *
-     * <p>The socket carries the traffic, so the host and port here are never dialled - but the
-     * variable still has to be set. Measured: with only the socket variable set, an agent falls
-     * back to its own compiled-in endpoint and resolves the provider's own host 184 times in a
-     * single run, which the firewall then drops. Setting a base URL is what stops it.
-     *
-     * <p>Loopback rather than a real name so that an agent which ignores the socket variable fails
-     * closed against nothing listening, instead of reaching the provider.
-     *
-     * <p>A literal address rather than {@code localhost}: measured, a Node agent resolves that name
-     * to {@code ::1} first and gets a connection refused, because the listener is on the IPv4
-     * loopback. Depending on name resolution here is wrong anyway - the container's resolver
-     * answers NXDOMAIN for everything that is not explicitly allowed.
-     *
-     * <p>The same address is where the proxy actually listens for an agent that declared it can
-     * only address a URL - bound inside that container's own network namespace. One convention for
-     * both: for a socket agent nothing answers here, and for a URL agent the broker does.
-     */
-    public static final String VAULT_URL = "http://127.0.0.1:9419";
+    /** Where every helper that serves a task listens on this host. */
+    public static final String LOOPBACK = "127.0.0.1";
 
-    /** Port in {@link #VAULT_URL}, bound in the container's namespace for a URL agent. */
-    public static final int VAULT_PORT = 9419;
+    /**
+     * Returns the base URL a task reaches its credential broker at: this host by the name every
+     * container has for it in its {@code /etc/hosts}, so no resolver is asked, and the port held
+     * for the task's broker.
+     *
+     * <p>An agent that takes a socket is given it too: with only the socket's variable set, one was
+     * measured to fall back to its own compiled-in endpoint and to resolve the provider's own host.
+     *
+     * @param port The broker's port on this host's loopback.
+     * @return The URL, without a path.
+     */
+    public static String brokerUrl(final int port) {
+        return "http://"
+                + org.fuin.porelo.runtime.ContainerDescription.HOST_FROM_CONTAINER
+                + ":"
+                + port;
+    }
 
     /**
      * The port the task's repository broker is relayed to in the task's own namespace. Not 9420,
@@ -110,7 +109,7 @@ public record TaskWiring(
      * @return New wiring.
      */
     public TaskWiring withMailbox(Path box) {
-        return new TaskWiring(gateAddress, gatePort, box, services);
+        return new TaskWiring(gateAddress, gatePort, brokerPort, box, services);
     }
 
     /**
@@ -120,6 +119,6 @@ public record TaskWiring(
      * @return New wiring.
      */
     public TaskWiring withServices(final List<HostEndpoint> endpoints) {
-        return new TaskWiring(gateAddress, gatePort, mailbox, endpoints);
+        return new TaskWiring(gateAddress, gatePort, brokerPort, mailbox, endpoints);
     }
 }

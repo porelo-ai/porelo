@@ -3729,6 +3729,7 @@ public final class TaskLaunch {
                             () -> certifyAndStart(runner, container, reporter),
                             () -> verifyEgressRules(runner, container, reporter),
                             () -> forwardNetwork(container),
+                            () -> brokerReached(runner, container, reporter),
                             () -> finishStart(runner, container, reporter),
                             () -> startHelpers(runner, container, reporter),
                             () -> showNetworkBlock(runner, container, reporter),
@@ -3808,6 +3809,16 @@ public final class TaskLaunch {
             // Said where it happened; a start without the broker it asked for is no start.
             steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
             return failed(runner, container, reporter, StartRefusal.BROKER_DOWN);
+        } catch (BrokerWiring.NoHost ex) {
+            // Nothing of it was started, and it could never run here.
+            cleanup.removeOnRefusal();
+            steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
+            return failed(
+                    runner,
+                    container,
+                    reporter,
+                    StartRefusal.MACHINE_UNSUPPORTED,
+                    String.valueOf(ex.getMessage()));
         } catch (NetworkServices.Down ex) {
             // Removed, never kept: this start made the task, and nobody worked in it.
             cleanup.removeOnRefusal();
@@ -4793,16 +4804,43 @@ public final class TaskLaunch {
 
                                     /** {@inheritDoc} */
                                     @Override
-                                    public CredentialWiring.@Nullable CredentialPlumbing startVault(
+                                    public CredentialWiring.@Nullable Brokered brokered(
                                             final @Nullable InstalledAgent selected,
-                                            final String named,
                                             final java.util.Map<String, Destination> extras,
                                             final CredentialWiring.@Nullable McpRoute mcpRoute) {
-                                        return wiring().startVault(
+                                        return wiring().brokered(
                                                         selected,
-                                                        named,
                                                         extras,
                                                         mcpRoute,
+                                                        reporter.out(),
+                                                        reporter.err());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public NetworkServices.Ports held(
+                                            final String named,
+                                            final org.fuin.porelo.core.project.SecurityClass
+                                                    securityClass,
+                                            final boolean gate,
+                                            final boolean broker) {
+                                        final NetworkServices.Ports made =
+                                                taskServices(named)
+                                                        .hold(named, securityClass, gate, broker);
+                                        networkPorts = made;
+                                        return made;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public CredentialWiring.CredentialPlumbing startVault(
+                                            final CredentialWiring.Brokered brokered,
+                                            final String named,
+                                            final int port) {
+                                        return wiring().startVault(
+                                                        brokered,
+                                                        named,
+                                                        port,
                                                         reporter.out(),
                                                         reporter.err());
                                     }
@@ -4933,7 +4971,6 @@ public final class TaskLaunch {
                                 reporter.notices());
         if (outcome instanceof StepOutcome.GoOn<EnvironmentSettled> goOn) {
             at.repositories(goOn.value().repositories());
-            at.needsRelay(goOn.value().needsRelay());
             return CARRY_ON;
         }
         return ended(outcome);
@@ -5063,6 +5100,7 @@ public final class TaskLaunch {
                                             @Override
                                             public void created(final String made) {
                                                 refuseWhileHeld();
+                                                brokerStillUp(made, reporter);
                                             }
 
                                             private void refuseWhileHeld() {
@@ -5096,11 +5134,9 @@ public final class TaskLaunch {
                                     public org.fuin.porelo.app.taskstate.TaskWiring networkServices(
                                             final NetworkServices.Names names,
                                             final org.fuin.porelo.app.taskstate.TaskWiring wiring) {
-                                        final NetworkServices.Ports made =
-                                                taskServices()
-                                                        .start(container, names, wiring.gatePort());
+                                        final NetworkServices.Ports made = heldPorts();
+                                        taskServices(container).serve(container, names, made);
                                         records.portsRecorded(container, startedHelpers);
-                                        networkPorts = made;
                                         return wiring.withServices(
                                                 NetworkServices.endpoints(
                                                         made, names.securityClass()));
@@ -5196,16 +5232,55 @@ public final class TaskLaunch {
      * container: before anything of the agent's user runs there, which could bind its ports.
      */
     private java.util.Optional<StartResult> forwardNetwork(final String container) {
-        final NetworkServices.Ports ports = networkPorts;
-        if (ports == null) {
-            throw new NetworkServices.Down("the task's resolver and proxy were not started");
-        }
-        taskServices().forward(container, ports, underway.project().securityClass());
+        taskServices(container).forward(container, heldPorts(), underway.project().securityClass());
         return CARRY_ON;
     }
 
-    private NetworkServices taskServices() {
-        return NetworkServices.of(context, this::recordHelper, cleanup::startHelper);
+    private NetworkServices.Ports heldPorts() {
+        final NetworkServices.Ports ports = networkPorts;
+        if (ports == null) {
+            throw new NetworkServices.Down("no ports are held for the task");
+        }
+        return ports;
+    }
+
+    private NetworkServices taskServices(final String container) {
+        return NetworkServices.of(
+                context,
+                (name, command, environment, phase) -> {
+                    recordHelper(name, command, environment, phase);
+                    if (NetworkServices.KEEPER.equals(name)) {
+                        // At once: another start chooses its ports from what is written.
+                        records.portsRecorded(container, startedHelpers);
+                    }
+                },
+                cleanup::startHelper);
+    }
+
+    /** Refuses a container whose broker ended since it came up; an image's build takes minutes. */
+    private void brokerStillUp(final String container, final LaunchReporter reporter) {
+        final String ended =
+                underway.plumbing() == null ? null : CredentialWiring.ended(context, container);
+        if (ended != null) {
+            reporter.err().println("porelo: " + ended);
+            reporter.err().flush();
+            throw new CredentialWiring.BrokerDown(ended);
+        }
+    }
+
+    /** Refuses a task that does not reach its broker by the name its environment holds. */
+    private java.util.Optional<StartResult> brokerReached(
+            final TaskRunner runner, final String container, final LaunchReporter reporter) {
+        final String unreached =
+                underway.plumbing() == null ? null : CredentialWiring.unreached(runner, container);
+        if (unreached == null) {
+            return CARRY_ON;
+        }
+        // Removed, never kept: this start made the task, and nobody worked in it.
+        cleanup.removeOnRefusal();
+        steps.reasoned(java.util.List.of(unreached));
+        return java.util.Optional.of(
+                failed(runner, container, reporter, StartRefusal.SETUP_FAILED, unreached));
     }
 
     /**
@@ -5269,17 +5344,9 @@ public final class TaskLaunch {
 
                                     /** {@inheritDoc} */
                                     @Override
-                                    public boolean startRelay(
-                                            final CredentialWiring.CredentialPlumbing plumbing,
-                                            final boolean needsRelay) {
+                                    public boolean startRelay(final java.nio.file.Path socket) {
                                         return wiring().startRelay(
-                                                        runner,
-                                                        container,
-                                                        plumbing.socket(),
-                                                        needsRelay,
-                                                        plumbing.socketInTask(),
-                                                        out,
-                                                        err);
+                                                        runner, container, socket, out, err);
                                     }
 
                                     /** {@inheritDoc} */
@@ -5447,7 +5514,6 @@ public final class TaskLaunch {
                                         at.toolFiles(),
                                         at.plumbing(),
                                         at.repositories(),
-                                        at.needsRelay(),
                                         at.issued(),
                                         at.mcp(),
                                         startingBranch != null),
@@ -6261,7 +6327,7 @@ public final class TaskLaunch {
                                     token,
                                     credentials().credentialType(agent),
                                     TaskWorkspace.MOUNT,
-                                    wiring().endpointFor(agent, environment),
+                                    wiring().endpointFor(agent, heldPorts().broker(), environment),
                                     selection == null ? "" : selection.name(),
                                     subagents,
                                     mcpServers));

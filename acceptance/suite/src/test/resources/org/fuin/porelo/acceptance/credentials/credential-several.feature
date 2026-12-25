@@ -28,9 +28,19 @@ Feature: A task holds more than one credential
             """
             podman exec --user agent {task} sh -c 'echo "url: $PORELO_URL_SEARCH"; curl -s --max-time 30 -H "X-Echo-Key: $PORELO_TOKEN_SEARCH" "$PORELO_URL_SEARCH/headers"'
             """
-        Then its output contains "url: http://127.0.0.1:9419"
+        Then its output has a line matching "url: http://host\.containers\.internal:[0-9]+"
         # The echo shows the header as it arrived upstream: the real key, put there by the broker.
         And its output contains "sk-porelo-acceptance-not-a-real-key"
+        # What stands between the task and the key is the task's own token: without one the broker asks nobody.
+        When a script runs about the task:
+            """
+            podman exec --user agent {task} sh -c 'curl -s -o /dev/null -w "no token: %{http_code}\n" --max-time 30 "$PORELO_URL_SEARCH/headers"
+                curl -s -o /dev/null -w "a foreign token: %{http_code}\n" --max-time 30 -H "X-Echo-Key: porelo_pt_of-another-task" "$PORELO_URL_SEARCH/headers"'
+            grep -c 'porelo_pt_of-another-task' {state}/vault.log | sed 's/^/the token in the log: /'
+            """
+        Then its output contains "no token: 401"
+        And its output contains "a foreign token: 401"
+        And its output contains "the token in the log: 0"
         # A token grant in a zstd body is read and refused; the frame holds the grant only once decoded, so a broker that
         # scanned the raw bytes would have forwarded it. A clean zstd body is decoded and goes on: whatever the echo service
         # makes of it, the broker does not refuse the request - no 400, 403, 413 or 415.

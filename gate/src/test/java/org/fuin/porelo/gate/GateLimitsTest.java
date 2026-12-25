@@ -73,6 +73,7 @@ class GateLimitsTest {
         try (GitHttpServer server =
                 new GitHttpServer(
                         new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        (from, here) -> true,
                         dir.resolve("mirror.git"),
                         token,
                         blocking)) {
@@ -144,6 +145,7 @@ class GateLimitsTest {
         try (GitHttpServer server =
                 new GitHttpServer(
                         new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        (from, here) -> true,
                         dir.resolve("mirror.git"),
                         token,
                         git)) {

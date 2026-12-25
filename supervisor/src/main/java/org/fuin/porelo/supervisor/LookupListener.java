@@ -1,23 +1,17 @@
 package org.fuin.porelo.supervisor;
 
 import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.SocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.Selector;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
@@ -44,19 +38,13 @@ final class LookupListener implements Runnable, AutoCloseable {
     /** The longest question, in bytes. */
     static final int LONGEST = 4096;
 
-    private static final int MAX_FAILURES = 10;
-
-    private static final Duration BACK_OFF = Duration.ofMillis(100);
-
-    private final ServerSocketChannel listener;
-
-    private final NameResolver.Askers askers;
+    private final Acceptor acceptor;
 
     private final Function<ByteBuffer, byte @Nullable []> answers;
 
     private final Duration limit;
 
-    /** How long either thread waits at most before it looks at the time and at an end again. */
+    /** How long the answering waits at most before it looks at the time and at an end again. */
     private final Duration look;
 
     private final Semaphore places = new Semaphore(MAX_OPEN);
@@ -64,7 +52,7 @@ final class LookupListener implements Runnable, AutoCloseable {
     /** Those that got a place and are not read from yet. */
     private final Queue<Lookup> admitted = new ConcurrentLinkedQueue<>();
 
-    /** Every connection taken and not closed yet, so that an end closes them all. */
+    /** Every connection with a place, so that an end closes them all. */
     private final Set<SocketChannel> open = ConcurrentHashMap.newKeySet();
 
     private volatile boolean running = true;
@@ -82,12 +70,11 @@ final class LookupListener implements Runnable, AutoCloseable {
             NameResolver.Askers askers,
             Function<ByteBuffer, byte @Nullable []> answers,
             Duration limit) {
-        this.listener = listener;
-        this.askers = askers;
         this.answers = answers;
         this.limit = limit;
         final Duration part = limit.dividedBy(5);
         this.look = part.compareTo(Duration.ofSeconds(1)) > 0 ? Duration.ofSeconds(1) : part;
+        this.acceptor = new Acceptor(listener, askers::admitted, MAX_TAKEN, places, look);
     }
 
     /** One connection with a place, what it has asked so far, and when its time is over. */
@@ -103,7 +90,7 @@ final class LookupListener implements Runnable, AutoCloseable {
                             .daemon(true)
                             .start(() -> answer(selector));
             try {
-                accept(selector);
+                acceptor.accept(client -> begin(selector, client));
             } finally {
                 close();
                 answering.interrupt();
@@ -117,110 +104,20 @@ final class LookupListener implements Runnable, AutoCloseable {
         }
     }
 
-    private void accept(Selector selector) throws InterruptedException {
-        int failed = 0;
-        while (running) {
-            final List<SocketChannel> taken = new ArrayList<>();
-            try {
-                take(taken);
-                failed = 0;
-            } catch (IOException ex) {
-                if (taken.isEmpty()) {
-                    failed++;
-                    if (!running || failed >= MAX_FAILURES) {
-                        return;
-                    }
-                    Thread.sleep(BACK_OFF.multipliedBy(failed));
-                    continue;
-                }
-                // Those that were taken are answered; the next round shows whether it goes on.
-            }
-            for (final SocketChannel client : ofThisAccount(taken)) {
-                if (!place()) {
-                    return;
-                }
-                admitted.add(
-                        new Lookup(
-                                client,
-                                ByteBuffer.allocate(LONGEST + 1),
-                                System.nanoTime() + limit.toNanos()));
-                selector.wakeup();
-            }
+    /** Hands a connection that got a place to the thread that answers. */
+    private void begin(Selector selector, SocketChannel client) {
+        open.add(client);
+        if (!running) {
+            // Its end may have closed the others before this one was among them.
+            end(client);
+            return;
         }
-    }
-
-    /** Waits for one connection and takes with it those that wait already. */
-    private void take(List<SocketChannel> taken) throws IOException {
-        listener.configureBlocking(true);
-        @Nullable SocketChannel next = listener.accept();
-        while (next != null) {
-            taken.add(next);
-            open.add(next);
-            if (!running) {
-                // Its end may have closed the others before this one was among them.
-                end(next);
-                return;
-            }
-            if (taken.size() == MAX_TAKEN) {
-                return;
-            }
-            if (taken.size() == 1) {
-                listener.configureBlocking(false);
-            }
-            next = listener.accept();
-        }
-    }
-
-    /** Closes every connection of another account, unread, and returns the others. */
-    private List<SocketChannel> ofThisAccount(List<SocketChannel> taken) {
-        final Set<InetSocketAddress> from = new HashSet<>();
-        for (final SocketChannel client : taken) {
-            final InetSocketAddress peer = peer(client);
-            if (peer != null) {
-                from.add(peer);
-            }
-        }
-        final Set<InetSocketAddress> own = admittedOf(from);
-        final List<SocketChannel> answered = new ArrayList<>();
-        for (final SocketChannel client : taken) {
-            final InetSocketAddress peer = peer(client);
-            if (peer != null && own.contains(peer)) {
-                answered.add(client);
-            } else {
-                end(client);
-            }
-        }
-        return answered;
-    }
-
-    private Set<InetSocketAddress> admittedOf(Set<InetSocketAddress> from) {
-        try {
-            return listener.getLocalAddress() instanceof InetSocketAddress here
-                    ? askers.admitted(from, here)
-                    : Set.of();
-        } catch (IOException ex) {
-            // The listener is closed.
-            return Set.of();
-        }
-    }
-
-    private static @Nullable InetSocketAddress peer(SocketChannel client) {
-        try {
-            final SocketAddress remote = client.getRemoteAddress();
-            return remote instanceof InetSocketAddress address ? address : null;
-        } catch (IOException ex) {
-            return null;
-        }
-    }
-
-    /** Waits for a free place, and returns {@code false} once this is closed. */
-    private boolean place() throws InterruptedException {
-        while (running) {
-            if (places.tryAcquire(look.toNanos(), TimeUnit.NANOSECONDS)) {
-                return true;
-            }
-        }
-        return false;
+        admitted.add(
+                new Lookup(
+                        client,
+                        ByteBuffer.allocate(LONGEST + 1),
+                        System.nanoTime() + limit.toNanos()));
+        selector.wakeup();
     }
 
     private void answer(Selector selector) {
@@ -229,7 +126,7 @@ final class LookupListener implements Runnable, AutoCloseable {
             while (running) {
                 selector.select(this::read, Math.max(1, look.toMillis()));
                 for (Lookup each = admitted.poll(); each != null; each = admitted.poll()) {
-                    begin(selector, each);
+                    register(selector, each);
                 }
                 if (System.nanoTime() - looked >= look.toNanos()) {
                     looked = System.nanoTime();
@@ -243,7 +140,7 @@ final class LookupListener implements Runnable, AutoCloseable {
         }
     }
 
-    private void begin(Selector selector, Lookup lookup) {
+    private void register(Selector selector, Lookup lookup) {
         try {
             lookup.client().configureBlocking(false);
             lookup.client().register(selector, SelectionKey.OP_READ, lookup);
@@ -293,26 +190,14 @@ final class LookupListener implements Runnable, AutoCloseable {
 
     private void end(SocketChannel client) {
         open.remove(client);
-        quietly(client);
-    }
-
-    private static void quietly(SocketChannel client) {
-        try {
-            client.close();
-        } catch (IOException ex) {
-            // Already gone.
-        }
+        Acceptor.quietly(client);
     }
 
     /** Stops answering and closes every connection. */
     @Override
     public void close() {
         running = false;
-        try {
-            listener.close();
-        } catch (IOException ex) {
-            // Nothing useful to do while shutting down.
-        }
-        open.forEach(LookupListener::quietly);
+        acceptor.close();
+        open.forEach(Acceptor::quietly);
     }
 }

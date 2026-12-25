@@ -1,7 +1,9 @@
 package org.fuin.porelo.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -75,6 +77,33 @@ class GateSigningTest {
         }
     }
 
+    @Test
+    void anotherAccountWithTheTasksTokenGetsNothingSigned() throws Exception {
+        // Harm: a program of another account that got the token signs commits as the task.
+        final List<InetSocketAddress> asked = new ArrayList<>();
+        try (GitHttpServer server =
+                server(
+                                (from, here) -> {
+                                    asked.add(from);
+                                    asked.add(here);
+                                    return false;
+                                })
+                        .signing(this::sign)) {
+            server.start();
+
+            assertThatThrownBy(() -> post(server, token.basicAuthorization(), "tree 1\n"))
+                    .as("closed without an answer")
+                    .isInstanceOf(IOException.class);
+
+            assertThat(signed).isEmpty();
+            assertThat(asked.get(1).getPort()).as("where it arrived").isEqualTo(server.port());
+            assertThat(asked.getFirst().getPort())
+                    .as("where it came from")
+                    .isNotIn(0, server.port());
+            assertThat(asked.getFirst().getAddress().isLoopbackAddress()).isTrue();
+        }
+    }
+
     private String sign(byte[] payload) {
         final String text = new String(payload, StandardCharsets.UTF_8);
         signed.add(text);
@@ -82,8 +111,13 @@ class GateSigningTest {
     }
 
     private GitHttpServer server() {
+        return server((from, here) -> true);
+    }
+
+    private GitHttpServer server(final GitHttpServer.Callers callers) {
         return new GitHttpServer(
                 new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                callers,
                 dir,
                 token,
                 new GitSubprocess(),

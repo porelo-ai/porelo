@@ -496,8 +496,7 @@ public class LiveTaskSteps {
      *
      * <p>The one piece of evidence that the agent read what Porelo gave it: a setup file with a
      * token in it proves what Porelo wrote, and an agent that ignores it passes every check of that
-     * file. On failure the end of the relay's log is attached, which is where a request that went
-     * elsewhere shows.
+     * file. On failure the end of the broker's log is attached.
      *
      * @throws IOException If the machine cannot be reached.
      */
@@ -511,13 +510,11 @@ public class LiveTaskSteps {
         final Ssh.Output requests = world.run(brokerCommand(state));
         world.output(requests);
         if (requests.status() != 0 || requests.out().isBlank()) {
-            final Ssh.Output relay = world.run("tail -n 5 " + Shell.quote(state + "/relay.log"));
+            final Ssh.Output last = world.run("tail -n 5 " + Shell.quote(state + "/vault.log"));
             throw new AssertionError(
                     "nothing reached the broker - the agent did not use the endpoint it was"
-                            + " given.\nvault.log:\n"
-                            + world.redact(requests.all())
-                            + "\nrelay.log, last lines:\n"
-                            + world.redact(relay.all()));
+                            + " given.\nvault.log, last lines:\n"
+                            + world.redact(last.all()));
         }
     }
 

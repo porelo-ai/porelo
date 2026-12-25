@@ -832,7 +832,7 @@ class McpSpansTest {
                         : "http://127.0.0.1:" + server.getAddress().getPort() + "/mcp";
         final VaultProxy proxy =
                 new VaultProxy(
-                        task.resolve("gateway").resolve("s.sock"),
+                        VaultProxy.Listening.on(task.resolve("gateway").resolve("s.sock")),
                         "http://127.0.0.1:1",
                         presented ->
                                 new TokenExchange.Granted(

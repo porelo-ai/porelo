@@ -1096,6 +1096,9 @@
           "name": "pidFile"
         },
         {
+          "name": "port"
+        },
+        {
           "name": "providerName"
         },
         {

@@ -95,6 +95,7 @@ class GateReviewerIsolationTest {
         server =
                 GitHttpServer.reviewing(
                         new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        (from, here) -> true,
                         served,
                         token,
                         new GitSubprocess(),

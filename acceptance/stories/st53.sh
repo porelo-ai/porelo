@@ -2,14 +2,14 @@
 # ST53, a start that waits for its helpers, played at the command line as a person would (B683).
 #
 # What it does, against the porelo installed in this account:
-#   1. makes a vault and a guarded project of its own, so a start has a gate and a credential relay;
-#   2. starts a task and reads, the moment the start returns, whether the gate and the relay are up;
+#   1. makes a vault and a guarded project of its own, so a start has a gate and a credential broker;
+#   2. starts a task and reads, the moment the start returns, whether the gate and the broker are up;
 #   3. starts a task whose gate cannot record that it is up and reads the start's code (70 expected);
-#   4. the same for the relay;
+#   4. the same for the broker;
 #   5. starts two tasks of one name at once and reads whether the task is still running after both;
 #   6. removes everything it made and lists what held and what did not.
 #
-# A gate or relay "does not come up" here because its pid file is taken: a directory stands where the
+# A gate or broker "does not come up" here because its pid file is taken: a directory stands where the
 # helper writes its pid, so the helper never records it - which the start waits on.
 #
 # Run it as the test account on the test machine, never as a person's own account:
@@ -159,7 +159,7 @@ finish() {
 }
 
 # A vault of the run's own, never the account's, as the acceptance kit makes one; the stub agent's
-# provider needs a key in it, so the start has a credential broker and its relay.
+# provider needs a key in it, so the start has a credential broker.
 make_vault() {
     export PORELO_VAULT="$WORK/vault/vault.bin"
     mkdir -m 700 "$WORK/vault"
@@ -169,9 +169,7 @@ make_vault() {
     printf '%s\n' "$passphrase" | porelo vault init --passphrase-stdin 2>&1 | shown
     printf '%s\n' "$passphrase" | porelo vault unlock --passphrase-stdin 2>&1 | shown
     printf '%s' 'sk-porelo-scenario-not-a-real-key' | porelo vault put provider-a --type api-key 2>&1 | shown
-    # A credential beyond the agent's own, for a declared provider (openrouter): the stub reaches its own over the
-    # vault's socket, and only
-    # another credential, reached over a URL in the task's namespace, gives a start its relay.
+    # A credential beyond the agent's own, for a declared provider (openrouter), which the same broker lends.
     printf '%s' 'st53-not-a-real-token' | porelo vault put st53 --type api-key 2>&1 | shown
     porelo vault status >/dev/null 2>&1
 }
@@ -229,7 +227,7 @@ point "$(
     echo $?
 )" "" "the run's vault opens"
 
-step "Make a guarded project '$PROJECT', so a start has a gate and a credential relay"
+step "Make a guarded project '$PROJECT', so a start has a gate and a credential broker"
 if make_project "$PROJECT" guarded 'image:
   from: "ubuntu:24.04"'; then
     read_ "project file at $HOME/$PROJECT/project.yml"
@@ -239,7 +237,7 @@ else
     finish
 fi
 
-step "Start task 'waits' and read, the moment the start returns, whether its gate and relay are up"
+step "Start task 'waits' and read, the moment the start returns, whether its gate and broker are up"
 start waits "$WORK/waits.out"
 code=$?
 shown <"$WORK/waits.out" | tail -n 30
@@ -248,22 +246,22 @@ container=$(container_of "$WORK/waits.out")
 [ -n "$container" ] || container="porelo-${PROJECT}_waits"
 state="$RUNTIME/$container"
 gate=1
-relay=1
+broker=1
 alive "$state/gate.pid" && gate=0
-alive "$state/relay.pid" && relay=0
-for each in gate relay; do
+alive "$state/vault.pid" && broker=0
+for each in gate vault; do
     read_ "$each.pid holds '$(head -c 80 "$state/$each.pid" 2>/dev/null | tr '\n' ' ')'"
 done
 read_ "the state directory holds: $(ls "$state" 2>/dev/null | tr '\n' ' ')"
 read_ "gate.pid $([ "$gate" = 0 ] && echo 'names a running gate' || echo 'names no running gate')"
-read_ "relay.pid $([ "$relay" = 0 ] && echo 'names a running relay' || echo 'names no running relay')"
+read_ "vault.pid $([ "$broker" = 0 ] && echo 'names a running broker' || echo 'names no running broker')"
 point "$code" "" "a start of a task with a gate and a credential answers 0"
-point "$((gate == 0 && relay == 0 && code == 0 ? 0 : 1))" "" \
-    "a start that answers 0 has its gate and its relay up when it returns"
+point "$((gate == 0 && broker == 0 && code == 0 ? 0 : 1))" "" \
+    "a start that answers 0 has its gate and its broker up when it returns"
 timeout 300 porelo task remove "$container" --force --no-input >/dev/null 2>&1
 read_ "task $container removed again"
 
-for helper in gate relay; do
+for helper in gate vault; do
     task="${helper}down"
     step "Start task '$task' whose $helper cannot record that it is up, and read the start's code"
     blocked="$RUNTIME/porelo-${PROJECT}_$task"

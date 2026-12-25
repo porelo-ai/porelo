@@ -43,13 +43,12 @@ final class HelperStarting implements LaunchStep<HelpersToStart, HelpersStarted>
         void started();
 
         /**
-         * Starts the relay of a task's credentials.
+         * Starts the relay that binds the broker's socket inside the task.
          *
-         * @param plumbing The credential plumbing.
-         * @param needsRelay Whether the credentials need it.
+         * @param socket The broker's socket on this host.
          * @return Whether it came up.
          */
-        boolean startRelay(CredentialWiring.CredentialPlumbing plumbing, boolean needsRelay);
+        boolean startRelay(java.nio.file.Path socket);
 
         /**
          * Starts the relay of a task's tool repositories.
@@ -190,9 +189,7 @@ final class HelperStarting implements LaunchStep<HelpersToStart, HelpersStarted>
         // endpoint or no gate, and nothing said so but a line in its log. A socket agent's socket,
         // too, is the relay's, bound inside the task once it runs: a file mounted from the host is
         // one the account could have replaced.
-        if (plumbing != null
-                && (input.needsRelay() || plumbing.socketInTask())
-                && !ports.startRelay(plumbing, input.needsRelay())) {
+        if (plumbing != null && plumbing.socket() != null && !ports.startRelay(plumbing.socket())) {
             return failed();
         }
         if (repositories != null && !ports.startRepositoryRelay(repositories)) {

@@ -1,0 +1,2 @@
+title: "Bringing a task back puts a missing token of its credential broker back from the vault, and names the token where the vault does not keep it"
+type: fixed

@@ -833,7 +833,7 @@ say so; and at a terminal, a passphrase kept in the keyring that no longer opens
 
 ### Logs
 
-**`task logs`** shows the files of the gate, broker, relay, resolver, proxy and clearance watcher, and in `task.log`
+**`task logs`** shows the files of the gate, broker, relay (for an agent that takes a socket), resolver, proxy and clearance watcher, and in `task.log`
 what an unattended agent printed. `porelo task logs TASK task.log --follow` shows that at a terminal while the agent
 runs, in the agent's own words, or as it came where the agent does not answer; a line of more than 4 MiB is left out
 and named. Into a pipe or a file the log goes as it came. `resolver.log` and `proxy.log` are the names the task asked for and connected to, each with `allowed` or

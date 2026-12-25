@@ -15,9 +15,11 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.app.base.Destination;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -44,6 +46,9 @@ class BrokerWiringTest {
     private StepWorld world;
 
     private McpWiring.@Nullable Endpoint mcp;
+
+    /** The machine when it is not the world's own. */
+    private @Nullable PoreloContext machine;
 
     private String unkept = "";
 
@@ -92,17 +97,38 @@ class BrokerWiringTest {
                     }
 
                     @Override
-                    public CredentialWiring.@Nullable CredentialPlumbing startVault(
+                    public CredentialWiring.@Nullable Brokered brokered(
                             final @Nullable InstalledAgent selected,
-                            final String container,
                             final Map<String, Destination> given,
                             final CredentialWiring.@Nullable McpRoute mcpRoute) {
-                        seen.add("start vault");
+                        seen.add("brokered");
                         routeGiven = mcpRoute;
+                        return plumbing == null
+                                ? null
+                                : new CredentialWiring.Brokered(selected, null, given, mcpRoute);
+                    }
+
+                    @Override
+                    public NetworkServices.Ports held(
+                            final String container,
+                            final SecurityClass securityClass,
+                            final boolean gate,
+                            final boolean broker) {
+                        seen.add("held");
+                        return new NetworkServices.Ports(
+                                41, 45, 42, 43, gate ? 44 : 0, broker ? 46 : 0);
+                    }
+
+                    @Override
+                    public CredentialWiring.CredentialPlumbing startVault(
+                            final CredentialWiring.Brokered brokered,
+                            final String container,
+                            final int port) {
+                        seen.add("start vault " + port);
                         if (helper != null) {
                             world.cleanup.helperStarted(helper.toHandle());
                         }
-                        return plumbing;
+                        return java.util.Objects.requireNonNull(plumbing);
                     }
 
                     @Override
@@ -131,7 +157,7 @@ class BrokerWiringTest {
                         seen.add("grants " + names);
                     }
                 };
-        return new BrokerWiring(world.context, ports)
+        return new BrokerWiring(machine == null ? world.context : machine, ports)
                 .run(
                         new BrokerWiringAsked(
                                 project,
@@ -162,10 +188,12 @@ class BrokerWiringTest {
                         "provider",
                         "serving null",
                         "open mcp",
-                        "start vault",
+                        "brokered",
+                        "held",
                         "write parameters");
         assertThat(wired.taskWiring().gateAddress()).as("no workspace, no gate").isNull();
         assertThat(wired.taskWiring().gatePort()).isZero();
+        assertThat(wired.taskWiring().brokerPort()).as("nothing brokered").isZero();
         assertThat(wired.taskWiring().mailbox())
                 .isEqualTo(
                         world.context
@@ -209,13 +237,14 @@ class BrokerWiringTest {
                         dir.resolve("mcp.sock"),
                         dir.resolve("daemon.sock"),
                         "t0k3n");
-        plumbing =
-                new CredentialWiring.CredentialPlumbing(
-                        dir.resolve("vault.sock"), "api.example", Map.of(), false, false);
+        plumbing = new CredentialWiring.CredentialPlumbing(null, "api.example", Map.of());
 
         final BrokerWired wired = wired(run(Map.of()));
 
-        assertThat(seen).containsSubsequence("open mcp", "keep mcp key", "start vault");
+        assertThat(seen).containsSubsequence("open mcp", "keep mcp key", "held", "start vault 46");
+        assertThat(wired.taskWiring().brokerPort())
+                .as("the port its firewall opens is the one held for the broker")
+                .isEqualTo(46);
         assertThat(routeGiven).isNotNull();
         assertThat(wired.mcp()).isSameAs(mcp);
         assertThat(wired.plumbing()).isSameAs(plumbing);
@@ -242,7 +271,7 @@ class BrokerWiringTest {
                 .hasMessage("the vault is full")
                 .extracting(thrown -> ((McpWiring.Refused) thrown).refusal())
                 .isEqualTo(McpWiring.Refusal.KEY_NOT_KEPT);
-        assertThat(seen).doesNotContain("start vault");
+        assertThat(seen).doesNotContain("held", "start vault 46");
 
         assertThat(socket).as("the endpoint is open before the clean-up").exists();
 
@@ -250,6 +279,21 @@ class BrokerWiringTest {
 
         assertThat(world.podmanCommands()).as("no container was made to remove").isEmpty();
         assertThat(socket).as("the endpoint the step opened is ended").doesNotExist();
+    }
+
+    @Test
+    void aBrokeredCredentialOnARuntimeWithoutThisHostRefusesBeforeAnyHelper() {
+        // Harm: the task runs with an address for its credential that nothing answers at.
+        world = new StepWorld(dir);
+        machine =
+                world.context.withRuntimes(
+                        settings -> org.fuin.porelo.runtime.recording.LackingRuntime.withoutHost());
+        plumbing = new CredentialWiring.CredentialPlumbing(null, "api.example", Map.of());
+
+        assertThatThrownBy(() -> run(Map.of("forge", FORGE_A)))
+                .isInstanceOf(BrokerWiring.NoHost.class)
+                .hasMessageContaining("host role");
+        assertThat(seen).doesNotContain("held", "start vault 46");
     }
 
     @Test
@@ -276,6 +320,7 @@ class BrokerWiringTest {
     void aFailureAfterTheBrokerCameUpLeavesItsProcessForTheCleanUpToEnd() throws Exception {
         world = new StepWorld(dir);
         helper = new ProcessBuilder("sleep", "30").start();
+        plumbing = new CredentialWiring.CredentialPlumbing(null, "api.example", Map.of());
         failsRecording = new IllegalStateException("the disk is full");
         try {
             assertThat(helper.isAlive()).as("the broker runs before the failure").isTrue();

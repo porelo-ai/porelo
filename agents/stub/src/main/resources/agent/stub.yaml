@@ -104,8 +104,7 @@ provider:
     # phantom token rather than answering for itself. Any provider that rejects clearly would do.
     default: provider-a
     dialect: anthropic-messages
-    endpoint: socket
-    socket_env: PORELO_STUB_SOCKET
+    endpoint: url
     base_url_env: PORELO_STUB_BASE_URL
 
 models:
@@ -179,7 +178,7 @@ install:
         - "      '[ -n \"$1\" ] && [ -t 0 ] && { mkdir -p \"$s\"; [ -n \"$resumed\" ] || printf \"%s\\\\n\" \"$1\" > \"$s/$id.session\"; echo \"stub: \"\"opened on $1\"; shift; }' \\"
         - "      '[ -z \"$1\" ] && [ -t 0 ] && { mkdir -p \"$s\"; touch \"$s/$id.session\"; [ -n \"$resumed\" ] && echo \"stub: \"\"continuing $resumed, remembering $kept\"; }' \\"
         - "      '[ -z \"$1\" ] && [ -t 0 ] && [ -e /workspace/.porelo-stub-covers ] && { echo \"stub: \"\"at work, nothing asked\"; sleep 1; printf \"\\033[2J\\033[HSetup step 1 of 5 \"; read answer; }' \\"
-        - "      '[ -z \"$1\" ] && [ -t 0 ] && w=/workspace; [ -n \"$PORELO_STUB_WORKSPACE\" ] && w=$PORELO_STUB_WORKSPACE; [ -e \"$w/.porelo-stub-works\" ] && { echo \"stub: \"\"at work, nothing asked\"; cd \"$w\"; read p load < .porelo-stub-works; [ -n \"$p\" ] || p=2; n=0; while :; do n=$((n+1)); date > .porelo-stub-step; echo \"stub: \"\"step $n\"; [ \"$load\" = load ] && { curl -s -o /dev/null --max-time 60 --unix-socket \"$PORELO_STUB_SOCKET\" -H \"x-api-key: $ANTHROPIC_API_KEY\" -H \"anthropic-version: 2023-06-01\" -H \"content-type: application/json\" -X POST http://api.anthropic.com/v1/messages -d \"{\\\"stream\\\":true}\"; dd if=/dev/zero of=.porelo-stub-disk bs=1M count=8 conv=fsync 2>/dev/null; }; git add .porelo-stub-step >/dev/null 2>&1; git commit -q -m \"stub: \"\"step $n\" >/dev/null 2>&1; [ $((n % 10)) -eq 0 ] && git push -q >/dev/null 2>&1; sleep $p; done; }' \\"
+        - "      '[ -z \"$1\" ] && [ -t 0 ] && w=/workspace; [ -n \"$PORELO_STUB_WORKSPACE\" ] && w=$PORELO_STUB_WORKSPACE; [ -e \"$w/.porelo-stub-works\" ] && { echo \"stub: \"\"at work, nothing asked\"; cd \"$w\"; read p load < .porelo-stub-works; [ -n \"$p\" ] || p=2; n=0; while :; do n=$((n+1)); date > .porelo-stub-step; echo \"stub: \"\"step $n\"; [ \"$load\" = load ] && { curl -s -o /dev/null --max-time 60 -H \"x-api-key: $ANTHROPIC_API_KEY\" -H \"anthropic-version: 2023-06-01\" -H \"content-type: application/json\" -X POST \"$PORELO_STUB_BASE_URL/v1/messages\" -d \"{\\\"stream\\\":true}\"; dd if=/dev/zero of=.porelo-stub-disk bs=1M count=8 conv=fsync 2>/dev/null; }; git add .porelo-stub-step >/dev/null 2>&1; git commit -q -m \"stub: \"\"step $n\" >/dev/null 2>&1; [ $((n % 10)) -eq 0 ] && git push -q >/dev/null 2>&1; sleep $p; done; }' \\"
         - "      '[ -z \"$1\" ] && [ -t 0 ] && [ -n \"$al\" ] && { ap & }' \\"
         - "      '[ -z \"$1\" ] && [ -t 0 ] && { [ -e /workspace/.porelo-stub-asks ] && { printf \"Trust this folder? [y/N] \"; read answer; }; echo \"stub: \"\"at work, nothing asked\"; while IFS= read -r line; do echo \"$line\"; if [ -s \"$s/$id.session\" ]; then echo \"stub: \"\"step, taking $line\"; else printf \"%s\\\\n\" \"$line\" > \"$s/$id.session\"; echo \"stub: \"\"noted $line\"; fi; done; exit 0; }' \\"
         - "      '[ -n \"$1\" ] && { mkdir -p \"$s\"; [ -n \"$resumed\" ] || printf \"%s\\\\n\" \"$1\" > \"$s/$id.session\"; }' \\"
@@ -197,8 +196,8 @@ install:
         - "      'echo \"{\\\"stub\\\":\\\"session\\\",\\\"id\\\":\\\"$id\\\"}\"' \\"
         - "      'fb=\"\"; printf \"%s\" \"$1\" | grep -q \"End with exactly one final Findings: block\" && fb=\"\\\\nFindings:\"' \\"
         - "      '[ -n \"$resumed\" ] && printf \"%s\\\\n\" \"{\\\"stub\\\":\\\"result\\\",\\\"said\\\":\\\"stub: \"\"continued, remembering $kept$fb\\\"}\" || printf \"%s\\\\n\" \"{\\\"stub\\\":\\\"result\\\",\\\"said\\\":\\\"stub: \"\"finished$fb\\\"}\"' \\"
-        - "      '[ -S \"$PORELO_STUB_SOCKET\" ] || { echo \"stub: \"\"no proxy socket\"; exit 0; }' \\"
-        - "      'curl -s --max-time 30 --unix-socket \"$PORELO_STUB_SOCKET\" -H \"x-api-key: $ANTHROPIC_API_KEY\" -H \"anthropic-version: 2023-06-01\" -H \"content-type: application/json\" -X POST http://api.anthropic.com/v1/messages -d \"{}\"' \\"
+        - "      '[ -n \"$PORELO_STUB_BASE_URL\" ] || { echo \"stub: \"\"no provider address\"; exit 0; }' \\"
+        - "      'curl -s --max-time 30 -H \"x-api-key: $ANTHROPIC_API_KEY\" -H \"anthropic-version: 2023-06-01\" -H \"content-type: application/json\" -X POST \"$PORELO_STUB_BASE_URL/v1/messages\" -d \"{}\"' \\"
         - "      'echo' \\"
         - "      > /usr/local/bin/porelo-stub-cli \\"
         - "    && chmod 0755 /usr/local/bin/porelo-stub-cli"

@@ -10,6 +10,7 @@ import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
+import org.fuin.porelo.app.taskstate.TaskLifecycle;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.app.vault.CredentialChoice;
@@ -138,15 +139,19 @@ public final class CredentialWiring {
         recorder.record(name, command, environment, phase);
     }
 
+    /** The task's credential broker, as it is recorded. */
+    static final String BROKER = "vault";
+
+    /** The broker's option, and the gate's, that names the port it listens on. */
+    static final String PORT = "--port";
+
     /**
-     * Starts the relay that gives the agent its way to the broker inside its own task: a port in
-     * its network namespace for a URL, and a socket file in its own filesystem for a socket agent.
+     * Starts the relay that binds {@link TaskWiring#VAULT_SOCKET} inside the task, for an agent
+     * that takes a socket: a file mounted from the host is one the account could have replaced.
      *
      * @param runner Runs containers.
      * @param container Container name.
      * @param socket Broker socket to forward to.
-     * @param port Whether it listens on {@link TaskWiring#VAULT_PORT}.
-     * @param inTask Whether it binds {@link TaskWiring#VAULT_SOCKET} inside the task.
      * @param out Where progress is reported.
      * @param err Where failures are reported.
      * @return Whether the relay came up and recorded its pid; one that did not is stopped again.
@@ -155,19 +160,9 @@ public final class CredentialWiring {
             TaskRunner runner,
             String container,
             java.nio.file.Path socket,
-            boolean port,
-            boolean inTask,
             PrintWriter out,
             PrintWriter err) {
-        return relay(
-                runner,
-                container,
-                socket,
-                port ? TaskWiring.VAULT_PORT : 0,
-                inTask ? TaskWiring.VAULT_SOCKET : null,
-                "relay",
-                out,
-                err);
+        return relay(runner, container, socket, 0, TaskWiring.VAULT_SOCKET, "relay", out, err);
     }
 
     /** The helper that serves the task's package repositories, as it is recorded. */
@@ -331,8 +326,7 @@ public final class CredentialWiring {
             java.nio.file.Path socket, java.util.Map<String, String> environment) {}
 
     /**
-     * Starts the relay that gives the repository broker its port in the task's namespace, as {@link
-     * #startRelay} gives the credential broker its own.
+     * Starts the relay that gives the repository broker its port in the task's namespace.
      *
      * @param runner Runs containers.
      * @param container Container name.
@@ -598,11 +592,13 @@ public final class CredentialWiring {
      * the endpoint is passed to the agent rather than left implicit.
      *
      * @param agent The agent.
+     * @param broker The port of the task's broker, or zero when nothing was brokered.
      * @param environment What the container was given.
      * @return Endpoint, or empty when nothing was brokered.
      */
     String endpointFor(
             org.fuin.porelo.agent.api.InstalledAgent agent,
+            int broker,
             java.util.Map<String, String> environment) {
         final SelectedProvider selection = choice.provider(agent);
         if (selection == null) {
@@ -614,7 +610,7 @@ public final class CredentialWiring {
                 route.baseUrlEnvironment() != null
                         ? route.addsPath()
                         : declared != null && declared.addsPath();
-        return endpointFor(route, addsPath, environment);
+        return endpointFor(route, addsPath, broker, environment);
     }
 
     /**
@@ -622,58 +618,55 @@ public final class CredentialWiring {
      *
      * @param route The route to the provider.
      * @param addsPath Whether the agent adds the dialect's path itself.
+     * @param broker The port of the task's broker, or zero when nothing was brokered.
      * @param environment What the container was given.
      * @return Endpoint, or empty when nothing was brokered.
      */
     static String endpointFor(
             final org.fuin.porelo.agent.api.ProviderRoute route,
             final boolean addsPath,
+            final int broker,
             final java.util.Map<String, String> environment) {
         if (route.endpoint() == org.fuin.porelo.agent.api.ProviderRoute.Endpoint.URL) {
             // The dialect's path belongs on the endpoint rather than in the agent: the same
             // provider serves different wire formats under different paths, and only the provider
             // knows which - unless the agent adds it itself.
-            return addsPath ? TaskWiring.VAULT_URL : route.endpointFor(TaskWiring.VAULT_URL);
+            return broker == 0 ? "" : endpoint(route, addsPath, broker);
         }
         final String variable = route.socketEnvironment();
         return variable == null ? "" : environment.getOrDefault(variable, "");
     }
 
+    /** The address of a broker with the path of the dialect, unless the agent adds it itself. */
+    private static String endpoint(
+            final org.fuin.porelo.agent.api.ProviderRoute route,
+            final boolean addsPath,
+            final int broker) {
+        final String url = TaskWiring.brokerUrl(broker);
+        return addsPath ? url : route.endpointFor(url);
+    }
+
     /**
      * What the credential proxy set up for this task.
      *
-     * @param socket Host path of the broker's socket, which the task's relay forwards to.
+     * @param socket Host path of the broker's socket, which the task's relay binds as {@link
+     *     TaskWiring#VAULT_SOCKET} inside the task, or {@code null} for an agent that takes a URL.
      * @param upstreamHost Provider host to withhold from the firewall.
      * @param environment Variables the container needs to use the proxy.
-     * @param servesOthers Whether it serves credentials beyond the agent's, which are reached over
-     *     its URL in the task's namespace and so need the relay whatever the agent's own endpoint
-     *     is.
-     * @param socketInTask Whether the agent was given {@link TaskWiring#VAULT_SOCKET}, which the
-     *     relay binds inside the task.
      * @param mcpServers The MCP servers outside of Porelo the task reaches, each with its token.
      */
     public record CredentialPlumbing(
-            java.nio.file.Path socket,
+            java.nio.file.@Nullable Path socket,
             String upstreamHost,
             java.util.Map<String, String> environment,
-            boolean servesOthers,
-            boolean socketInTask,
             java.util.List<org.fuin.porelo.agent.api.McpServer> mcpServers) {
 
         /** Constructor for a task that reaches no MCP server outside of Porelo. */
         public CredentialPlumbing(
-                java.nio.file.Path socket,
+                java.nio.file.@Nullable Path socket,
                 String upstreamHost,
-                java.util.Map<String, String> environment,
-                boolean servesOthers,
-                boolean socketInTask) {
-            this(
-                    socket,
-                    upstreamHost,
-                    environment,
-                    servesOthers,
-                    socketInTask,
-                    java.util.List.of());
+                java.util.Map<String, String> environment) {
+            this(socket, upstreamHost, environment, java.util.List.of());
         }
 
         /** Without what it holds, as a line must never carry that. */
@@ -800,40 +793,43 @@ public final class CredentialWiring {
                 : StartCredentials.State.MISSING;
     }
 
-    @Nullable CredentialPlumbing startVault(
+    /**
+     * What a task's credential broker serves: the agent's own credential, and every other one.
+     *
+     * @param agent The agent, or {@code null} when the task has none.
+     * @param own The agent's own route, or {@code null} without one.
+     * @param served Every other credential, by vault entry name, each with its destination.
+     * @param mcp The route to the task's porelo-mcp, or {@code null} for a task without one.
+     */
+    record Brokered(
             org.fuin.porelo.agent.api.@Nullable InstalledAgent agent,
-            String container,
-            PrintWriter out,
-            PrintWriter err) {
-        return startVault(agent, container, java.util.Map.of(), null, out, err);
+            @Nullable AgentRoute own,
+            java.util.Map<String, Destination> served,
+            @Nullable McpRoute mcp) {
+
+        /** Whether the agent reaches its provider through a socket inside the task. */
+        boolean bySocket() {
+            return own != null && own.route().socketEnvironment() != null;
+        }
     }
 
     /**
-     * Starts the task's credential broker: for the agent's own credential, and for every other
-     * credential the project and the run name, one route each, picked by the token.
-     *
-     * <p><strong>Each credential reaches the container as a token worthless anywhere else</strong>:
-     * the agent's in the variable its definition names, as before, and every other one as {@code
-     * PORELO_TOKEN_<NAME>} beside {@code PORELO_URL_<NAME>}, the broker's address in the task's own
-     * namespace. No stored value enters the container.
+     * Decides what is brokered for a task, before anything is started for it: a task for which
+     * nothing is gets no port for a broker.
      *
      * @param agent The agent, or {@code null} when the task has none.
-     * @param container The container.
      * @param extras Other credentials, by vault entry name, each with the destination it is for.
      * @param mcp The route to the task's porelo-mcp, or {@code null} for a task without one.
-     * @param out Where progress is reported.
+     * @param out Where a credential that cannot be given is said.
      * @param err Where problems are reported.
-     * @return What the container is given, or {@code null} when nothing is brokered.
-     * @throws BrokerDown When a broker was asked for and did not come up; it is not left running.
+     * @return It, or {@code null} when nothing is.
      */
-    @Nullable CredentialPlumbing startVault(
+    @Nullable Brokered brokered(
             org.fuin.porelo.agent.api.@Nullable InstalledAgent agent,
-            String container,
             java.util.Map<String, Destination> extras,
             @Nullable McpRoute mcp,
             PrintWriter out,
             PrintWriter err) {
-
         final AgentRoute own = agent == null ? null : agentRoute(agent, out, err);
         final java.util.Map<String, Destination> served = new java.util.LinkedHashMap<>();
         extras.forEach(
@@ -855,12 +851,40 @@ public final class CredentialWiring {
             // the broker reads it from the entry it is told.
             served.put(mcp.destination().name(), mcp.destination());
         }
-        if (own == null && served.isEmpty()) {
-            return null;
-        }
+        out.flush();
+        return own == null && served.isEmpty()
+                ? null
+                : new Brokered(agent, own, java.util.Collections.unmodifiableMap(served), mcp);
+    }
 
+    /**
+     * Starts the task's credential broker on the port held for it: for the agent's own credential,
+     * and for every other credential the project and the run name, one route each, picked by the
+     * token.
+     *
+     * <p><strong>Each credential reaches the container as a token worthless anywhere else</strong>:
+     * the agent's in the variable its definition names, as before, and every other one as {@code
+     * PORELO_TOKEN_<NAME>} beside {@code PORELO_URL_<NAME>}, the broker's address as the task sees
+     * this host. No stored value enters the container.
+     *
+     * @param brokered What it serves.
+     * @param container The container.
+     * @param port The port held for it on this host's loopback.
+     * @param out Where progress is reported.
+     * @param err Where problems are reported.
+     * @return What the container is given.
+     * @throws BrokerDown When it did not come up; it is not left running.
+     */
+    CredentialPlumbing startVault(
+            Brokered brokered, String container, int port, PrintWriter out, PrintWriter err) {
+
+        final org.fuin.porelo.agent.api.InstalledAgent agent = brokered.agent();
+        final AgentRoute own = brokered.own();
+        final java.util.Map<String, Destination> served = brokered.served();
+        final McpRoute mcp = brokered.mcp();
+        final String url = TaskWiring.brokerUrl(port);
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
-        final java.nio.file.Path socket = state.resolve("vault.sock");
+        final java.nio.file.Path socket = brokered.bySocket() ? state.resolve("vault.sock") : null;
         final java.nio.file.Path tokenFile = state.resolve("vault.token");
         final java.nio.file.Path routeTokens = state.resolve("routes");
 
@@ -875,18 +899,15 @@ public final class CredentialWiring {
         final java.util.Map<String, Destination> routes = new java.util.LinkedHashMap<>(served);
         routes.remove(primaryName);
 
-        // A URL endpoint is bound inside the task's own network namespace: a host-side listener is
-        // either unreachable from a rootless container or bound to every interface, and neither is
-        // acceptable for something that answers with a credential. Entering the namespace is how
-        // the ruleset and the resolver already get there.
+        // On this host's loopback alone, which pasta maps into the task: the broker keeps the
+        // host's resolver, its egress and the credential, and nothing of it is in the task.
         final java.util.List<String> command =
                 new java.util.ArrayList<>(
                         java.util.List.of(
-                                PoreloBinary.path(),
-                                "vault",
-                                "serve",
-                                "--socket",
-                                socket.toString()));
+                                PoreloBinary.path(), "vault", "serve", PORT, String.valueOf(port)));
+        if (socket != null) {
+            command.addAll(java.util.List.of("--socket", socket.toString()));
+        }
         command.addAll(
                 java.util.List.of(
                         "--credential", primaryName,
@@ -997,9 +1018,11 @@ public final class CredentialWiring {
                 org.fuin.porelo.wire.HelperPid.deadline(
                         context.limits().machines(GateWiring.HELPER_PATIENCE));
         final String token = awaitToken(socket, tokenFile, context.limits());
+        final boolean listens = token != null && listens(port, recorded, context.limits());
         // Recorded before its token is published; a broker whose pid is not there is one nothing
         // that cleans up by the pid files finds, and the start that went on left it running.
         if (token == null
+                || !listens
                 || org.fuin.porelo.wire.HelperPid.await(
                                 state.resolve("vault.pid"), recorded, context.limits())
                         .isEmpty()) {
@@ -1026,8 +1049,15 @@ public final class CredentialWiring {
                             agent == null ? null : agent.definition(),
                             own.variable(),
                             token,
-                            own.route()));
-            out.println("vault     " + socket + " -> " + own.route().upstream());
+                            own.route(),
+                            port));
+            out.println(
+                    "vault     "
+                            + TaskWiring.LOOPBACK
+                            + ":"
+                            + port
+                            + " -> "
+                            + own.route().upstream());
             // The variable's name alone: a prefix is part of a secret.
             out.println("token     " + own.variable());
         }
@@ -1049,11 +1079,9 @@ public final class CredentialWiring {
             }
             final String suffix = variableSuffix(name);
             environment.put("PORELO_TOKEN_" + suffix, minted);
-            environment.put("PORELO_URL_" + suffix, TaskWiring.VAULT_URL);
+            environment.put("PORELO_URL_" + suffix, url);
             if (credential.getValue().mcp()) {
-                servers.add(
-                        new org.fuin.porelo.agent.api.McpServer(
-                                name, TaskWiring.VAULT_URL, minted));
+                servers.add(new org.fuin.porelo.agent.api.McpServer(name, url, minted));
             }
             out.println(
                     (credential.getValue().mcp() ? "mcp server " : "credential ")
@@ -1070,8 +1098,6 @@ public final class CredentialWiring {
                 socket,
                 own != null ? own.route().upstreamHost() : where(primary),
                 environment,
-                !served.isEmpty(),
-                own != null && own.route().socketEnvironment() != null,
                 java.util.List.copyOf(servers));
     }
 
@@ -1122,13 +1148,15 @@ public final class CredentialWiring {
      * @param variable Variable the phantom token goes in.
      * @param token The phantom token.
      * @param route The resolved route to the provider.
+     * @param broker The port of the task's broker.
      * @return Variables for the container.
      */
     static java.util.Map<String, String> agentEnvironment(
             final org.fuin.porelo.agent.api.@Nullable AgentDefinition agent,
             final String variable,
             final String token,
-            final org.fuin.porelo.agent.api.ProviderRoute route) {
+            final org.fuin.porelo.agent.api.ProviderRoute route,
+            final int broker) {
         final java.util.Map<String, String> environment = new java.util.LinkedHashMap<>();
         environment.put(variable, token);
         if (route.socketEnvironment() != null) {
@@ -1147,9 +1175,7 @@ public final class CredentialWiring {
         if (baseUrlEnvironment != null) {
             // Both, always. The socket variable only picks the transport; without a base URL the
             // agent uses its own compiled-in endpoint and never touches the socket at all.
-            environment.put(
-                    baseUrlEnvironment,
-                    addsPath ? TaskWiring.VAULT_URL : route.endpointFor(TaskWiring.VAULT_URL));
+            environment.put(baseUrlEnvironment, endpoint(route, addsPath, broker));
         }
         return java.util.Map.copyOf(environment);
     }
@@ -1312,6 +1338,83 @@ public final class CredentialWiring {
             }
         }
         return null;
+    }
+
+    /**
+     * Waits until something listens on a port of this host's loopback; its holder never does. Read
+     * from the kernel's table: a connection made only to ask is gone before the broker looks up its
+     * account, which it then logs as another account's.
+     */
+    private static boolean listens(
+            final int port, final long deadline, final org.fuin.porelo.wire.LimitFactors limits) {
+        final java.time.Duration look = limits.polling(LOOK);
+        while (true) {
+            try {
+                for (final String table : java.util.List.of("/proc/net/tcp", "/proc/net/tcp6")) {
+                    final java.nio.file.Path sockets = java.nio.file.Path.of(table);
+                    // A host without IPv6 has no second one.
+                    if (java.nio.file.Files.exists(sockets)
+                            && NetworkServices.listensOnHost(
+                                    java.nio.file.Files.readString(sockets), port)) {
+                        return true;
+                    }
+                }
+            } catch (java.io.IOException ex) {
+                // Asked again until the deadline.
+            }
+            if (System.nanoTime() - deadline >= 0) {
+                return false;
+            }
+            try {
+                Thread.sleep(look);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+    }
+
+    /**
+     * Says that a broker ended since it came up, or {@code null} while it runs: an image's build
+     * may take minutes, and a task made then would have nothing to authenticate through.
+     *
+     * @param context The machine.
+     * @param container The task.
+     * @return The message with the end of its log.
+     */
+    static @Nullable String ended(final PoreloContext context, final String container) {
+        final java.nio.file.Path state = context.paths().tasks().containerState(container);
+        return TaskLifecycle.alive(state.resolve(BROKER + ".pid"))
+                ? null
+                : HelperLogEnd.afterCredentials(
+                        "the credential proxy ended before the task started",
+                        state.resolve(BROKER + ".log"),
+                        0,
+                        vaultValues(context),
+                        java.util.List.of());
+    }
+
+    /**
+     * Asks a running task whether it reaches this host, and so its broker, by the name its
+     * environment holds for it. Without it the agent would only see its every request fail.
+     *
+     * @param runner Runs commands in the task.
+     * @param container The task.
+     * @return {@code null} when it does, otherwise why it does not or could not be asked.
+     */
+    static @Nullable String unreached(final TaskRunner runner, final String container) {
+        final String unread = "whether the task reaches its credential broker could not be asked: ";
+        try {
+            final org.fuin.porelo.core.process.CommandResult hosts = runner.hosts(container);
+            return hosts.exitCode() == 0
+                    ? TaskWorkspace.verify(hosts.standardOutput(), "credential broker")
+                    : unread
+                            + "its /etc/hosts could not be read (exit code "
+                            + hosts.exitCode()
+                            + ")";
+        } catch (org.fuin.porelo.core.process.CommandException ex) {
+            return unread + ex.getMessage();
+        }
     }
 
     /** Whether this account has a vault at all, open or shut; it is not opened. */

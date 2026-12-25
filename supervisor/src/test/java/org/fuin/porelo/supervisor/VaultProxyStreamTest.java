@@ -525,7 +525,7 @@ class VaultProxyStreamTest {
                                 : new TokenExchange.Rejected();
         final VaultProxy proxy =
                 new VaultProxy(
-                        dir.resolve("vault/v.sock"),
+                        VaultProxy.Listening.on(dir.resolve("vault/v.sock")),
                         upstream,
                         exchange,
                         "x-api-key",

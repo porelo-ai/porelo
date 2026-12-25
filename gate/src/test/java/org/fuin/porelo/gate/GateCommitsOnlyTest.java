@@ -167,6 +167,7 @@ class GateCommitsOnlyTest extends GitGateFixture {
     private GitHttpServer server() {
         return new GitHttpServer(
                 new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                (from, here) -> true,
                 mirror,
                 token,
                 new GitSubprocess(),

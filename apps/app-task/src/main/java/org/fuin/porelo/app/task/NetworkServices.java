@@ -7,12 +7,17 @@ import java.net.ServerSocket;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
@@ -38,8 +43,10 @@ import org.jspecify.annotations.Nullable;
  * What a task's names and web connections go through: one program on this host, the task's resolver
  * and proxy, and a forwarder inside the task that carries port 53, 80 and 443 to it.
  *
- * <p>The program comes first, since the firewall's rules name its ports, and it holds them from
- * then on: two starts at once never get the same. The forwarder comes once the container runs and
+ * <p>All ports of a task are chosen together, its gate's and its credential broker's with them, and
+ * held before any other helper starts: no two tasks of the account ever get the same, and none that
+ * another task is recorded with, whose firewall opens it once it comes back. The program comes
+ * next, since the firewall's rules name its ports. The forwarder comes once the container runs and
  * before anything of the agent's user does, which could otherwise bind a port in its place. A task
  * of class offline has the resolver alone, which knows its declared host services.
  *
@@ -104,14 +111,28 @@ public final class NetworkServices {
     }
 
     /**
-     * The program's ports on this host's loopback.
+     * A task's ports on this host's loopback.
      *
      * @param resolver For what the task asks as standard DNS over TCP.
      * @param lookup For each lookup it asks as a datagram, carried over a connection of its own.
      * @param http For what the task sends to port 80, or zero for a task without a proxy.
      * @param https For what the task sends to port 443, or zero as well.
+     * @param gate The git gate's, or zero for a task without one.
+     * @param broker The credential broker's, or zero where nothing is brokered.
      */
-    public record Ports(int resolver, int lookup, int http, int https) {
+    public record Ports(int resolver, int lookup, int http, int https, int gate, int broker) {
+
+        /**
+         * The program's own ports, without a gate's or a broker's.
+         *
+         * @param resolver For what the task asks as standard DNS over TCP.
+         * @param lookup For each lookup it asks as a datagram.
+         * @param http For what the task sends to port 80, or zero.
+         * @param https For what the task sends to port 443, or zero.
+         */
+        public Ports(final int resolver, final int lookup, final int http, final int https) {
+            this(resolver, lookup, http, https, 0, 0);
+        }
 
         /** Each port by what it serves, as a refusal names it. */
         private Map<String, Integer> named() {
@@ -123,6 +144,12 @@ public final class NetworkServices {
             }
             if (https > 0) {
                 named.put("https proxy", https);
+            }
+            if (gate > 0) {
+                named.put("git gate", gate);
+            }
+            if (broker > 0) {
+                named.put("credential broker", broker);
             }
             return named;
         }
@@ -160,24 +187,46 @@ public final class NetworkServices {
         }
     }
 
-    /** Chooses four ports nothing on this host's loopback listens on. */
+    /** Chooses ports nothing on this host's loopback listens on. */
     @FunctionalInterface
     interface PortChoice {
 
         /**
          * Chooses them.
          *
-         * @param taken A port never to choose, or zero.
-         * @return Them.
-         * @throws IOException When none could be found.
+         * @param count How many.
+         * @param leftOut Ports never to choose.
+         * @return Them, each another one.
+         * @throws IOException When not enough could be found.
          */
-        Ports choose(int taken) throws IOException;
+        List<Integer> choose(int count, Set<Integer> leftOut) throws IOException;
+    }
+
+    /** The account's other tasks, whose ports a task never gets. */
+    interface OtherTasks {
+
+        /**
+         * Returns the lock every choice of ports and every return of a task is made under.
+         *
+         * @return The lock file.
+         */
+        Path lock();
+
+        /**
+         * Returns the ports other tasks are recorded with, running or stopped.
+         *
+         * @param container The task that asks.
+         * @return Them.
+         * @throws IOException When the tasks cannot be listed.
+         */
+        Set<Integer> recorded(String container) throws IOException;
     }
 
     /**
      * What it works through.
      *
      * @param states The state directory of each container.
+     * @param others The account's other tasks.
      * @param choice Chooses the ports.
      * @param starter Starts the program.
      * @param recorder Records it, so a resume starts the same.
@@ -187,6 +236,7 @@ public final class NetworkServices {
      */
     record Parts(
             Function<String, Path> states,
+            OtherTasks others,
             PortChoice choice,
             HelperStarts.Starter starter,
             CredentialWiring.Recorder recorder,
@@ -220,6 +270,7 @@ public final class NetworkServices {
         return new NetworkServices(
                 new Parts(
                         context.paths().tasks()::containerState,
+                        new TaskPorts(context),
                         NetworkServices::free,
                         starter,
                         recorder,
@@ -239,64 +290,133 @@ public final class NetworkServices {
         return of(context, (name, command, environment, phase) -> {}, ProcessBuilder::start);
     }
 
+    /** What holds a task's ports, and which they are. */
+    private record Kept(Process keeper, Ports ports) {}
+
     /**
-     * Has the task's ports held and starts the program on them, before the container is made. The
-     * gate's is held with them, though the gate starts later: from here to the task's end no other
-     * account's program takes one, whatever becomes of the program that serves it.
+     * Has a task's ports held and starts the program on them, for a container that no launch wires.
      *
      * @param container The task.
      * @param names What it reaches.
-     * @param gate The port chosen for the task's gate, or zero for none.
-     * @return The program's ports.
+     * @param gate The port what stands in for its gate listens on, or zero for none.
+     * @return The ports.
      * @throws Down When it did not come up; nothing of it runs then.
      */
     public Ports start(final String container, final Names names, final int gate) {
+        final Kept kept = held(container, proxied(names.securityClass()), false, false, gate);
+        boolean served = false;
+        try {
+            serve(container, names, kept.ports());
+            served = true;
+            return kept.ports();
+        } finally {
+            if (!served) {
+                end(kept.keeper(), parts.limits().get());
+            }
+        }
+    }
+
+    /**
+     * Chooses all ports of a task and has them held, before any other helper of it starts: from
+     * here to the task's end no other account's program takes one, whatever becomes of the program
+     * that serves it, and no other task of this account is given one.
+     *
+     * @param container The task.
+     * @param securityClass Its class; offline has no proxy.
+     * @param gate Whether it has a git gate.
+     * @param broker Whether anything is brokered for it.
+     * @return Them.
+     * @throws Down When they could not be held; nothing holds one then.
+     */
+    Ports hold(
+            final String container,
+            final SecurityClass securityClass,
+            final boolean gate,
+            final boolean broker) {
+        return held(container, proxied(securityClass), gate, broker, 0).ports();
+    }
+
+    private Kept held(
+            final String container,
+            final boolean web,
+            final boolean gate,
+            final boolean broker,
+            final int standIn) {
+        try {
+            Directories.create(parts.states().apply(container));
+            return FileLocks.holding(
+                    parts.others().lock(), () -> kept(container, web, gate, broker, standIn));
+        } catch (IOException ex) {
+            throw new Down("the task's ports on this host could not be held: " + ex.getMessage());
+        }
+    }
+
+    private Kept kept(
+            final String container,
+            final boolean web,
+            final boolean gate,
+            final boolean broker,
+            final int standIn)
+            throws IOException {
         final Path state = parts.states().apply(container);
         final LimitFactors limits = parts.limits().get();
-        try {
-            Directories.create(state);
-            for (int attempt = 1; ; attempt++) {
-                final Ports chosen = parts.choice().choose(gate);
-                final Ports ports =
-                        proxied(names.securityClass())
-                                ? chosen
-                                : new Ports(chosen.resolver(), chosen.lookup(), 0, 0);
-                final List<String> holding = holding(state, ports, gate);
-                final Process keeper = begin(container, KEEPER, holding, state);
+        final Set<Integer> leftOut = new HashSet<>(parts.others().recorded(container));
+        if (standIn > 0) {
+            leftOut.add(standIn);
+        }
+        final int count = 2 + (web ? 2 : 0) + (gate ? 1 : 0) + (broker ? 1 : 0);
+        for (int attempt = 1; ; attempt++) {
+            final Iterator<Integer> free = parts.choice().choose(count, leftOut).iterator();
+            final Ports ports =
+                    new Ports(
+                            free.next(),
+                            free.next(),
+                            web ? free.next() : 0,
+                            web ? free.next() : 0,
+                            gate ? free.next() : standIn,
+                            broker ? free.next() : 0);
+            final List<String> holding = holding(state, ports);
+            final Process keeper = begin(container, KEEPER, holding, state);
+            boolean recorded = false;
+            try {
                 if (up(keeper, state.resolve(KEEPER + ".pid"), limits)) {
-                    serve(container, holding, command(state, names, ports), keeper, limits);
-                    return ports;
+                    // Under the lock still: the next choice reads it.
+                    parts.recorder().record(KEEPER, holding, Map.of(), TaskHelpers.BEFORE);
+                    recorded = true;
+                    return new Kept(keeper, ports);
                 }
                 // Asked before it is ended: ended here, its exit code would say nothing.
-                final boolean notBound = !keeper.isAlive() && keeper.exitValue() == NOT_BOUND;
-                end(keeper, limits);
-                if (!notBound || attempt == TRIES) {
+                if (keeper.isAlive() || keeper.exitValue() != NOT_BOUND || attempt == TRIES) {
                     throw new Down(
                             HelperLogEnd.after(
                                     "the task's ports on this host could not be held",
                                     state.resolve(KEEPER + ".log"),
                                     parts.secrets().get()));
                 }
+            } finally {
+                if (!recorded) {
+                    end(keeper, limits);
+                }
             }
-        } catch (IOException ex) {
-            throw new Down("the task's resolver and proxy could not start: " + ex.getMessage());
         }
     }
 
-    /** Starts the program on ports that are held, and records both for a resume. */
-    private void serve(
-            final String container,
-            final List<String> holding,
-            final List<String> command,
-            final Process keeper,
-            final LimitFactors limits)
-            throws IOException {
+    /**
+     * Starts the program on ports that are held, before the container is made, and records it for a
+     * resume.
+     *
+     * @param container The task.
+     * @param names What it reaches.
+     * @param ports The ports held for it.
+     * @throws Down When it did not come up; it is ended then, and what holds the ports is not.
+     */
+    void serve(final String container, final Names names, final Ports ports) {
         final Path state = parts.states().apply(container);
-        boolean served = false;
+        final LimitFactors limits = parts.limits().get();
+        final List<String> command = command(state, names, ports);
         try {
             final Process begun = begin(container, HELPER, command, state);
-            served = up(begun, state.resolve(HELPER + ".pid"), limits);
-            if (!served) {
+            if (!up(begun, state.resolve(HELPER + ".pid"), limits)) {
                 end(begun, limits);
                 throw new Down(
                         HelperLogEnd.after(
@@ -304,12 +424,9 @@ public final class NetworkServices {
                                 state.resolve(HELPER + ".log"),
                                 parts.secrets().get()));
             }
-        } finally {
-            if (!served) {
-                end(keeper, limits);
-            }
+        } catch (IOException ex) {
+            throw new Down("the task's resolver and proxy could not start: " + ex.getMessage());
         }
-        parts.recorder().record(KEEPER, holding, Map.of(), TaskHelpers.BEFORE);
         parts.recorder().record(HELPER, command, Map.of(), TaskHelpers.BEFORE);
     }
 
@@ -331,11 +448,8 @@ public final class NetworkServices {
     }
 
     /** The command line of what holds a task's ports, which a resume starts again as it is. */
-    static List<String> holding(final Path state, final Ports ports, final int gate) {
-        final List<Integer> held = new ArrayList<>(ports.named().values());
-        if (gate > 0) {
-            held.add(gate);
-        }
+    static List<String> holding(final Path state, final Ports ports) {
+        final List<Integer> held = List.copyOf(ports.named().values());
         return List.of(
                 PoreloBinary.path(),
                 "shield",
@@ -652,6 +766,28 @@ public final class NetworkServices {
         return missing;
     }
 
+    /**
+     * Returns whether a program listens on a port of this host's loopback.
+     *
+     * @param sockets What the kernel's tables of TCP sockets say.
+     * @param port The port.
+     * @return Whether one does.
+     */
+    static boolean listensOnHost(final String sockets, final int port) {
+        return sockets.lines()
+                .map(line -> line.strip().split("\\s+"))
+                .filter(fields -> fields.length > 3 && LISTENS.equals(fields[3]))
+                .map(fields -> fields[1].split(":"))
+                .anyMatch(
+                        local ->
+                                local.length == 2
+                                        && HOST.contains(local[0].toUpperCase(Locale.ROOT))
+                                        && port(local[1]) == port);
+    }
+
+    /** This host's loopback as the kernel's tables write it, for a socket of either family. */
+    private static final Set<String> HOST = Set.of("0100007F", "0000000000000000FFFF00000100007F");
+
     /** The task's address as the kernel's tables write it: its bytes as one little-endian word. */
     private static final String LOCAL = "0200007F";
 
@@ -736,30 +872,70 @@ public final class NetworkServices {
     }
 
     /**
-     * Says which of a stopped task's recorded ports another program took meanwhile: the task's
-     * firewall opens these and no other, so it cannot come back on different ones. What of this
-     * account still holds them for the task is no other program.
+     * Says whether a task's credential broker was recorded without a port: its container looks for
+     * it at a socket or a relay that nothing serves any more.
      *
      * @param helpers The recorded helpers.
-     * @return The refusal, or {@code null} when all are free.
+     * @return Whether it was; {@code false} where no broker is recorded at all.
      */
-    static @Nullable String taken(final List<TaskHelpers.Helper> helpers) {
+    static boolean withoutBrokerPort(final List<TaskHelpers.Helper> helpers) {
+        return helpers.stream()
+                .filter(helper -> CredentialWiring.BROKER.equals(helper.name()))
+                .anyMatch(helper -> port(helper.command(), CredentialWiring.PORT) <= 0);
+    }
+
+    /** Every port a task is recorded with, by what it serves. */
+    private static Map<String, Integer> named(final List<TaskHelpers.Helper> helpers) {
         final Map<String, Integer> named =
                 new LinkedHashMap<>(recorded(helpers).map(Ports::named).orElse(Map.of()));
+        for (final TaskHelpers.Helper helper : helpers) {
+            final String serves =
+                    switch (helper.name()) {
+                        case "gate" -> "git gate";
+                        case CredentialWiring.BROKER -> "credential broker";
+                        default -> null;
+                    };
+            final int port = serves == null ? 0 : port(helper.command(), CredentialWiring.PORT);
+            if (serves != null && port > 0) {
+                named.put(serves, port);
+            }
+        }
         keeper(helpers).stream()
                 .flatMap(keeper -> keeper.ports().stream())
                 .filter(port -> !named.containsValue(port))
-                .findFirst()
-                .ifPresent(port -> named.put("git gate", port));
-        for (final Map.Entry<String, Integer> each : named.entrySet()) {
-            try (HeldPorts shared = new HeldPorts()) {
-                if (!shared.take(List.of(each.getValue())).isEmpty()) {
-                    return "port "
+                .forEach(port -> named.put("port " + port, port));
+        return named;
+    }
+
+    /**
+     * Says which of a stopped task's recorded ports another program or another running task has
+     * meanwhile: the task's firewall opens these and no other, so it cannot come back on different
+     * ones. What of this account still holds them for the task is no other program.
+     *
+     * @param helpers The recorded helpers.
+     * @param running The ports of the account's other running tasks, each with its task's name: a
+     *     task of the account shares a port with another without being refused one.
+     * @return The refusal, or {@code null} when all are free.
+     */
+    static @Nullable String taken(
+            final List<TaskHelpers.Helper> helpers, final Map<Integer, String> running) {
+        for (final Map.Entry<String, Integer> each : named(helpers).entrySet()) {
+            final String what =
+                    "port "
                             + each.getValue()
                             + " of this host, which the task's "
                             + each.getKey()
-                            + " is recorded with, is taken by another program; end that program"
-                            + " and bring the task back again";
+                            + " is recorded with, is taken by ";
+            final String other = running.get(each.getValue());
+            if (other != null) {
+                return what
+                        + "the running task "
+                        + other
+                        + "; stop that task and bring this one back again";
+            }
+            try (HeldPorts shared = new HeldPorts()) {
+                if (!shared.take(List.of(each.getValue())).isEmpty()) {
+                    return what + "another program; end that program and bring the task back again";
                 }
             } catch (final IOException ex) {
                 throw new java.io.UncheckedIOException(ex);
@@ -768,25 +944,50 @@ public final class NetworkServices {
         return null;
     }
 
-    /** Four free ports, held at once so that they differ. */
-    private static Ports free(final int taken) throws IOException {
-        for (int attempt = 0; attempt < TRIES; attempt++) {
-            try (ServerSocket resolver = bound();
-                    ServerSocket lookup = bound();
-                    ServerSocket http = bound();
-                    ServerSocket https = bound()) {
-                final Ports ports =
-                        new Ports(
-                                resolver.getLocalPort(),
-                                lookup.getLocalPort(),
-                                http.getLocalPort(),
-                                https.getLocalPort());
-                if (!ports.named().containsValue(taken)) {
-                    return ports;
+    /**
+     * Free ports, held at once so that they differ, and without sharing: one that another task's
+     * holder has is never among them.
+     */
+    static List<Integer> free(final int count, final Set<Integer> leftOut) throws IOException {
+        return free(count, leftOut, NetworkServices::bound);
+    }
+
+    /** Binds one socket at a port the system chooses. */
+    @FunctionalInterface
+    interface Binding {
+
+        /**
+         * Binds it.
+         *
+         * @return The bound socket.
+         * @throws IOException When it cannot be bound.
+         */
+        ServerSocket bound() throws IOException;
+    }
+
+    /** As above, with what the system offers given, for a test. */
+    static List<Integer> free(final int count, final Set<Integer> leftOut, final Binding binding)
+            throws IOException {
+        final List<ServerSocket> bound = new ArrayList<>();
+        final List<Integer> ports = new ArrayList<>();
+        try {
+            // Each left out stays bound until enough are found, so it is not offered twice.
+            while (ports.size() < count) {
+                if (bound.size() > count + leftOut.size()) {
+                    throw new IOException("no free ports were found on " + LOOPBACK);
+                }
+                final ServerSocket socket = binding.bound();
+                bound.add(socket);
+                if (!leftOut.contains(socket.getLocalPort())) {
+                    ports.add(socket.getLocalPort());
                 }
             }
+            return List.copyOf(ports);
+        } finally {
+            for (final ServerSocket socket : bound) {
+                socket.close();
+            }
         }
-        throw new IOException("no free ports were found on " + LOOPBACK);
     }
 
     private static ServerSocket bound() throws IOException {

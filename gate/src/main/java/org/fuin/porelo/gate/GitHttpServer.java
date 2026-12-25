@@ -26,8 +26,9 @@ import org.fuin.porelo.core.process.ProgramLog;
  * <p><strong>Bound to loopback while a task runs</strong>, so nothing on the operator's network can
  * reach it. A rootless container can still get in because Porelo starts its own containers with
  * {@code org.fuin.porelo.runtime.LoopbackMapping}, which points pasta's address for this host at
- * the host's loopback; where podman cannot do that, no task starts. Every request must carry the
- * per-task token as well.
+ * the host's loopback; where podman cannot do that, no task starts. Every account of the host
+ * reaches the loopback, so each request's sender is checked first ({@link Callers}). Every request
+ * must carry the per-task token as well.
  */
 public class GitHttpServer implements AutoCloseable {
 
@@ -42,7 +43,26 @@ public class GitHttpServer implements AutoCloseable {
     private static final java.util.regex.Pattern TASK_NAME =
             java.util.regex.Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]*");
 
+    /**
+     * Decides by its two addresses whether a request is looked at. Asked before the request takes
+     * one of the gate's places and before its token is read; a refused one is closed unanswered.
+     */
+    @FunctionalInterface
+    public interface Callers {
+
+        /**
+         * Tells whether a request is served.
+         *
+         * @param from The address it came from.
+         * @param here The address it arrived at.
+         * @return {@code true} to go on to its token.
+         */
+        boolean admits(InetSocketAddress from, InetSocketAddress here);
+    }
+
     private final HttpServer server;
+
+    private final Callers callers;
 
     private final Path mirror;
 
@@ -260,13 +280,19 @@ public class GitHttpServer implements AutoCloseable {
      * Binds the server.
      *
      * @param address Address and port to listen on.
+     * @param callers Whose requests are served.
      * @param mirror The bare mirror to serve.
      * @param token Token a client must present.
      * @param git Runs the git subprocesses.
      * @throws GateException If the address cannot be bound.
      */
-    public GitHttpServer(InetSocketAddress address, Path mirror, TaskToken token, GitProcess git) {
-        this(address, mirror, token, git, null);
+    public GitHttpServer(
+            InetSocketAddress address,
+            Callers callers,
+            Path mirror,
+            TaskToken token,
+            GitProcess git) {
+        this(address, callers, mirror, token, git, null);
     }
 
     /**
@@ -281,6 +307,7 @@ public class GitHttpServer implements AutoCloseable {
      * porelo <branch>} landed in {@code refs/heads/}.
      *
      * @param address Where to listen.
+     * @param callers Whose requests are served.
      * @param mirror The bare mirror.
      * @param token What a push must present.
      * @param git How git is run.
@@ -289,11 +316,12 @@ public class GitHttpServer implements AutoCloseable {
      */
     public GitHttpServer(
             InetSocketAddress address,
+            Callers callers,
             Path mirror,
             TaskToken token,
             GitProcess git,
             @org.jspecify.annotations.Nullable String ref) {
-        this(address, mirror, token, git, ref, null, PACE);
+        this(address, callers, mirror, token, git, ref, null, PACE);
     }
 
     /**
@@ -306,6 +334,7 @@ public class GitHttpServer implements AutoCloseable {
      * what the upstream said. A push that deletes the ref is refused.
      *
      * @param address Where to listen.
+     * @param callers Whose requests are served.
      * @param mirror The bare mirror.
      * @param token What a push must present.
      * @param git How git is run.
@@ -316,17 +345,19 @@ public class GitHttpServer implements AutoCloseable {
      */
     public GitHttpServer(
             InetSocketAddress address,
+            Callers callers,
             Path mirror,
             TaskToken token,
             GitProcess git,
             @org.jspecify.annotations.Nullable String ref,
             @org.jspecify.annotations.Nullable Upstream upstream,
             java.time.Duration pace) {
-        this(address, mirror, token, git, ref, upstream, pace, null);
+        this(address, callers, mirror, token, git, ref, upstream, pace, null);
     }
 
     private GitHttpServer(
             InetSocketAddress address,
+            Callers callers,
             Path mirror,
             TaskToken token,
             GitProcess git,
@@ -334,6 +365,7 @@ public class GitHttpServer implements AutoCloseable {
             @org.jspecify.annotations.Nullable Upstream upstream,
             java.time.Duration pace,
             @org.jspecify.annotations.Nullable String pinned) {
+        this.callers = java.util.Objects.requireNonNull(callers, "callers");
         this.pinned = pinned;
         this.upstream = upstream;
         this.pace = pace;
@@ -372,6 +404,7 @@ public class GitHttpServer implements AutoCloseable {
      * Pinning afresh replaces that repository, and the running gate serves the new one.
      *
      * @param address Where to listen.
+     * @param callers Whose requests are served.
      * @param mirror The reviewer's own repository.
      * @param token What a request must present.
      * @param git How git is run.
@@ -380,6 +413,7 @@ public class GitHttpServer implements AutoCloseable {
      */
     public static GitHttpServer reviewing(
             InetSocketAddress address,
+            Callers callers,
             Path mirror,
             TaskToken token,
             GitProcess git,
@@ -387,7 +421,7 @@ public class GitHttpServer implements AutoCloseable {
         if (!pinnable(pinned)) {
             throw new IllegalArgumentException("not a ref a gate can pin: " + pinned);
         }
-        return new GitHttpServer(address, mirror, token, git, null, null, PACE, pinned);
+        return new GitHttpServer(address, callers, mirror, token, git, null, null, PACE, pinned);
     }
 
     /** Why this gate takes no push, or {@code null} for one that takes its task's. */
@@ -467,6 +501,11 @@ public class GitHttpServer implements AutoCloseable {
     }
 
     void handle(HttpExchange exchange) throws IOException {
+        if (!callers.admits(exchange.getRemoteAddress(), exchange.getLocalAddress())) {
+            // Closed without an answer: git would ask for a token at a 401.
+            exchange.close();
+            return;
+        }
         if (!serving.tryAcquire()) {
             ProgramLog.line("refused: more than " + AT_ONCE + " requests at once");
             exchange.getResponseHeaders().add("Retry-After", "1");

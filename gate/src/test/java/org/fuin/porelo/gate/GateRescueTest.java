@@ -78,6 +78,7 @@ class GateRescueTest extends GitGateFixture {
     private GitHttpServer server(final String task) {
         return new GitHttpServer(
                         new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                        (from, here) -> true,
                         mirror,
                         token,
                         new GitSubprocess(),

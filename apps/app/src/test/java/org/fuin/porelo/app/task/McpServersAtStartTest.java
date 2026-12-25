@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -49,6 +50,19 @@ class McpServersAtStartTest {
 
     @TempDir Path dir;
 
+    /** Listens where the stand-in's broker would. */
+    private java.net.ServerSocket broker;
+
+    @org.junit.jupiter.api.BeforeEach
+    void listen() throws java.io.IOException {
+        broker = new java.net.ServerSocket(0, 5, java.net.InetAddress.ofLiteral("127.0.0.1"));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void listenNoMore() throws java.io.IOException {
+        broker.close();
+    }
+
     @Test
     void theBrokerIsToldWhichRoutesAreServersAndEachGetsATokenOfItsOwnWithoutAnyStoredKey()
             throws Exception {
@@ -62,32 +76,43 @@ class McpServersAtStartTest {
         servers.put("more", OTHER);
 
         final CredentialWiring.CredentialPlumbing plumbing =
-                new CredentialWiring(
+                start(
+                        new CredentialWiring(
                                 context,
                                 new CredentialChoice(context, null, null, null),
                                 (name, command, environment, phase) -> recorded.add(command),
                                 "example",
                                 8,
                                 null,
-                                builder -> standIn(state))
-                        .startVault(
-                                null,
-                                TASK,
-                                servers,
-                                null,
-                                new PrintWriter(Writer.nullWriter()),
-                                new PrintWriter(err, true));
+                                builder -> standIn(state)),
+                        servers,
+                        null,
+                        new PrintWriter(Writer.nullWriter()),
+                        new PrintWriter(err, true));
 
         assertThat(plumbing).as("%s", err).isNotNull();
         assertThat(plumbing.mcpServers())
                 .containsExactly(
-                        new McpServer("docs", TaskWiring.VAULT_URL, "porelo_docs"),
-                        new McpServer("more", TaskWiring.VAULT_URL, "porelo_more"));
+                        new McpServer(
+                                "docs", TaskWiring.brokerUrl(broker.getLocalPort()), "porelo_docs"),
+                        new McpServer(
+                                "more",
+                                TaskWiring.brokerUrl(broker.getLocalPort()),
+                                "porelo_more"));
+        // A connection made only to ask whether the broker listens is gone before its account is
+        // looked up, and stood in each task's log as one of another account.
+        broker.setSoTimeout(200);
+        assertThatThrownBy(broker::accept)
+                .as("the start asks the kernel, not the broker")
+                .isInstanceOf(java.net.SocketTimeoutException.class);
         assertThat(plumbing.environment())
                 .containsEntry("PORELO_TOKEN_DOCS", "porelo_docs")
                 .containsEntry("PORELO_TOKEN_MORE", "porelo_more");
         assertThat(recorded).hasSize(1);
         assertThat(recorded.getFirst())
+                .containsSequence("--port", String.valueOf(broker.getLocalPort()))
+                .as("a socket is only for an agent that takes one")
+                .doesNotContain("--socket")
                 .containsSequence("--credential", "docs")
                 .containsSequence("--auth-header", "")
                 .containsSequence("--route", "more=https://more.example/mcp|||")
@@ -130,7 +155,8 @@ class McpServersAtStartTest {
         servers.put("more", OTHER);
         servers.put("third", OTHER);
 
-        new CredentialWiring(
+        start(
+                new CredentialWiring(
                         context,
                         new CredentialChoice(context, null, null, null),
                         (name, command, environment, phase) -> {},
@@ -149,14 +175,11 @@ class McpServersAtStartTest {
                             Files.writeString(state.resolve("vault.sock"), "");
                             Files.writeString(state.resolve("vault.token"), "porelo_docs");
                             return proxy;
-                        })
-                .startVault(
-                        null,
-                        TASK,
-                        servers,
-                        null,
-                        new PrintWriter(Writer.nullWriter()),
-                        new PrintWriter(err, true));
+                        }),
+                servers,
+                null,
+                new PrintWriter(Writer.nullWriter()),
+                new PrintWriter(err, true));
 
         PlantedLog.assertSaidWithoutSecrets(err.toString());
         assertThat(err.toString())
@@ -181,21 +204,19 @@ class McpServersAtStartTest {
                         "Bearer ",
                         null);
 
-        new CredentialWiring(
+        start(
+                new CredentialWiring(
                         context,
                         new CredentialChoice(context, null, null, null),
                         (name, command, environment, phase) -> recorded.add(command),
                         "example",
                         8,
                         null,
-                        builder -> standIn(state))
-                .startVault(
-                        null,
-                        TASK,
-                        Map.of(),
-                        new CredentialWiring.McpRoute(own, TaskSecrets.mcpKeyEntry(TASK)),
-                        new PrintWriter(Writer.nullWriter()),
-                        new PrintWriter(Writer.nullWriter()));
+                        builder -> standIn(state)),
+                Map.of(),
+                new CredentialWiring.McpRoute(own, TaskSecrets.mcpKeyEntry(TASK)),
+                new PrintWriter(Writer.nullWriter()),
+                new PrintWriter(Writer.nullWriter()));
 
         assertThat(recorded).hasSize(1);
         assertThat(recorded.getFirst())
@@ -217,7 +238,8 @@ class McpServersAtStartTest {
 
         try (RecordedHere here = new RecordedHere();
                 Span start = here.span()) {
-            new CredentialWiring(
+            start(
+                    new CredentialWiring(
                             context,
                             new CredentialChoice(context, null, null, null),
                             (name, command, environment, phase) -> recorded.add(environment),
@@ -227,14 +249,11 @@ class McpServersAtStartTest {
                             builder -> {
                                 handed.putAll(builder.environment());
                                 return standIn(state);
-                            })
-                    .startVault(
-                            null,
-                            TASK,
-                            servers,
-                            null,
-                            new PrintWriter(Writer.nullWriter()),
-                            new PrintWriter(Writer.nullWriter()));
+                            }),
+                    servers,
+                    null,
+                    new PrintWriter(Writer.nullWriter()),
+                    new PrintWriter(Writer.nullWriter()));
 
             assertThat(handed)
                     .containsEntry("OTEL_SERVICE_NAME", "porelo-vault")
@@ -294,6 +313,20 @@ class McpServersAtStartTest {
         Files.writeString(state.resolve("vault.token"), "porelo_docs");
         Files.writeString(state.resolve("routes").resolve("more.token"), "porelo_more");
         return new ProcessBuilder("true").start();
+    }
+
+    private CredentialWiring.CredentialPlumbing start(
+            final CredentialWiring wiring,
+            final Map<String, Destination> servers,
+            final CredentialWiring.McpRoute mcp,
+            final PrintWriter out,
+            final PrintWriter err) {
+        return wiring.startVault(
+                wiring.brokered(null, servers, mcp, out, err),
+                TASK,
+                broker.getLocalPort(),
+                out,
+                err);
     }
 
     private PoreloContext context() {

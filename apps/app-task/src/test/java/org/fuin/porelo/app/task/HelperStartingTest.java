@@ -81,13 +81,12 @@ class HelperStartingTest {
                 List.of(),
                 withPlumbing
                         ? new CredentialWiring.CredentialPlumbing(
-                                dir.resolve("vault.sock"), "api.example", Map.of(), false, false)
+                                dir.resolve("vault.sock"), "api.example", Map.of())
                         : null,
                 withRepositories
                         ? new CredentialWiring.RepositoryPlumbing(
                                 dir.resolve("repo.sock"), Map.of())
                         : null,
-                withPlumbing,
                 issued,
                 withMcp
                         ? new McpWiring.Endpoint(
@@ -123,9 +122,7 @@ class HelperStartingTest {
                             }
 
                             @Override
-                            public boolean startRelay(
-                                    final CredentialWiring.CredentialPlumbing plumbing,
-                                    final boolean needsRelay) {
+                            public boolean startRelay(final Path socket) {
                                 seen.add("relay");
                                 return relayStarted;
                             }

@@ -112,6 +112,7 @@ class GateReviewerRequestsTest {
     private GitHttpServer server(final String pinned) {
         return GitHttpServer.reviewing(
                 new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                (from, here) -> true,
                 dir.resolve("repo.git"),
                 token,
                 (arguments, input) -> {

@@ -39,7 +39,7 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
                 found = {}
                 for row in rows:
                     pid, args = row.split(None, 1)
-                    said = re.search(r"/porelo\S* (vault serve|vault relay|gate serve|shield watch)\b", args)
+                    said = re.search(r"/porelo\S* (vault serve|gate serve|shield watch)\b", args)
                     if said and "default_probe" in args and "systemd-run" not in args:
                         found[said.group(1)] = pid
                 return found
@@ -90,7 +90,7 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
                 print(how, "helpers before:", len(before) > 0, "left:", ", ".join(sorted(helpers())) or "none")
                 os.close(terminal)
                 sys.exit(0)
-            read_for(180, lambda: len(helpers()) >= 4 and b"\x1b[?1049h" in seen)
+            read_for(180, lambda: len(helpers()) >= 3 and b"\x1b[?1049h" in seen)
             before = helpers()
             if how in ("detach", "remote", "resume"):
                 os.write(terminal, b"\x02d")
@@ -106,7 +106,7 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
             after = helpers()
             lost = sorted(each for each in before if after.get(each) != before[each])
             print(how, "lost", ", ".join(lost) or "none", "of", len(before))
-            if len(before) < 4 or lost:
+            if len(before) < 3 or lost:
                 print(seen.decode(errors="replace")[-1500:])
             # What ends a task finds its helpers by the process ids they recorded.
             porelo("stop", "porelo-default_probe")
@@ -121,11 +121,11 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
             true
             """
         Then it exits zero
-        And its output contains "close lost none of 4"
-        And its output contains "detach lost none of 4"
-        And its output contains "remote lost none of 4"
-        And its output contains "attach lost none of 4"
-        And its output contains "resume lost none of 4"
+        And its output contains "close lost none of 3"
+        And its output contains "detach lost none of 3"
+        And its output contains "remote lost none of 3"
+        And its output contains "attach lost none of 3"
+        And its output contains "resume lost none of 3"
         And its output contains "resume helpers of the stopped task: 0"
         And its output contains "close after the stop: none"
         And its output contains "detach after the stop: none"

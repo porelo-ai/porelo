@@ -61,6 +61,29 @@ class ResumeVaultOfferTest {
         }
     }
 
+    private static int freePort() throws IOException {
+        try (java.net.ServerSocket free =
+                new java.net.ServerSocket(0, 1, java.net.InetAddress.ofLiteral("127.0.0.1"))) {
+            return free.getLocalPort();
+        }
+    }
+
+    /** The task's credential broker as its start records it, with further options. */
+    private TaskHelpers.Helper broker(final String... further) throws IOException {
+        final List<String> command =
+                new java.util.ArrayList<>(
+                        List.of(
+                                HelperStandIn.write(dir.resolve("helpers"), true).toString(),
+                                "--pid-file",
+                                state().resolve("vault.pid").toString(),
+                                "--credential",
+                                "provider-a",
+                                "--port",
+                                String.valueOf(freePort())));
+        command.addAll(List.of(further));
+        return new TaskHelpers.Helper("vault", command, Map.of(), TaskHelpers.BEFORE);
+    }
+
     /**
      * A task the machine's restart emptied: its container is there and stopped, its record was
      * saved, and the token its broker hands the container is kept in the vault, which is shut.
@@ -93,25 +116,11 @@ class ResumeVaultOfferTest {
                         PASSPHRASE);
         final Path record =
                 java.nio.file.Files.createDirectories(context.paths().tasks().taskRecord(TASK));
-        new TaskHelpers(
-                        List.of(
-                                new TaskHelpers.Helper(
-                                        "vault",
-                                        List.of(
-                                                HelperStandIn.write(dir.resolve("helpers"), true)
-                                                        .toString(),
-                                                "--pid-file",
-                                                context.paths()
-                                                        .tasks()
-                                                        .containerState(TASK)
-                                                        .resolve("vault.pid")
-                                                        .toString()),
-                                        Map.of(),
-                                        TaskHelpers.BEFORE)))
-                .writeTo(record);
+        new TaskHelpers(List.of(broker())).writeTo(record);
         LegacyTaskFixture.resolverAndProxy(state(), record);
         LegacyTaskFixture.record(context, TASK, "uc", "c0ffeec0ffee");
         runner.answering("ps", TASK + "\tExited (0)\t\t\tuc\tguarded\tuc\t\tc0ffeec0ffee\n");
+        runner.answering("/usr/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
         runner.answering("container inspect --format {{.Id}}", "c0ffeec0ffee");
         // A live process: a resume takes the container's process with its start instant.
         runner.answering(
@@ -132,11 +141,14 @@ class ResumeVaultOfferTest {
                         Map.of(
                                 TaskSecrets.PREFIX + TASK + "/gate-token",
                                 VaultEntry.of("gate-marker"),
+                                TaskSecrets.PREFIX + TASK + TaskSecrets.PROVIDER,
+                                VaultEntry.of("porelo_pt_phantom"),
                                 TaskSecrets.PREFIX + TASK + "/route/" + route,
                                 VaultEntry.of("route-marker")),
                         PASSPHRASE);
         new TaskHelpers(
                         List.of(
+                                broker("--route", route + "=https://service.example"),
                                 new TaskHelpers.Helper(
                                         "gate",
                                         List.of(
@@ -219,8 +231,8 @@ class ResumeVaultOfferTest {
     // Harm: the next start takes a half restored directory for whole and runs without its gate.
     @Test
     void aRestoreThatFailsHalfwayLeavesNothingForTheNextStart() throws IOException {
-        // A token file in a directory that is not there cannot be written.
-        final PoreloContext context = gatedAfterARestart("missing/forge");
+        // A token file whose name is longer than a file's may be cannot be written.
+        final PoreloContext context = gatedAfterARestart("f".repeat(300));
 
         assertThat(resume(context)).as(out + "\n" + err).isNotZero();
 
