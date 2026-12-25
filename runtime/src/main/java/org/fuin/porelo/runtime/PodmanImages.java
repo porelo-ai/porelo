@@ -23,6 +23,7 @@ import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.runtime.container.ImageProgress;
 import org.fuin.porelo.runtime.container.Rebuild;
 import org.fuin.porelo.runtime.container.TaskImages;
 import org.fuin.porelo.wire.Directories;
@@ -150,15 +151,25 @@ final class PodmanImages implements TaskImages {
             final Path contextDirectory,
             final ImageLayers layers,
             final Rebuild rebuild,
-            final Consumer<String> noted) {
-        load(project, layers);
-        final CommandResult result =
-                settings.runner()
-                        .runOrFail(
-                                Command.of(
-                                                buildArguments(
-                                                        project, contextDirectory, layers, rebuild))
-                                        .withLimitInstead(buildLimit(settings.limits().get())));
+            final Consumer<String> noted,
+            final ImageProgress progress) {
+        final BuildSteps steps = new BuildSteps(Containerfile.steps(project, layers), progress);
+        final CommandResult result;
+        steps.loading();
+        try {
+            load(project, layers, steps::image);
+            final Command command =
+                    Command.of(buildArguments(project, contextDirectory, layers, rebuild))
+                            .withLimitInstead(buildLimit(settings.limits().get()));
+            result =
+                    settings.runner()
+                            .followOutput(command, BuildSteps::tells, steps::line)
+                            .orFail();
+        } catch (final RuntimeException | Error ex) {
+            steps.ended(ex);
+            throw ex;
+        }
+        steps.ended(null);
         (result.standardOutput() + "\n" + result.standardError())
                 .lines()
                 .filter(line -> line.startsWith("porelo: "))
@@ -179,9 +190,15 @@ final class PodmanImages implements TaskImages {
      */
     @Override
     public void load(final Project project, final ImageLayers layers) {
+        load(project, layers, there -> {});
+    }
+
+    private void load(
+            final Project project, final ImageLayers layers, final Consumer<Boolean> asked) {
         final Set<String> images = new LinkedHashSet<>();
         images.add(project.baseImage());
-        for (final List<String> part : List.of(layers.asRoot(), layers.asAgent())) {
+        for (final List<String> part :
+                List.of(layers.asRoot(), layers.ofProject(), layers.asAgent())) {
             for (final String line : part) {
                 line.lines()
                         .map(String::strip)
@@ -190,7 +207,7 @@ final class PodmanImages implements TaskImages {
                         .forEach(found -> images.add(found.group(1)));
             }
         }
-        images.forEach(this::load);
+        images.forEach(image -> load(image, asked));
     }
 
     /**
@@ -203,7 +220,13 @@ final class PodmanImages implements TaskImages {
      * @throws ContainerException If it is not loaded within its limit, or cannot be.
      */
     void load(final String image) {
-        if (has(image)) {
+        load(image, there -> {});
+    }
+
+    private void load(final String image, final Consumer<Boolean> asked) {
+        final boolean there = has(image);
+        asked.accept(there);
+        if (there) {
             return;
         }
         final Duration limit = settings.limits().get().services(LOAD_LIMIT);

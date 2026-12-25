@@ -213,7 +213,7 @@ public final class Preparation {
                                 + project.imageSnippetLines().size()
                                 + " lines from "
                                 + (snippetFrom == null ? "the image environment" : snippetFrom));
-                layers = layers.and(project.imageSnippetLines(), java.util.List.of());
+                layers = layers.forProject(project.imageSnippetLines());
             }
             layers =
                     layers.recording(

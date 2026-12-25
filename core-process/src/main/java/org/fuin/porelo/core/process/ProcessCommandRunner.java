@@ -33,28 +33,37 @@ public class ProcessCommandRunner implements CommandRunner {
 
     @Override
     public CommandResult run(Command command) {
-        return running(command, null, null);
+        return running(command, null, null, null);
     }
 
     @Override
     public CommandResult run(
             final Command command, final java.util.function.Consumer<String> lines) {
-        return running(command, lines, null);
+        return running(command, Handing.to(lines), null, null);
     }
 
     @Override
     public CommandResult streamOutput(
             final Command command, final java.util.function.Consumer<String> lines) {
-        return running(command, null, lines);
+        return running(command, null, null, lines);
+    }
+
+    @Override
+    public CommandResult followOutput(
+            final Command command,
+            final java.util.function.Predicate<String> wanted,
+            final java.util.function.Consumer<String> lines) {
+        return running(command, null, Handing.of(wanted, lines), null);
     }
 
     private CommandResult running(
             final Command command,
-            final java.util.function.@org.jspecify.annotations.Nullable Consumer<String> lines,
+            final @org.jspecify.annotations.Nullable Handing errors,
+            final @org.jspecify.annotations.Nullable Handing followed,
             final java.util.function.@org.jspecify.annotations.Nullable Consumer<String> output) {
         try (ProgramSpan span = ProgramSpan.of(command.arguments())) {
             try {
-                final CommandResult result = running(command, lines, output, span);
+                final CommandResult result = running(command, errors, followed, output, span);
                 span.ended(result.exitCode());
                 return result;
             } catch (final CommandException ex) {
@@ -69,7 +78,8 @@ public class ProcessCommandRunner implements CommandRunner {
 
     private CommandResult running(
             final Command command,
-            final java.util.function.@org.jspecify.annotations.Nullable Consumer<String> lines,
+            final @org.jspecify.annotations.Nullable Handing errors,
+            final @org.jspecify.annotations.Nullable Handing followed,
             final java.util.function.@org.jspecify.annotations.Nullable Consumer<String> output,
             final ProgramSpan span) {
 
@@ -111,10 +121,13 @@ public class ProcessCommandRunner implements CommandRunner {
             final Drain out =
                     new Drain(
                             fifo == null ? process.getInputStream() : fifo.reader(),
-                            null,
+                            followed,
                             streamed);
-            final Handing handing = lines == null ? null : Handing.to(lines);
-            final Drain err = new Drain(process.getErrorStream(), handing, null);
+            final Handing handing = errors != null ? errors : followed;
+            if (handing != null) {
+                handing.begin();
+            }
+            final Drain err = new Drain(process.getErrorStream(), errors, null);
             final Thread outThread = Thread.ofVirtual().start(out);
             final Thread errThread = Thread.ofVirtual().start(err);
 
@@ -414,18 +427,40 @@ public class ProcessCommandRunner implements CommandRunner {
 
         private @org.jspecify.annotations.Nullable Thread thread;
 
-        private Handing(final java.util.function.Consumer<String> consumer) {
+        /** Which lines wait at all, so a flood of others cannot displace one. */
+        private final java.util.function.Predicate<String> wanted;
+
+        /** What stands for a line too long to hold, or {@code null} for its beginning. */
+        private final @org.jspecify.annotations.Nullable String tooLong;
+
+        private Handing(
+                final java.util.function.Consumer<String> consumer,
+                final java.util.function.Predicate<String> wanted,
+                final @org.jspecify.annotations.Nullable String tooLong) {
             this.consumer = consumer;
+            this.wanted = wanted;
+            this.tooLong = tooLong;
         }
 
+        /** Every line, for a person: a secret cut in two would pass a redaction line by line. */
         private static Handing to(final java.util.function.Consumer<String> consumer) {
-            final Handing handing = new Handing(consumer);
-            handing.thread = Thread.ofVirtual().start(handing::hand);
-            return handing;
+            return new Handing(consumer, line -> true, "[a line too long to show]");
         }
 
-        private void offer(final String line) {
-            if (!ended) {
+        /** The wanted lines, for a program that looks at how each begins. */
+        private static Handing of(
+                final java.util.function.Predicate<String> wanted,
+                final java.util.function.Consumer<String> consumer) {
+            return new Handing(consumer, wanted, null);
+        }
+
+        private void begin() {
+            thread = Thread.ofVirtual().start(this::hand);
+        }
+
+        private void offer(final String begun, final boolean cut) {
+            final String line = cut && tooLong != null ? tooLong : begun;
+            if (!ended && wanted.test(line)) {
                 waiting.offer(line);
             }
         }
@@ -585,7 +620,7 @@ public class ProcessCommandRunner implements CommandRunner {
 
         private volatile @org.jspecify.annotations.Nullable String text;
 
-        /** The longest line handed over; cut, a secret in it would pass redaction line by line. */
+        /** The longest line handed over whole. */
         private static final int LONGEST_LINE = 16 * 1024;
 
         private final @org.jspecify.annotations.Nullable Handing lines;
@@ -629,13 +664,11 @@ public class ProcessCommandRunner implements CommandRunner {
         }
 
         private void endOfLine() {
-            final String said =
-                    tooLong
-                            ? "[a line too long to show]"
-                            : line.toString(StandardCharsets.UTF_8).replaceAll("\\r$", "");
+            final String said = line.toString(StandardCharsets.UTF_8).replaceAll("\\r$", "");
+            final boolean cut = tooLong;
             line.reset();
             tooLong = false;
-            java.util.Objects.requireNonNull(lines).offer(said);
+            java.util.Objects.requireNonNull(lines).offer(said, cut);
         }
 
         @Override

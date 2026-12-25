@@ -20,6 +20,9 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.process.StepLog;
+import org.fuin.porelo.runtime.container.ImageCache;
+import org.fuin.porelo.runtime.container.ImagePart;
+import org.fuin.porelo.runtime.recording.RecordingRuntime;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.TaskMode;
 import org.junit.jupiter.api.AfterEach;
@@ -145,7 +148,35 @@ class LaunchStepLinesTest {
                 .last()
                 .asString()
                 .endsWith("task=" + CONTAINER + " start-image end result=canceled");
+        assertThat(lines)
+                .as("the part that was built")
+                .anyMatch(line -> line.contains(" image-base end result=canceled cache=all"));
         everyStepEnded();
+    }
+
+    @Test
+    void thePartsOfAStartsImageNameItsTaskWithinTheImagesOwnTwoLines() throws Exception {
+        final RecordingRuntime runtime = new RecordingRuntime();
+        runtime.state().building =
+                progress -> {
+                    progress.partBegan(ImagePart.PROJECT);
+                    progress.partEnded(ImageCache.SOME, null);
+                };
+        runtime.state().refusing.put("create", "marker");
+
+        launch(
+                StartRunPinTest.context(runner, dir).withRuntimes(settings -> runtime),
+                TaskMode.SHELL);
+
+        assertThat(lines)
+                .extracting(line -> line.replaceAll("^step=\\d+ ", ""))
+                .containsSubsequence(
+                        "task=" + CONTAINER + " start-image start",
+                        "task=" + CONTAINER + " image-prepare start",
+                        "task=" + CONTAINER + " image-prepare end result=ok",
+                        "task=" + CONTAINER + " image-project start",
+                        "task=" + CONTAINER + " image-project end result=ok cache=some",
+                        "task=" + CONTAINER + " start-image end result=ok");
     }
 
     @Test
@@ -264,18 +295,32 @@ class LaunchStepLinesTest {
         return names;
     }
 
-    /** Every start line is followed by its own end, since one start does one step at a time. */
+    /**
+     * Every step has one start and after it one end; only a part of the image is within another.
+     */
     private void everyStepEnded() {
         assertThat(lines).isNotEmpty();
-        assertThat(lines.size() % 2).as("lines without their other half: %s", lines).isZero();
-        for (int i = 0; i < lines.size(); i += 2) {
-            final String[] begun = lines.get(i).split(" ");
-            final String[] ended = lines.get(i + 1).split(" ");
-            assertThat(begun[3]).isEqualTo("start");
-            assertThat(ended[3]).isEqualTo("end");
-            assertThat(ended[0]).isEqualTo(begun[0]);
-            assertThat(ended[2]).isEqualTo(begun[2]);
+        String open = null;
+        String part = null;
+        for (final String line : lines) {
+            final String[] words = line.split(" ");
+            final String step = words[0] + " " + words[2];
+            final boolean within = words[2].startsWith("image-");
+            if (words[3].equals("start")) {
+                assertThat(within ? part : open).as("open before %s", line).isNull();
+            } else {
+                assertThat(within ? part : open).as("open before %s", line).isEqualTo(step);
+            }
+            final String now = words[3].equals("start") ? step : null;
+            if (within) {
+                assertThat(open).as("around %s", line).endsWith(" start-image");
+                part = now;
+            } else {
+                assertThat(part).as("open part before %s", line).isNull();
+                open = now;
+            }
         }
+        assertThat(open).as("still open at the end of %s", lines).isNull();
     }
 
     @Test

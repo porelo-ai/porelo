@@ -323,6 +323,25 @@ journalctl --user -t porelo-steps -o cat -b
 - **A start of a task that exists already**, running or stopped, writes `start-task` and `start-request` alone, and
   `--restarted` does so for each task it brings back. They end once the task is up; what the start then does in it, such
   as a run with a prompt, can still be refused.
+- **The parts of the image** stand within `start-image`, whose own two lines go around them: `image-prepare` all a start
+  does in this step before it asks for the image, such as the task's mailbox, its credential broker and its other
+  helpers for the network, without a `cache=`, `image-base` the image it starts from, with the fetching of every image
+  the build needs, `image-packages` the packages and settings every task needs, `image-agent` what the agent brings,
+  with the user and the paths it runs under, `image-project` the packages and commands the project or its ecosystem
+  adapter names, and `image-end` the labels and the writing of the image. `image-agent` stands twice where a project
+  names something, once before `image-project` and once after it, in the order the image is built.
+- **The end of a part says what came from podman's cache**: `cache=all`, `cache=some` or `cache=none`, counted in steps.
+  For `image-base` it is Porelo's own answer, not podman's, counted in images: whether the base image and those a line
+  copies from were on this machine when the image's building began. A project's base image that is missing is fetched
+  before that, when the start checks how a container reaches this machine: that time is in `start-source`, and
+  `image-base` then says `cache=all`.
+- **A part's time** runs from podman's line for its first step to its line for the first step of the next part, or to
+  the end of the build. `image-base` begins earlier, before Porelo looks for the images and fetches the missing ones.
+  Waiting for another build of the project is in `start-image` alone.
+- **`image-other`** stands for the whole build after the fetching where podman counts other steps than Porelo wrote, as
+  with a second `FROM` or a here-document among the project's lines. A command that prints a line exactly like one
+  of podman's can begin a part too early or have its step counted as taken from the cache.
+- **An image built without a start**, as `porelo task prepare` does, writes none of these lines.
 - **The check before a start**, the daemon's `CanStart`, writes lines for its parts, with the task `-`: `check-machine`,
   `check-credentials`, `check-upstream`, and for each repository `check-source-branches`, `check-source-history` and
   `check-source-push`. Repositories are asked at the same time, so their lines overlap and only the number tells them

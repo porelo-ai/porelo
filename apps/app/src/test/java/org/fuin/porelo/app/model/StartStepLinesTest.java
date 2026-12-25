@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.core.process.StepLog;
+import org.fuin.porelo.runtime.container.ImageCache;
+import org.fuin.porelo.runtime.container.ImagePart;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -145,10 +147,11 @@ class StartStepLinesTest {
                         "start-workspace",
                         "start-conversation",
                         "start-image",
+                        "image-prepare",
                         "start-container",
                         "start-helpers",
                         "start-agent");
-        assertThat(lines).filteredOn(line -> line.endsWith(" end result=ok")).hasSize(10);
+        assertThat(lines).filteredOn(line -> line.endsWith(" end result=ok")).hasSize(11);
     }
 
     @Test
@@ -168,7 +171,87 @@ class StartStepLinesTest {
                         "step=1 task=t start-source start",
                         "step=1 task=t start-source end result=ok",
                         "step=2 task=t start-image start",
+                        "step=3 task=t image-prepare start",
+                        "step=3 task=t image-prepare end result=ok",
                         "step=2 task=t start-image end result=ok");
+    }
+
+    @Test
+    void thePartsOfTheImageStandWithinItsOwnTwoLines() {
+        logged();
+        steps.imageStarted();
+        steps.partBegan(ImagePart.BASE);
+        steps.partEnded(null, null);
+        steps.partBegan(ImagePart.PACKAGES);
+        steps.partEnded(ImageCache.ALL, null);
+        steps.partBegan(ImagePart.AGENT);
+        steps.partEnded(ImageCache.SOME, null);
+        steps.partBegan(ImagePart.PROJECT);
+        steps.partEnded(ImageCache.NONE, null);
+        steps.partBegan(ImagePart.END);
+        steps.partEnded(ImageCache.NONE, null);
+        steps.imageDone();
+
+        assertThat(lines)
+                .containsExactly(
+                        "step=1 task=t start-image start",
+                        "step=2 task=t image-base start",
+                        "step=2 task=t image-base end result=ok",
+                        "step=3 task=t image-packages start",
+                        "step=3 task=t image-packages end result=ok cache=all",
+                        "step=4 task=t image-agent start",
+                        "step=4 task=t image-agent end result=ok cache=some",
+                        "step=5 task=t image-project start",
+                        "step=5 task=t image-project end result=ok cache=none",
+                        "step=6 task=t image-end start",
+                        "step=6 task=t image-end end result=ok cache=none",
+                        "step=1 task=t start-image end result=ok");
+    }
+
+    @Test
+    void aPartOfTheImageThatFailsOrIsCalledOffSaysSoAndNothingOfWhy() {
+        logged();
+        steps.partBegan(ImagePart.OTHER);
+        steps.partEnded(ImageCache.NONE, new IllegalStateException("marker"));
+        steps.partBegan(ImagePart.OTHER);
+        steps.partEnded(
+                ImageCache.NONE, new IllegalStateException("marker", new InterruptedException()));
+
+        assertThat(lines)
+                .containsExactly(
+                        "step=1 task=t image-other start",
+                        "step=1 task=t image-other end result=failed cache=none",
+                        "step=2 task=t image-other start",
+                        "step=2 task=t image-other end result=canceled cache=none");
+    }
+
+    @Test
+    void anImageBuiltForNoStartWritesNoneOfItsParts() {
+        steps.imageStarted();
+        steps.partBegan(ImagePart.BASE);
+        steps.partEnded(ImageCache.ALL, null);
+        steps.imageDone();
+
+        assertThat(lines).isEmpty();
+    }
+
+    @Test
+    void whatAStartDoesInTheImagesStepBeforeTheBuildIsAPartOfItsOwn() {
+        logged();
+        steps.started(StartStep.Step.IMAGE);
+        steps.imageStarted();
+        steps.partBegan(ImagePart.BASE);
+        steps.partEnded(ImageCache.ALL, null);
+        steps.imageDone();
+
+        assertThat(lines)
+                .containsExactly(
+                        "step=1 task=t start-image start",
+                        "step=2 task=t image-prepare start",
+                        "step=2 task=t image-prepare end result=ok",
+                        "step=3 task=t image-base start",
+                        "step=3 task=t image-base end result=ok cache=all",
+                        "step=1 task=t start-image end result=ok");
     }
 
     @Test
@@ -180,6 +263,8 @@ class StartStepLinesTest {
         assertThat(lines)
                 .containsExactly(
                         "step=1 task=t start-image start",
+                        "step=2 task=t image-prepare start",
+                        "step=2 task=t image-prepare end result=ok",
                         "step=1 task=t start-image end result=ok");
     }
 
@@ -195,7 +280,7 @@ class StartStepLinesTest {
                         "step=1 task=t start-credentials end result=ok");
         steps.started(StartStep.Step.IMAGE);
 
-        assertThat(lines).last().isEqualTo("step=2 task=t start-image start");
+        assertThat(lines).contains("step=2 task=t start-image start");
     }
 
     @Test
@@ -211,9 +296,11 @@ class StartStepLinesTest {
         assertThat(lines)
                 .containsExactly(
                         "step=1 task=t start-image start",
+                        "step=2 task=t image-prepare start",
+                        "step=2 task=t image-prepare end result=canceled",
                         "step=1 task=t start-image end result=canceled",
-                        "step=2 task=t start-container start",
-                        "step=2 task=t start-container end result=failed");
+                        "step=3 task=t start-container start",
+                        "step=3 task=t start-container end result=failed");
     }
 
     @Test
@@ -237,6 +324,8 @@ class StartStepLinesTest {
         assertThat(lines)
                 .containsExactly(
                         "step=1 task=t start-image start",
+                        "step=2 task=t image-prepare start",
+                        "step=2 task=t image-prepare end result=failed",
                         "step=1 task=t start-image end result=failed");
     }
 

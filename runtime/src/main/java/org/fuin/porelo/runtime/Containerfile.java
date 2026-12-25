@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.TaskVariables;
+import org.fuin.porelo.runtime.container.ImagePart;
 
 /**
  * Builds the {@code Containerfile} for a project's task image.
@@ -219,7 +220,7 @@ public final class Containerfile {
                         + "\u0000"
                         + (project.imageSnippet() == null ? "" : project.imageSnippet())
                         + "\u0000"
-                        + body(project, ImageLayers.none(), limits);
+                        + body(project, ImageLayers.none(), limits).text();
         try {
             final byte[] digest =
                     java.security.MessageDigest.getInstance("SHA-256")
@@ -260,11 +261,27 @@ public final class Containerfile {
     public static String render(
             Project project, ImageLayers layers, org.fuin.porelo.wire.LimitFactors limits) {
 
-        final List<String> lines =
-                new ArrayList<>(List.of(body(project, layers, limits).split("\n", -1)));
-        // Trailing empty element from the split; the labels follow immediately.
-        lines.removeLast();
+        return recipe(project, layers, limits).text();
+    }
 
+    /**
+     * Returns which part of the image each step of its build belongs to, in the order podman runs
+     * and numbers them: counted from what Porelo wrote for each part, never read back.
+     *
+     * @param project The project.
+     * @param layers What the agent and the project contribute.
+     * @return One entry for each instruction.
+     */
+    static List<ImagePart> steps(Project project, ImageLayers layers) {
+        return recipe(project, layers, org.fuin.porelo.wire.LimitFactors.DEFAULT).steps();
+    }
+
+    private static Recipe recipe(
+            Project project, ImageLayers layers, org.fuin.porelo.wire.LimitFactors limits) {
+
+        final Recipe recipe = body(project, layers, limits);
+        final List<String> lines = recipe.lines();
+        recipe.begins(ImagePart.END);
         lines.add("");
         lines.add("LABEL org.fuin.porelo.project=\"" + project.name() + "\"");
         // What this image was built from, so an image built before the project file changed can be
@@ -286,7 +303,60 @@ public final class Containerfile {
                         + (settings == null ? "" : settings.rendered())
                         + "\"");
 
-        return String.join("\n", lines) + "\n";
+        return recipe;
+    }
+
+    /**
+     * A recipe while it is written, and where in it each part of the image begins.
+     *
+     * @param lines Its lines.
+     * @param from The part each stretch of lines belongs to, by the stretch's first line.
+     */
+    private record Recipe(List<String> lines, java.util.SequencedMap<Integer, ImagePart> from) {
+
+        /** Says that what is added from here on belongs to a part. */
+        private void begins(ImagePart part) {
+            from.put(lines.size(), part);
+        }
+
+        private String text() {
+            return String.join("\n", lines) + "\n";
+        }
+
+        private List<ImagePart> steps() {
+            final List<ImagePart> steps = new ArrayList<>();
+            final List<Integer> begins = new ArrayList<>(from.keySet());
+            begins.add(lines.size());
+            int index = 0;
+            for (final ImagePart part : from.values()) {
+                final List<String> stretch =
+                        lines.subList(begins.get(index), begins.get(index + 1));
+                steps.addAll(java.util.Collections.nCopies(instructions(stretch), part));
+                index++;
+            }
+            return steps;
+        }
+    }
+
+    /**
+     * Counts instructions as podman does: a continued one once, a comment and an empty line never.
+     * One written in a form this does not know, such as a here-document, makes a total podman does
+     * not say, which the build's reader takes as not knowing any step's part.
+     */
+    private static int instructions(List<String> lines) {
+        int count = 0;
+        boolean continued = false;
+        for (final String each : String.join("\n", lines).split("\n")) {
+            final String line = each.strip();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            if (!continued) {
+                count++;
+            }
+            continued = line.endsWith("\\");
+        }
+        return count;
     }
 
     /**
@@ -542,7 +612,7 @@ public final class Containerfile {
         return limits.tries(APT_RETRIES + 1) - 1;
     }
 
-    private static String body(
+    private static Recipe body(
             Project project, ImageLayers layers, org.fuin.porelo.wire.LimitFactors limits) {
 
         // One URI a line: the first source that serves a stanza's archive, the rest kept in reserve
@@ -792,6 +862,11 @@ public final class Containerfile {
                                         + " && chmod 0700 "
                                         + HAND_IN_INCOMING));
 
+        final Recipe recipe = new Recipe(lines, new java.util.LinkedHashMap<>());
+        recipe.from().put(0, ImagePart.BASE);
+        // After the generated comment and FROM, the two lines the list above begins with.
+        recipe.from().put(2, ImagePart.PACKAGES);
+
         // Everything above is the base image and the packages every task needs. Everything below is
         // the agent's. This ARG is the seam between them: podman invalidates its cache from the
         // line whose text changed, so passing a different value here rebuilds the agent's layers
@@ -809,6 +884,7 @@ public final class Containerfile {
                 lines.addAll(index, aptFetch(project, packages, limits));
             }
         }
+        recipe.begins(ImagePart.AGENT);
         lines.add("");
         // Keep the packages cached when the CPU limit changes; ARG reaches RUN, not Config.Env.
         lines.add("ARG OMP_NUM_THREADS");
@@ -817,6 +893,13 @@ public final class Containerfile {
         if (!layers.asRoot().isEmpty()) {
             lines.add("");
             lines.addAll(layers.asRoot());
+        }
+
+        if (!layers.ofProject().isEmpty()) {
+            recipe.begins(ImagePart.PROJECT);
+            lines.add("");
+            lines.addAll(layers.ofProject());
+            recipe.begins(ImagePart.AGENT);
         }
 
         lines.add("");
@@ -852,6 +935,6 @@ public final class Containerfile {
             lines.addAll(PinnedBinary.recording(pinned));
         }
 
-        return String.join("\n", lines) + "\n";
+        return recipe;
     }
 }

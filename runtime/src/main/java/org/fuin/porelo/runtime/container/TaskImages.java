@@ -25,12 +25,33 @@ public interface TaskImages {
      * @param noted Told each line worth showing while it builds.
      * @return The image's name.
      */
+    default String build(
+            Project project,
+            Path contextDirectory,
+            ImageLayers layers,
+            Rebuild rebuild,
+            Consumer<String> noted) {
+        return build(project, contextDirectory, layers, rebuild, noted, new ImageProgress() {});
+    }
+
+    /**
+     * Builds a project's image and tells which part of it is being built.
+     *
+     * @param project The project.
+     * @param contextDirectory The build's context.
+     * @param layers The layers it is built from.
+     * @param rebuild How much of a previous build is discarded.
+     * @param noted Told each line worth showing while it builds.
+     * @param progress Told each part as it begins and ends, where the runtime can tell.
+     * @return The image's name.
+     */
     String build(
             Project project,
             Path contextDirectory,
             ImageLayers layers,
             Rebuild rebuild,
-            Consumer<String> noted);
+            Consumer<String> noted,
+            ImageProgress progress);
 
     /**
      * Returns a build of a project's image to run on the caller's own terminal: what the build says

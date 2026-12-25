@@ -46,6 +46,20 @@ public final class StepLog {
         START_CONVERSATION,
         /** Prepares and builds the task's image. */
         START_IMAGE,
+        /** Within the image: all a start does in its step before the image is asked for. */
+        IMAGE_PREPARE,
+        /** Within the image: takes the base image, loading what is missing. */
+        IMAGE_BASE,
+        /** Within the image: adds the packages and settings every task needs. */
+        IMAGE_PACKAGES,
+        /** Within the image: adds what the agent brings. */
+        IMAGE_AGENT,
+        /** Within the image: runs what the project or its ecosystem adapter names. */
+        IMAGE_PROJECT,
+        /** Within the image: labels and writes it. */
+        IMAGE_END,
+        /** Within the image: what belongs to no part that is known. */
+        IMAGE_OTHER,
         /** Creates and starts the container. */
         START_CONTAINER,
         /** Places the tool settings and the agent's files in the container. */
@@ -99,6 +113,16 @@ public final class StepLog {
         FAILED,
         /** It was called off, or begins again. */
         CANCELED
+    }
+
+    /** How much of what a step does came from a cache. */
+    public enum Cache {
+        /** All of it. */
+        ALL,
+        /** Some of it. */
+        SOME,
+        /** Nothing of it. */
+        NONE
     }
 
     /** What of a task an event line tells. */
@@ -273,6 +297,16 @@ public final class StepLog {
          * @param result How.
          */
         public void ended(final Result result) {
+            ended(result, null);
+        }
+
+        /**
+         * Writes that the step ended and what came from a cache; a second end writes nothing.
+         *
+         * @param result How.
+         * @param cache How much came from a cache, or {@code null} to say nothing of it.
+         */
+        public void ended(final Result result, final @Nullable Cache cache) {
             if (!ended.compareAndSet(false, true)) {
                 return;
             }
@@ -281,7 +315,13 @@ public final class StepLog {
                     number,
                     name,
                     task,
-                    "end result=" + result.name().toLowerCase(Locale.ROOT) + " ms=" + took);
+                    "end result="
+                            + result.name().toLowerCase(Locale.ROOT)
+                            + (cache == null
+                                    ? ""
+                                    : " cache=" + cache.name().toLowerCase(Locale.ROOT))
+                            + " ms="
+                            + took);
         }
     }
 

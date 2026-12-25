@@ -562,6 +562,60 @@ class ProcessCommandRunnerTest {
     }
 
     @Test
+    void aWantedLineOfStandardOutputArrivesWhileTheProgramRunsAndTheResultIsWhole(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final java.nio.file.Path seen = dir.resolve("seen");
+        final java.util.List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        // It ends only once the line was taken: kept until the end, the limit ends it instead.
+        final CommandResult result =
+                new ProcessCommandRunner(Duration.ofSeconds(20))
+                        .followOutput(
+                                Command.of(
+                                        "sh",
+                                        "-c",
+                                        "echo other; echo 'step 1'; echo 'step on stderr' >&2;"
+                                                + " while [ ! -e \"$0\" ]; do sleep 0.05; done;"
+                                                + " printf 'step 2'",
+                                        seen.toString()),
+                                line -> line.startsWith("step"),
+                                line -> {
+                                    lines.add(line);
+                                    try {
+                                        java.nio.file.Files.writeString(seen, "");
+                                    } catch (java.io.IOException ex) {
+                                        throw new java.io.UncheckedIOException(ex);
+                                    }
+                                    throw new IllegalStateException("costs the program nothing");
+                                });
+
+        assertThat(lines).containsExactly("step 1", "step 2");
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.standardOutput()).isEqualTo("other\nstep 1\nstep 2");
+        assertThat(result.standardError()).isEqualTo("step on stderr\n");
+    }
+
+    @Test
+    void aWantedLineIsNeitherLostInAFloodOfOthersNorForItsLength() {
+        final java.util.List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        new ProcessCommandRunner(Duration.ofSeconds(60))
+                .followOutput(
+                        Command.of(
+                                "sh",
+                                "-c",
+                                "echo 'step 1'; seq 1 200000; printf 'step 2';"
+                                        + " head -c 100000 /dev/zero | tr '\\0' x; echo; echo 'step 3'"),
+                        line -> line.startsWith("step"),
+                        line -> {
+                            lines.add(line.substring(0, 6));
+                            pause(Duration.ofMillis(200));
+                        });
+
+        assertThat(lines).containsExactly("step 1", "step 2", "step 3");
+    }
+
+    @Test
     void aRunnerOfNoLinesOfItsOwnHandsThemOverAtTheEnd() {
         final CommandRunner plain = command -> new CommandResult(command, 0, "", "one\r\ntwo\n");
         final java.util.List<String> lines = new java.util.ArrayList<>();

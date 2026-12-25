@@ -11,6 +11,7 @@ import java.util.function.Consumer;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.runtime.ImageLayers;
 import org.fuin.porelo.runtime.ImageSettings;
+import org.fuin.porelo.runtime.container.ImageProgress;
 import org.fuin.porelo.runtime.container.Rebuild;
 import org.fuin.porelo.runtime.container.TaskImages;
 import org.fuin.porelo.runtime.container.Terminal;
@@ -44,9 +45,14 @@ public final class RecordingImages implements TaskImages {
             final Path contextDirectory,
             final ImageLayers layers,
             final Rebuild rebuild,
-            final Consumer<String> noted) {
+            final Consumer<String> noted,
+            final ImageProgress progress) {
         final String name = project.imageName();
         state.ask("build " + name);
+        final Consumer<ImageProgress> building = state.building;
+        if (building != null) {
+            building.accept(progress);
+        }
         state.made++;
         final RecordingRuntime.Image image =
                 new RecordingRuntime.Image(name, String.format("%064x", state.made));

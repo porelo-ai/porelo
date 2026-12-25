@@ -43,6 +43,21 @@ class StepLogTest {
     }
 
     @Test
+    void anEndSaysHowMuchCameFromACacheInOneFixedWord() {
+        for (final StepLog.Cache cache : StepLog.Cache.values()) {
+            log.started(StepLog.Name.IMAGE_BASE, () -> "a").ended(StepLog.Result.OK, cache);
+        }
+
+        assertThat(lines)
+                .filteredOn(line -> line.contains(" end "))
+                .extracting(line -> line.substring(line.indexOf("image-")))
+                .containsExactly(
+                        "image-base end result=ok cache=all ms=0",
+                        "image-base end result=ok cache=some ms=0",
+                        "image-base end result=ok cache=none ms=0");
+    }
+
+    @Test
     void aWholeSecondKeepsItsMilliseconds() {
         new StepLog(
                         "porelod",

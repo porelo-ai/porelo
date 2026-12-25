@@ -78,6 +78,39 @@ public interface CommandRunner {
     }
 
     /**
+     * Runs a command to completion, handing over the lines of its standard output that are wanted,
+     * as they come where the runner can. The whole result is as {@link #run(Command)} leaves it.
+     *
+     * <p>A line is the program's own and never safe to show. One that is very long is handed with
+     * its beginning alone. A consumer that fails loses that line and costs the program nothing.
+     *
+     * @param command Command to run.
+     * @param wanted Tells whether a line is handed over; asked while the output is read, so it only
+     *     looks at the line.
+     * @param lines Takes each wanted line, without its end.
+     * @return What it left behind, whatever the exit code.
+     * @throws CommandException If the program could not be started.
+     */
+    default CommandResult followOutput(
+            final Command command,
+            final java.util.function.Predicate<String> wanted,
+            final java.util.function.Consumer<String> lines) {
+        final CommandResult result = run(command);
+        result.standardOutput()
+                .lines()
+                .filter(wanted)
+                .forEach(
+                        line -> {
+                            try {
+                                lines.accept(line);
+                            } catch (RuntimeException ex) {
+                                // Only that line is lost.
+                            }
+                        });
+        return result;
+    }
+
+    /**
      * Runs a command and fails if it does.
      *
      * @param command Command to run.

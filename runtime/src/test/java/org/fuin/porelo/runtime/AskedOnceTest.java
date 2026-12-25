@@ -74,6 +74,36 @@ class AskedOnceTest {
     }
 
     @Test
+    void handsOnTheLinesOfAProgramThatRunsAndAsksAnewAfterIt() {
+        final List<String> lines = new ArrayList<>();
+        final CommandRunner following =
+                new CommandRunner() {
+                    @Override
+                    public CommandResult run(final Command command) {
+                        return podman.run(command);
+                    }
+
+                    @Override
+                    public CommandResult followOutput(
+                            final Command command,
+                            final java.util.function.Predicate<String> wanted,
+                            final java.util.function.Consumer<String> to) {
+                        to.accept("as it came");
+                        return podman.run(command);
+                    }
+                };
+        final CommandRunner remembering = once.remembering(following);
+        remembering.run(Command.of("podman", "images"));
+
+        remembering.followOutput(Command.of("podman", "build"), line -> true, lines::add);
+
+        assertThat(lines).containsExactly("as it came");
+        assertThat(remembering.run(Command.of("podman", "images")).standardOutput())
+                .as("the listing after the build")
+                .isEqualTo("answer 3");
+    }
+
+    @Test
     void doesNotKeepAnAnswerAskedForBeforeAChangeAndGivenAfterIt() {
         final CommandRunner[] changing = new CommandRunner[1];
         final List<String> listings = new ArrayList<>();

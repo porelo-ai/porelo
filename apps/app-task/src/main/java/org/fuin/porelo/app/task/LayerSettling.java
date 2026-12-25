@@ -107,7 +107,7 @@ final class LayerSettling implements LaunchStep<LayersToSettle, LayersSettled> {
                                     + (image.snippetFrom() == null
                                             ? "the image environment"
                                             : image.snippetFrom())));
-            layers = layers.and(project.imageSnippetLines(), List.of());
+            layers = layers.forProject(project.imageSnippetLines());
         }
         return layers.recording(ImageRecording.of(project, image, agent));
     }

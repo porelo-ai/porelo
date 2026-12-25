@@ -12,6 +12,8 @@ import org.jspecify.annotations.Nullable;
  *
  * @param asRoot Fragments run before the image drops to the unprivileged user.
  * @param asAgent Fragments run as the agent user.
+ * @param ofProject The lines the project names, or its ecosystem adapter for it, run as root after
+ *     {@code asRoot}. Apart, so that a build can say which of its steps are the project's.
  * @param settings What the image records about its build, or {@code null} to record nothing.
  * @param pinned The bare name of the program a start runs, resolved and recorded after every layer,
  *     or {@code null} for an image that starts none.
@@ -19,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 public record ImageLayers(
         List<String> asRoot,
         List<String> asAgent,
+        List<String> ofProject,
         @Nullable ImageSettings settings,
         @Nullable String pinned) {
 
@@ -27,12 +30,14 @@ public record ImageLayers(
      *
      * @param asRoot Fragments run as root.
      * @param asAgent Fragments run as the agent user.
+     * @param ofProject The project's own lines, run as root.
      * @param settings What the image records, or {@code null}.
      * @param pinned The program a start runs, or {@code null}.
      */
     public ImageLayers {
         asRoot = List.copyOf(asRoot);
         asAgent = List.copyOf(asAgent);
+        ofProject = List.copyOf(ofProject);
     }
 
     /**
@@ -44,7 +49,7 @@ public record ImageLayers(
      */
     public ImageLayers(
             List<String> asRoot, List<String> asAgent, @Nullable ImageSettings settings) {
-        this(asRoot, asAgent, settings, null);
+        this(asRoot, asAgent, List.of(), settings, null);
     }
 
     /**
@@ -64,7 +69,7 @@ public record ImageLayers(
      * @return The same layers, with the record.
      */
     public ImageLayers recording(ImageSettings recorded) {
-        return new ImageLayers(asRoot, asAgent, recorded, pinned);
+        return new ImageLayers(asRoot, asAgent, ofProject, recorded, pinned);
     }
 
     /**
@@ -75,7 +80,7 @@ public record ImageLayers(
      * @return The same layers, pinning it.
      */
     public ImageLayers pinning(String program) {
-        return new ImageLayers(asRoot, asAgent, settings, program);
+        return new ImageLayers(asRoot, asAgent, ofProject, settings, program);
     }
 
     /**
@@ -99,7 +104,17 @@ public record ImageLayers(
         appendSeparated(root, moreAsRoot);
         final List<String> agent = new java.util.ArrayList<>(asAgent);
         appendSeparated(agent, moreAsAgent);
-        return new ImageLayers(root, agent, settings, pinned);
+        return new ImageLayers(root, agent, ofProject, settings, pinned);
+    }
+
+    /**
+     * Returns these layers with the project's own lines.
+     *
+     * @param lines The lines the project names, or its ecosystem adapter for it.
+     * @return The same layers, with them.
+     */
+    public ImageLayers forProject(List<String> lines) {
+        return new ImageLayers(asRoot, asAgent, lines, settings, pinned);
     }
 
     private static void appendSeparated(List<String> target, List<String> addition) {
@@ -115,9 +130,9 @@ public record ImageLayers(
     /**
      * Tells whether these layers add anything.
      *
-     * @return {@code true} if both lists are empty.
+     * @return {@code true} if every list is empty.
      */
     public boolean isEmpty() {
-        return asRoot.isEmpty() && asAgent.isEmpty();
+        return asRoot.isEmpty() && asAgent.isEmpty() && ofProject.isEmpty();
     }
 }

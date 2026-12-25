@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
@@ -90,6 +91,19 @@ public final class AskedOnce implements RuntimeFactory {
                 forget();
                 try {
                     return runner.run(command, lines);
+                } finally {
+                    forget();
+                }
+            }
+
+            @Override
+            public CommandResult followOutput(
+                    final Command command,
+                    final Predicate<String> wanted,
+                    final Consumer<String> lines) {
+                forget();
+                try {
+                    return runner.followOutput(command, wanted, lines);
                 } finally {
                     forget();
                 }

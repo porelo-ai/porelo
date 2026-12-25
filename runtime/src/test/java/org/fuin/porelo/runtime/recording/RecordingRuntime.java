@@ -95,6 +95,11 @@ public final class RecordingRuntime implements ContainerRuntime {
          */
         public final Map<String, Runnable> after = new LinkedHashMap<>();
 
+        /** Tells the parts of an image while one is built, or {@code null} to tell none. */
+        public java.util.function.@Nullable Consumer<
+                        org.fuin.porelo.runtime.container.ImageProgress>
+                building;
+
         /** What each container made was described with, in the order they were made. */
         public final List<org.fuin.porelo.runtime.ContainerDescription> described =
                 new ArrayList<>();

@@ -35,7 +35,7 @@ import org.jspecify.annotations.Nullable;
 public class TaskRunner {
 
     /** Reports build and container transitions without depending on the model area. */
-    public interface StartProgress {
+    public interface StartProgress extends org.fuin.porelo.runtime.container.ImageProgress {
         /** Reports that the image build is about to be taken. */
         void imageStarted();
 
@@ -361,7 +361,8 @@ public class TaskRunner {
                                                         layers,
                                                         org.fuin.porelo.runtime.container.Rebuild
                                                                 .CACHED,
-                                                        out::println));
+                                                        out::println,
+                                                        progress));
             } catch (final java.io.IOException ex) {
                 throw new java.io.UncheckedIOException(ex);
             }

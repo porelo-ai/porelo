@@ -7,6 +7,8 @@ import java.util.function.Supplier;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.process.StepLog;
+import org.fuin.porelo.runtime.container.ImageCache;
+import org.fuin.porelo.runtime.container.ImagePart;
 import org.jspecify.annotations.Nullable;
 
 /** The words and transitions of a task's start, shared by every surface. */
@@ -147,12 +149,18 @@ public final class StartSteps implements TaskRunner.StartProgress {
      * @param failure What ends the step.
      */
     public void canceledBy(final Throwable failure) {
+        if (calledOff(failure)) {
+            canceled();
+        }
+    }
+
+    private static boolean calledOff(final Throwable failure) {
         for (Throwable each = failure; each != null; each = each.getCause()) {
             if (each instanceof InterruptedException) {
-                canceled();
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     /**
@@ -161,9 +169,21 @@ public final class StartSteps implements TaskRunner.StartProgress {
      * @param step The stage.
      */
     public void started(StartStep.Step step) {
-        if (current != null && current.step() == step) {
+        if (at(step)) {
             return;
         }
+        begin(step);
+        final Lines to = lines;
+        if (to != null && step == StartStep.Step.IMAGE) {
+            to.preparing();
+        }
+    }
+
+    private boolean at(final StartStep.Step step) {
+        return current != null && current.step() == step;
+    }
+
+    private void begin(final StartStep.Step step) {
         if (current != null) {
             done(current.step());
         }
@@ -341,7 +361,12 @@ public final class StartSteps implements TaskRunner.StartProgress {
     /** {@inheritDoc} */
     @Override
     public void imageStarted() {
-        started(StartStep.Step.IMAGE);
+        if (at(StartStep.Step.IMAGE)) {
+            // What came before the image in its step is over; the build tells its own parts.
+            partEnded(null, null);
+        } else {
+            begin(StartStep.Step.IMAGE);
+        }
         waiting(StartStep.Step.IMAGE, "podman build");
     }
 
@@ -349,6 +374,24 @@ public final class StartSteps implements TaskRunner.StartProgress {
     @Override
     public void imageDone() {
         done(StartStep.Step.IMAGE);
+    }
+
+    /** {@inheritDoc} In the step log alone, within the image's own step. */
+    @Override
+    public void partBegan(final ImagePart part) {
+        final Lines to = lines;
+        if (to != null) {
+            to.partBegan(part);
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void partEnded(final @Nullable ImageCache cache, final @Nullable Throwable failure) {
+        final Lines to = lines;
+        if (to != null) {
+            to.partEnded(cache, failure);
+        }
     }
 
     /** {@inheritDoc} */
@@ -445,6 +488,9 @@ public final class StartSteps implements TaskRunner.StartProgress {
 
         private boolean canceled;
 
+        /** The part of the image that is built, within the step that is open. */
+        private StepLog.@Nullable Step part;
+
         /**
          * Creates it.
          *
@@ -465,6 +511,32 @@ public final class StartSteps implements TaskRunner.StartProgress {
         void placingFiles() {
             end(StepLog.Result.OK);
             open = StepLog.current().started(StepLog.Name.START_FILES, task);
+        }
+
+        /** Begins what a start does in the image's step before the image is asked for. */
+        void preparing() {
+            part = StepLog.current().started(StepLog.Name.IMAGE_PREPARE, task);
+        }
+
+        /** Begins a part of the image, which leaves the image's own step open. */
+        void partBegan(final ImagePart which) {
+            part = StepLog.current().started(name(which), task);
+        }
+
+        /** Ends the part of the image that is open. */
+        void partEnded(final @Nullable ImageCache cache, final @Nullable Throwable failure) {
+            final StepLog.Step ending = part;
+            part = null;
+            if (ending == null) {
+                return;
+            }
+            final StepLog.Result result;
+            if (failure == null) {
+                result = StepLog.Result.OK;
+            } else {
+                result = calledOff(failure) ? StepLog.Result.CANCELED : failed();
+            }
+            ending.ended(result, cache == null ? null : said(cache));
         }
 
         /**
@@ -493,6 +565,11 @@ public final class StartSteps implements TaskRunner.StartProgress {
         }
 
         private void end(final StepLog.Result result) {
+            final StepLog.Step within = part;
+            part = null;
+            if (within != null) {
+                within.ended(result);
+            }
             final StepLog.Step ending = open;
             open = null;
             step = null;
@@ -500,6 +577,25 @@ public final class StartSteps implements TaskRunner.StartProgress {
             if (ending != null) {
                 ending.ended(result);
             }
+        }
+
+        private static StepLog.Cache said(final ImageCache cache) {
+            return switch (cache) {
+                case ALL -> StepLog.Cache.ALL;
+                case SOME -> StepLog.Cache.SOME;
+                case NONE -> StepLog.Cache.NONE;
+            };
+        }
+
+        private static StepLog.Name name(final ImagePart part) {
+            return switch (part) {
+                case BASE -> StepLog.Name.IMAGE_BASE;
+                case PACKAGES -> StepLog.Name.IMAGE_PACKAGES;
+                case AGENT -> StepLog.Name.IMAGE_AGENT;
+                case PROJECT -> StepLog.Name.IMAGE_PROJECT;
+                case END -> StepLog.Name.IMAGE_END;
+                case OTHER -> StepLog.Name.IMAGE_OTHER;
+            };
         }
 
         private static StepLog.Name name(final StartStep.Step step) {

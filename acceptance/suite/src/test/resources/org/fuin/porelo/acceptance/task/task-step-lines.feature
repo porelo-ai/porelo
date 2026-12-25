@@ -21,6 +21,15 @@ Feature: The steps of a start stand in the account's journal
             porelo task start cli --project steplines --repository steplines --agent stub --clearance deny \
                 --prompt "marker-prompt" >/dev/null 2>&1
             lines porelo-steplines_cli "start-agent end" | sed 's/^/command: /'
+            porelo task start again --project steplines --repository steplines --agent stub --clearance deny \
+                --prompt "marker-prompt" >/dev/null 2>&1
+            lines porelo-steplines_again "start-agent end" > ~/step-again.lines
+            sed 's/^/again: /' ~/step-again.lines
+            # A part stands between the two lines of the image, whose own are the first and the last.
+            sed -n '/ start-image start/,/ start-image end /p' ~/step-again.lines | grep -c " image-[a-z]* end " | sed 's/^/parts within the image: /'
+            grep -c " image-[a-z]* end " ~/step-again.lines | sed 's/^/parts in all: /'
+            rm -f ~/step-again.lines
+            porelo task remove porelo-steplines_again --force >/dev/null 2>&1
             ask_daemon 600 TaskControl/Start '{"task":"window","project":"steplines","agent":"stub","repository":"steplines","clearance":"deny","keep":true}' >/dev/null 2>&1
             lines porelo-steplines_window "start-task end" | sed 's/^/daemon: /'
             # Written before the start has read its project, so it names no task.
@@ -38,6 +47,18 @@ Feature: The steps of a start stand in the account's journal
         Then its output has a line matching "command: [0-9-]+T[0-9:]+[.][0-9]{3}Z porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli start-source end result=ok ms=[0-9]+"
         And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli start-image start"
         And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli start-image end result=ok ms=[0-9]+"
+        And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli image-base end result=ok cache=(all|some|none) ms=[0-9]+"
+        And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli image-prepare end result=ok ms=[0-9]+"
+        And its output has a line matching "again: .* task=porelo-steplines_again image-base end result=ok cache=all ms=[0-9]+"
+        And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli image-packages end result=ok cache=(all|some|none) ms=[0-9]+"
+        And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli image-agent end result=ok cache=(all|some|none) ms=[0-9]+"
+        And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli image-end end result=ok cache=(all|some|none) ms=[0-9]+"
+        And its output has a line matching "again: .* task=porelo-steplines_again image-packages end result=ok cache=all ms=[0-9]+"
+        And its output has a line matching "again: .* task=porelo-steplines_again image-agent end result=ok cache=all ms=[0-9]+"
+        And its output has a line matching "again: .* task=porelo-steplines_again image-end end result=ok cache=all ms=[0-9]+"
+        And its output contains "parts within the image: 5"
+        And its output contains "parts in all: 5"
+        And its output does not contain "image-other"
         And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli start-container end result=ok ms=[0-9]+"
         And its output has a line matching "command: .* porelo\[[0-9]+\] step=[0-9]+ task=porelo-steplines_cli start-agent end result=ok ms=[0-9]+"
         And its output has a line matching "daemon: .* porelod\[[0-9]+\] step=[0-9]+ task=porelo-steplines_window start-checks end result=ok ms=[0-9]+"

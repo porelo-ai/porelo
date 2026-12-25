@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import org.fuin.porelo.wire.BoundedCommand;
 
 /**
@@ -52,6 +53,12 @@ public class BoundedCommandRunner extends ProcessCommandRunner {
     @Override
     public CommandResult streamOutput(final Command command, final Consumer<String> lines) {
         return judged(super.streamOutput(command, lines));
+    }
+
+    @Override
+    public CommandResult followOutput(
+            final Command command, final Predicate<String> wanted, final Consumer<String> lines) {
+        return judged(super.followOutput(command, wanted, lines));
     }
 
     private CommandResult judged(final CommandResult result) {
