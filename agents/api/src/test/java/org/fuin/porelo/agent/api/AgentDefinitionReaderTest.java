@@ -409,10 +409,11 @@ class AgentDefinitionReaderTest {
                                 + " in 'base_url_env'");
         assertThatThrownBy(() -> read(declaresASocket))
                 .isInstanceOf(AgentException.class)
-                .hasMessageContaining(
-                        "'provider.endpoint' is 'socket', but a task reaches its broker only at an"
-                                + " address; declare 'url' and name the variable for it in"
-                                + " 'base_url_env'");
+                .hasMessage(
+                        "its package is older than this Porelo (it asks for a socket, which a task"
+                                + " no longer has). Update the agent's package. Whoever writes the"
+                                + " agent declares 'provider.endpoint: url' and names the variable"
+                                + " in 'base_url_env'.");
     }
 
     @Test

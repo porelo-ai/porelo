@@ -96,8 +96,8 @@ class AgentRecordsTest {
 
         assertThatThrownBy(() -> AgentRecords.definition(socket))
                 .isInstanceOf(AgentException.class)
-                .hasMessageContaining("'provider.endpoint' is 'socket'")
-                .hasMessageContaining("declare 'url'");
+                .hasMessageStartingWith("its package is older than this Porelo ")
+                .hasMessageContaining("Update the agent's package.");
         assertThatThrownBy(() -> AgentRecords.definition(none))
                 .isInstanceOf(AgentException.class)
                 .hasMessageContaining("'provider.endpoint' is missing")

@@ -187,11 +187,13 @@ public record ProviderRoute(
             }
             return switch (declared.toLowerCase(java.util.Locale.ROOT)) {
                 case "socket" ->
+                        // Said to a person whose agent's package is an old one, after its name.
                         throw new AgentException(
-                                origin
-                                        + ": 'provider.endpoint' is 'socket', but a task reaches its"
-                                        + " broker only at an address; "
-                                        + DECLARE_AN_ADDRESS);
+                                "its package is older than this Porelo (it asks for a socket, which"
+                                        + " a task no longer has). Update the agent's package."
+                                        + " Whoever writes the agent declares"
+                                        + " 'provider.endpoint: url' and names the variable in"
+                                        + " 'base_url_env'.");
                 case "url" -> URL;
                 default ->
                         throw new AgentException(
