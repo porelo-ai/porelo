@@ -18,13 +18,24 @@ class SignInStartStepsTest {
         // sign-in.
         final Path called = dir.resolve("called");
         final Path podman = dir.resolve("podman");
+        // The stand-in asks here what the poll asks inside the container, where a login waits.
+        final Path login = dir.resolve("porelo-stub-cli");
+        Files.writeString(login, "read answer\n");
         Files.writeString(
                 podman,
-                "#!/bin/sh\nprintf '%s' \"$2\" > \"$B534_CALL\"\necho 'stub: waiting for sign-in'\n");
+                """
+                #!/bin/sh
+                [ "$1" = exec ] || exit 125
+                printf '%s' "$2" > "$B534_CALL"
+                shift 2
+                exec "$@"
+                """);
         podman.toFile().setExecutable(true);
-        final String login = "porelo-login-1000000000001";
+        final Process waiting =
+                new ProcessBuilder("sh", login.toString(), "login", "--wait-for-input").start();
+        final String name = "porelo-login-1000000000001";
         final ProcessBuilder command =
-                new ProcessBuilder("sh", "-c", SignInStartSteps.awaitingSignIn(login));
+                new ProcessBuilder("sh", "-c", SignInStartSteps.awaitingSignIn(name));
         command.environment().put("PATH", dir + ":" + System.getenv("PATH"));
         command.environment().put("B534_CALL", called.toString());
         final Process process = command.start();
@@ -37,8 +48,9 @@ class SignInStartStepsTest {
                     .isZero();
             assertThat(called)
                     .as("the poll must address the actual container, without literal quotes")
-                    .hasContent(login);
+                    .hasContent(name);
         } finally {
+            waiting.destroyForcibly();
             process.descendants().forEach(ProcessHandle::destroyForcibly);
             process.destroyForcibly();
         }

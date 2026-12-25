@@ -56,11 +56,19 @@ public final class SignInStartSteps {
         return named;
     }
 
-    /** Polls the named login until it reaches its input gate. */
+    /**
+     * Polls the named login until its input gate runs. Asked of the container's processes, since a
+     * sign-in's container keeps no log; the stub's login does not get past the gate without input.
+     */
     static String awaitingSignIn(String name) {
+        final String gate =
+                "cat /proc/[0-9]*/cmdline 2>/dev/null | tr \"\\0\" \" \""
+                        + " | grep -q \"sh [^ ]*porelo-stub-cli login --wait-for-input\"";
         return "timeout 10 sh -c "
                 + Shell.quote(
-                        "until podman logs \"$1\" 2>/dev/null | grep -q 'stub: waiting for sign-in'; do sleep 0.1; done")
+                        "until podman exec \"$1\" sh -c '"
+                                + gate
+                                + "' 2>/dev/null; do sleep 0.1; done")
                 + " _ "
                 + Shell.quote(name);
     }
@@ -120,10 +128,6 @@ public final class SignInStartSteps {
         assertThat(waiting.status())
                 .as("the login reached its input gate: %s", waiting.all())
                 .isZero();
-        final Ssh.Output logs = world.run("podman logs " + Shell.quote(name));
-        assertThat(logs.out())
-                .as("the login must still be waiting before the task is requested")
-                .contains("stub: waiting for sign-in");
     }
 
     /** Requests a task while the sign-in is still pending. */

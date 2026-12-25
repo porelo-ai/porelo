@@ -112,6 +112,8 @@ class LoginRunTest {
                         "ctrl-]",
                         "--interactive",
                         "--tty",
+                        "--log-driver",
+                        "none",
                         "--network",
                         "host",
                         "--label",

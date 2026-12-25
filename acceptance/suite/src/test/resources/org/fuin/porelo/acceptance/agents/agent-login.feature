@@ -87,10 +87,16 @@ Feature: An agent's login is stored, through the same chain a real login takes
             sleep 2
             echo "copies left behind: $(find "$XDG_RUNTIME_DIR/porelo/login" -mindepth 1 -maxdepth 1 -name 'porelo-login*' 2>/dev/null | wc -l)"
             echo "copies on disk: $(find /tmp -maxdepth 1 -name 'porelo-login*' -user "$(id -un)" -newer ~/.porelo-login-began | wc -l)"
+            # What the sign-in's terminal showed, a pasted code and the account's name among it, is in no log.
+            began="@$(stat -c %Y ~/.porelo-login-began)"
+            journalctl -q -o cat --since "$began" | grep -q . && echo "the journal can be read"
+            echo "the sign-in in the journal: $(journalctl -q -o cat --since "$began" | grep -c "stub: logged in")"
             rm -f ~/.porelo-login-began
             """
         Then its output contains "copies left behind: 0"
         And its output contains "copies on disk: 0"
+        And its output contains "the journal can be read"
+        And its output contains "the sign-in in the journal: 0"
 
     # Measured with an agent's device-code page that ignored Ctrl-C: nothing in the terminal ended the login, and its
     # container stayed up until stopped from a second connection. The stub's waiting login ignores Ctrl-C the same way;

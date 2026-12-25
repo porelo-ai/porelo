@@ -50,7 +50,8 @@ agents. Preparing the machine itself is in [running Porelo](running.md#preparing
 ### Get a credential in
 
 `porelo vault login claude` runs the agent's own login in a throwaway
-container and needs nothing installed. `porelo vault import claude` copies what an install already
+container and needs nothing installed. What that login's terminal shows, a pasted code among it, is written to no log.
+`porelo vault import claude` copies what an install already
 signed in here holds; a second login would replace what that install uses. `vault login` on an agent already
 signed in here offers that at a terminal - import (the default), log in again, or cancel - and refuses with both
 commands named without one.

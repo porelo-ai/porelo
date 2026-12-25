@@ -615,6 +615,10 @@ final class LoginRun {
                 List.of(
                         "--interactive",
                         "--tty",
+                        // Its terminal shows the code a person pastes and the account's name, and
+                        // podman would write all of it to the journal.
+                        "--log-driver",
+                        "none",
                         "--network",
                         "host",
                         "--label",
