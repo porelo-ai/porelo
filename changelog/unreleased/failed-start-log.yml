@@ -1,0 +1,2 @@
+title: A start that fails because a helper of the task did not come up, or because its workspace could not be prepared, prints the last lines of that log, at most 20 and with secrets masked, instead of naming a file that the start's clean-up may have removed
+type: fixed

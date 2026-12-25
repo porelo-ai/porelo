@@ -181,6 +181,7 @@ public final class NetworkServices {
      * @param recorder Records it, so a resume starts the same.
      * @param commands Runs commands in the task.
      * @param limits The account's factors.
+     * @param secrets What must not be said of a program's log: the values of an open vault.
      */
     record Parts(
             Function<String, Path> states,
@@ -188,7 +189,8 @@ public final class NetworkServices {
             HelperStarts.Starter starter,
             CredentialWiring.Recorder recorder,
             Supplier<TaskCommands> commands,
-            Supplier<LimitFactors> limits) {}
+            Supplier<LimitFactors> limits,
+            Supplier<List<String>> secrets) {}
 
     private final Parts parts;
 
@@ -220,7 +222,8 @@ public final class NetworkServices {
                         starter,
                         recorder,
                         context::commands,
-                        context::limits));
+                        context::limits,
+                        () -> CredentialWiring.openVaultValues(context)));
     }
 
     /**
@@ -267,8 +270,10 @@ public final class NetworkServices {
                 end(keeper, limits);
                 if (!notBound || attempt == TRIES) {
                     throw new Down(
-                            "the task's ports on this host could not be held; see "
-                                    + state.resolve(KEEPER + ".log"));
+                            HelperLogEnd.after(
+                                    "the task's ports on this host could not be held",
+                                    state.resolve(KEEPER + ".log"),
+                                    parts.secrets().get()));
                 }
             }
         } catch (IOException ex) {
@@ -292,8 +297,10 @@ public final class NetworkServices {
             if (!served) {
                 end(begun, limits);
                 throw new Down(
-                        "the task's resolver and proxy did not come up; see "
-                                + state.resolve(HELPER + ".log"));
+                        HelperLogEnd.after(
+                                "the task's resolver and proxy did not come up",
+                                state.resolve(HELPER + ".log"),
+                                parts.secrets().get()));
             }
         } finally {
             if (!served) {

@@ -40,6 +40,10 @@ public final class CommandMask {
                             + " KEY-----|$)",
                     Pattern.DOTALL);
 
+    /** The line a private key block begins or ends with. */
+    private static final Pattern KEY_MARK =
+            Pattern.compile("-----(BEGIN|END) [A-Z0-9 ]*PRIVATE KEY-----");
+
     /**
      * Credentials known by their shape: forge, provider, cloud, registry and Porelo tokens. Each
      * matches inside a longer token too: a credential glued to other characters is still one, and
@@ -132,6 +136,36 @@ public final class CommandMask {
             // A pattern calls itself once a word: this line has too many, and the calls after it
             // are still to be read.
             return MASK;
+        }
+    }
+
+    /**
+     * Returns whether a line is the one a private key block begins or ends with, which every key of
+     * its kind shares: no secret, but what {@link #mask} finds a block by.
+     *
+     * @param line The line.
+     * @return Whether it is nothing else.
+     */
+    static boolean isKeyMark(final String line) {
+        return KEY_MARK.matcher(line).matches();
+    }
+
+    /**
+     * Leaves out the end of a private key block whose beginning is not there, with all before it:
+     * without its beginning nothing tells the key's lines from others.
+     *
+     * @param text Lines, of which earlier ones may be missing.
+     * @return What follows the line such a block ends on, or the text itself without one.
+     */
+    static String withoutCutKey(final String text) {
+        String rest = text;
+        while (true) {
+            final Matcher mark = KEY_MARK.matcher(rest);
+            if (!mark.find() || mark.group(1).equals("BEGIN")) {
+                return rest;
+            }
+            final int next = rest.indexOf('\n', mark.end());
+            rest = next < 0 ? "" : rest.substring(next + 1);
         }
     }
 

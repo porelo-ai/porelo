@@ -38,7 +38,7 @@ public final class HelperStandIn {
      *
      * @param registry Where every stand-in records itself.
      * @param recordsItsPid Whether it writes its {@code --pid-file}; one that does not never comes
-     *     up, and ignores {@code SIGTERM} too, so only a kill ends it.
+     *     up, writes a {@link PlantedLog} and ignores {@code SIGTERM} too, so only a kill ends it.
      * @return The lines, ending in an {@code exec}.
      */
     public static String lines(final Path registry, final boolean recordsItsPid) {
@@ -70,7 +70,7 @@ public final class HelperStandIn {
                                 ? "[ -n \"$pid_file\" ] && printf '%s %s' $$ \"$started\" >"
                                         + " \"$pid_file\""
                                 // Nor goes when asked: the worst helper, which only a kill ends.
-                                : "trap '' TERM",
+                                : "trap '' TERM\n" + PlantedLog.shell(),
                         BLOCKS_SECONDS,
                         org.fuin.porelo.shield.JoinGate.JOINED,
                         org.fuin.porelo.shield.JoinGate.RELEASE,

@@ -287,8 +287,9 @@ public final class CredentialWiring {
                     context.limits().machines(GateWiring.HELPER_GRACE),
                     context.limits());
             err.println(
-                    "porelo: the repository broker did not come up, see "
-                            + state.resolve(REPOSITORY_BROKER + ".log"));
+                    logEnd(
+                            "porelo: the repository broker did not come up",
+                            state.resolve(REPOSITORY_BROKER + ".log")));
             err.flush();
             throw new BrokerDown("the repository broker did not come up");
         }
@@ -458,10 +459,9 @@ public final class CredentialWiring {
                 final String said =
                         HelperStarts.forget(state.resolve(helper + ".pid"), refused.get());
                 err.println(
-                        "porelo: the endpoint relay was not released, since "
-                                + said
-                                + "; see "
-                                + state.resolve(helper + ".log"));
+                        logEnd(
+                                "porelo: the endpoint relay was not released, since " + said,
+                                state.resolve(helper + ".log")));
                 err.flush();
                 return false;
             }
@@ -480,8 +480,9 @@ public final class CredentialWiring {
                         context.limits().machines(GateWiring.HELPER_GRACE),
                         context.limits());
                 err.println(
-                        "porelo: the endpoint relay did not come up; see "
-                                + state.resolve(helper + ".log"));
+                        logEnd(
+                                "porelo: the endpoint relay did not come up",
+                                state.resolve(helper + ".log")));
                 err.flush();
                 return false;
             }
@@ -498,6 +499,73 @@ public final class CredentialWiring {
             err.flush();
             return false;
         }
+    }
+
+    /** A message with the last lines of the log a helper of this start began anew. */
+    private String logEnd(final String what, final java.nio.file.Path log) {
+        return HelperLogEnd.afterCredentials(
+                what, log, 0, vaultValues(context), java.util.List.of());
+    }
+
+    /**
+     * Returns a message with the last lines of what a command in the task wrote, which was given
+     * the task's environment and spoke to a remote.
+     *
+     * @param context The machine.
+     * @param what What failed.
+     * @param log The command's log, begun anew for it.
+     * @param environment What the command was given.
+     * @return The message, of one line or more.
+     */
+    static String commandLogEnd(
+            final PoreloContext context,
+            final String what,
+            final java.nio.file.Path log,
+            final java.util.Map<String, String> environment) {
+        return HelperLogEnd.afterCredentials(
+                what,
+                log,
+                0,
+                vaultValues(context),
+                // A switch such as 1 is no token, and masked it would take every such digit along.
+                environment.values().stream()
+                        .filter(value -> value.length() >= HelperLogEnd.SHORTEST)
+                        .toList());
+    }
+
+    /**
+     * Returns every value of the vault, for a helper's lines to be masked with.
+     *
+     * @param context The machine.
+     * @return The values, none without a vault, or empty when it is shut or cannot be read.
+     */
+    static java.util.Optional<java.util.List<String>> vaultValues(final PoreloContext context) {
+        final org.fuin.porelo.vault.VaultFile vault = context.vault();
+        if (!vault.exists()) {
+            return java.util.Optional.of(java.util.List.of());
+        }
+        try {
+            // Nothing is moved in the vault by a start that fails.
+            return context.openerWithoutMoving()
+                    .map(
+                            opener ->
+                                    vault.read(opener).values().stream()
+                                            .map(org.fuin.porelo.vault.VaultEntry::value)
+                                            .toList());
+        } catch (final org.fuin.porelo.vault.VaultException ex) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    /**
+     * Returns the vault's values for the lines of a helper that is given no credential: with a shut
+     * vault there are none, and its lines are masked by shape alone.
+     *
+     * @param context The machine.
+     * @return The values.
+     */
+    static java.util.List<String> openVaultValues(final PoreloContext context) {
+        return vaultValues(context).orElse(java.util.List.of());
     }
 
     /** How often a start looks for a helper's socket or token file. */
@@ -942,8 +1010,9 @@ public final class CredentialWiring {
                     context.limits().machines(GateWiring.HELPER_GRACE),
                     context.limits());
             err.println(
-                    "porelo: the credential proxy did not come up, see "
-                            + state.resolve("vault.log"));
+                    logEnd(
+                            "porelo: the credential proxy did not come up",
+                            state.resolve("vault.log")));
             err.flush();
             throw new BrokerDown("the credential proxy did not come up");
         }
@@ -962,6 +1031,7 @@ public final class CredentialWiring {
             // The variable's name alone: a prefix is part of a secret.
             out.println("token     " + own.variable());
         }
+        boolean logSaid = false;
         for (final java.util.Map.Entry<String, Destination> credential : served.entrySet()) {
             final String name = credential.getKey();
             final String minted =
@@ -970,11 +1040,10 @@ public final class CredentialWiring {
                             : awaitToken(
                                     null, routeTokens.resolve(name + ".token"), context.limits());
             if (minted == null) {
-                err.println(
-                        "porelo: the credential proxy wrote no token for "
-                                + name
-                                + ", see "
-                                + state.resolve("vault.log"));
+                final String missing = "porelo: the credential proxy wrote no token for " + name;
+                // One proxy wrote one log: its lines are said with the first of them.
+                err.println(logSaid ? missing : logEnd(missing, state.resolve("vault.log")));
+                logSaid = true;
                 err.flush();
                 continue;
             }

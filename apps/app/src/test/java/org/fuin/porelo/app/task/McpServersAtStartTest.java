@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.McpServer;
+import org.fuin.porelo.app.PlantedLog;
 import org.fuin.porelo.app.TaskProcessFixture;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -114,6 +115,53 @@ class McpServersAtStartTest {
                                                         TaskHelpers.BEFORE)))))
                 .as("what a task brought back is told")
                 .containsExactly("docs", "more");
+    }
+
+    /** Harm: one log floods the start's output, said anew for every route without a token. */
+    @Test
+    void theProxysLogIsSaidOnceHoweverManyRoutesGotNoToken() throws Exception {
+        final PoreloContext context =
+                context().withLimits(org.fuin.porelo.wire.LimitFactors.parse("services=0.1"));
+        final Path state = context.paths().tasks().containerState(TASK);
+        Files.createDirectories(state);
+        final StringWriter err = new StringWriter();
+        final Map<String, Destination> servers = new LinkedHashMap<>();
+        servers.put("docs", OPEN);
+        servers.put("more", OTHER);
+        servers.put("third", OTHER);
+
+        new CredentialWiring(
+                        context,
+                        new CredentialChoice(context, null, null, null),
+                        (name, command, environment, phase) -> {},
+                        "example",
+                        8,
+                        null,
+                        builder -> {
+                            final Process proxy =
+                                    builder.command("/bin/sh", "-c", PlantedLog.shell()).start();
+                            try {
+                                proxy.waitFor();
+                            } catch (final InterruptedException ex) {
+                                throw new java.io.IOException(ex);
+                            }
+                            HelperPid.record(state.resolve("vault.pid"));
+                            Files.writeString(state.resolve("vault.sock"), "");
+                            Files.writeString(state.resolve("vault.token"), "porelo_docs");
+                            return proxy;
+                        })
+                .startVault(
+                        null,
+                        TASK,
+                        servers,
+                        null,
+                        new PrintWriter(Writer.nullWriter()),
+                        new PrintWriter(err, true));
+
+        PlantedLog.assertSaidWithoutSecrets(err.toString());
+        assertThat(err.toString())
+                .contains("wrote no token for more", "wrote no token for third")
+                .containsOnlyOnce(PlantedLog.REASON);
     }
 
     /** Harm: the calls to the task's own endpoint are recorded without the task's name. */

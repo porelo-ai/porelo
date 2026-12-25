@@ -11,6 +11,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.fuin.porelo.app.PlantedLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.AccountConfig;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -483,6 +484,70 @@ class McpWiringTest {
                             assertThat(refused.getMessage()).contains("refused", "exit 2");
                         });
         assertThat(McpWiring.statusLine(context, TASK)).isEqualTo("failed, exit 2");
+    }
+
+    @Test
+    void aStartSaysWhatThisProgramWroteWithoutItsSecretsAndNothingOfTheLastOne() throws Exception {
+        // Harm: a start names a log its clean-up removes, or shows a secret or an older run's
+        // lines.
+        stand("printf 'given %s here\\n' \"$line\" >&2\n" + PlantedLog.shell() + "\nexit 2");
+        final PoreloContext context = context();
+        final Path state = context.paths().tasks().containerState(TASK);
+        Files.createDirectories(state);
+        Files.writeString(state.resolve(McpWiring.LOG), "marker-older-run\n");
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
+
+        assertThatThrownBy(() -> McpWiring.start(context, endpoint))
+                .isInstanceOfSatisfying(
+                        McpWiring.Refused.class,
+                        refused -> {
+                            PlantedLog.assertSaidWithoutSecrets(refused.getMessage());
+                            assertThat(refused.getMessage())
+                                    .contains("given *** here")
+                                    .doesNotContain(endpoint.token(), "marker-older-run");
+                        });
+    }
+
+    @Test
+    void aStartSaysNothingOfThisProgramsLogWhileTheVaultIsShut() throws Exception {
+        stand(PlantedLog.shell() + "\nexit 2");
+        final PoreloContext context = context();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
+        PlantedLog.store(context);
+
+        assertThatThrownBy(() -> McpWiring.start(context, endpoint))
+                .isInstanceOf(McpWiring.Refused.class)
+                .satisfies(ex -> PlantedLog.assertNotShownWhileShut(ex.getMessage()));
+    }
+
+    @Test
+    void aResumeNamesTheLogWhichStaysWithItsTask() throws Exception {
+        stand("exit 2");
+        final PoreloContext context = context();
+        Files.createDirectories(context.paths().tasks().containerState(TASK));
+
+        final String problem =
+                McpWiring.resume(context, TASK, PROJECT, () -> Optional.of("a".repeat(64)));
+
+        assertThat(problem)
+                .endsWith(
+                        "; see "
+                                + context.paths()
+                                        .tasks()
+                                        .containerState(TASK)
+                                        .resolve(McpWiring.LOG));
     }
 
     @Test

@@ -86,7 +86,7 @@ class NetworkServicesTest {
                                         .start(CONTAINER, guarded("example.com"), 0))
                 .isInstanceOf(NetworkServices.Down.class)
                 .hasMessageContaining("did not come up")
-                .hasMessageContaining("egress.log");
+                .hasMessageEndingWith("; the last line of its log: no");
 
         assertThat(begun).as("what holds the ports, and the program once").hasSize(2);
         assertThat(begun).noneMatch(Process::isAlive);
@@ -118,7 +118,7 @@ class NetworkServicesTest {
                                         .start(CONTAINER, guarded("example.com"), 44))
                 .isInstanceOf(NetworkServices.Down.class)
                 .hasMessageContaining("could not be held")
-                .hasMessageContaining("ports.log");
+                .hasMessageEndingWith("; the last line of its log: no");
 
         assertThat(asked).singleElement().asList().contains("hold");
         assertThat(recorded).isEmpty();
@@ -422,7 +422,8 @@ class NetworkServicesTest {
                                 recorded.add(
                                         new TaskHelpers.Helper(name, command, Map.of(), phase)),
                         commands,
-                        () -> limits));
+                        () -> limits,
+                        List::of));
     }
 
     private Process begin(final ProcessBuilder builder, final String program) throws IOException {

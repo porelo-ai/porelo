@@ -5711,6 +5711,8 @@ public final class TaskLaunch {
                 context.paths().tasks().containerState(container).resolve("workspace-pinned.log");
         int code;
         try {
+            // What an earlier run left is not what this one says, should the command not begin.
+            java.nio.file.Files.deleteIfExists(log);
             code =
                     runner.execute(
                             container,
@@ -5718,18 +5720,22 @@ public final class TaskLaunch {
                             TaskWorkspace.pinnedHeadCommand(),
                             log,
                             context.limits().services(java.time.Duration.ofMinutes(2)));
-        } catch (RuntimeException ex) {
+        } catch (java.io.IOException | RuntimeException ex) {
             // A runtime that could not run it, or a fetch past its time, leaves the head unreached.
             code = -1;
         }
         return code == 0
                 ? null
-                : "the workspace "
-                        + TaskWorkspace.MOUNT
-                        + " of "
-                        + container
-                        + " could not be moved to the head its run was pinned to, see "
-                        + log;
+                // Not the log's name: a task that only reads goes with it.
+                : CredentialWiring.commandLogEnd(
+                        context,
+                        "the workspace "
+                                + TaskWorkspace.MOUNT
+                                + " of "
+                                + container
+                                + " could not be moved to the head its run was pinned to",
+                        log,
+                        environment);
     }
 
     /**

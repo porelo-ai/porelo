@@ -696,7 +696,12 @@ final class GateWiring {
                         context.limits().machines(HELPER_GRACE),
                         context.limits());
                 err.println(
-                        "porelo: the git gate did not come up; see " + state.resolve("gate.log"));
+                        HelperLogEnd.afterCredentials(
+                                "porelo: the git gate did not come up",
+                                state.resolve("gate.log"),
+                                0,
+                                CredentialWiring.vaultValues(context),
+                                java.util.List.of(builder.environment().get("PORELO_GATE_TOKEN"))));
                 err.flush();
                 return false;
             }

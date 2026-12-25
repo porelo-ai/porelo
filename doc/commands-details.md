@@ -841,9 +841,14 @@ and named. Into a pipe or a file the log goes as it came. `resolver.log` and `pr
 does nothing. The logs **do not survive a restart**: `--zip` keeps them, with what `task status`, `task files` and
 `talk log` say about the task, in `porelo-logs-<task>-<UTC time>.zip` here or in the file you name.
 
-It is readable by
-you only, never overwrites a file, and `sha256sum -c SHA256SUMS` checks it. What the agent itself printed goes in only
-with `--with-agent-output`. Unpushed work is only known while the task runs, or from the note `task stop` leaves.
+A start that fails because one of these helpers did not come up prints the end of its log, at most 20 lines, the last
+one first, since the task and its logs may be gone then; so does one whose workspace could not be prepared or moved to its
+commit. Vault values, known token shapes, passwords in addresses and `Authorization:` headers show as `***`. While the
+vault is shut, a log that may hold a credential is not shown: open the vault and start again. The resolver, the proxy, what
+holds the ports and the clearance watcher are given no credential, so their lines are shown then too, masked by shape alone.
+
+The archive is readable by you only, never overwrites a file, and `sha256sum -c SHA256SUMS` checks it. What the agent
+itself printed goes in only with `--with-agent-output`. Unpushed work is only known while the task runs, or from the note `task stop` leaves.
 
 ### Status and activity
 

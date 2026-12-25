@@ -14,6 +14,7 @@ import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.app.vault.CredentialChoice;
 import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Tests for what a task is told when it starts without a credential.
@@ -530,6 +531,10 @@ class CredentialWiringTest {
                 assertThat(recorded).as("nothing named for a resume").isEmpty();
                 assertThat(err.toString()).contains("was not released");
             }
+            if (!recordsItsPid) {
+                assertThat(err.toString()).contains("the endpoint relay did not come up");
+                org.fuin.porelo.app.PlantedLog.assertSaidWithoutSecrets(err.toString());
+            }
             assertThat(processes.calls)
                     .as("asked before the start and once it joined")
                     .containsExactly("markOf " + container, "ask", "ask");
@@ -541,5 +546,29 @@ class CredentialWiringTest {
             }
             HelperStandIn.stop(helpers);
         }
+    }
+
+    @Test
+    void theVaultsValuesAreGivenWhenItIsOpenAndNotTakenAsNoneWhenItIsShut(
+            @TempDir java.nio.file.Path dir) {
+        // Harm: a shut vault read as an empty one lets a helper's log be said unmasked.
+        final PoreloContext context =
+                new PoreloContext(
+                        new org.fuin.porelo.testing.FakeCommandRunner(),
+                        new PoreloPaths(
+                                org.fuin.porelo.core.config.XdgPaths.of(
+                                        TaskProcessFixture.inside(dir)::apply, dir),
+                                dir.resolve("bin")),
+                        arguments -> 0);
+
+        assertThat(CredentialWiring.vaultValues(context))
+                .as("no vault")
+                .hasValue(java.util.List.of());
+        org.fuin.porelo.app.PlantedLog.store(context);
+        assertThat(CredentialWiring.vaultValues(context)).as("shut").isEmpty();
+        org.fuin.porelo.app.PlantedLog.open(context);
+        assertThat(CredentialWiring.vaultValues(context))
+                .as("open")
+                .hasValue(java.util.List.of(org.fuin.porelo.app.PlantedLog.STORED));
     }
 }

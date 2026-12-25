@@ -236,8 +236,14 @@ final class NetworkBlockProof {
                             NAME,
                             Thread.currentThread().isInterrupted()
                                     ? "the probe of a throwaway task was interrupted"
+                                    // A helper's last lines may follow; a finding is one line.
                                     : "a throwaway task could not be made or probed: "
-                                            + ex.getMessage(),
+                                            + String.valueOf(ex.getMessage())
+                                                    .lines()
+                                                    .map(String::strip)
+                                                    .collect(
+                                                            java.util.stream.Collectors.joining(
+                                                                    " | ")),
                             "see that a task starts here: 'porelo task start'");
         }
         try {

@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.HelperEnvironment;
@@ -401,6 +402,28 @@ public final class McpWiring {
     /** As {@link #start(PoreloContext, Endpoint)}, with what starts the process. */
     static List<String> start(
             PoreloContext context, Endpoint endpoint, HelperStarts.Starter starter) {
+        final Path log = context.paths().tasks().containerState(endpoint.container()).resolve(LOG);
+        final long from = HelperLogEnd.now(log);
+        // The start that fails may take the log with it.
+        return start(
+                context,
+                endpoint,
+                starter,
+                what ->
+                        HelperLogEnd.afterCredentials(
+                                what,
+                                log,
+                                from,
+                                CredentialWiring.vaultValues(context),
+                                List.of(endpoint.token())));
+    }
+
+    /** As the other, with what is said of the log after why it did not come up. */
+    private static List<String> start(
+            PoreloContext context,
+            Endpoint endpoint,
+            HelperStarts.Starter starter,
+            UnaryOperator<String> why) {
         final Path state = context.paths().tasks().containerState(endpoint.container());
         final List<String> command = serving(endpoint, context.limits());
         final Process process;
@@ -434,7 +457,7 @@ public final class McpWiring {
         } catch (IOException ex) {
             // One that ended before it read its token says why by its exit, read below.
         }
-        awaitReady(process, state, endpoint.socket(), context.limits());
+        awaitReady(process, state, endpoint.socket(), context.limits(), why);
         try {
             HelperPid.record(state.resolve(HELPER + ".pid"), process.toHandle());
         } catch (IOException ex) {
@@ -475,7 +498,11 @@ public final class McpWiring {
     private static final Object OWNERSHIP = new Object();
 
     private static void awaitReady(
-            Process process, Path state, Path socket, org.fuin.porelo.wire.LimitFactors limits) {
+            Process process,
+            Path state,
+            Path socket,
+            org.fuin.porelo.wire.LimitFactors limits,
+            UnaryOperator<String> why) {
         final long deadline = System.nanoTime() + limits.machines(READY).toNanos();
         final Duration look = limits.polling(LOOK);
         while (System.nanoTime() < deadline) {
@@ -488,7 +515,7 @@ public final class McpWiring {
                 }
                 final int code = process.exitValue();
                 write(state, socket, stateOf(code), code);
-                throw refusedFor(code, state);
+                throw refusedFor(code, why);
             }
             try {
                 Thread.sleep(look);
@@ -502,11 +529,7 @@ public final class McpWiring {
         write(state, socket, "failed", -1);
         throw new Refused(
                 Refusal.NOT_READY,
-                BINARY
-                        + " said no 'ready' within "
-                        + READY.toSeconds()
-                        + " seconds; see "
-                        + state.resolve(LOG));
+                why.apply(BINARY + " said no 'ready' within " + READY.toSeconds() + " seconds"));
     }
 
     private static boolean ready(Path state) {
@@ -518,20 +541,20 @@ public final class McpWiring {
         }
     }
 
-    private static Refused refusedFor(int code, Path state) {
-        final String log = "; see " + state.resolve(LOG);
+    private static Refused refusedFor(int code, UnaryOperator<String> why) {
         return switch (code) {
             case 2 ->
                     new Refused(
-                            Refusal.REFUSED_AT_START, BINARY + " refused to start (exit 2)" + log);
+                            Refusal.REFUSED_AT_START,
+                            why.apply(BINARY + " refused to start (exit 2)"));
             case 3 ->
                     new Refused(
                             Refusal.DAEMON_UNREACHABLE,
-                            BINARY + " could not reach its daemon socket (exit 3)" + log);
+                            why.apply(BINARY + " could not reach its daemon socket (exit 3)"));
             default ->
                     new Refused(
                             Refusal.FAILED,
-                            BINARY + " ended before it was ready (exit " + code + ")" + log);
+                            why.apply(BINARY + " ended before it was ready (exit " + code + ")"));
         };
     }
 
@@ -595,7 +618,12 @@ public final class McpWiring {
                         "its key is not in the vault, which may be locked",
                         "; 'porelo vault unlock' and start it again");
             }
-            start(context, endpoint(context, container, daemonSocket.get(), kept.get()), starter);
+            // The task's folder stays, so its log is named.
+            start(
+                    context,
+                    endpoint(context, container, daemonSocket.get(), kept.get()),
+                    starter,
+                    what -> what + "; see " + state.resolve(LOG));
             return null;
         } catch (Refused ex) {
             McpDaemonSockets.current().close(container);

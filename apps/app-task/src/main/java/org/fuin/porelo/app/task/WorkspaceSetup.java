@@ -708,7 +708,9 @@ final class WorkspaceSetup {
         if (code == 0) {
             out.println("workspace " + TaskWorkspace.MOUNT + " ready");
         } else {
-            err.println("porelo: could not prepare the workspace, see " + log);
+            err.println(
+                    CredentialWiring.commandLogEnd(
+                            context, "porelo: could not prepare the workspace", log, environment));
             err.flush();
         }
         out.flush();

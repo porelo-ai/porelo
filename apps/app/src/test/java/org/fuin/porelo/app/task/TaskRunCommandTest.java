@@ -19,6 +19,7 @@ import org.fuin.porelo.app.LegacyTaskFixture;
 import org.fuin.porelo.app.NoPodman;
 import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.PlacedFixture;
+import org.fuin.porelo.app.PlantedLog;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.ProviderRecords;
 import org.fuin.porelo.app.StoppingCommandRunner;
@@ -7751,6 +7752,8 @@ public class TaskRunCommandTest {
         // Answered 0, such a start left a task with no gate, and the gate it had started was named
         // by no pid file, so nothing that cleans up ever found it.
         final PoreloContext context = countingContext(dir);
+        PlantedLog.store(context);
+        PlantedLog.open(context);
         final Path directory = Files.createDirectories(dir.resolve("helpers"));
         final Path helpers = directory.resolve("porelo");
         Files.writeString(
@@ -7780,6 +7783,8 @@ public class TaskRunCommandTest {
             assertThat(started)
                     .as("a gate that never came up fails the start: %s", err)
                     .isEqualTo(70);
+            assertThat(err.toString()).contains("the git gate did not come up");
+            PlantedLog.assertSaidWithoutVaultValues(err.toString());
             assertThat(HelperStandIn.started(directory))
                     .as("its gate was started: %s", out)
                     .isPositive();
@@ -7972,6 +7977,12 @@ public class TaskRunCommandTest {
                     .as("a broker that never recorded its pid fails the start: %s", err)
                     .isEqualTo(70);
             assertThat(err.toString()).contains("the credential proxy did not come up");
+            PlantedLog.assertSaidWithoutSecrets(err.toString());
+            // Nothing was made, so the clean-up removed the task's folder and the log in it.
+            assertThat(context.paths().tasks().containerState("porelo-uc_shell")).doesNotExist();
+            assertThat(pathsNamed(dir, err + "\n" + out))
+                    .as("every path the start names is there after its clean-up: %s", err)
+                    .allMatch(Files::exists);
             assertThat(HelperStandIn.started(helpers)).as("its broker was started").isEqualTo(1);
             assertThat(HelperStandIn.anyRunning(helpers))
                     .as("and is not left running: %s", out)
@@ -7985,6 +7996,16 @@ public class TaskRunCommandTest {
                         .forget();
             }
         }
+    }
+
+    /** The paths under a directory that a start's words name. */
+    private static List<Path> pathsNamed(final Path dir, final String said) {
+        return java.util.regex.Pattern.compile(
+                        java.util.regex.Pattern.quote(dir.toString()) + "[^\\s'\",;)]*")
+                .matcher(said)
+                .results()
+                .map(named -> Path.of(named.group()))
+                .toList();
     }
 
     @Test
@@ -8084,7 +8105,7 @@ public class TaskRunCommandTest {
                         "preview",
                         new org.fuin.porelo.vault.VaultEntry("test-key", "api-key"),
                         nexus.vaultName(),
-                        CredentialSecrets.bind(nexus, "a-test-password-0123")),
+                        CredentialSecrets.bind(nexus, PlantedLog.STORED)),
                 "test-passphrase".toCharArray());
         final Path helpers = Files.createDirectories(dir.resolve("helpers"));
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
@@ -8130,6 +8151,7 @@ public class TaskRunCommandTest {
                     .as("a repository broker that never recorded its pid fails the start: %s", err)
                     .isEqualTo(70);
             assertThat(err.toString()).contains("the repository broker did not come up");
+            PlantedLog.assertSaidWithoutVaultValues(err.toString());
             assertThat(HelperStandIn.started(helpers))
                     .as("the credential broker and the repository broker were started")
                     .isEqualTo(2);
@@ -8195,6 +8217,8 @@ public class TaskRunCommandTest {
         // Taken as up once it listened, a watcher that never recorded its pid let the start answer
         // 0, and nothing that cleans up by the pid files ever found it.
         final PoreloContext context = countingContext(dir);
+        PlantedLog.store(context);
+        PlantedLog.open(context);
         final Path directory = Files.createDirectories(dir.resolve("helpers"));
         final Path helpers = directory.resolve("porelo");
         // Every other helper comes up; the watcher listens and never records its pid.
@@ -8225,6 +8249,7 @@ public class TaskRunCommandTest {
                     .as("a watcher that never recorded its pid fails the start: %s", err)
                     .isEqualTo(70);
             assertThat(err.toString()).contains("the clearance watcher did not come up");
+            PlantedLog.assertSaidWithoutVaultValues(err.toString());
             assertThat(HelperStandIn.started(directory))
                     .as("its helpers were started: %s", out)
                     .isGreaterThanOrEqualTo(2);
@@ -12308,6 +12333,8 @@ public class TaskRunCommandTest {
                         "image:\n  from: ubuntu:24.04\n",
                         "image:\n  from: ubuntu:24.04\n  run: RUN true\n");
         final PoreloContext context = repositoryImageContext(dir);
+        PlantedLog.store(context);
+        PlantedLog.open(context);
         final Path workspace = Files.createDirectories(dir.resolve("workspace"));
         Files.writeString(workspace.resolve("porelo.yml"), "a file supplied by the image\n");
         final Path script = dir.resolve("checkout.sh");
@@ -12322,9 +12349,11 @@ public class TaskRunCommandTest {
                 refused,
                 "#!/bin/sh\nexport PORELO_REMOTE_URL="
                         + shellArgument(dir.resolve("data/porelo/mirrors/uc.git").toString())
-                        + "\nexec sh "
+                        + "\nsh "
                         + shellArgument(script.toString())
-                        + "\n");
+                        + "\ncode=$?\n"
+                        + PlantedLog.shell()
+                        + "\nexit $code\n");
         refused.toFile().setExecutable(true);
         final String earlier = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
         System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, refused.toString());
@@ -12353,6 +12382,7 @@ public class TaskRunCommandTest {
             assertThat(code)
                     .as("a selected branch that could not be checked out ends the start")
                     .isNotZero();
+            PlantedLog.assertSaidWithoutVaultValues(err.toString());
             assertThat(execCalls).as("no session begins in a failed checkout").isEmpty();
         } finally {
             if (earlier == null) System.clearProperty(org.fuin.porelo.runtime.Podman.NAMED);

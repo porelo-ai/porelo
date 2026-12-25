@@ -198,7 +198,17 @@ public final class ClearanceWiring {
                                 if (process.get().ask() != RunAnswer.RUNS) {
                                     return Boolean.FALSE;
                                 }
-                                startWatcher(context, container, command, starter);
+                                startWatcher(
+                                        context,
+                                        container,
+                                        command,
+                                        starter,
+                                        // The start that fails may take the log with it.
+                                        (what, log) ->
+                                                HelperLogEnd.after(
+                                                        what,
+                                                        log,
+                                                        CredentialWiring.openVaultValues(context)));
                                 // The container pid in here belongs to this run; a resume
                                 // replaces it with the new one.
                                 recorder.record(
@@ -228,8 +238,9 @@ public final class ClearanceWiring {
     static final String LOCK = "clearance.lock";
 
     /**
-     * Starts one watcher and waits for its socket and verified pid record. A failed start ends the
-     * process by its own handle, including when it never recorded its pid.
+     * Starts one watcher of a running task and waits for its socket and verified pid record. A
+     * failed start ends the process by its own handle, including when it never recorded its pid,
+     * and names the log, which stays with the task.
      *
      * @return The watcher, as its own pid record names and verifies it.
      * @throws java.io.IOException It could not be started, or did not come up.
@@ -237,14 +248,20 @@ public final class ClearanceWiring {
     static ProcessHandle startWatcher(
             PoreloContext context, String container, java.util.List<String> command)
             throws java.io.IOException {
-        return startWatcher(context, container, command, ProcessBuilder::start);
+        return startWatcher(
+                context,
+                container,
+                command,
+                ProcessBuilder::start,
+                (what, log) -> what + "; see " + log);
     }
 
     private static ProcessHandle startWatcher(
             PoreloContext context,
             String container,
             java.util.List<String> command,
-            HelperStarts.Starter starter)
+            HelperStarts.Starter starter,
+            java.util.function.BiFunction<String, java.nio.file.Path, String> why)
             throws java.io.IOException {
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
         // Neither marker from a previous watcher says the new one came up.
@@ -281,10 +298,10 @@ public final class ClearanceWiring {
                     org.fuin.porelo.wire.HelperPid.end(
                             watcher.toHandle(), limits.machines(GateWiring.HELPER_GRACE), limits);
             throw new java.io.IOException(
-                    "the clearance watcher did not come up"
-                            + (ended ? "" : " and did not end")
-                            + "; see "
-                            + state.resolve("clearance.log"));
+                    why.apply(
+                            "the clearance watcher did not come up"
+                                    + (ended ? "" : " and did not end"),
+                            state.resolve("clearance.log")));
         }
         return up.get();
     }

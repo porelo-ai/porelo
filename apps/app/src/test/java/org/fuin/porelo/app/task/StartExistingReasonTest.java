@@ -15,6 +15,7 @@ import org.fuin.porelo.app.FixtureAgent;
 import org.fuin.porelo.app.LegacyTaskFixture;
 import org.fuin.porelo.app.NoPodman;
 import org.fuin.porelo.app.OwnPorelo;
+import org.fuin.porelo.app.PlantedLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.RunLimit;
@@ -31,6 +32,8 @@ import org.fuin.porelo.wire.TaskProfile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests that a start brought back to an existing task, and the check of a new start's credentials,
@@ -706,9 +709,10 @@ class StartExistingReasonTest {
                                 + " task record");
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void aWorkspaceThatCannotBeMovedToItsPinnedHeadRefusesTheStartAsNotReached(
-            @TempDir final Path dir) throws Exception {
+            final boolean open, @TempDir final Path dir) throws Exception {
         final PoreloContext context = context(dir);
         installHooks(context);
         task(context, STOPPED);
@@ -718,19 +722,51 @@ class StartExistingReasonTest {
         runner.answering("{{.State.Pid}}", ProcessHandle.current().pid() + " a1b2c3d4e5f6");
         runner.answering("container inspect", "c0ffeec0ffee");
 
-        final LaunchExisting existing =
-                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+        PlantedLog.store(context);
+        if (open) {
+            PlantedLog.open(context);
+        }
+        // The container's own output: one huge line, and one that acts on a terminal.
+        final Path podman = dir.resolve("container-says");
+        Files.writeString(
+                podman,
+                "#!/bin/sh\nhead -c 40000 /dev/zero | tr '\\0' x\n"
+                        + "printf '\\nmarker-\\033[2Jhos\\007tile\\n'\n"
+                        + PlantedLog.shell()
+                        + "\nexit 1\n");
+        podman.toFile().setExecutable(true);
+        final String named = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
+        System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, podman.toString());
+        final LaunchExisting existing;
+        try {
+            existing =
+                    new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+        } finally {
+            if (named == null) {
+                System.clearProperty(org.fuin.porelo.runtime.Podman.NAMED);
+            } else {
+                System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, named);
+            }
+        }
 
         assertThat(existing).isNotNull();
         assertThat(existing.reason())
                 .as("said: %s", notices)
                 .isEqualTo(StartRefusal.RUN_PLACE_NOT_REACHED);
         assertThat(existing.code()).isEqualTo(69);
-        assertThat(notices.getLast().text())
-                .startsWith(
+        final String said = said(dir);
+        assertThat(said)
+                .contains(
                         "porelo: the workspace /workspace of porelo-p-work could not be moved to"
-                                + " the head its run was pinned to, see ")
-                .endsWith("/porelo-p-work/workspace-pinned.log");
+                                + " the head its run was pinned to; ")
+                .as("what acts on a terminal, or floods it, is gone")
+                .doesNotContain("\u001b", "\u0007", "xxxxxxxx");
+        if (open) {
+            PlantedLog.assertSaidWithoutVaultValues(said);
+            assertThat(said).contains("marker-hostile");
+        } else {
+            PlantedLog.assertNotShownWhileShut(said);
+        }
     }
 
     @Test
