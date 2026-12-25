@@ -8,6 +8,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.DefaultProject;
@@ -15,9 +16,12 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.MadeCheckouts;
 import org.fuin.porelo.app.model.RepositoryAddress;
 import org.fuin.porelo.app.model.SubtreeSources;
+import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.gate.GateMode;
+import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.SourceInputs;
 import org.fuin.porelo.gate.SubtreeCheckout;
 import org.fuin.porelo.wire.Directories;
@@ -319,7 +323,8 @@ final class NewCheckouts {
             kept = true;
         } finally {
             if (!kept) {
-                takeBack(made);
+                // Its gate is none of this one's yet, and no task can know of it.
+                remove(made);
             }
         }
         return made;
@@ -356,11 +361,91 @@ final class NewCheckouts {
     }
 
     /**
-     * Takes a checkout back that no task was made on: its files, and everything kept of it.
+     * Takes a checkout back that no task was made on: its files, everything kept of it, and the
+     * gate repository its start made. All of it stays, and its name with it, when a task may work
+     * on it, a push waits at its gate, somebody worked in it, or any of that cannot be read.
+     *
+     * <p>Decided and done under the lock a start claims its task's name with. A start that read the
+     * project before and claims its name after is not seen and not refused by its claim: it fails
+     * where it clones the checkout for its gate, before it holds any work.
      *
      * @param made It.
+     * @param says Told in one line why it stays, when it does.
+     * @return Whether it was taken back.
      */
-    void takeBack(final MadeCheckouts.Made made) {
+    boolean takeBack(final MadeCheckouts.Made made, final Consumer<String> says) {
+        final Path mirror = GateSupport.mirror(context, made.project(), made.repository());
+        String stays;
+        try {
+            stays =
+                    new TaskReservations(context)
+                            .locked(
+                                    () -> {
+                                        final String held = heldOrUnread(made, mirror);
+                                        if (held == null) {
+                                            remove(made);
+                                            SubtreeCheckout.remove(mirror);
+                                        }
+                                        return held == null ? "" : held;
+                                    });
+        } catch (final IOException ex) {
+            // The lock could not be taken, so nothing was decided or removed.
+            stays = unread(ex);
+        }
+        if (!stays.isEmpty()) {
+            says.accept("checkout       " + made.path() + " stays, and its name with it: " + stays);
+        }
+        return stays.isEmpty();
+    }
+
+    private @Nullable String heldOrUnread(final MadeCheckouts.Made made, final Path mirror) {
+        try {
+            return held(made, mirror);
+        } catch (final IOException | RuntimeException ex) {
+            return unread(ex);
+        }
+    }
+
+    private static String unread(final Exception ex) {
+        return "it could not be read: "
+                + String.valueOf(ex.getMessage()).lines().findFirst().orElse("");
+    }
+
+    /** Returns what holds a checkout or its gate, or {@code null} when nothing does. */
+    private @Nullable String held(final MadeCheckouts.Made made, final Path mirror)
+            throws IOException {
+        final MadeCheckouts.Made named =
+                new MadeCheckouts(context).of(made.project(), made.repository());
+        if (named != null && !named.path().equals(made.path())) {
+            return "its gate is that of " + named.path();
+        }
+        final List<String> tasks =
+                new TaskReservations(context).worksOn(made.project(), made.repository());
+        if (!tasks.isEmpty()) {
+            return "a task may work on it: " + String.join(", ", tasks);
+        }
+        if (Files.exists(mirror, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isDirectory(mirror, LinkOption.NOFOLLOW_LINKS)) {
+                return "its gate is no folder, and so none a start made";
+            }
+            // Read as a project's removal reads it: each push, whatever the class would pass on.
+            final List<String> waiting =
+                    new GitGate(context.runner(), mirror, GateMode.GATEKEEPING, null).pending();
+            if (!waiting.isEmpty()) {
+                return "work nobody reviewed waits at its gate: " + String.join(", ", waiting);
+            }
+        }
+        final Path place = Path.of(made.path());
+        final String added =
+                Files.exists(place, LinkOption.NOFOLLOW_LINKS)
+                        ? MadeCheckouts.making(context, made.project(), made.repository())
+                                .addedTo(place)
+                        : null;
+        return added == null ? null : "it holds " + added;
+    }
+
+    /** Removes a checkout and everything kept of it, whatever of that fails. */
+    private void remove(final MadeCheckouts.Made made) {
         final Path place = Path.of(made.path());
         RuntimeException first = null;
         for (final Runnable each :

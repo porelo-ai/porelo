@@ -685,6 +685,21 @@ public final class TaskReservations {
     }
 
     /**
+     * Returns the tasks that may work on a repository of a project: each whose claim or whose
+     * container names it, and each start under way that has not said its repository yet. A start
+     * that ended before it made a container is none. Called under the name lock, which every start
+     * takes to claim its name.
+     *
+     * @param project The project.
+     * @param repository The repository's name there, never the project's own.
+     * @return Their actual names; empty when no task does.
+     * @throws IOException When a claim cannot be read.
+     */
+    public List<String> worksOn(String project, String repository) throws IOException {
+        return queries.worksOn(project, repository);
+    }
+
+    /**
      * Returns the actual names whose retired claim names this project, the project read from the
      * claim, never from the name. An unreadable claim is no project's. Takes no lock: a caller that
      * acts on the answer holds the name lock while it reads and acts.

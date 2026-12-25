@@ -1,0 +1,2 @@
+title: A start in a new checkout that fails and keeps no task removes the gate repository it made for the checkout as well, so the same start with the same `--checkout` name works again at once; where a task may work on the checkout, a push waits at its gate, it holds files or commits the start did not make, or any of that cannot be read, the checkout and its gate both stay, the name stays taken and the start says why
+type: fixed

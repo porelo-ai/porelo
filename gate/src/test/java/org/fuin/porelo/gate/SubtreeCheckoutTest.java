@@ -188,6 +188,24 @@ class SubtreeCheckoutTest {
         assertThat(dir.resolve("elsewhere")).doesNotExist();
     }
 
+    // Harm: a checkout nobody touched is held to be somebody's, and its name is never free again.
+    @Test
+    void oneNobodyTouchedHoldsNothingMoreAndAskingRunsNoProgram() throws IOException {
+        make(SubtreeCheckout.MOST_BYTES, added("lib", lib), added("docs", docs));
+        final Path marker = dir.resolve("marker");
+        final Path program =
+                Files.writeString(dir.resolve("program"), "#!/bin/sh\necho ran > " + marker);
+        assertThat(program.toFile().setExecutable(true)).isTrue();
+        git(place, "config", "core.fsmonitor", program.toString());
+        Files.copy(
+                program,
+                Files.createDirectories(place.resolve(".git/hooks")).resolve("post-index-change"));
+
+        assertThat(checkout(real, SubtreeCheckout.MOST_BYTES).addedTo(place)).isNull();
+
+        assertThat(marker).doesNotExist();
+    }
+
     @Test
     void removingItFollowsNoLink() throws IOException {
         make(SubtreeCheckout.MOST_BYTES, added("lib", lib));
@@ -217,14 +235,7 @@ class SubtreeCheckoutTest {
                     ran.add(command);
                     return real.run(command);
                 };
-        new SubtreeCheckout(
-                        runner,
-                        new SourceRemote(
-                                runner,
-                                url -> GitCredentials.Lease.EMPTY,
-                                UnaryOperator.identity(),
-                                Duration.ofSeconds(30)),
-                        most)
+        checkout(runner, most)
                 .make(
                         place,
                         List.of(sources),
@@ -239,6 +250,17 @@ class SubtreeCheckoutTest {
                                 told.add("done " + directory);
                             }
                         });
+    }
+
+    private static SubtreeCheckout checkout(final CommandRunner runner, final long most) {
+        return new SubtreeCheckout(
+                runner,
+                new SourceRemote(
+                        runner,
+                        url -> GitCredentials.Lease.EMPTY,
+                        UnaryOperator.identity(),
+                        Duration.ofSeconds(30)),
+                most);
     }
 
     private static List<Path> filesHolding(final Path root, final String text) throws IOException {

@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.taskstate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -221,5 +222,55 @@ class ReservationQueriesTest {
         assertThat(queries.unmadeNamed("x")).containsExactly(RESERVED);
         assertThat(queries.goneId(RESERVED)).as("a claim with no id").isNull();
         assertThat(queries.goneTasks()).isEmpty();
+    }
+
+    // Harm: a repository a task still pushes to is taken for nobody's and deleted.
+    @Test
+    void aTaskWorksOnTheRepositoryItsClaimNames() throws IOException {
+        final String id = "0123456789ab";
+        claim("porelo-web-made", Stage.CREATED, id, 0, "shop");
+        claim("porelo-web-elsewhere", Stage.CREATED, id, 0, "docs");
+        claim("porelo-web-ended", Stage.RESERVED, "", 0, "shop");
+        claim("porelo-web-removed", Stage.RETIRED, id, 0, "shop");
+        claim("porelo-web-begun", Stage.RESERVED, "", ProcessHandle.current().pid(), "shop");
+        claim("porelo-web-unsaid", Stage.RESERVED, "", ProcessHandle.current().pid(), null);
+
+        assertThat(queries().worksOn("web", "shop"))
+                .as("made on it, begun on it, or begun and not said yet")
+                .containsExactlyInAnyOrder(
+                        "porelo-web-made", "porelo-web-begun", "porelo-web-unsaid");
+        assertThat(queries().worksOn("api", "shop")).as("another project").isEmpty();
+    }
+
+    @Test
+    void aClaimThatDoesNotReadAnswersNothingOfARepository() throws IOException {
+        Files.writeString(claims.claim(RESERVED), "{");
+
+        assertThatThrownBy(() -> queries().worksOn("web", "shop")).isInstanceOf(Exception.class);
+    }
+
+    private void claim(
+            final String name,
+            final Stage stage,
+            final String id,
+            final long pid,
+            final String repository)
+            throws IOException {
+        final String started =
+                pid == 0 ? "" : new org.fuin.porelo.core.process.ProcessStarts().of(pid);
+        claims.write(
+                new Claim(
+                        "web",
+                        name.substring("porelo-web-".length()),
+                        name,
+                        "a",
+                        stage,
+                        id,
+                        pid,
+                        started,
+                        repository == null
+                                ? null
+                                : new ClaimFile.Branch(repository, "porelo/marker")),
+                false);
     }
 }

@@ -579,10 +579,11 @@ project. Without a branch it is the repository's default branch, and without a d
 the checkout goes to the account's [`checkouts.dir`](configuration.md#what-each-setting-controls); a folder named has to
 be there. The project is `default` unless `-p` names another, and the task is named after the checkout.
 
-Every source is asked before anything is made; naming it is your confirmation of its address. A start that fails before
-its task stands removes the checkout again. A checkout that cannot be made exits 64, reason `checkout_refused`. The two
-options take no `-r`, `--upstream`, `--all-repositories`, `--read-only`, `--no-gate` or `--from` (exit 64), and a task
-that is there already refuses them.
+Every source is asked before anything is made; naming it is your confirmation of its address. A start that fails and
+keeps no task removes the checkout again, unless a task may work on it, a push waits at its gate, somebody worked in
+it or that cannot be read: then it stays with its name, and the start says why. A checkout that cannot be made exits
+64, reason `checkout_refused`. The two options take no `-r`, `--upstream`, `--all-repositories`, `--read-only`,
+`--no-gate` or `--from` (exit 64), and a task that is there already refuses them.
 
 The checkout is no repository anybody else follows. An approval sends each changed directory to its source and the
 checkout itself nowhere, and names the changed files that lie in no source's directory, which no repository gets.

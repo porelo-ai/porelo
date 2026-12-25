@@ -2953,9 +2953,10 @@ public final class TaskLaunch {
                                         checkoutMade = made;
                                         undo.add(
                                                 () -> {
-                                                    if (!taskMade) {
-                                                        checkoutMade = null;
-                                                        takeBack(checkouts, made, reporter);
+                                                    if (!taskMade || cleanup.undone()) {
+                                                        if (takeBack(checkouts, made, reporter)) {
+                                                            checkoutMade = null;
+                                                        }
                                                     }
                                                 });
                                     }
@@ -2980,19 +2981,24 @@ public final class TaskLaunch {
         return ended(outcome);
     }
 
-    /** Takes a checkout back; a failure is said and never replaces what the start answers. */
-    private static void takeBack(
+    /**
+     * Takes a checkout back; a failure is said and never replaces what the start answers.
+     *
+     * @return Whether it did, or began to; false when all of it stays.
+     */
+    private static boolean takeBack(
             final NewCheckouts checkouts,
             final org.fuin.porelo.app.model.MadeCheckouts.Made made,
             final LaunchReporter reporter) {
         try {
-            checkouts.takeBack(made);
+            return checkouts.takeBack(made, line -> LaunchStep.say(reporter.notices(), line));
         } catch (final RuntimeException ex) {
             LaunchStep.say(
                     reporter.notices(),
                     "checkout       "
                             + made.path()
                             + " could not be taken back whole: remove it by hand");
+            return true;
         }
     }
 

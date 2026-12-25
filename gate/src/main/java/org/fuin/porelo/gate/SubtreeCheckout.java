@@ -36,14 +36,16 @@ public final class SubtreeCheckout {
     /** The most one source may bring, packed: a checkout is made for work on its text. */
     static final long MOST_BYTES = 2L * 1024 * 1024 * 1024;
 
+    private static final String ADDRESS = "porelo@localhost";
+
     private static final Map<String, String> PLAIN =
             Map.of(
                     "GIT_CONFIG_NOSYSTEM", "1",
                     "GIT_CONFIG_GLOBAL", "/dev/null",
                     "GIT_AUTHOR_NAME", "Porelo",
-                    "GIT_AUTHOR_EMAIL", "porelo@localhost",
+                    "GIT_AUTHOR_EMAIL", ADDRESS,
                     "GIT_COMMITTER_NAME", "Porelo",
-                    "GIT_COMMITTER_EMAIL", "porelo@localhost");
+                    "GIT_COMMITTER_EMAIL", ADDRESS);
 
     private final CommandRunner runner;
 
@@ -327,6 +329,50 @@ public final class SubtreeCheckout {
         } catch (final CommandException ex) {
             throw new GateException("git could not make the checkout: " + arguments[0], ex);
         }
+    }
+
+    /**
+     * Says what a checkout holds beyond what {@link #make} left in it: a file changed, new or
+     * ignored, or a commit of another committer that a branch, the stash or a reflog still names.
+     *
+     * <p>A commit somebody made as {@code porelo@localhost}, the identity {@link #make} writes
+     * with, is not seen.
+     *
+     * @param place Where it was made. No task writes there, so its git settings are the person's.
+     * @return It, for a person, or {@code null} when it holds nothing more.
+     * @throws GateException When git cannot tell, which is no answer that it holds nothing.
+     */
+    public @Nullable String addedTo(final Path place) {
+        final String files;
+        final String committers;
+        try {
+            files =
+                    git(
+                            place,
+                            "-c",
+                            "core.fsmonitor=false",
+                            "status",
+                            "--porcelain",
+                            "--untracked-files=all",
+                            "--ignored");
+            committers =
+                    git(
+                            place,
+                            "-c",
+                            "log.showSignature=false",
+                            "log",
+                            "--all",
+                            "--reflog",
+                            "--format=%ce");
+        } catch (final GateException ex) {
+            throw new GateException("git could not read the checkout", ex);
+        }
+        if (!files.isEmpty()) {
+            return "files the start did not make";
+        }
+        return committers.lines().allMatch(ADDRESS::equals)
+                ? null
+                : "commits the start did not make";
     }
 
     /**

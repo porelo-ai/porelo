@@ -19,7 +19,10 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
+import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.SubtreeCheckout;
+import org.fuin.porelo.runtime.recording.RecordingRuntime;
+import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,6 +31,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /** Where a new checkout may lie, which repositories it takes, and that none of it stays behind. */
 class NewCheckoutsTest {
+
+    private static final SubtreeCheckout.Progress QUIET = noting(new ArrayList<>());
 
     @TempDir Path dir;
 
@@ -40,6 +45,10 @@ class NewCheckoutsTest {
     private Path one;
 
     private Path two;
+
+    private final RecordingRuntime runtime = new RecordingRuntime();
+
+    private final List<String> said = new ArrayList<>();
 
     @BeforeEach
     void twoRepositories() throws IOException {
@@ -54,9 +63,10 @@ class NewCheckoutsTest {
         folder = Files.createDirectories(dir.resolve("work")).toRealPath();
         context =
                 new PoreloContext(
-                        new ProcessCommandRunner(),
-                        new PoreloPaths(xdg, dir.resolve("bin")),
-                        arguments -> 0);
+                                new ProcessCommandRunner(),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(settings -> runtime);
         checkouts = new NewCheckouts(context);
         one = repository("one");
         two = repository("two");
@@ -289,7 +299,7 @@ class NewCheckoutsTest {
                         org.assertj.core.groups.Tuple.tuple("two", true));
         assertThat(new DefaultProject(context).withUpstream(place.toString())).isNotNull();
 
-        checkouts.takeBack(made);
+        checkouts.takeBack(made, said::add);
 
         assertThat(place).doesNotExist();
         assertThat(folder).isDirectory();
@@ -328,7 +338,8 @@ class NewCheckoutsTest {
                         refused ->
                                 assertThat(refused.reason())
                                         .isEqualTo(NewCheckouts.Reason.NAME_TAKEN));
-        checkouts.takeBack(new MadeCheckouts.Made(place.toString(), DefaultProject.NAME, "both"));
+        checkouts.takeBack(
+                new MadeCheckouts.Made(place.toString(), DefaultProject.NAME, "both"), said::add);
         assertThat(new DefaultProject(context).withUpstream(place.toString())).isNotNull();
     }
 
@@ -337,6 +348,195 @@ class NewCheckoutsTest {
         Files.createDirectories(GateSupport.mirror(context, "shop", "both"));
 
         refused(new NewCheckout(folder.toString(), "both"), NewCheckouts.Reason.NAME_TAKEN);
+    }
+
+    // Harm: the person who starts again after a failure has to think up another name.
+    @Test
+    void aStartThatMadeNoTaskLeavesItsNameFree() {
+        final MadeCheckouts.Made made = madeWithItsGate();
+
+        checkouts.takeBack(made, said::add);
+
+        assertThat(gateOf(made)).as("the gate repository the start made").doesNotExist();
+        assertThat(said).as("nothing stays").isEmpty();
+        assertThat(checkouts.place(defaults(), new NewCheckout(folder.toString(), "both")))
+                .as("the same name again")
+                .isEqualTo(folder.resolve("both"));
+        assertThat(checkouts.make(defaults(), folder.resolve("both"), ready(defaults()), QUIET))
+                .as("the same start again")
+                .isEqualTo(made);
+    }
+
+    // Harm: a second task's work is only there, and the person's edits only in the checkout.
+    @Test
+    void aGateWithAWaitingPushStaysWithItsCheckout() {
+        final MadeCheckouts.Made made = madeWithItsGate();
+        git(gateOf(made), "update-ref", GitGate.INCOMING + "other", "refs/heads/main");
+
+        checkouts.takeBack(made, said::add);
+
+        assertThat(gateOf(made).resolve("objects")).as("the gate repository").isDirectory();
+        stays("work nobody reviewed waits at its gate: other");
+    }
+
+    // Harm: what a link names is somebody else's.
+    @Test
+    void aLinkInTheGatesPlaceIsNotFollowedAndNothingGoes() throws IOException {
+        final MadeCheckouts.Made made = madeWithItsGate();
+        final Path elsewhere = Files.move(gateOf(made), dir.resolve("elsewhere"));
+        Files.createSymbolicLink(gateOf(made), elsewhere);
+
+        checkouts.takeBack(made, said::add);
+
+        assertThat(elsewhere.resolve("objects")).as("what the link names").isDirectory();
+        assertThat(gateOf(made)).as("no start makes a link").isSymbolicLink();
+        stays("its gate is no folder");
+    }
+
+    // Harm: another start's task loses the repository it pushes to, and the person their edits.
+    @Test
+    void aCheckoutAnotherTaskWorksOnStaysWithItsGate() {
+        final MadeCheckouts.Made made = madeWithItsGate();
+        final RecordingRuntime.Task task = new RecordingRuntime.Task("porelo-default-t", "0a1b");
+        task.labels.put(Sidecar.PROJECT_LABEL, made.project());
+        task.labels.put(Sidecar.REPOSITORY_LABEL, made.repository());
+        runtime.state().tasks.put(task.name, task);
+
+        checkouts.takeBack(made, said::add);
+
+        assertThat(gateOf(made).resolve("objects")).as("the gate repository").isDirectory();
+        stays("a task may work on it: porelo-default-t");
+    }
+
+    // Harm: what waits in a repository git cannot read is deleted unseen.
+    @Test
+    void aGateThatDoesNotReadStaysWithItsCheckout() throws IOException {
+        final MadeCheckouts.Made made = madeWithItsGate();
+        Files.delete(gateOf(made).resolve("HEAD"));
+
+        checkouts.takeBack(made, said::add);
+
+        assertThat(gateOf(made).resolve("objects")).as("the gate repository").isDirectory();
+        stays("it could not be read: ");
+    }
+
+    // Harm: of two starts of one name, the one that comes second deletes the other's gate.
+    @Test
+    void aCheckoutThatCouldNotBeKeptLeavesTheGateOfTheOneThatHasTheName() throws IOException {
+        final MadeCheckouts.Made first = madeWithItsGate();
+        final Path second = Files.createDirectory(dir.resolve("second")).resolve("both");
+
+        assertThatThrownBy(() -> checkouts.make(defaults(), second, ready(defaults()), QUIET))
+                .hasMessageContaining("already");
+
+        assertThat(second).as("the second's files").doesNotExist();
+        assertThat(gateOf(first).resolve("objects")).as("the first's gate").isDirectory();
+    }
+
+    // Harm: with the runtime out of reach, a task's repository is taken for nobody's.
+    @Test
+    void aRuntimeThatDoesNotListItsTasksKeepsEverything() {
+        final MadeCheckouts.Made made = madeWithItsGate();
+        runtime.state().refusing.put("taskCandidates", "podman is down");
+
+        checkouts.takeBack(made, said::add);
+
+        assertThat(gateOf(made).resolve("objects")).as("the gate repository").isDirectory();
+        stays("it could not be read: podman is down");
+    }
+
+    // Harm: a second task on a checkout whose gate is not there yet loses the files under it.
+    @Test
+    void aCheckoutATaskWorksOnStaysBeforeItHasAGate() throws IOException {
+        final Path place = checkouts.place(defaults(), new NewCheckout(folder.toString(), "both"));
+        final MadeCheckouts.Made made = checkouts.make(defaults(), place, ready(defaults()), QUIET);
+        final RecordingRuntime.Task task = new RecordingRuntime.Task("porelo-default-t", "0a1b");
+        task.labels.put(Sidecar.PROJECT_LABEL, made.project());
+        task.labels.put(Sidecar.REPOSITORY_LABEL, made.repository());
+        runtime.state().tasks.put(task.name, task);
+
+        checkouts.takeBack(made, said::add);
+
+        stays("a task may work on it: porelo-default-t");
+    }
+
+    // Harm: what the person did in the checkout while its start ran is gone.
+    @ParameterizedTest
+    @ValueSource(strings = {"new", "changed", "ignored", "committed", "stashed", "reset"})
+    void aCheckoutAPersonWorkedInStays(final String what) throws IOException {
+        final MadeCheckouts.Made made = madeWithItsGate();
+        final Path place = Path.of(made.path());
+        git(place, "config", "user.name", "Pat");
+        git(place, "config", "user.email", "pat@example.org");
+        git(place, "config", "commit.gpgsign", "false");
+        Files.writeString(place.resolve(what.equals("changed") ? "two/file" : "mine"), "work");
+        switch (what) {
+            case "ignored" ->
+                    Files.writeString(
+                            Files.createDirectories(place.resolve(".git/info")).resolve("exclude"),
+                            "mine\n");
+            case "committed", "reset" -> {
+                git(place, "add", "mine");
+                git(place, "commit", "-q", "-m", "work");
+                if (what.equals("reset")) {
+                    git(place, "reset", "-q", "--hard", "HEAD~1");
+                }
+            }
+            case "stashed" -> git(place, "stash", "push", "-q", "--include-untracked");
+            default -> {}
+        }
+
+        checkouts.takeBack(made, said::add);
+
+        assertThat(gateOf(made).resolve("objects")).as("the gate repository").isDirectory();
+        stays(
+                List.of("committed", "stashed", "reset").contains(what)
+                        ? "it holds commits the start did not make"
+                        : "it holds files the start did not make");
+    }
+
+    // Harm: work in a checkout git cannot read is taken for none.
+    @Test
+    void aCheckoutGitDoesNotReadStays() throws IOException {
+        final MadeCheckouts.Made made = madeWithItsGate();
+        Files.delete(Path.of(made.path()).resolve(".git/HEAD"));
+
+        checkouts.takeBack(made, said::add);
+
+        stays("it could not be read: ");
+    }
+
+    /** All of it stays, in one line that says why. */
+    private void stays(final String why) {
+        final Path place = folder.resolve("both");
+        assertThat(place.resolve("one/file")).as("the checkout").hasContent("one");
+        assertThat(new MadeCheckouts(context).of(DefaultProject.NAME, "both"))
+                .as("its record")
+                .isNotNull();
+        assertThat(new SubtreeSources(context).all(place)).as("its sources").hasSize(2);
+        assertThat(new DefaultProject(context).withUpstream(place.toString()))
+                .as("its entry in 'default'")
+                .isNotNull();
+        assertThat(said)
+                .singleElement()
+                .asString()
+                .contains("checkout       " + place + " stays, ")
+                .contains(why);
+        assertThat(said.getFirst().lines()).as("one line").hasSize(1);
+    }
+
+    /** A checkout in 'default' whose gate repository was made as a start's workspace makes it. */
+    private MadeCheckouts.Made madeWithItsGate() {
+        final Path place = checkouts.place(defaults(), new NewCheckout(folder.toString(), "both"));
+        final MadeCheckouts.Made made = checkouts.make(defaults(), place, ready(defaults()), QUIET);
+        final Project project = defaults();
+        GateSupport.gate(context, project, project.repository("both"), null, null).initialize();
+        assertThat(gateOf(made).resolve("objects")).as("made").isDirectory();
+        return made;
+    }
+
+    private Path gateOf(final MadeCheckouts.Made made) {
+        return GateSupport.mirror(context, made.project(), made.repository());
     }
 
     private List<SourceChecks.Check> ready(final Project project) {

@@ -159,6 +159,14 @@ public final class RecordingContainers implements TaskContainers {
     @Override
     public @Nullable String remove(final String container) {
         state.ask("remove " + container);
+        final Runnable meanwhile = state.during.get("remove");
+        if (meanwhile != null) {
+            meanwhile.run();
+        }
+        final String refused = state.refusing.get("remove");
+        if (refused != null) {
+            return refused;
+        }
         return take(container);
     }
 

@@ -193,6 +193,36 @@ final class ReservationQueries {
     }
 
     /**
+     * Returns the tasks that may work on a repository, as {@link TaskReservations#worksOn} says.
+     * Called under the name lock.
+     *
+     * @param project The project.
+     * @param repository The repository's name there.
+     * @return Their actual names.
+     * @throws IOException When a claim cannot be read.
+     */
+    List<String> worksOn(String project, String repository) throws IOException {
+        final Set<String> names = new LinkedHashSet<>();
+        for (String container : protectedNames()) {
+            final Claim claim = claims.required(container);
+            final ClaimFile.Branch branch = claim.branch();
+            final boolean named = branch != null && branch.repository().equals(repository);
+            if (claim.project().equals(project)
+                    && (claim.live()
+                            ? branch == null || named
+                            : claim.stage() == Stage.CREATED && named)) {
+                names.add(container);
+            }
+        }
+        // By its label too: a task on a host and one that only reads claim no branch.
+        context.containers().taskCandidates().stream()
+                .filter(row -> project.equals(row.project()))
+                .filter(row -> repository.equals(row.repository()))
+                .forEach(row -> names.add(row.name()));
+        return List.copyOf(names);
+    }
+
+    /**
      * Returns the actual names whose retired claim names this project, as {@link
      * TaskReservations#retiredNames} says. Takes no lock.
      *

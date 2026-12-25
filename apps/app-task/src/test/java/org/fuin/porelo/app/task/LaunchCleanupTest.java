@@ -120,6 +120,66 @@ class LaunchCleanupTest {
         }
     }
 
+    // Harm: what the start made is removed under a task or a helper that still uses it.
+    @Test
+    void aStartIsUndoneOnlyOnceItsContainerAndItsHelpersAreSeenGone(@TempDir final Path dir)
+            throws Exception {
+        final LaunchCleanup cleanup = cleanup(dir);
+        final Process helper = new ProcessBuilder("sleep", "30").start();
+        try {
+            cleanup.begin();
+            cleanup.created(MADE);
+            cleanup.helperStarted(helper.toHandle());
+            assertThat(cleanup.undone()).as("before its clean-up").isFalse();
+
+            cleanup.cleanUp(CONTAINER, FAILED, false, notices);
+
+            assertThat(cleanup.undone()).as("after it").isTrue();
+            cleanup.helperStarted(helper.toHandle());
+            assertThat(cleanup.undone()).as("with a helper started since").isFalse();
+        } finally {
+            helper.destroyForcibly();
+        }
+    }
+
+    // Harm: the gate's repository is removed under a gate helper that still serves it.
+    @Test
+    void aStartWhoseHelperWasNotSeenToEndIsNotUndone(@TempDir final Path dir) {
+        final LaunchCleanup cleanup = cleanup(dir);
+        cleanup.begin();
+        cleanup.created(MADE);
+        cleanup.helperStarted(unending());
+
+        cleanup.cleanUp(CONTAINER, FAILED, false, notices);
+
+        assertThat(notices.lines).anyMatch(line -> line.contains("still running: a helper of"));
+        assertThat(cleanup.undone()).isFalse();
+    }
+
+    /** A process no signal ends. */
+    private static ProcessHandle unending() {
+        return (ProcessHandle)
+                java.lang.reflect.Proxy.newProxyInstance(
+                        LaunchCleanupTest.class.getClassLoader(),
+                        new Class<?>[] {ProcessHandle.class},
+                        (proxy, method, arguments) ->
+                                switch (method.getName()) {
+                                    case "pid" -> Long.MAX_VALUE;
+                                    case "isAlive", "destroy", "destroyForcibly" -> true;
+                                    case "children", "descendants" ->
+                                            java.util.stream.Stream.empty();
+                                    case "parent" -> java.util.Optional.empty();
+                                    case "onExit" ->
+                                            new java.util.concurrent.CompletableFuture<
+                                                    ProcessHandle>();
+                                    case "info" -> ProcessHandle.current().info();
+                                    case "equals" -> proxy == arguments[0];
+                                    case "hashCode" -> 1;
+                                    case "toString" -> "unending";
+                                    default -> throw new AssertionError(method.getName());
+                                });
+    }
+
     @Test
     void aHelperOfATaskHandedOnOutlivesTheProcessThatStartedIt(@TempDir final Path dir)
             throws Exception {

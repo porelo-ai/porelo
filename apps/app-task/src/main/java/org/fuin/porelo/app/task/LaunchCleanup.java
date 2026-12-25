@@ -67,6 +67,12 @@ final class LaunchCleanup {
         /** A helper process the start started, by its own handle. */
         record Helper(ProcessHandle handle) implements Made {}
 
+        /** The container the start created is gone: its own clean-up removed it. */
+        record Removed(String id) implements Made {}
+
+        /** Every helper started before, and all each had started, was seen to have ended. */
+        record HelpersEnded() implements Made {}
+
         /** The task was handed on, to a session or a run. */
         record HandedOver() implements Made {}
     }
@@ -178,6 +184,27 @@ final class LaunchCleanup {
     /** Whether the task was handed on, to a session or a run. */
     boolean handedOver() {
         return made.stream().anyMatch(Made.HandedOver.class::isInstance);
+    }
+
+    /**
+     * Says whether nothing of the task a start made is left: it was never handed on, and this
+     * start's own clean-up saw the container gone and every helper ended. A removal that failed or
+     * could not be confirmed is none.
+     */
+    boolean undone() {
+        final String id = createdId();
+        boolean removed = false;
+        boolean ended = false;
+        for (final Made entry : made) {
+            if (entry instanceof Made.Removed gone) {
+                removed = gone.id().equals(id);
+            } else if (entry instanceof Made.HelpersEnded) {
+                ended = true;
+            } else if (entry instanceof Made.Helper) {
+                ended = false;
+            }
+        }
+        return removed && ended && !handedOver();
     }
 
     /** Whether a start that fails now keeps its task: only one handed over and asked to be kept. */
@@ -292,6 +319,14 @@ final class LaunchCleanup {
             port.cleanUpFailed();
         }
         return clean;
+    }
+
+    /** Records that the container this start created is gone, once its removal says so. */
+    private void keepRemoved(final TaskControl.Stopped stopped) {
+        final String id = createdId();
+        if (id != null && stopped.removed()) {
+            made.add(new Made.Removed(id));
+        }
     }
 
     /**
@@ -412,6 +447,8 @@ final class LaunchCleanup {
                     context.limits())) {
                 TaskLaunch.warn(
                         notices, StartLines.PREFIX + "still running: a helper of " + container);
+            } else {
+                this.made.add(new Made.HelpersEnded());
             }
         }
     }
@@ -448,6 +485,8 @@ final class LaunchCleanup {
                                     + " ("
                                     + made
                                     + ")"));
+        } else {
+            this.made.add(new Made.Removed(made));
         }
         if (left == org.fuin.porelo.runtime.container.ContainerState.UNCONFIRMED) {
             // It may still run, or the runtime could not say: its helpers and the state that
@@ -472,6 +511,8 @@ final class LaunchCleanup {
         if (!ended) {
             notices.notice(
                     Notice.warning(StartLines.PREFIX + "still running: a helper of " + container));
+        } else {
+            this.made.add(new Made.HelpersEnded());
         }
         notices.flush();
         if (unrecorded) {
@@ -550,6 +591,7 @@ final class LaunchCleanup {
             final TaskControl.Stopped removed =
                     new TaskControl(context).remove(container, false, true);
             if (!cleanedBy(removed, notices)) return code;
+            keepRemoved(removed);
             notices.notice(
                     Notice.said(
                             "removed   "
@@ -610,6 +652,7 @@ final class LaunchCleanup {
                     final TaskControl.Stopped removed =
                             new TaskControl(context).remove(container, false, true);
                     if (!cleanedBy(removed, notices)) return failedIfZero(code);
+                    keepRemoved(removed);
                 } else {
                     unmade = true;
                 }
