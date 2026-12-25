@@ -4,7 +4,7 @@ Feature: A task starts only after a probe from inside shows its network block ho
 
     After its container is up and its hooks ran, and before any helper that serves its agent starts,
     the start compares the egress rules loaded in the task's network namespace with the ones it
-    prepared: its output chain and its ports, never the addresses a grant adds. Rules that differ
+    prepared: the chain on its network interface and its ports, never the addresses a grant adds. Rules that differ
     refuse the start, and the task is stopped and kept. Before an agent's session comes up, the start
     then probes from inside the task, as the agent's user: a listener of Porelo's own on the host must
     not be reached, a name the task may not reach must answer NXDOMAIN from the task's own resolver and
@@ -29,7 +29,7 @@ Feature: A task starts only after a probe from inside shows its network block ho
             cat > "$dir/open-egress" <<'HOOK'
             #!/bin/sh
             pid=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p')
-            exec nsenter --target "$pid" --net nft insert rule inet porelo output accept
+            exec nsenter --target "$pid" --net nft insert rule netdev porelo egress accept
             HOOK
             chmod 755 "$dir/open-egress"
             cat > "$hooks/zz-acceptance-open-egress.json" <<JSON

@@ -1,5 +1,7 @@
 package org.fuin.porelo.shield;
 
+import static java.util.stream.Collectors.joining;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -10,6 +12,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
@@ -18,6 +23,7 @@ import org.fuin.porelo.runtime.container.RunAnswer;
 import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskNetwork;
 import org.fuin.porelo.runtime.container.TaskProcesses;
+import org.fuin.porelo.wire.EgressInterfaces;
 import org.fuin.porelo.wire.ReaderEvents;
 import org.fuin.porelo.wire.SystemProgram;
 
@@ -41,9 +47,17 @@ public final class NftEgressEnforcement implements EgressEnforcement {
     /** The file the hook loads the firewall's rules from. */
     public static final String RULES_FILE = "ruleset.nft";
 
-    private static final String TABLE = "table inet porelo {";
+    private static final String TABLE = "table netdev porelo {";
 
-    private static final String CHAIN = "chain output {";
+    private static final String CHAIN = "chain egress {";
+
+    /** Where the rules stand, as nft shows one interface and several. */
+    private static final Pattern HOOKED =
+            Pattern.compile(
+                    "type filter hook egress (?:device (\\S+)|devices = \\{ ([^}]*) \\}) (.*)");
+
+    /** The first kernel whose network interfaces have the hook the rules stand on. */
+    private static final String KERNEL = "5.16";
 
     private static final String PORTS = "set allowed_ports {";
 
@@ -54,6 +68,9 @@ public final class NftEgressEnforcement implements EgressEnforcement {
     private final Function<String, Path> states;
 
     private final Function<String, Path> programs;
+
+    /** Where the kernel shows its processes. */
+    private final Path proc;
 
     /**
      * Constructor.
@@ -67,18 +84,20 @@ public final class NftEgressEnforcement implements EgressEnforcement {
             final CommandRunner runner,
             final Supplier<ContainerRuntime> runtime,
             final Function<String, Path> states) {
-        this(runner, runtime, states, SystemProgram::find);
+        this(runner, runtime, states, SystemProgram::find, Path.of("/proc"));
     }
 
     NftEgressEnforcement(
             final CommandRunner runner,
             final Supplier<ContainerRuntime> runtime,
             final Function<String, Path> states,
-            final Function<String, Path> programs) {
+            final Function<String, Path> programs,
+            final Path proc) {
         this.runner = runner;
         this.runtime = runtime;
         this.states = states;
         this.programs = programs;
+        this.proc = proc;
     }
 
     /**
@@ -94,7 +113,8 @@ public final class NftEgressEnforcement implements EgressEnforcement {
                         Requirement.Need.BLOCK,
                         "nft",
                         "nft",
-                        "a container comes up with no firewall ruleset"),
+                        "a container comes up with no firewall ruleset",
+                        KERNEL),
                 new Requirement.Program(
                         Requirement.Need.CHANGE,
                         "nsenter",
@@ -203,24 +223,45 @@ public final class NftEgressEnforcement implements EgressEnforcement {
     }
 
     /**
-     * Returns what the ruleset holds that a task's start decides: its output chain and the ports an
-     * allowed address is opened on. The allowed addresses are left out, since they grow while the
-     * task runs.
+     * Returns what the ruleset holds that a task's start decides: its chain, the interfaces it
+     * stands on and the ports an allowed address is opened on. The allowed addresses are left out,
+     * since they grow while the task runs.
      *
      * @param listing A ruleset, as the hook loads it or as {@code nft list ruleset} shows it.
-     * @return Its decided lines, or empty when it holds no table of Porelo's.
+     * @return Its decided lines, or empty when it holds no table of Porelo's with its chain.
      */
     static List<String> decided(final String listing) {
         final List<String> table = block(lines(listing), TABLE);
-        if (table.isEmpty()) {
+        final List<String> chain = block(table, CHAIN);
+        if (chain.isEmpty()) {
+            // Ports alone open and close nothing.
             return List.of();
         }
         final List<String> decided = new ArrayList<>();
         block(table, PORTS).stream()
                 .filter(line -> line.startsWith("elements"))
                 .forEach(decided::add);
-        decided.addAll(block(table, CHAIN));
+        chain.stream().map(NftEgressEnforcement::hooked).forEach(decided::add);
         return List.copyOf(decided);
+    }
+
+    /**
+     * Writes the line that names the interfaces in one form, whatever their number and order, and
+     * whether nft shows them in quotes.
+     */
+    private static String hooked(final String line) {
+        final Matcher said = HOOKED.matcher(line);
+        if (!said.matches()) {
+            return line;
+        }
+        final String names = said.group(1) == null ? said.group(2) : said.group(1);
+        return "type filter hook egress devices = { "
+                + Stream.of(names.split(","))
+                        .map(name -> '"' + name.strip().replace("\"", "") + '"')
+                        .sorted()
+                        .collect(joining(", "))
+                + " } "
+                + said.group(3);
     }
 
     private static List<String> lines(final String text) {
@@ -327,7 +368,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
 
         @Override
         public List<String> verify(final EgressRules rules) {
-            return compared(decided(rules.ruleset()));
+            return compared(rules.ruleset());
         }
 
         @Override
@@ -343,8 +384,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
                                 + recordedRules
                                 + ", so its loaded rules cannot be compared with them");
             }
-            final List<String> expected = decided(recorded);
-            if (expected.isEmpty()) {
+            if (decided(recorded).isEmpty()) {
                 // An empty or cut record is no decision: compared with an empty listing, it would
                 // pass a namespace that holds no rules at all.
                 throw new EnforcementException(
@@ -352,14 +392,65 @@ public final class NftEgressEnforcement implements EgressEnforcement {
                                 + container
                                 + " recorded at "
                                 + recordedRules
-                                + " hold no table of Porelo's, so its loaded rules cannot be"
-                                + " compared with them");
+                                + " hold no table of Porelo's with its chain, so its loaded"
+                                + " rules cannot be compared with them");
             }
-            return compared(expected);
+            return compared(recorded);
         }
 
-        /** Lists the loaded rules in the task's namespace and names how they differ. */
-        private List<String> compared(final List<String> expected) {
+        /**
+         * Returns the interfaces the hook recorded as it loaded the rules on them.
+         *
+         * @throws EnforcementException If the record is missing, empty or holds anything but names,
+         *     each once, so that nothing says which interfaces the rules have to stand on.
+         */
+        private List<String> recorded() {
+            try {
+                return EgressInterfaces.read(states.apply(named));
+            } catch (IOException | java.io.UncheckedIOException ex) {
+                throw new EnforcementException(
+                        "the network interfaces the rules of "
+                                + container
+                                + " were loaded on cannot be read from their record, so its loaded"
+                                + " rules cannot be compared: "
+                                + ex.getMessage());
+            }
+        }
+
+        /** Returns a prepared ruleset's decided lines, standing on these interfaces. */
+        private List<String> standing(final String prepared, final List<String> interfaces) {
+            try {
+                return decided(EgressInterfaces.filled(prepared, interfaces));
+            } catch (IOException ex) {
+                throw new EnforcementException(
+                        "the loaded rules of "
+                                + container
+                                + " cannot be compared: "
+                                + ex.getMessage());
+            }
+        }
+
+        /** Returns the interfaces the task has now, which the rules have to stand on, every one. */
+        private List<String> present() {
+            try {
+                return EgressInterfaces.of(
+                        EgressInterfaces.table(proc, entered(entry.enter(pid -> pid))));
+            } catch (IOException ex) {
+                throw new EnforcementException(
+                        "the network interfaces "
+                                + container
+                                + " has cannot be read, so its loaded rules cannot be compared: "
+                                + ex.getMessage());
+            }
+        }
+
+        /**
+         * Lists the loaded rules and the interfaces in the task's namespace and names how they
+         * differ from a prepared ruleset on the recorded interfaces.
+         */
+        private List<String> compared(final String prepared) {
+            final List<String> recorded = recorded();
+            final List<String> expected = standing(prepared, recorded);
             final List<String> listing =
                     entered(
                             entry.inNetwork(
@@ -367,12 +458,22 @@ public final class NftEgressEnforcement implements EgressEnforcement {
                                     programs));
             final List<String> loaded =
                     decided(runner.runOrFail(Command.of(listing)).standardOutput());
+            final List<String> present = present();
             // What was listed is that process's only while it still runs.
             stillHeld();
             if (loaded.isEmpty()) {
-                return List.of("no table of Porelo's is loaded in " + container);
+                return List.of("no table of Porelo's with its chain is loaded in " + container);
             }
             final List<String> differences = new ArrayList<>();
+            if (!present.equals(recorded)) {
+                // An interface that came after the rules were loaded has none of them.
+                differences.add(
+                        "the task's network interfaces are "
+                                + String.join(", ", present)
+                                + ", not "
+                                + String.join(", ", recorded)
+                                + " as its rules were loaded");
+            }
             expected.stream()
                     .filter(line -> !loaded.contains(line))
                     .forEach(line -> differences.add("missing: " + line));
@@ -407,7 +508,7 @@ public final class NftEgressEnforcement implements EgressEnforcement {
         }
 
         /** The way into the run, built once the runtime confirmed it is still the handle's. */
-        private List<String> entered(final Optional<List<String>> way) {
+        private <T> T entered(final Optional<T> way) {
             return way.orElseThrow(
                     () ->
                             new EnforcementException(

@@ -22,8 +22,12 @@ import org.junit.jupiter.api.Test;
 class NflogMessageTest {
 
     private List<byte[]> captured() throws IOException {
-        try (InputStream in = getClass().getResourceAsStream("/nflog/captured.hex")) {
-            assertThat(in).as("fixture /nflog/captured.hex").isNotNull();
+        return captured("/nflog/captured.hex");
+    }
+
+    private List<byte[]> captured(final String fixture) throws IOException {
+        try (InputStream in = getClass().getResourceAsStream(fixture)) {
+            assertThat(in).as("fixture " + fixture).isNotNull();
             return new String(in.readAllBytes(), StandardCharsets.UTF_8)
                     .lines()
                     .filter(line -> !line.isBlank())
@@ -44,6 +48,54 @@ class NflogMessageTest {
         assertThat(parseAll())
                 .extracting(BlockedConnection::describe)
                 .contains("1.1.1.1:443", "9.9.9.9:80");
+    }
+
+    @Test
+    void readsTheDestinationBehindTheEthernetHeaderOfAMessageFromAnInterface() throws IOException {
+        // Captured the same way, from the rules on the task's interface: each packet begins with
+        // the frame's own header there. In order: a router solicitation, a connection over IPv4, a
+        // datagram over IPv4 and a connection over IPv6.
+        assertThat(
+                        captured("/nflog/captured-interface.hex").stream()
+                                .flatMap(
+                                        datagram ->
+                                                NflogMessage.parse(datagram, Instant.EPOCH)
+                                                        .stream())
+                                .filter(BlockedConnection::worthRecording))
+                .extracting(BlockedConnection::describe, BlockedConnection::protocol)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("1.1.1.1:443", BlockedConnection.TCP),
+                        org.assertj.core.groups.Tuple.tuple("1.1.1.1:53", BlockedConnection.UDP),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "2606:4700:4700:0:0:0:0:1111:443", BlockedConnection.TCP));
+    }
+
+    @Test
+    void aFrameOfAnotherKindOrCutInItsHeaderNamesNoDestination() throws IOException {
+        // The kind of the frame, in its thirteenth and fourteenth byte, says what follows: read
+        // without it, a frame that only looks like IPv4 would be recorded as a connection.
+        final byte[] connection = captured("/nflog/captured-interface.hex").get(1);
+        final String hex = HexFormat.of().formatHex(connection);
+        final String header = "52540098f2fe6a0bd9ac982a0800";
+        assertThat(hex).contains(header + "45");
+
+        assertThat(
+                        NflogMessage.parse(
+                                HexFormat.of()
+                                        .parseHex(
+                                                hex.replace(
+                                                        header + "45",
+                                                        "52540098f2fe6a0bd9ac982a8100" + "45")),
+                                Instant.EPOCH))
+                .as("a frame behind a VLAN tag")
+                .isEmpty();
+        // The length of the packet's attribute, cut to eight bytes of the frame.
+        final byte[] cut = connection.clone();
+        final int at = hex.indexOf(header + "45") / 2 - 4;
+        java.nio.ByteBuffer.wrap(cut)
+                .order(java.nio.ByteOrder.nativeOrder())
+                .putShort(at, (short) 12);
+        assertThat(NflogMessage.parse(cut, Instant.EPOCH)).as("a cut header").isEmpty();
     }
 
     @Test

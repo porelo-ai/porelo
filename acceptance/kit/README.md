@@ -78,6 +78,20 @@ the newest snapshot the same way into `$XDG_BIN_HOME/porelo-mcp`, beside the acc
 looks first. Its folders are named in `src/main/resources/org/fuin/porelo/acceptance/mcp-server.properties` (the
 packages hold `usr/bin/porelo-mcp`); its override is `PORELO_ACCEPTANCE_MCP` with `PORELO_ACCEPTANCE_MCP_SHA256`.
 
+## The program that runs the containers
+
+A scenario that has to hold whatever program podman runs containers with names it: `Given podman runs this account's
+containers with crun`, or with `runsc`. For `runsc`, `ContainerRuntimeSteps` fetches gVisor's package of one pinned
+release from `storage.googleapis.com`, checks its sha256 before it unpacks anything, keeps the programs under
+`$XDG_DATA_HOME/porelo-acceptance/runsc-<release>`, and puts one file of its own into the account's
+`containers.conf.d`. That file names the program with its flag `ignore-cgroups` and, where SELinux is on, turns
+labels off. The step fails unless `podman info` then names the program, and the file goes at the scenario's end,
+after its tasks. Porelo itself neither names nor installs the program. With `ignore-cgroups` the limits of memory,
+processors and processes do not hold, so no scenario about them runs with `runsc`.
+
+`When a task called "..." is started in "..." without an agent and left running` starts the kind of task these
+scenarios use. The machine needs `curl`, `sha256sum` and `python3`.
+
 ## Two vocabularies
 
 Steps live in three classes - `TerminalSteps` for the machine and the terminal, `PoreloSteps` for the

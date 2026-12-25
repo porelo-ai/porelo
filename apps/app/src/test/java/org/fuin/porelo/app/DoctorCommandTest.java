@@ -646,6 +646,40 @@ class DoctorCommandTest {
                 .isEqualTo(69);
     }
 
+    @Test
+    void aKernelOlderThanTheFirewallNeedsIsNamedWithTheFirewallsProgram(@TempDir Path dir) {
+        // Such a kernel refuses the rules, and every start with them, whatever nft is installed.
+        final Probe old = named(probesNeedingKernel("99.4", dir), "nft");
+
+        assertThat(old.state()).isEqualTo(Probe.State.MISSING);
+        assertThat(old.detail()).contains(System.getProperty("os.version"), "99.4");
+        assertThat(named(probesNeedingKernel("2.6", dir), "nft").state())
+                .as("a newer kernel is no finding")
+                .isEqualTo(Probe.State.OK);
+    }
+
+    private List<Probe> probesNeedingKernel(final String kernel, final Path dir) {
+        final org.fuin.porelo.shield.recording.RecordingEnforcement enforcement =
+                new org.fuin.porelo.shield.recording.RecordingEnforcement(dir);
+        enforcement.requirements =
+                List.of(
+                        new org.fuin.porelo.shield.EgressEnforcement.Requirement.Program(
+                                org.fuin.porelo.shield.EgressEnforcement.Requirement.Need.BLOCK,
+                                "nft",
+                                "nft",
+                                "no ruleset",
+                                kernel));
+        final DoctorCommand doctor = new DoctorCommand();
+        doctor.setContext(
+                context(
+                                dir,
+                                dir.resolve("bin"),
+                                dir.resolve("libexec-hooks"),
+                                dir.resolve("agents"))
+                        .withEnforcement(any -> enforcement));
+        return doctor.probes();
+    }
+
     private List<Probe> probesOn(final FakeCommandRunner runner, final Path dir) {
         final DoctorCommand doctor = new DoctorCommand();
         doctor.setContext(

@@ -21,9 +21,9 @@ import org.fuin.porelo.shield.NftEgressEnforcement;
 /**
  * The check a start and every resume make once the task's container runs, before anything that
  * serves its agent starts or a session is handed out: the egress rules loaded in the task's network
- * namespace are the ones Porelo prepared. Only what a start decides is compared, the output chain
- * and the ports; the addresses a grant or a clearance answer adds while the task runs are no
- * difference.
+ * namespace are the ones Porelo prepared. Only what a start decides is compared, the chain, the
+ * interfaces it stands on and the ports; the addresses a grant or a clearance answer adds while the
+ * task runs are no difference.
  *
  * <p>It fails closed: a container not found running, a process that changed under the listing, a
  * record that cannot be read and a runtime that could not say which process the task runs each

@@ -48,6 +48,12 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
   person allowed.
 - **A start's order is fixed**: program with its ports, rules, container, loaded rules compared, forwarder as the
   container's root, probe, helpers. Nothing of the agent's user runs before the forwarder listens.
+- **The rules stand on the task's interfaces (family `netdev`, hook `egress`), with no conntrack and no `oif lo`**:
+  they see every frame, a runtime's own network stack included, and never the loopback. `NftHook` fills the names in
+  and records them in `interfaces`; without that record nothing verifies, nor with an interface that came later.
+- **A log message of this family (`nfgen_family` 5) begins with the Ethernet header**, which `NflogMessage` takes off.
+- **`nft` prints one interface as `device "x"` and several as `devices = { … }`**, `mld-listener-reduction` as
+  `mld-listener-done`, and a set's types in numeric order; the ruleset is written as it is printed.
 - **`nft add element` answers `File exists` for an address already there**, which `EgressPolicy.allow` treats as done.
 - **A resume takes the recorded ports or is refused**: the loaded rules open these and no other.
 - **SELinux runs `nft` confined, unable to read the operator's files, with the denial unaudited**, so `NftHook` feeds

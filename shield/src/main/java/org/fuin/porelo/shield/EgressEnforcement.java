@@ -8,6 +8,7 @@ import java.util.Optional;
 import org.fuin.porelo.runtime.container.ProbeResult;
 import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskNetwork;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Enforces a task's network block: prepares its rules before its container is made, hands out a
@@ -126,8 +127,28 @@ public interface EgressEnforcement {
          * @param name What a machine check calls it.
          * @param program How it is found: its name, run from the account's path.
          * @param consequence What fails without it, said after "not installed, so".
+         * @param kernel The first kernel release that has what the program is to change, such as
+         *     {@code 5.16}, or {@code null} where any will do.
          */
-        record Program(Need need, String name, String program, String consequence)
-                implements Requirement {}
+        record Program(
+                Need need, String name, String program, String consequence, @Nullable String kernel)
+                implements Requirement {
+
+            /**
+             * Constructor for a program any kernel will do for.
+             *
+             * @param need When it is needed.
+             * @param name What a machine check calls it.
+             * @param program How it is found: its name, run from the account's path.
+             * @param consequence What fails without it, said after "not installed, so".
+             */
+            public Program(
+                    final Need need,
+                    final String name,
+                    final String program,
+                    final String consequence) {
+                this(need, name, program, consequence, null);
+            }
+        }
     }
 }

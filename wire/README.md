@@ -1,7 +1,7 @@
 # wire
 
 The records that cross a boundary between processes, the host and a task and that the statically linked hooks read:
-the limits line (`LimitFactors`), a task's sidecar, the helper's pid record, the reader's event file, the account's
+the limits line (`LimitFactors`), a task's sidecar, the helper's pid record, the reader's event file, the interfaces a task's firewall stands on (`EgressInterfaces`), the account's
 directories, the check of a system program and the socket files: `SocketContext` labels a socket so a task container
 may connect to it under SELinux, and `LiveSocket` refuses to bind over a socket something still answers on. It reads
 and writes JSON with `porelo-contracts-base` and depends on nothing else of Porelo's.

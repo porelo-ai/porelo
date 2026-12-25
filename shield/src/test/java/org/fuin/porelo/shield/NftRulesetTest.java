@@ -11,9 +11,9 @@ import org.junit.jupiter.api.Test;
 /**
  * Tests for {@link NftRuleset}.
  *
- * <p>The two fixtures were loaded into a real container network namespace and checked to deny
- * egress while leaving loopback alone. Comparing byte for byte here is what keeps that true: a
- * ruleset that still parses but no longer blocks is the failure this guards against.
+ * <p>The two fixtures load with nftables 1.1.6 into a network namespace of their own once their
+ * interfaces are filled in. Comparing byte for byte here is what keeps that true: a ruleset that
+ * still parses but no longer blocks is the failure this guards against.
  *
  * <p>The port match was measured the same way, on nftables 1.1.6, against a veth pair with an sshd
  * on the far side and the address in {@code allowed_v4}: with {@code ip daddr @allowed_v4 accept}
@@ -76,9 +76,6 @@ class NftRulesetTest {
                     new NftRuleset(securityClass)
                             .hostEndpoint(gate("169.254.1.2"))
                             .hostService("169.254.1.2");
-            if (securityClass != SecurityClass.OFFLINE) {
-                ruleset.localV4("127.0.0.0/8");
-            }
             final java.util.List<String> accepting =
                     ruleset.render()
                             .lines()
@@ -202,16 +199,54 @@ class NftRulesetTest {
     }
 
     @Test
-    void leavesHostLocalAddressesOnEveryPort() {
+    void nothingButArpAndTheTwoInternetProtocolsIsEverAccepted() {
+        // The chain sees every frame, so what no rule names - a frame of another kind, or one
+        // behind a VLAN tag - has to be left to the policy.
+        for (final SecurityClass securityClass : SecurityClass.values()) {
+            final String rendered =
+                    new NftRuleset(securityClass)
+                            .hostEndpoint(gate("169.254.1.2"))
+                            .hostEndpoint(gate("fd00::2"))
+                            .hostService("169.254.1.2")
+                            .allowV4("1.2.3.0/24")
+                            .render();
 
-        // Porelo's own endpoints inside the namespace are named by this call, and they are not on
-        // the internet - a port match here would only break what Porelo itself put there.
-        final String rendered =
-                new NftRuleset(SecurityClass.GUARDED).localV4("127.0.0.0/8").render();
+            assertThat(rendered.lines().map(String::strip))
+                    .as("the policy of %s", securityClass)
+                    .contains(
+                            "type filter hook egress devices = { @INTERFACES@ } priority filter;"
+                                    + " policy drop;");
+            assertThat(
+                            rendered.lines()
+                                    .map(String::strip)
+                                    .filter(line -> !line.startsWith("#"))
+                                    .filter(line -> line.contains("accept")))
+                    .as("each accepting rule of %s names what it accepts", securityClass)
+                    .isNotEmpty()
+                    .allMatch(
+                            line ->
+                                    line.equals("ether type arp accept")
+                                            || line.equals(
+                                                    "icmpv6 type { nd-neighbor-solicit,"
+                                                            + " nd-neighbor-advert } accept")
+                                            || line.matches(
+                                                    "ip6? daddr \\S+ (tcp|udp) dport \\S+ accept"));
+        }
+    }
 
-        assertThat(rendered)
-                .contains("ip daddr 127.0.0.0/8 accept")
-                .doesNotContain("ip daddr 127.0.0.0/8 tcp");
+    @Test
+    void whatTheKernelSendsByItselfIsDroppedBeforeTheRecord() {
+        assertThat(
+                        new NftRuleset(SecurityClass.GUARDED)
+                                .render()
+                                .lines()
+                                .map(String::strip)
+                                .filter(line -> line.startsWith("log ") || line.endsWith(" drop")))
+                .as("a task that does nothing leaves no line")
+                .containsExactly(
+                        "icmpv6 type { mld-listener-report, mld-listener-done, nd-router-solicit,"
+                                + " mld2-listener-report } drop",
+                        "log prefix \"porelo-drop \" group 1 queue-threshold 1");
     }
 
     @Test

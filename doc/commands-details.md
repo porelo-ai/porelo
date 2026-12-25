@@ -2730,7 +2730,8 @@ does, is in [sending task records](telemetry.md#sending-task-records-to-a-collec
 
 `porelo doctor` reports paths, the daemon's hardening, what the daemon offers and protects a task with, and whether
 this machine can run a task. Each
-dependency is checked by name: podman, the hook registration, podman's rootless network, `nft`, `git`, `git subtree`, `nsenter`, the SELinux policy and the kernel keyring, beside the vault,
+dependency is checked by name: podman, the hook registration, podman's rootless network, `nft` with a kernel that has
+the hook a task's firewall stands on, `git`, `git subtree`, `nsenter`, the SELinux policy and the kernel keyring, beside the vault,
 the daemon and each project, and what `--keepassxc` needs with an answering ssh-agent, none of which
 makes a machine not ready. Each line has one of four states:
 

@@ -293,8 +293,8 @@ A machine-wide filter would combine every task's allowances and lose the per-pro
 
 ### Where the firewall sits
 
-The rules live inside the container's network namespace. They are put there from outside, and
-nothing inside can reach them. The guarantee is all three facts together:
+The rules live inside the container's network namespace, on its network interface. They are put there
+from outside, and nothing inside can reach them. The guarantee is all three facts together:
 
 1. **Generated on the host, before the container exists.** Porelo renders the complete nftables
    ruleset from the project's security class and its declared egress, and writes it to a file. The
@@ -304,7 +304,9 @@ nothing inside can reach them. The guarantee is all three facts together:
 2. **Loaded by an OCI hook** at the `createRuntime` stage, after the runtime has created the
    namespaces and before it pivots into the container's filesystem. The hook runs
    `nsenter --target <pid> --net nft --file -`, with the ruleset on standard input and both programs
-   taken from the system's root-owned directories rather than `PATH`.
+   taken from the system's root-owned directories rather than `PATH`. Before that it reads the names of the
+   container's network interfaces, which exist no earlier, fills every one but the loopback into the
+   rules, and writes them to `interfaces` in the task's state on the host.
 
 3. **Unreachable from inside.** The container runs with `--cap-drop ALL`,
    `--cap-add SETUID,SETGID,NET_BIND_SERVICE`
@@ -314,10 +316,18 @@ nothing inside can reach them. The guarantee is all three facts together:
 
 The container's network namespace enforces the rules; only the host has authority to write them.
 
+**On the interface means: whatever makes the packet.** The table is of nftables' family `netdev`, on the
+interface's `egress` hook, where every frame passes just before it leaves. A container runtime with a
+network stack of its own, such as gVisor, hands its frames straight to the interface, past any rule of the
+host's own stack; here they meet the same rules as those of any other runtime. What stays on the loopback
+leaves no interface and is not judged. The hook needs Linux 5.16 and nftables 1.0.1, which every
+[supported system](getting-started-details.md) has; `porelo doctor` names an older kernel beside `nft`.
+
 ### Fail-closed
 
 **If the ruleset cannot be loaded, the container does not start.**
-The filter is active before the agent runs.
+The filter is active before the agent runs. A container without an interface beside its loopback, or with
+one whose name is anything but up to 15 letters, digits, `.`, `_` and `-`, does not start either.
 
 ### Compared with what was prepared
 
@@ -326,11 +336,13 @@ Porelo prepared, once the container runs and before anything else enters it, any
 serves the agent starts or a session is handed out.** The task's authority, the account's tmux
 settings and its screen writer go in only after the comparison. A start compares with the rules it
 just wrote; a resume, which writes none, with the `ruleset.nft` its start recorded in the task's
-state on the host, which no task mounts. Only what a start decides is compared, the output chain and
-the ports an allowed address is opened on: the addresses a clearance answer adds while the task runs
-are no difference. A rule missing or added, a task not found running, a
-record that is missing, empty or holds no table of Porelo's, a process that changed while its rules
-were listed, and a container runtime that could not answer for the task each refuse with exit 70
+state on the host, which no task mounts. Only what a start decides is compared, the chain, the
+interfaces it stands on as the hook recorded them, and the ports an allowed address is opened on: the
+addresses a clearance answer adds while the task runs are no difference. The interfaces the task has now
+are read with the rules, since none of the rules stands on one that came later. A rule missing or added,
+interfaces other than the recorded ones, a task not found running, a record of the rules or of the
+interfaces that is missing, empty or holds none, a process that changed while its rules were listed,
+and a container runtime that could not answer for the task each refuse with exit 70
 (`egress_rules_differ`), one line per difference, the same lines in the task's `hooks.log`, and a
 pointer to `porelo doctor`. The task is stopped with its helpers as any failed start or resume stops
 it, and kept with its workspace; a new task that only reads is removed, as every failed start of one
@@ -365,8 +377,15 @@ runs. The image carries `dig` for it.
 
 ### What the rules say
 
-- **The output chain drops by default.** Everything else in the ruleset widens that and nothing
-  narrows it. A bug that loses a rule fails towards no connectivity, not towards an open container.
+- **The chain drops by default.** Everything else in the ruleset widens that. A bug that loses a rule
+  fails towards no connectivity, not towards an open container.
+
+- **Each frame is judged by where it goes.** The rules keep no state of connections, so an answer to a
+  connection from outside is dropped like anything else. Nothing connects to a task that way:
+  `porelo task port` enters the task's own loopback.
+
+- **Beside IPv4 and IPv6, only ARP passes**, and of IPv6's own messages those that find a neighbor's
+  address. A frame of any other kind is dropped.
 
 - **On this host, the task's own endpoints are open and nothing else.** The rules name one address and
   the ports of the task's gate, its resolver and its proxy, and TCP 443 where the project declares
@@ -381,13 +400,19 @@ runs. The image carries `dig` for it.
   would let an agent push straight past the gate.
 
 - **Drops are logged.** Every dropped packet is recorded through NFLOG with Porelo's own prefix. That
-  turns a block into an audit trail and into the clearance question an operator can answer.
+  turns a block into an audit trail and into the clearance question an operator can answer. Only what the
+  kernel sends by itself as an interface comes up, multicast reports and router solicitations, is dropped
+  without a line.
+
+- **A dropped packet is not answered.** The sender is told nothing and waits until its own limit, over UDP
+  as over TCP.
 
 ### Who may change it
 
 Only the operator, from the host. A clearance approval adds one element to an existing set
-(`nft add element inet porelo allowed_v4 …`) rather than reloading the ruleset; a reload would drop
-conntrack state and kill every connection the task already had. It goes in the same way:
+(`nft add element netdev porelo allowed_v4 …`) rather than reloading the ruleset; a reload would lose
+every address allowed since the start. An address taken out again is closed at once, also for a
+connection that is open: it stands still from its next packet on. It goes in the same way:
 `podman unshare nsenter --target <pid> --net nft …`. The `podman unshare` is needed because a
 rootless container's namespaces belong to the operator's user namespace.
 

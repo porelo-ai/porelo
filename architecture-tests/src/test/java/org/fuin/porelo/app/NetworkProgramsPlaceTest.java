@@ -72,7 +72,7 @@ class NetworkProgramsPlaceTest {
                                         "\n",
                                         "runner.run(Command.of(\"nft\", \"list\", \"ruleset\"));",
                                         "binary(\"nsenter\", \"nsenter\", \"reason\"),",
-                                        "final String line = \"nft add element inet porelo\";",
+                                        "final String line = \"nft add element netdev porelo\";",
                                         "state.resolve(\"ruleset.nft\")",
                                         "hooks.resolve(\"porelo-hook-nft\")",
                                         "\"a container comes up with no nft ruleset\"",
@@ -84,7 +84,7 @@ class NetworkProgramsPlaceTest {
                 .containsExactly(
                         "runner.run(Command.of(\"nft\", \"list\", \"ruleset\"));",
                         "binary(\"nsenter\", \"nsenter\", \"reason\"),",
-                        "final String line = \"nft add element inet porelo\";");
+                        "final String line = \"nft add element netdev porelo\";");
     }
 
     /** The lines of a source's code that spell a program in a literal. */

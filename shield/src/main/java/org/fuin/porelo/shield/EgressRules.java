@@ -62,9 +62,6 @@ public record EgressRules(
         if (hostAddress != null && !hostServices.isEmpty()) {
             ruleset.hostService(hostAddress);
         }
-        if (securityClass != SecurityClass.OFFLINE) {
-            ruleset.localV4("127.0.0.0/8");
-        }
         return ruleset.render();
     }
 }

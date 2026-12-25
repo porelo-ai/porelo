@@ -270,7 +270,14 @@ public class LiveTaskSteps {
         return answer.has("refused") ? Optional.empty() : Optional.of(answer.text("task"));
     }
 
-    private static Optional<World.Task> task(String out, String said) {
+    /**
+     * As {@link #task(String)}, for a start that printed more than its answer.
+     *
+     * @param out The start's standard output.
+     * @param said All it printed.
+     * @return The task, or empty when the start answered a refusal or no JSON.
+     */
+    static Optional<World.Task> task(String out, String said) {
         final JsonAnswer answer;
         try {
             answer = JsonAnswer.parse("porelo task start --json", out, text -> text);

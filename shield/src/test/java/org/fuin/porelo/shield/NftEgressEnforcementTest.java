@@ -38,12 +38,12 @@ class NftEgressEnforcementTest {
                     List.of("forge.test"));
 
     /**
-     * What {@code nft list table inet porelo} showed after loading {@link #RULES}' ruleset, in a
+     * What {@code nft list table netdev porelo} showed after loading {@link #RULES}' ruleset, in a
      * namespace of its own ({@code unshare -rn}), with one address a person allowed since.
      */
     private static final String LISTED =
             """
-            table inet porelo {
+            table netdev porelo {
             \tset allowed_v4 {
             \t\ttype ipv4_addr
             \t\tflags interval
@@ -60,21 +60,24 @@ class NftEgressEnforcementTest {
             \t\telements = { 80, 443 }
             \t}
 
-            \tchain output {
-            \t\ttype filter hook output priority filter; policy drop;
-            \t\tct state established,related accept
-            \t\toif "lo" accept
-            \t\tip daddr 127.0.0.0/8 accept
+            \tchain egress {
+            \t\ttype filter hook egress device "eth0" priority filter; policy drop;
+            \t\tether type arp accept
+            \t\ticmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
             \t\tip daddr 169.254.1.2 tcp dport 3000 accept
             \t\tip daddr 169.254.1.2 tcp dport 443 accept
             \t\tip daddr @allowed_v4 tcp dport @allowed_ports accept
             \t\tip6 daddr @allowed_v6 tcp dport @allowed_ports accept
+            \t\ticmpv6 type { mld-listener-report, mld-listener-done, nd-router-solicit, mld2-listener-report } drop
             \t\tlog prefix "porelo-drop " group 1 queue-threshold 1
             \t}
             }
             """;
 
     @TempDir Path states;
+
+    /** Stands in for the kernel's {@code /proc}. */
+    @TempDir Path proc;
 
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
@@ -83,14 +86,21 @@ class NftEgressEnforcementTest {
     private NftEgressEnforcement enforcement;
 
     @BeforeEach
-    void running() {
+    void running() throws java.io.IOException {
+        // As the hook recorded them when the container started.
+        interfaces("eth0\n");
+        present("eth0");
         final RecordingRuntime.Task task = new RecordingRuntime.Task(CONTAINER, "c0ffee");
         task.running = true;
         task.pid = 4711;
         runtime.state().tasks.put(CONTAINER, task);
         enforcement =
                 new NftEgressEnforcement(
-                        runner, () -> runtime, states::resolve, name -> Path.of("/usr/sbin", name));
+                        runner,
+                        () -> runtime,
+                        states::resolve,
+                        name -> Path.of("/usr/sbin", name),
+                        proc);
     }
 
     @Test
@@ -122,7 +132,8 @@ class NftEgressEnforcementTest {
                                 runner,
                                 () -> reads[0]++ == 0 ? runtime : new RecordingRuntime(),
                                 states::resolve,
-                                name -> Path.of("/usr/sbin", name))
+                                name -> Path.of("/usr/sbin", name),
+                                proc)
                         .enforced(CONTAINER)
                         .orElseThrow();
 
@@ -160,7 +171,11 @@ class NftEgressEnforcementTest {
         lacking.state().asked.clear();
         final NftEgressEnforcement over =
                 new NftEgressEnforcement(
-                        runner, () -> lacking, states::resolve, name -> Path.of("/usr/sbin", name));
+                        runner,
+                        () -> lacking,
+                        states::resolve,
+                        name -> Path.of("/usr/sbin", name),
+                        proc);
 
         assertThatThrownBy(() -> over.enforced(CONTAINER))
                 .isInstanceOf(EnforcementException.class)
@@ -182,7 +197,7 @@ class NftEgressEnforcementTest {
         assertThat(runner.only("nft").describe())
                 .isEqualTo(
                         "podman unshare /usr/sbin/nsenter --target 4711 --net"
-                                + " /usr/sbin/nft add element inet porelo allowed_v4 { 1.1.1.1 }");
+                                + " /usr/sbin/nft add element netdev porelo allowed_v4 { 1.1.1.1 }");
     }
 
     @Test
@@ -192,7 +207,7 @@ class NftEgressEnforcementTest {
         assertThat(runner.only("nft").describe())
                 .isEqualTo(
                         "podman unshare /usr/sbin/nsenter --target 4711 --net"
-                                + " /usr/sbin/nft delete element inet porelo allowed_v6"
+                                + " /usr/sbin/nft delete element netdev porelo allowed_v6"
                                 + " { 2606:50c0::1 }");
     }
 
@@ -336,7 +351,8 @@ class NftEgressEnforcementTest {
                                 restarting,
                                 () -> runtime,
                                 states::resolve,
-                                name -> Path.of("/usr/sbin", name))
+                                name -> Path.of("/usr/sbin", name),
+                                proc)
                         .enforced(CONTAINER)
                         .orElseThrow();
 
@@ -364,8 +380,8 @@ class NftEgressEnforcementTest {
         runner.answering(
                 "nft",
                 LISTED.replace(
-                                "\t\tip daddr 127.0.0.0/8 accept\n",
-                                "\t\tip daddr 127.0.0.0/8 accept\n\t\tip daddr 0.0.0.0/0 accept\n")
+                                "\t\tether type arp accept\n",
+                                "\t\tether type arp accept\n\t\tip daddr 0.0.0.0/0 accept\n")
                         .replace("\t\tip daddr 169.254.1.2 tcp dport 443 accept\n", ""));
 
         assertThat(handle().verify(RULES))
@@ -379,7 +395,7 @@ class NftEgressEnforcementTest {
         runner.answering("nft", "table inet other {\n}\n");
 
         assertThat(handle().verify(RULES))
-                .containsExactly("no table of Porelo's is loaded in c0ffee");
+                .containsExactly("no table of Porelo's with its chain is loaded in c0ffee");
     }
 
     @Test
@@ -414,7 +430,12 @@ class NftEgressEnforcementTest {
 
     @ParameterizedTest
     @ValueSource(
-            strings = {"", "table inet porelo {\n\tchain output {\n", "table inet other {\n}\n"})
+            strings = {
+                "",
+                "table netdev porelo {\n\tchain egress {\n",
+                "table inet porelo {\n}\n",
+                "table netdev porelo {\n\tset allowed_ports {\n\t\telements = { 80, 443 }\n\t}\n}\n"
+            })
     void aRecordThatHoldsNoTableOfPorelosIsRefusedBeforeAnythingEntersTheTask(final String record)
             throws Exception {
         // Compared with it, an empty listing would pass a namespace with no rules at all.
@@ -488,7 +509,165 @@ class NftEgressEnforcementTest {
                 .isEqualTo(states.resolve(CONTAINER).resolve("events.jsonl"));
     }
 
+    private void interfaces(final String recorded) throws java.io.IOException {
+        Files.writeString(
+                Files.createDirectories(states.resolve(CONTAINER))
+                        .resolve(org.fuin.porelo.wire.EgressInterfaces.FILE),
+                recorded);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\n", "eth0\neth0; flush ruleset\n", "eth0\neth0\n"})
+    void aRecordOfTheInterfacesThatIsMissingOrNoneRefusesBeforeAnythingEntersTheTask(
+            final String recorded) throws Exception {
+        runner.answering("nft", LISTED);
+        final Path rules =
+                enforcement
+                        .prepare(Files.createDirectories(states.resolve(CONTAINER)), RULES)
+                        .rules();
+        interfaces(recorded);
+
+        assertThatThrownBy(() -> handle().verify(RULES))
+                .as("a start")
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("interfaces");
+        assertThatThrownBy(() -> handle().verify(rules))
+                .as("a resume")
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("interfaces");
+        Files.delete(states.resolve(CONTAINER).resolve("interfaces"));
+        assertThatThrownBy(() -> handle().verify(RULES))
+                .as("a start with none recorded")
+                .isInstanceOf(EnforcementException.class);
+        assertThatThrownBy(() -> handle().verify(rules))
+                .as("a resume with none recorded")
+                .isInstanceOf(EnforcementException.class);
+        assertThat(runner.invocations()).as("nothing entered the task").isEmpty();
+    }
+
+    @Test
+    void rulesThatStandOnOtherInterfacesThanTheRecordedOnesAreADifference() throws Exception {
+        // One interface without the rules is a way out past all of them.
+        interfaces("eth0\nwg0\n");
+        present("eth0", "wg0");
+        runner.answering("nft", LISTED);
+
+        assertThat(handle().verify(RULES))
+                .containsExactly(
+                        "missing: type filter hook egress devices = { \"eth0\", \"wg0\" }"
+                                + " priority filter; policy drop;",
+                        "not decided: type filter hook egress devices = { \"eth0\" } priority"
+                                + " filter; policy drop;");
+    }
+
+    @Test
+    void severalInterfacesAreTheSameInWhateverOrderNftShowsThem() throws Exception {
+        interfaces("eth0\nwg0\n");
+        present("eth0", "wg0");
+        runner.answering(
+                "nft",
+                LISTED.replace(
+                        "device \"eth0\" priority", "devices = { \"wg0\", \"eth0\" } priority"));
+
+        assertThat(handle().verify(RULES)).isEmpty();
+    }
+
+    @Test
+    void aPolicyThatAcceptsIsADifference() {
+        runner.answering("nft", LISTED.replace("policy drop;", "policy accept;"));
+
+        assertThat(handle().verify(RULES)).isNotEmpty();
+    }
+
+    @Test
+    void theBlockNamesTheFirstKernelWithItsHook() {
+        assertThat(enforcement.requirements())
+                .filteredOn(
+                        requirement ->
+                                requirement.need() == EgressEnforcement.Requirement.Need.BLOCK)
+                .map(EgressEnforcement.Requirement.Program.class::cast)
+                .extracting(EgressEnforcement.Requirement.Program::kernel)
+                .containsExactly("5.16");
+    }
+
     private Enforced handle() {
         return enforcement.enforced(CONTAINER).orElseThrow();
+    }
+
+    @Test
+    void anInterfaceThatCameAfterTheRulesOrWentIsADifference() throws Exception {
+        runner.answering("nft", LISTED);
+        present("eth0", "wg0");
+
+        assertThat(handle().verify(RULES))
+                .as("no rule stands on the new one")
+                .containsExactly(
+                        "the task's network interfaces are eth0, wg0, not eth0 as its rules were"
+                                + " loaded");
+        final Path recorded = enforcement.prepare(states.resolve(CONTAINER), RULES).rules();
+        assertThat(handle().verify(recorded)).as("a resume").hasSize(1);
+        present("eth1");
+        assertThat(handle().verify(RULES)).as("another in its place").hasSize(1);
+    }
+
+    @Test
+    void interfacesThatCannotBeReadRefuse() throws Exception {
+        runner.answering("nft", LISTED);
+        for (final String odd : List.of("eth0:1", "lo:1", "lo")) {
+            present(odd);
+            assertThatThrownBy(() -> handle().verify(RULES))
+                    .as(odd)
+                    .isInstanceOf(EnforcementException.class)
+                    .hasMessageContaining("network interfaces c0ffee has cannot be read");
+        }
+        Files.delete(proc.resolve("4711/net/dev"));
+
+        assertThatThrownBy(() -> handle().verify(RULES))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("network interfaces c0ffee has cannot be read");
+    }
+
+    @Test
+    void aRunThatEndsOnceItsInterfacesWereReadIsAFailedVerify() {
+        runner.answering("nft", LISTED);
+        final Enforced handle = handle();
+        final int[] asked = {0};
+        // Confirmed before the listing and before the interfaces, and no more after them.
+        runtime.state().asking = () -> ++asked[0] <= 2;
+
+        assertThatThrownBy(() -> handle.verify(RULES))
+                .isInstanceOf(EnforcementException.class)
+                .hasMessageContaining("this handle was made for has ended");
+        assertThat(asked[0]).isEqualTo(3);
+    }
+
+    @Test
+    void aListingWithoutTheChainHoldsNoRules() {
+        // The ports are there, and nothing that drops.
+        runner.answering("nft", LISTED.replaceAll("(?s)\\tchain egress \\{.*?\\n\\t\\}\\n", ""));
+
+        assertThat(handle().verify(RULES))
+                .containsExactly("no table of Porelo's with its chain is loaded in c0ffee");
+    }
+
+    @Test
+    void interfacesAreTheSameWithAndWithoutQuotes() throws Exception {
+        runner.answering("nft", LISTED.replace("device \"eth0\" ", "device eth0 "));
+        assertThat(handle().verify(RULES)).as("one").isEmpty();
+
+        interfaces("eth0\nwg0\n");
+        present("eth0", "wg0");
+        runner.answering("nft", LISTED.replace("device \"eth0\" ", "devices = { eth0, wg0 } "));
+        assertThat(handle().verify(RULES)).as("several").isEmpty();
+    }
+
+    /** The interfaces the task's namespace has now, beside its loopback. */
+    private void present(final String... names) throws java.io.IOException {
+        final StringBuilder table = new StringBuilder("Inter-|\n face |\n    lo: 0 0\n");
+        for (final String name : names) {
+            table.append("  ").append(name).append(": 0 0\n");
+        }
+        Files.writeString(
+                Files.createDirectories(proc.resolve("4711/net")).resolve("dev"), table.toString());
     }
 }

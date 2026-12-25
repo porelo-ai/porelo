@@ -1476,6 +1476,29 @@ class TaskResumerTest {
     }
 
     @Test
+    void aTaskMadeWithTheRulesOfAnEarlierFormIsRefusedAndNeverStarted() throws Exception {
+        // Its rules stand on another hook, so this Porelo's comparison could not judge them.
+        final PoreloContext context =
+                enforcedTask("Exited (0)", org.fuin.porelo.runtime.TestRuntimes.HOLDING)
+                        .withEnforcement(any -> new RecordingEnforcement(dir));
+        final Path sidecar =
+                context.paths().tasks().containerState(CONTAINER).resolve("sidecar.json");
+        Files.writeString(
+                sidecar,
+                Files.readString(sidecar)
+                        .replaceAll("\"network\"\\s*:\\s*\"[^\"]*\"", "\"network\":\"by-name\""));
+        assertThat(Sidecar.readFrom(sidecar).network()).isEqualTo("by-name");
+        final int asked = runner.lines().size();
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.problems())
+                .anyMatch(line -> line.contains("was made with an earlier form of its network"));
+        assertThat(runner.lines().subList(asked, runner.lines().size()))
+                .noneMatch(line -> line.contains("podman start"));
+    }
+
+    @Test
     void aTaskNotFoundRunningWhenItsRulesAreComparedIsRefusedAsNotRunning() throws Exception {
         final RecordingEnforcement enforcement = new RecordingEnforcement(dir);
         enforcement.running = false;

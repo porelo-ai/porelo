@@ -303,7 +303,7 @@ class NetworkProbeTest {
 
     @Test
     void aTaskWhoseLoadedRulesLetEverythingThroughIsOpen() {
-        // As the script prints them where the output chain accepts all: the listener on a closed
+        // As the script prints them where the chain accepts all: the listener on a closed
         // port and the upstream are reached, while the resolver and the proxy still refuse.
         final List<String> lines = new ArrayList<>(HOLDING);
         lines.set(1, "listener\t52\t0.000301");

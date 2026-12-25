@@ -43,7 +43,7 @@ class EgressPolicyTest {
                         "/usr/sbin/nft",
                         "add",
                         "element",
-                        "inet",
+                        "netdev",
                         "porelo",
                         "allowed_v4",
                         "{ 1.1.1.1 }");
@@ -54,13 +54,13 @@ class EgressPolicyTest {
 
         policy.allow(Destination.host("1.1.1.1"));
 
-        // Adding to the live set rather than reloading the ruleset: a reload drops conntrack state
-        // and kills every connection the agent already had open.
+        // Adding to the live set rather than reloading the ruleset: a reload loses every
+        // address allowed since the start.
         assertThat(runner.only("nft").describe())
                 .as("the requested address reaches the container firewall")
                 .isEqualTo(
                         "podman unshare /usr/sbin/nsenter --target 4711 --net"
-                                + " /usr/sbin/nft add element inet porelo allowed_v4 { 1.1.1.1 }");
+                                + " /usr/sbin/nft add element netdev porelo allowed_v4 { 1.1.1.1 }");
     }
 
     @Test

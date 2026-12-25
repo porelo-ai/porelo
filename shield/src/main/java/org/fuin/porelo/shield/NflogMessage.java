@@ -31,6 +31,19 @@ public final class NflogMessage {
     /** Length of {@code struct nfgenmsg}. */
     private static final int NFGENMSG_LENGTH = 4;
 
+    /** The family of a message from a chain on a network interface, {@code NFPROTO_NETDEV}. */
+    private static final int NETDEV = 5;
+
+    /** Length of the Ethernet header such a message's packet begins with. */
+    private static final int ETHERNET_LENGTH = 14;
+
+    /** Where the Ethernet header says what follows it. */
+    private static final int ETHERTYPE = 12;
+
+    private static final int ETHERTYPE_IPV4 = 0x0800;
+
+    private static final int ETHERTYPE_IPV6 = 0x86dd;
+
     /** Attribute holding the log prefix from the nftables rule. */
     private static final int NFULA_PREFIX = 10;
 
@@ -69,7 +82,9 @@ public final class NflogMessage {
 
             final int bodyStart = offset + NLMSGHDR_LENGTH + NFGENMSG_LENGTH;
             if (bodyStart <= offset + length) {
-                parseOne(buffer, datagram, bodyStart, offset + length, at).ifPresent(events::add);
+                final boolean framed = datagram[offset + NLMSGHDR_LENGTH] == NETDEV;
+                parseOne(buffer, datagram, bodyStart, offset + length, framed, at)
+                        .ifPresent(events::add);
             }
 
             offset += align(length);
@@ -78,7 +93,7 @@ public final class NflogMessage {
     }
 
     private static Optional<BlockedConnection> parseOne(
-            ByteBuffer buffer, byte[] datagram, int start, int end, Instant at) {
+            ByteBuffer buffer, byte[] datagram, int start, int end, boolean framed, Instant at) {
 
         String prefix = "";
         byte[] payload = null;
@@ -123,7 +138,28 @@ public final class NflogMessage {
             offset += align(attributeLength);
         }
 
-        return payload == null ? Optional.empty() : packet(prefix, payload, stamped);
+        final byte[] packet = payload == null || !framed ? payload : unframed(payload);
+        return packet == null ? Optional.empty() : packet(prefix, packet, stamped);
+    }
+
+    /**
+     * Takes the Ethernet header off a frame.
+     *
+     * @param frame The frame.
+     * @return The packet, or {@code null} for a cut frame or one that says it holds another
+     *     protocol, whose bytes would be read as an address nobody connected to.
+     */
+    private static byte @Nullable [] unframed(byte[] frame) {
+        if (frame.length <= ETHERNET_LENGTH) {
+            return null;
+        }
+        final int type =
+                Short.toUnsignedInt(
+                        ByteBuffer.wrap(frame).order(ByteOrder.BIG_ENDIAN).getShort(ETHERTYPE));
+        final int version = (frame[ETHERNET_LENGTH] & 0xf0) >> 4;
+        return type == ETHERTYPE_IPV4 && version == 4 || type == ETHERTYPE_IPV6 && version == 6
+                ? java.util.Arrays.copyOfRange(frame, ETHERNET_LENGTH, frame.length)
+                : null;
     }
 
     private static Optional<BlockedConnection> packet(String prefix, byte[] payload, Instant at) {

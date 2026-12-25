@@ -23,6 +23,13 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class NftHookTest {
 
+    /** Stands in for a prepared ruleset. */
+    private static final String RULES = "devices = { @INTERFACES@ }\n";
+
+    /** The kernel's table of a namespace with one interface beside its loopback. */
+    private static final String ONE_INTERFACE =
+            "Inter-|   Receive  |  Transmit\n face |bytes |bytes\n    lo: 0 0\n  eth0: 0 0\n";
+
     private int execute(final Path dir, final String... arguments) throws Exception {
         final Path sidecar = dir.resolve("sidecar.json");
         new Sidecar(
@@ -70,7 +77,7 @@ class NftHookTest {
         // The runtime gives the hook 30 seconds and then kills it, which leaves no line saying why;
         // the hook's own limit is the one that has to hold first. The stand-in keeps its output
         // open as a hung nft does.
-        Files.writeString(dir.resolve("ruleset.nft"), "table inet porelo {}\n");
+        Files.writeString(dir.resolve("ruleset.nft"), RULES);
         final Path sidecar = dir.resolve("sidecar.json");
         new Sidecar(
                         Sidecar.VERSION,
@@ -89,7 +96,10 @@ class NftHookTest {
                         + sidecar
                         + "\"}}";
         final NftHook hook =
-                new NftHook(pid -> List.of("sh", "-c", "exec sleep 60"), Duration.ofSeconds(1));
+                new NftHook(
+                        pid -> List.of("sh", "-c", "exec sleep 60"),
+                        Duration.ofSeconds(1),
+                        pid -> ONE_INTERFACE);
 
         final int exit =
                 assertTimeoutPreemptively(
@@ -115,7 +125,7 @@ class NftHookTest {
     void anUnsafeProgramRefusesTheContainerAndNamesThePath(@TempDir final Path dir)
             throws Exception {
         execute(dir, "poststop");
-        Files.writeString(dir.resolve("ruleset.nft"), "table inet porelo {}\n");
+        Files.writeString(dir.resolve("ruleset.nft"), RULES);
         final NftHook hook =
                 new NftHook(
                         pid ->
@@ -129,7 +139,8 @@ class NftHookTest {
                                             throw new java.io.UncheckedIOException(
                                                     reason, new java.io.IOException(reason));
                                         }),
-                        NftHook.LIMIT);
+                        NftHook.LIMIT,
+                        pid -> ONE_INTERFACE);
 
         assertThat(execute(hook, dir, "createRuntime"))
                 .as("a refused program must never leave a container running without its firewall")
@@ -137,6 +148,91 @@ class NftHookTest {
         assertThat(Files.readString(dir.resolve("hooks.log")))
                 .as("the operator needs the unsafe path and the reason for the refusal")
                 .contains("createRuntime failed: Refusing /usr/sbin/nsenter: not owned by root");
+    }
+
+    /** A hook that keeps what it would load, in a namespace with these interfaces. */
+    private int load(final Path dir, final String ruleset, final NftHook.Interfaces interfaces)
+            throws Exception {
+        execute(dir, "poststop");
+        Files.writeString(dir.resolve("ruleset.nft"), ruleset);
+        return execute(
+                new NftHook(
+                        pid -> List.of("sh", "-c", "cat > \"$1\"", "nft", dir + "/loaded"),
+                        NftHook.LIMIT,
+                        interfaces),
+                dir,
+                "createRuntime");
+    }
+
+    @Test
+    void theRulesAreLoadedOnEveryInterfaceButTheLoopbackAndTheNamesRecorded(@TempDir final Path dir)
+            throws Exception {
+        final java.util.concurrent.atomic.AtomicLong asked =
+                new java.util.concurrent.atomic.AtomicLong();
+
+        assertThat(
+                        load(
+                                dir,
+                                RULES,
+                                pid -> {
+                                    asked.set(pid);
+                                    return ONE_INTERFACE + "   wg0: 0 0\n";
+                                }))
+                .isZero();
+        assertThat(asked).as("the container's own namespace").hasValue(4711);
+        assertThat(dir.resolve("loaded")).hasContent("devices = { \"eth0\", \"wg0\" }");
+        assertThat(dir.resolve("interfaces"))
+                .as("what the start and a resume compare the loaded rules with")
+                .hasContent("eth0\nwg0\n");
+    }
+
+    @Test
+    void aNamespaceWithoutAUsableInterfaceRefusesTheContainerAndNothingIsLoaded(
+            @TempDir final Path dir) throws Exception {
+        final String loopback = "Inter-|\n face |\n    lo: 0 0\n";
+
+        for (final String table : List.of(loopback, "", ONE_INTERFACE + "  a\"b: 0 0\n")) {
+            assertThat(load(dir, RULES, pid -> table))
+                    .as("rules on no interface, or not on every one, hold nothing: %s", table)
+                    .isEqualTo(1);
+            assertThat(dir.resolve("loaded")).doesNotExist();
+        }
+        assertThat(
+                        load(
+                                dir,
+                                RULES,
+                                pid -> {
+                                    throw new java.io.IOException("no such process");
+                                }))
+                .as("a table that cannot be read")
+                .isEqualTo(1);
+        assertThat(dir.resolve("loaded")).doesNotExist();
+        assertThat(Files.readString(dir.resolve("hooks.log")))
+                .contains("no network interface but its loopback", "no such process");
+    }
+
+    @Test
+    void aRulesetWithoutAPlaceForTheInterfacesRefusesTheContainer(@TempDir final Path dir)
+            throws Exception {
+        // One an earlier Porelo prepared: it would load, on another hook than the one compared.
+        assertThat(load(dir, "table inet porelo {}\n", pid -> ONE_INTERFACE)).isEqualTo(1);
+        assertThat(dir.resolve("loaded")).doesNotExist();
+    }
+
+    @Test
+    void namesThatCannotBeRecordedRefuseTheContainerBeforeAnythingIsLoaded(@TempDir final Path dir)
+            throws Exception {
+        // A directory stands where the record goes.
+        Files.createDirectories(dir.resolve("interfaces/x"));
+
+        assertThat(load(dir, RULES, pid -> ONE_INTERFACE)).isEqualTo(1);
+        assertThat(dir.resolve("loaded")).doesNotExist();
+    }
+
+    @Test
+    void theInterfacesOfARunningProcessAreReadFromTheKernel() throws Exception {
+        // The kernel gives the table's size as 0, so a read by size finds nothing.
+        assertThat(NftHook.table(ProcessHandle.current().pid())).contains("lo:");
     }
 
     @Test
@@ -164,5 +260,24 @@ class NftHookTest {
     void poststopHasNothingToUnload(@TempDir final Path dir) throws Exception {
 
         assertThat(execute(dir, "poststop")).as("a stopped namespace needs no firewall").isZero();
+    }
+
+    @Test
+    void rulesNotWrittenWholeRefuseTheContainerWhateverNftAnswers(@TempDir final Path dir)
+            throws Exception {
+        execute(dir, "poststop");
+        // More than a pipe holds, to a program that reads none of it and ends well.
+        Files.writeString(dir.resolve("ruleset.nft"), RULES + "# rule\n".repeat(100_000));
+        final NftHook hook =
+                new NftHook(
+                        pid -> List.of("sh", "-c", "exec 0<&-; exit 0"),
+                        NftHook.LIMIT,
+                        pid -> ONE_INTERFACE);
+
+        assertThat(execute(hook, dir, "createRuntime"))
+                .as("the namespace holds no rules, or a part of them")
+                .isEqualTo(1);
+        assertThat(Files.readString(dir.resolve("hooks.log")))
+                .contains("could not be written to nft whole");
     }
 }

@@ -65,6 +65,9 @@ class JsonReadsGuardTest {
                     Map.entry("project/project-default.feature", "the start's notices"),
                     Map.entry("task/task-network-block.feature", "the start's notices"),
                     Map.entry(
+                            "task/task-network-interface.feature",
+                            "the refusals of a start and a resume, and doctor's line"),
+                    Map.entry(
                             "task/task-new-checkout.feature",
                             "the start's refusal and the approval's lines"),
                     Map.entry("task/task-parts.feature", "the start's refusal"),

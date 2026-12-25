@@ -5,17 +5,25 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.wire.EgressInterfaces;
 
 /**
  * Generates the nftables ruleset loaded into a task container's network namespace.
  *
  * <p>The ruleset is generated on the host and written to a file before the container exists. The
- * nft hook only pipes it into {@code nft} inside the container's namespace, so the hook needs no
- * knowledge of policy and the policy can be inspected by an operator before anything runs.
+ * nft hook only fills in the names of the container's interfaces, which exist no earlier, and pipes
+ * it into {@code nft} inside the container's namespace, so the hook needs no knowledge of policy
+ * and the policy can be inspected by an operator before anything runs.
  *
- * <p><strong>The output chain drops by default.</strong> Everything else in this class widens that,
- * never narrows it, so a bug that loses a rule fails towards no connectivity rather than towards an
- * open container.
+ * <p><strong>It stands on the task's network interfaces, not in its network stack.</strong> A
+ * runtime that brings a network stack of its own hands its packets straight to the interface, past
+ * every rule of the namespace's own output; at the interface each frame is seen, whoever made it.
+ * What goes over the loopback leaves no interface here and is not judged. There is no state of
+ * connections: each frame is judged by where it goes.
+ *
+ * <p><strong>The chain drops by default.</strong> Everything else in this class widens that, never
+ * narrows it, so a bug that loses a rule fails towards no connectivity rather than towards an open
+ * container.
  *
  * <p><strong>An address in the allow set opens web ports, not the host.</strong> Only {@link
  * NftEgressEnforcement} adds one, when a person approves a bare address, and what they approve is a
@@ -44,8 +52,6 @@ public class NftRuleset {
     private final Set<HostEndpoint> hostEndpoints = new LinkedHashSet<>();
 
     private final Set<String> hostServices = new LinkedHashSet<>();
-
-    private final Set<String> localV4 = new LinkedHashSet<>();
 
     /**
      * The ports a declared host is opened on, unless the project names others. Stated to the
@@ -83,17 +89,6 @@ public class NftRuleset {
      */
     public NftRuleset allowV6(String cidr) {
         allowedV6.add(cidr);
-        return this;
-    }
-
-    /**
-     * Allows egress to a host-local address on every port.
-     *
-     * @param cidr Address or CIDR block inside the container's own namespace.
-     * @return This instance.
-     */
-    public NftRuleset localV4(String cidr) {
-        localV4.add(cidr);
         return this;
     }
 
@@ -154,7 +149,7 @@ public class NftRuleset {
                         + "'. Do not edit.");
         lines.add("# Loaded inside the container's network namespace by the nft hook.");
         lines.add("");
-        lines.add("table inet porelo {");
+        lines.add("table netdev porelo {");
         lines.add("");
         lines.add("    set allowed_v4 {");
         lines.add("        type ipv4_addr");
@@ -173,26 +168,20 @@ public class NftRuleset {
         lines.add("        elements = { " + join(ports) + " }");
         lines.add("    }");
         lines.add("");
-        lines.add("    chain output {");
-        lines.add("        type filter hook output priority filter; policy drop;");
+        lines.add("    chain egress {");
+        lines.add(
+                "        # The nft hook names every network interface of the task here but its"
+                        + " loopback.");
+        lines.add(
+                "        type filter hook egress devices = { "
+                        + EgressInterfaces.PLACEHOLDER
+                        + " } priority filter; policy drop;");
         lines.add("");
         lines.add(
-                "        # A reply to something the container already sent is not a new decision.");
-        lines.add("        ct state established,related accept");
-        lines.add("");
-        lines.add(
-                "        # Loopback is inside the namespace, so this reaches nothing outside it.");
-        lines.add("        oif \"lo\" accept");
-
-        if (!localV4.isEmpty()) {
-            lines.add("");
-            lines.add("        # Host-local addresses, on every port: these name this namespace,");
-            lines.add("        # not somewhere on the internet, so a port match would only break");
-            lines.add("        # things Porelo itself put here.");
-            for (final String cidr : localV4) {
-                lines.add("        ip daddr " + cidr + " accept");
-            }
-        }
+                "        # How an address of the local network is found; it carries no data of the"
+                        + " task's.");
+        lines.add("        ether type arp accept");
+        lines.add("        icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept");
 
         if (!hostEndpoints.isEmpty()) {
             lines.add("");
@@ -231,6 +220,13 @@ public class NftRuleset {
             lines.add("        # Security class 'offline': no egress set is consulted at all.");
         }
 
+        lines.add("");
+        lines.add(
+                "        # What the kernel sends by itself as an interface comes up: dropped without a"
+                        + " line.");
+        lines.add(
+                "        icmpv6 type { mld-listener-report, mld-listener-done, nd-router-solicit,"
+                        + " mld2-listener-report } drop");
         lines.add("");
         lines.add("        # Everything that reaches this point is dropped by the chain policy.");
         lines.add("        # It is logged first, which is what the clearance prompt is built on.");

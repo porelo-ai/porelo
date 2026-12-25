@@ -29,8 +29,7 @@ public interface Enforced {
     void allow(Destination destination);
 
     /**
-     * Takes one destination back. A connection already open runs to its end; only new ones are
-     * stopped.
+     * Takes one destination back, for new connections and for those already open.
      *
      * @param destination The destination.
      * @throws EnforcementException If the task's process is not the one this handle was made for.

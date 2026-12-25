@@ -42,7 +42,7 @@ import picocli.CommandLine.Spec;
  * can authenticate.
  *
  * <p>An allow is added to the live nftables set, so the agent's next attempt succeeds. Reloading
- * the ruleset instead would drop conntrack state and kill every connection it already had open.
+ * the ruleset instead would lose every address allowed since its start.
  *
  * <p>The two halves talk HTTP over a Unix socket rather than a pipe. A pipe has exactly one reader,
  * and these events are interesting to more than one thing: the prompt, a terminal watching along,

@@ -81,6 +81,11 @@ hosts:
     kind: package
     mechanism: none
     reason: Porelo's own packages have this one source and no second copy, by decision.
+  # gVisor, which the acceptance kit runs some scenarios' containers with; the kit holds release and digest.
+  - host: storage.googleapis.com
+    kind: package
+    mechanism: none
+    reason: Its maker keeps each release at this one address, and the digest is checked before anything is unpacked.
   # The Publish job's uploads and its reads of the index.
   - host: fuinorg.jfrog.io
     kind: api

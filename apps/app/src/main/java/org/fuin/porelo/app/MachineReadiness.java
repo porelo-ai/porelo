@@ -39,6 +39,10 @@ import org.fuin.porelo.wire.adapter.AdapterDirectory;
 
 /** Reads the machine's task prerequisites without constructing a command. */
 public final class MachineReadiness {
+    /** The two numbers a kernel release begins with. */
+    private static final java.util.regex.Pattern KERNEL =
+            java.util.regex.Pattern.compile("(\\d{1,6})\\.(\\d{1,6})");
+
     private static final String PRIVATE_FILES = "private files";
 
     /** What doctor says it left out on a runtime without a host of its own here. */
@@ -692,6 +696,48 @@ public final class MachineReadiness {
         } catch (RuntimeException ex) {
             return Probe.missing(name, "not installed, so " + consequence, "install " + program);
         }
+    }
+
+    /**
+     * Turns the finding of a program that is there into one of the kernel, where this one is older
+     * than what the program is to change.
+     *
+     * @param least The first kernel release that will do, or {@code null} where any will.
+     * @param found The program's own finding, kept where it is no good one.
+     * @return The finding.
+     */
+    private static Probe onKernel(
+            final @org.jspecify.annotations.Nullable String least, final Probe found) {
+        if (least == null || found.state() != Probe.State.OK) {
+            return found;
+        }
+        final String release = System.getProperty("os.version", "");
+        final java.util.regex.Matcher running = KERNEL.matcher(release);
+        final java.util.regex.Matcher wanted = KERNEL.matcher(least);
+        if (!running.lookingAt() || !wanted.lookingAt()) {
+            return Probe.unknown(
+                    found.name(),
+                    "the kernel's release '" + release + "' could not be read as a version",
+                    "check with 'uname -r' that it is " + least + " or later");
+        }
+        final int major =
+                Integer.compare(
+                        Integer.parseInt(running.group(1)), Integer.parseInt(wanted.group(1)));
+        final int minor =
+                Integer.compare(
+                        Integer.parseInt(running.group(2)), Integer.parseInt(wanted.group(2)));
+        if (major > 0 || major == 0 && minor >= 0) {
+            return found;
+        }
+        return Probe.missing(
+                found.name(),
+                "the kernel "
+                        + release
+                        + " is older than "
+                        + least
+                        + ", the first that lets a task's firewall stand on its network interface,"
+                        + " so no task starts",
+                "start this machine with kernel " + least + " or later");
     }
 
     /**
@@ -1611,10 +1657,12 @@ public final class MachineReadiness {
                                     case org.fuin.porelo.shield.EgressEnforcement.Requirement
                                                             .Program
                                                     program ->
-                                            binary(
-                                                    program.name(),
-                                                    program.program(),
-                                                    program.consequence());
+                                            onKernel(
+                                                    program.kernel(),
+                                                    binary(
+                                                            program.name(),
+                                                            program.program(),
+                                                            program.consequence()));
                                 })
                 .forEach(finished);
     }

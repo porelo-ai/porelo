@@ -43,6 +43,12 @@ adds `match-principals`, which it calls. Below that, `porelo doctor` says so and
 to start, naming the version found and the version needed. A version Porelo cannot read refuses
 nothing, and `porelo doctor` says it could not read it. Every system above ships 9.9 or newer.
 
+### Kernel and nftables version
+
+**Linux 5.16 and nftables 1.0.1 or newer are required.** A task's firewall stands on the `egress` hook of its
+network interface, which both have since then. On an older kernel the rules do not load and no task starts, and
+`porelo doctor` names the kernel's version beside `nft`. Every system above ships newer ones.
+
 ### systemd version
 
 **systemd 254 or newer is required.** Porelo starts what a task leaves running through

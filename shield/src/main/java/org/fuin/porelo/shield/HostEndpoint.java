@@ -41,7 +41,7 @@ public record HostEndpoint(String name, String address, int port, Destination.Pr
     /**
      * Returns the rule that lets the task reach this endpoint.
      *
-     * @return One line of the output chain.
+     * @return One line of the ruleset's chain.
      */
     String rule() {
         return family(address)

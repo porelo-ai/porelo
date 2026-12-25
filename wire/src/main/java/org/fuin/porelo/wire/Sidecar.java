@@ -51,9 +51,9 @@ public record Sidecar(
 
     /**
      * The form of network a task is made with now: its names and web connections go to a resolver
-     * and a proxy of its own on this host.
+     * and a proxy of its own on this host, and its firewall stands on its network interfaces.
      */
-    public static final String NETWORK = "by-name";
+    public static final String NETWORK = "by-name-on-interface";
 
     /**
      * Constructor for a sidecar without an explicit logical task or short spellings, its factors

@@ -10,8 +10,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.LongFunction;
+import org.fuin.porelo.wire.EgressInterfaces;
 import org.fuin.porelo.wire.Sidecar;
 import org.fuin.porelo.wire.SystemProgram;
 
@@ -24,7 +26,11 @@ import org.fuin.porelo.wire.SystemProgram;
  *
  * <p>Runs at {@code createRuntime}, where the runtime has created the namespaces but has not yet
  * pivoted into the container's root filesystem. The ruleset was generated on the host before the
- * container was created, so this hook makes no policy decision of its own.
+ * container was created, so this hook makes no policy decision of its own. It adds one fact that
+ * exists only now: the names of the interfaces the container has, on every one of which but the
+ * loopback the rules stand. It records them beside the ruleset, for the comparison of what is
+ * loaded; a container with no such interface, or one whose name a ruleset may not carry, is
+ * refused.
  */
 public class NftHook extends Hook {
 
@@ -38,6 +44,21 @@ public class NftHook extends Hook {
 
     private final Duration limit;
 
+    private final Interfaces interfaces;
+
+    /** Reads the table of a process's network interfaces. */
+    interface Interfaces {
+
+        /**
+         * Reads it.
+         *
+         * @param pid The process.
+         * @return The text of the kernel's table.
+         * @throws IOException If it cannot be read.
+         */
+        String of(long pid) throws IOException;
+    }
+
     /** Constructor. */
     public NftHook() {
         // nsenter is used rather than a Java thread entering the namespace: setns() is per-thread
@@ -48,7 +69,7 @@ public class NftHook extends Hook {
         // transitions into a confined domain that cannot open the operator's runtime files, and the
         // denial is dontaudit'ed - so a path fails as "Permission denied" with nothing in the audit
         // log.
-        this(NftHook::command, LIMIT);
+        this(NftHook::command, LIMIT, NftHook::table);
     }
 
     static List<String> command(long pid, Function<String, Path> lookup) {
@@ -72,11 +93,17 @@ public class NftHook extends Hook {
      * @param program The command that loads the ruleset read on its stdin into the namespace of the
      *     given process.
      * @param limit How long it may take.
+     * @param interfaces Reads the interfaces of the given process's namespace.
      */
-    NftHook(LongFunction<List<String>> program, Duration limit) {
+    NftHook(LongFunction<List<String>> program, Duration limit, Interfaces interfaces) {
         super("nft", true);
         this.program = program;
         this.limit = limit;
+        this.interfaces = interfaces;
+    }
+
+    static String table(long pid) throws IOException {
+        return EgressInterfaces.table(Path.of("/proc"), pid);
     }
 
     @Override
@@ -103,7 +130,12 @@ public class NftHook extends Hook {
             throw new IOException("The runtime reported no container process");
         }
 
-        final byte[] rules = Files.readAllBytes(ruleset);
+        final List<String> names = EgressInterfaces.of(interfaces.of(state.pid()));
+        final byte[] rules =
+                EgressInterfaces.filled(Files.readString(ruleset, StandardCharsets.UTF_8), names)
+                        .getBytes(StandardCharsets.UTF_8);
+        // Before the rules: loaded with no record beside them, nothing could compare them.
+        EgressInterfaces.write(Path.of(sidecar.stateDirectory()), names);
         final Process process =
                 new ProcessBuilder(program.apply(state.pid())).redirectErrorStream(true).start();
 
@@ -111,6 +143,7 @@ public class NftHook extends Hook {
         // nft closed it, so a hung nft was never timed out here and the runtime killed the hook
         // with no line in its log.
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        final AtomicBoolean written = new AtomicBoolean();
         final Thread writer =
                 Thread.ofPlatform()
                         .daemon()
@@ -118,9 +151,11 @@ public class NftHook extends Hook {
                                 () -> {
                                     try (OutputStream in = process.getOutputStream()) {
                                         in.write(rules);
+                                        in.flush();
+                                        written.set(true);
                                     } catch (IOException ex) {
                                         // An nft that exits early closes its stdin; its exit code
-                                        // says why.
+                                        // says why, and without one the rules count as not loaded.
                                     }
                                 });
         final Thread reader =
@@ -151,6 +186,12 @@ public class NftHook extends Hook {
                     "nft failed with exit code "
                             + process.exitValue()
                             + (said.isBlank() ? "" : ": " + said.strip()));
+        }
+        if (!written.get()) {
+            // What nft read of them it took for all of them.
+            throw new IOException(
+                    "The ruleset could not be written to nft whole; the container is refused rather"
+                            + " than started without its firewall");
         }
     }
 

@@ -13,8 +13,8 @@ import org.fuin.porelo.core.process.CommandRunner;
  * NftEgressEnforcement} that edits the live sets, and used by nothing else.
  *
  * <p>An allow decision has to take effect on the agent's next attempt, so the address is added to
- * the live nftables set rather than by regenerating and reloading the ruleset. Reloading would drop
- * conntrack state and kill every connection the agent already had open.
+ * the live nftables set rather than by regenerating and reloading the ruleset. Reloading would lose
+ * every address allowed since the start, and leave a moment with no rules in between.
  *
  * <p>Only ever adds to the allow sets. There is no method here that opens the chain policy, and
  * there should not be: everything this class can do widens access by exactly one address.
@@ -70,7 +70,7 @@ final class EgressPolicy {
                                         "nft",
                                         "add",
                                         "element",
-                                        "inet",
+                                        "netdev",
                                         "porelo",
                                         set,
                                         "{ " + address + " }")));
@@ -82,11 +82,9 @@ final class EgressPolicy {
     /**
      * Takes one address back out of the allow set.
      *
-     * <p><strong>This stops new connections and not the one already running.</strong> The ruleset
-     * accepts {@code ct state established,related} without consulting the set again, so a transfer
-     * in progress runs to its end. That is deliberate - severing a live connection reaches an agent
-     * as a network fault it cannot distinguish from a broken link - and it is why anything
-     * reporting a withdrawal has to say so rather than claiming the host is now unreachable.
+     * <p><strong>This stops the connection already running too.</strong> The rules judge every
+     * packet by itself and keep no state of connections, so a transfer in progress stands still
+     * from the next packet on, which reaches an agent as a link that went dead.
      *
      * <p>An address that is not in the set is the outcome asked for, not a failure: two withdrawals
      * of the same name, or a name whose address was never reached, both arrive here.
@@ -103,7 +101,7 @@ final class EgressPolicy {
                                         "nft",
                                         "delete",
                                         "element",
-                                        "inet",
+                                        "netdev",
                                         "porelo",
                                         set,
                                         "{ " + address + " }")));
@@ -119,7 +117,7 @@ final class EgressPolicy {
      * @return Raw output of {@code nft list set}.
      */
     String list(String set) {
-        return runner.runOrFail(Command.of(nsenter("nft", "list", "set", "inet", "porelo", set)))
+        return runner.runOrFail(Command.of(nsenter("nft", "list", "set", "netdev", "porelo", set)))
                 .standardOutput();
     }
 

@@ -1,0 +1,2 @@
+title: "A task's firewall stands on its network interface, so it holds alike for a container runtime with a network stack of its own; it needs Linux 5.16, which `porelo doctor` checks, and a task made before is started anew"
+type: changed
