@@ -6,6 +6,7 @@ import java.util.Map;
 import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.model.ProjectProposal.ProposedContainers;
 import org.fuin.porelo.app.model.WorkOrigin;
 import org.jspecify.annotations.Nullable;
 
@@ -269,6 +270,7 @@ final class FirstStartAtTerminal {
                                 + (each.note().isEmpty() ? "" : ": " + each.note()));
             }
         }
+        unreadContainers(answer);
         for (final String host : answer.hosts()) {
             say("  opens    " + host + (answer.marked().contains(host) ? ONLY_HERE : ""));
         }
@@ -276,15 +278,20 @@ final class FirstStartAtTerminal {
 
     /**
      * One line a person reads at a glance, and under it, whole, only what bears on trust: each
-     * image line, as it runs as root of the build, and each host only this checkout names.
+     * image line, as it runs as root of the build, each container image a build may start, and each
+     * host only this checkout names.
      */
     private void summed(final FirstStart.Answer answer, final boolean isNew, final Path file) {
         final java.util.List<String> items = new java.util.ArrayList<>();
         final java.util.List<String> whole = new java.util.ArrayList<>();
         for (final FirstStart.Found each : answer.found()) {
-            if (each.unknown()) {
+            if (each.unknown() && ProposedContainers.WHAT.equals(each.what())) {
+                // Said whole below, with every place.
+                continue;
+            } else if (each.unknown()) {
                 items.add("leaves out " + each.what());
-            } else if (each.what().startsWith("image ")) {
+            } else if (each.what().startsWith("image ")
+                    || ProposedContainers.WHAT.equals(each.what())) {
                 whole.add(each.what() + "  " + each.value());
             } else if ("credential needed".equals(each.what())) {
                 items.add("needs credential " + each.value());
@@ -308,9 +315,21 @@ final class FirstStartAtTerminal {
                         + (notes == 0 ? "" : " and " + notes + (notes == 1 ? " note" : " notes"))
                         + ": porelo task start --notes)");
         whole.forEach(line -> say("  " + line));
+        unreadContainers(answer);
         for (final String host : answer.marked()) {
             say("  opens    " + host + ONLY_HERE);
         }
+    }
+
+    /** Each place whose container image could not be read, and once how to write one. */
+    private void unreadContainers(final FirstStart.Answer answer) {
+        ProposedContainers.help(
+                        answer.found().stream()
+                                .filter(FirstStart.Found::unknown)
+                                .filter(each -> ProposedContainers.WHAT.equals(each.what()))
+                                .map(FirstStart.Found::source)
+                                .toList())
+                .forEach(line -> say("  " + line));
     }
 
     /**

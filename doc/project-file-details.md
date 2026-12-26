@@ -106,6 +106,8 @@ whether a credential reads it.
 
 An adapter's `repository.<name>` becomes a repository entry with its host in `egress`.
 An `extension.<key>` setting goes under `extensions.<adapter>`. A first start writes both sections.
+A container image a build starts goes under `containers.images`
+([what a first start shows](running-details.md#what-a-first-start-proposes)).
 
 ## Starting branch
 
@@ -216,6 +218,8 @@ not when the file is read or listed: its describe is read when Porelo starts it 
 
 When a task reaches `limits.memory`, the kernel ends one of its processes, mostly the agent, and `porelo task status`
 says so: [A task ended for memory](running-details.md#a-task-ended-for-memory).
+
+The [containers a build starts](security.md#the-containers-a-build-starts) take from the same limits.
 
 Image builds use the project's memory limit and CPU quota. They pass `OMP_NUM_THREADS` to `RUN` steps
 as a build argument, rounded down to at least 1, so `RUN nproc` sees the bound. It is declared after the
@@ -512,8 +516,8 @@ service's name or a parent of it.
 
 The task's resolver answers each declared name with this host's address, `169.254.1.2`. A connection to it goes there
 directly, not through the task's proxy. The firewall opens that address on **TCP 443 only**, beside the ports of the
-task's gate, credential broker, package repository broker, resolver and proxy, in every security class **including
-offline**. No host-service declaration opens no additional host port.
+task's gate, credential broker, package repository broker, resolver, proxy and container server, in every security class
+**including offline**. No host-service declaration opens no additional host port.
 
 This reaches the host's loopback. TLS still uses the declared name; trust in its certificate must already be present in the task. Whatever listens on the host's loopback 443 is reachable
 by every task of a project that declares a host service: see [the accepted exposure](decisions.md#declaring-a-host-service-opens-the-hosts-loopback-443).

@@ -232,6 +232,7 @@ public class ProjectInitCommand extends OrgReading {
         // Only here, where a person reads the answer: with --json a program reads it, and nobody
         // is asked.
         final ProjectProposal left = proposed;
+        if (left != null) left.containers().help().forEach(this::line);
         if (left != null)
             for (final OfferedCredentials.Left each : left.notOfferedCredentials())
                 line(each.words());

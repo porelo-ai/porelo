@@ -54,6 +54,8 @@ package org.fuin.porelo.core.project;
  *     where the server takes a key.
  * @param runtime Whose kernel its tasks run on; {@link TaskRuntime#STANDARD} unless the file says
  *     otherwise.
+ * @param containerImages The images a build in a task may start containers from, each a full
+ *     reference, in the order written; empty when none may be started.
  */
 public record Project(
         String name,
@@ -85,7 +87,8 @@ public record Project(
         @org.jspecify.annotations.Nullable ServiceInstance reviews,
         CommitTrailers commits,
         java.util.Map<String, String> mcpServers,
-        TaskRuntime runtime) {
+        TaskRuntime runtime,
+        java.util.List<String> containerImages) {
 
     /** A credential found in the workspace is said, and the start goes on. */
     public static final String SECRETS_WARN = "warn";
@@ -233,6 +236,18 @@ public record Project(
                             + "'");
         }
         runtime = runtime == null ? TaskRuntime.STANDARD : runtime;
+        containerImages =
+                containerImages == null
+                        ? java.util.List.of()
+                        : java.util.List.copyOf(containerImages);
+        for (final String image : containerImages) {
+            if (!ContainerImage.isReference(image)) {
+                throw new ProjectException(
+                        "'containers.images' names no full image reference: '"
+                                + image.replaceAll("\\p{Cntrl}", "?")
+                                + "'");
+            }
+        }
         parameters = parameters == null ? Parameters.none() : parameters;
         commits = commits == null ? CommitTrailers.NONE : commits;
         providers =
@@ -665,6 +680,7 @@ public record Project(
         builder.commits = commits;
         builder.mcpServers = mcpServers;
         builder.runtime = runtime;
+        builder.containerImages = containerImages;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -717,6 +733,7 @@ public record Project(
 
         private CommitTrailers commits = CommitTrailers.NONE;
         private TaskRuntime runtime = TaskRuntime.STANDARD;
+        private java.util.List<String> containerImages = java.util.List.of();
 
         private Builder() {}
 
@@ -1112,6 +1129,19 @@ public record Project(
         }
 
         /**
+         * Sets {@code containerImages}. Defaults to {@code java.util.List.of()}.
+         *
+         * @param value The images a build in a task may start containers from, each a full
+         *     reference.
+         * @return This builder.
+         */
+        public Builder containerImages(final java.util.List<String> value) {
+            this.containerImages = java.util.Objects.requireNonNull(value, "containerImages");
+            supplied.add("containerImages");
+            return this;
+        }
+
+        /**
          * Builds the Project.
          *
          * @return The Project.
@@ -1154,7 +1184,8 @@ public record Project(
                     reviews,
                     commits,
                     mcpServers,
-                    runtime);
+                    runtime,
+                    containerImages);
         }
     }
 }

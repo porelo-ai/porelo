@@ -77,6 +77,22 @@ public interface TaskImages {
     void load(Project project, ImageLayers layers);
 
     /**
+     * Loads one image that is not on this machine, within a limit of its own.
+     *
+     * @param image The image's full name.
+     * @throws org.fuin.porelo.runtime.ContainerException When it cannot be loaded, naming it.
+     */
+    void load(String image);
+
+    /**
+     * Returns the digest an image on this machine has at its registry.
+     *
+     * @param image The image's full name.
+     * @return The digest, or empty when there is no such image or it has none.
+     */
+    Optional<String> digest(String image);
+
+    /**
      * Tells whether an image is there.
      *
      * @param image Image name.

@@ -288,7 +288,8 @@ final class PodmanImages implements TaskImages {
      * @param image The image.
      * @throws ContainerException If it is not loaded within its limit, or cannot be.
      */
-    void load(final String image) {
+    @Override
+    public void load(final String image) {
         load(image, there -> {});
     }
 
@@ -338,7 +339,7 @@ final class PodmanImages implements TaskImages {
     /**
      * What podman said last, for a person: no control character, no user or query of an address.
      */
-    private static String said(final String standardError) {
+    static String said(final String standardError) {
         final List<String> lines =
                 standardError.lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
         if (lines.isEmpty()) {
@@ -456,6 +457,16 @@ final class PodmanImages implements TaskImages {
                 settings.runner()
                         .run(settings.podman("image", "inspect", "--format", "{{.Id}}", image));
         return result.successful() && !result.trimmedOutput().isBlank()
+                ? Optional.of(result.trimmedOutput())
+                : Optional.empty();
+    }
+
+    @Override
+    public Optional<String> digest(final String image) {
+        final CommandResult result =
+                settings.runner()
+                        .run(settings.podman("image", "inspect", "--format", "{{.Digest}}", image));
+        return result.successful() && result.trimmedOutput().matches("sha256:[0-9a-f]{64}")
                 ? Optional.of(result.trimmedOutput())
                 : Optional.empty();
     }

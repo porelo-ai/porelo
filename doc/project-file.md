@@ -170,6 +170,15 @@ build:
   package_sources:
     - "http://azure.archive.ubuntu.com/ubuntu/"
 
+# Optional. The containers a build in a task may start, such as a database its tests need.
+containers:
+
+  # Optional. The images it may start them from, each once and by its full reference: a name with a
+  # tag, a digest or both. A pattern, or a name with neither, is refused. In 'default', a repository's
+  # porelo.yml and your own .porelo.yml add to them, and a start asks before it allows an image.
+  images:
+    - "postgres:16"
+
 # Optional. What the task may reach. A name not allowed here does not resolve at all.
 egress:
 

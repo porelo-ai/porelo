@@ -458,7 +458,8 @@ public final class EgressControl {
                 file.commits(),
                 file.signed(),
                 file.tools(),
-                file.mcpServers());
+                file.mcpServers(),
+                file.containers());
     }
 
     /** The egress section alone, which is what a person writes. */

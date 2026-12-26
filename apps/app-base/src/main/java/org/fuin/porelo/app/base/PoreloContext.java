@@ -1257,6 +1257,15 @@ public record PoreloContext(
     }
 
     /**
+     * Returns the role that serves the containers a task's builds start, from {@link #runtime()}.
+     *
+     * @return The role, or empty when the runtime runs none beside a task.
+     */
+    public java.util.Optional<org.fuin.porelo.runtime.container.BuildContainers> buildContainers() {
+        return runtime().buildContainers();
+    }
+
+    /**
      * Returns the tasks' images, from {@link #runtime()}, where the runtime builds and holds them.
      *
      * @return The images, or empty when the runtime has no images of its own.

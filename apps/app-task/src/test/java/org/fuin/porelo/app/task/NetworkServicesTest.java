@@ -358,6 +358,29 @@ class NetworkServicesTest {
     }
 
     @Test
+    void theContainerServersPortIsForwardedAndShownOnlyWhereOneIsHeld() {
+        // Harm: a build's calls go nowhere, or a task without containers gets an address for them.
+        final NetworkServices.Ports held = new NetworkServices.Ports(41, 45, 42, 43, 0, 0, 0, 50);
+
+        assertThat(NetworkServices.forwarder(held, true, LimitFactors.DEFAULT))
+                .contains(
+                        ContainerWay.listener(
+                                        2375, ContainerWay.CALLS, 2375, 50, LimitFactors.DEFAULT)
+                                + " &");
+        assertThat(NetworkServices.forwarder(FIRST, true, LimitFactors.DEFAULT))
+                .doesNotContain("2375");
+        assertThat(NetworkServices.missing(ForwarderSockets.LISTENING, true, true))
+                .containsExactly("container server 2375");
+        assertThat(
+                        NetworkServices.missing(
+                                ForwarderSockets.LISTENING.replace(
+                                        "0200007F:01BB", "0100007F:0947"),
+                                false,
+                                true))
+                .isEmpty();
+    }
+
+    @Test
     void anImageWithoutTheForwarderRefusesTheStartNamingThePackage() {
         container();
         task().answers.put("test", new RecordingRuntime.Reply(1, ""));
@@ -374,8 +397,8 @@ class NetworkServicesTest {
                 ForwarderSockets.LISTENING.replaceAll(
                         "(0200007F:0050 .* 00000000 +)0( +0 )", "$11000$2");
 
-        assertThat(NetworkServices.missing(agents, true)).containsExactly("tcp 80");
-        assertThat(NetworkServices.missing(ForwarderSockets.LISTENING, true)).isEmpty();
+        assertThat(NetworkServices.missing(agents, true, false)).containsExactly("tcp 80");
+        assertThat(NetworkServices.missing(ForwarderSockets.LISTENING, true, false)).isEmpty();
     }
 
     @Test
@@ -408,12 +431,26 @@ class NetworkServicesTest {
                     .contains("port " + port, "resolver", "another program");
             assertThat(taken(new NetworkServices.Ports(free, port, 0, 0), Map.of()))
                     .contains("port " + port, "lookup listener", "another program");
-            assertThat(taken(new NetworkServices.Ports(free, second, 0, 0, port, 0, 0), Map.of()))
+            assertThat(
+                            taken(
+                                    new NetworkServices.Ports(free, second, 0, 0, port, 0, 0, 0),
+                                    Map.of()))
                     .contains("port " + port, "git gate", "another program");
-            assertThat(taken(new NetworkServices.Ports(free, second, 0, 0, 0, port, 0), Map.of()))
+            assertThat(
+                            taken(
+                                    new NetworkServices.Ports(free, second, 0, 0, 0, port, 0, 0),
+                                    Map.of()))
                     .contains("port " + port, "credential broker", "another program");
-            assertThat(taken(new NetworkServices.Ports(free, second, 0, 0, 0, 0, port), Map.of()))
+            assertThat(
+                            taken(
+                                    new NetworkServices.Ports(free, second, 0, 0, 0, 0, port, 0),
+                                    Map.of()))
                     .contains("port " + port, "package repository broker", "another program");
+            assertThat(
+                            taken(
+                                    new NetworkServices.Ports(free, second, 0, 0, 0, 0, 0, port),
+                                    Map.of()))
+                    .contains("port " + port, "container server", "another program");
         }
     }
 
@@ -431,6 +468,7 @@ class NetworkServicesTest {
                             0,
                             0,
                             broker.getLocalPort(),
+                            0,
                             0);
 
             assertThat(taken(ports, Map.of())).as("shared within the account").isNull();
@@ -448,9 +486,12 @@ class NetworkServicesTest {
 
         final NetworkServices.Ports ports =
                 services("record; exec sleep 60")
-                        .hold(CONTAINER, SecurityClass.GUARDED, true, true, true);
+                        .hold(
+                                CONTAINER,
+                                SecurityClass.GUARDED,
+                                new NetworkServices.Wanted(true, true, true, true));
 
-        assertThat(ports).isEqualTo(new NetworkServices.Ports(41, 45, 42, 43, 47, 48, 49));
+        assertThat(ports).isEqualTo(new NetworkServices.Ports(41, 45, 42, 43, 47, 48, 49, 50));
         assertThat(leftOutAsked).containsExactly(Set.of(60, 61));
         assertThat(asked)
                 .as("held before anything serves")
@@ -461,7 +502,7 @@ class NetworkServicesTest {
                 .hasValueSatisfying(
                         keeper ->
                                 assertThat(keeper.ports())
-                                        .containsExactly(41, 45, 42, 43, 47, 48, 49));
+                                        .containsExactly(41, 45, 42, 43, 47, 48, 49, 50));
     }
 
     @Test
@@ -572,6 +613,9 @@ class NetworkServicesTest {
         }
         if (ports.repositories() > 0) {
             helpers.add(serving("repository", ports.repositories(), TaskHelpers.BEFORE));
+        }
+        if (ports.containers() > 0) {
+            helpers.add(serving("containers", ports.containers(), TaskHelpers.AFTER));
         }
         return helpers;
     }

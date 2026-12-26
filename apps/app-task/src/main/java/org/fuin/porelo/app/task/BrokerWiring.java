@@ -102,18 +102,12 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
          *
          * @param container The task's container name.
          * @param securityClass Its class.
-         * @param gate Whether it has a git gate.
-         * @param broker Whether anything is brokered for it.
-         * @param repositories Whether it reads a package repository through its broker.
+         * @param wanted What else of this host it is given a port for.
          * @return Them.
          * @throws NetworkServices.Down When they could not be held.
          */
         NetworkServices.Ports held(
-                String container,
-                SecurityClass securityClass,
-                boolean gate,
-                boolean broker,
-                boolean repositories);
+                String container, SecurityClass securityClass, NetworkServices.Wanted wanted);
 
         /**
          * Starts the credential broker.
@@ -238,9 +232,11 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
                 ports.held(
                         container,
                         project.securityClass(),
-                        workspace != null,
-                        brokered != null,
-                        !repositories.isEmpty());
+                        new NetworkServices.Wanted(
+                                workspace != null,
+                                brokered != null,
+                                !repositories.isEmpty(),
+                                ContainerService.wanted(input.parts(), project)));
         if (workspace != null) {
             workspace.listensOn(held.gate());
         }

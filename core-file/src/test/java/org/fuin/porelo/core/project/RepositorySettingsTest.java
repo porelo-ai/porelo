@@ -76,6 +76,33 @@ class RepositorySettingsTest {
     }
 
     @Test
+    void aContainerImageARepositoryAddsIsAskedForAndOneTheProjectNamesIsNot() {
+        final String project = PROJECT + "containers:\n  images: [\"postgres:16\"]\n";
+
+        final WithRepository read =
+                read(project, "containers:\n  images: [\"redis:7\", \"postgres:16\"]\n");
+
+        assertThat(read.project().containerImages())
+                .as("the repository's follow the project's, an image both name once")
+                .containsExactly("postgres:16", "redis:7");
+        assertThat(read.asked())
+                .containsExactly(
+                        new RepositorySettings.Asked(
+                                "containers.images[redis:7]", "redis:7", "", false));
+    }
+
+    @Test
+    void anImageOneFileNamesTwiceOrThatIsNoReferenceIsRefused() {
+        assertThatThrownBy(() -> read("containers:\n  images: [\"redis:7\", \"redis:7\"]\n"))
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("porelo.yml of shop, line 2")
+                .hasMessageContaining("'redis:7' twice");
+        assertThatThrownBy(() -> read("containers:\n  images: [\"--privileged\"]\n"))
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("'containers.images'");
+    }
+
+    @Test
     void refusesWhatDefinesAProjectByItsName() {
         assertThatThrownBy(() -> read("repositories:\n  other: {}\n"))
                 .isInstanceOf(ProjectException.class)
@@ -133,9 +160,13 @@ class RepositorySettingsTest {
     }
 
     private static WithRepository read(final String repository) {
+        return read(PROJECT, repository);
+    }
+
+    private static WithRepository read(final String project, final String repository) {
         return ProjectReader.plain()
                 .read(
-                        new StringReader(PROJECT),
+                        new StringReader(project),
                         "project.yml",
                         SnippetFiles.beside(Path.of("project.yml")),
                         List.of(new RepositorySettings.Layer("porelo.yml of shop", repository)));

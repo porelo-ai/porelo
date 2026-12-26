@@ -49,6 +49,9 @@ public class TaskRunner {
         void containerDone();
     }
 
+    /** What the task's builds may start containers from and with, as its start settled it. */
+    public static final String CONTAINERS_FILE = "containers.json";
+
     /**
      * The file in a task's state holding the bytes one handed-in file may have, fixed when the task
      * starts.
@@ -377,6 +380,7 @@ public class TaskRunner {
                             + ", as it is: this machine's container runtime builds no images, so"
                             + " none was built");
         }
+        loadContainerImages(spec.containerImages(), images, out);
         progress.imageDone();
         progress.containerStarted();
 
@@ -386,6 +390,7 @@ public class TaskRunner {
                         // The project's alone, whichever of its repositories the task works on.
                         .limits(project.limits())
                         .runtime(project.runtime())
+                        .sharingLimits(!spec.containerImages().isEmpty())
                         .resolver(ContainerDescription.TASK_LOOPBACK)
                         .annotation(Sidecar.ANNOTATION, sidecarFile.toString())
                         // The same two facts as in the sidecar, on the container itself. The
@@ -962,5 +967,32 @@ public class TaskRunner {
             return host.isBlank() ? null : host;
         }
         return null;
+    }
+
+    /**
+     * Loads the images a task's builds may start containers from, before the task runs: nothing is
+     * fetched for it later.
+     */
+    private static void loadContainerImages(
+            final java.util.List<String> names,
+            final java.util.Optional<org.fuin.porelo.runtime.container.TaskImages> images,
+            final PrintWriter out) {
+        if (names.isEmpty()) {
+            return;
+        }
+        final org.fuin.porelo.runtime.container.TaskImages held =
+                images.orElseThrow(
+                        () ->
+                                new org.fuin.porelo.runtime.ContainerException(
+                                        "the project's 'containers' cannot be served: this"
+                                                + " machine's container runtime loads no images"));
+        for (final String name : names) {
+            if (!held.has(name)) {
+                // It can take minutes, so it is said before.
+                out.println("loading   " + name + ", for the containers of a build");
+                out.flush();
+                held.load(name);
+            }
+        }
     }
 }

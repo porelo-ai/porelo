@@ -802,6 +802,32 @@
       ]
     },
     {
+      "type": "org.fuin.porelo.app.task.TaskServeContainersCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "pidFile"
+        },
+        {
+          "name": "port"
+        },
+        {
+          "name": "run"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.fuin.porelo.app.task.TaskShownCommand",
       "fields": [
         {

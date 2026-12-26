@@ -117,7 +117,8 @@ final class FileBinder {
                 commits(b, top.get("commits")),
                 b.names(top.get("signed"), "signed"),
                 tools(b, top.get("tools")),
-                mcpServers);
+                mcpServers,
+                containers(b, top.get("containers")));
     }
 
     private static Map<String, ToolsEntry> tools(final Binding b, final @Nullable Node node) {
@@ -289,6 +290,11 @@ final class FileBinder {
         return s == null
                 ? null
                 : new BuildSources(b.list(s.get("package_sources"), "build.package_sources"));
+    }
+
+    private static @Nullable Containers containers(final Binding b, final @Nullable Node node) {
+        final Map<String, Node> s = b.section(node, "containers", "containers");
+        return s == null ? null : new Containers(b.names(s.get("images"), "containers.images"));
     }
 
     private static @Nullable Egress egress(final Binding b, final @Nullable Node node) {

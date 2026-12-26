@@ -68,6 +68,7 @@ public final class TaskState {
                     TaskRunner.HAND_IN_LIMIT_FILE,
                     TaskLacks.FILE,
                     TaskRunner.HOST_ADDRESS_FILE,
+                    TaskRunner.CONTAINERS_FILE,
                     TaskCertificates.FILE,
                     CERTIFIERS,
                     CERTIFIED_UNTIL,

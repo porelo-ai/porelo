@@ -103,6 +103,16 @@ final class HelperStarting implements LaunchStep<HelpersToStart, HelpersStarted>
         boolean prepareWorkspace(TaskWorkspace workspace);
 
         /**
+         * Starts the helper that answers a build's calls for containers and waits until it serves.
+         *
+         * @param project The project, whose images it may start.
+         * @param port The port held for it.
+         * @return Whether it came up.
+         * @throws IOException When it cannot be started.
+         */
+        boolean startContainers(Project project, int port) throws IOException;
+
+        /**
          * Starts the task's MCP endpoint and records it as a helper.
          *
          * @param mcp The endpoint.
@@ -185,6 +195,10 @@ final class HelperStarting implements LaunchStep<HelpersToStart, HelpersStarted>
             if (!ports.prepareWorkspace(workspace) && input.startsFromBranch()) {
                 return failed();
             }
+        }
+        // Its build would find nothing at the address its environment names.
+        if (input.containers() > 0 && !ports.startContainers(project, input.containers())) {
+            return failed();
         }
         if (mcp != null) {
             // Where the gate starts, and as it does; the task counts as started with it only once

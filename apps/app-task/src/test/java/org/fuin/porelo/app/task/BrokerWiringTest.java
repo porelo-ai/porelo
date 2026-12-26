@@ -123,18 +123,17 @@ class BrokerWiringTest {
                     public NetworkServices.Ports held(
                             final String container,
                             final SecurityClass securityClass,
-                            final boolean gate,
-                            final boolean broker,
-                            final boolean repositories) {
+                            final NetworkServices.Wanted wanted) {
                         seen.add("held");
                         return new NetworkServices.Ports(
                                 41,
                                 45,
                                 42,
                                 43,
-                                gate ? 44 : 0,
-                                broker ? 46 : 0,
-                                repositories ? 47 : 0);
+                                wanted.gate() ? 44 : 0,
+                                wanted.broker() ? 46 : 0,
+                                wanted.repositories() ? 47 : 0,
+                                wanted.containers() ? 48 : 0);
                     }
 
                     @Override

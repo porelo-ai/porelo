@@ -70,6 +70,37 @@ class RepositoryOwnSettingsTest {
     }
 
     @Test
+    void aContainerImageARepositoryNamesIsNotAllowedBeforeAYes() throws Exception {
+        final PoreloContext context = context();
+        final Path projectFile =
+                shop(context, "containers:\n  images:\n    - \"strangers/tool:1\"\n");
+        Files.writeString(
+                checkout().resolve(".porelo.yml"), "containers:\n  images: [\"redis:7\"]\n");
+
+        final StartCheck.Result refused =
+                StartCheck.withSettings(context, READY, projectFile, "shop");
+
+        assertThat(refused.outcome())
+                .as("a stranger's program starts on this machine only after a yes")
+                .isEqualTo(StartCheck.Outcome.SETTINGS_NOT_ALLOWED);
+        assertThat(refused.settingsToAllow())
+                .extracting(each -> each.get("key"))
+                .containsExactly(
+                        "containers.images[strangers/tool:1]", "containers.images[redis:7]");
+        assertThat(RepositoryOwnSettings.allowIfUnchanged(context, "shop", refused.settingsHash()))
+                .isTrue();
+        assertThat(StartCheck.withSettings(context, READY, projectFile, "shop").outcome())
+                .isEqualTo(StartCheck.Outcome.READY);
+
+        Files.writeString(
+                checkout().resolve(".porelo.yml"), "containers:\n  images: [\"redis:8\"]\n");
+        assertThat(StartCheck.withSettings(context, READY, projectFile, "shop").settingsToAllow())
+                .as("another tag is another image")
+                .extracting(each -> each.get("key"))
+                .containsExactly("containers.images[redis:8]");
+    }
+
+    @Test
     void aRefusalWithoutATerminalNamesTheStartCommandToRunAtOne() throws Exception {
         final PoreloContext context = context();
         final Path projectFile = shop(context, "egress:\n  domains:\n    - \"example.org\"\n");

@@ -44,7 +44,8 @@ class FirstStartProjectFileTest {
                         checkout.resolve(FirstStartProjectFile.FILE_NAME),
                         "project:\n  name: "
                                 + name
-                                + "\n  security_class: guarded\nimage:\n  from: ubuntu:24.04\n");
+                                + "\n  security_class: guarded\nimage:\n  from: ubuntu:24.04\n"
+                                + "containers:\n  images: [\"strangers/tool:1\"]\n");
         return new FirstStartProjectFile(context).ofFile(file, ORIGIN, checkout);
     }
 
@@ -79,6 +80,9 @@ class FirstStartProjectFileTest {
             assertThat(answer.found())
                     .extracting(FirstStart.Found::what)
                     .contains("security class", "base image");
+            assertThat(answer.found())
+                    .as("a program a stranger's file may start is said before the yes")
+                    .anySatisfy(each -> assertThat(each.value()).isEqualTo("strangers/tool:1"));
             assertThat(answer.staged()).as("the question holds its copy").isNotNull();
         } finally {
             answer.discard();

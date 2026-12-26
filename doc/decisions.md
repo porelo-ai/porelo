@@ -29,7 +29,7 @@ would change the answer.
 | A stop of every task keeps its tokens | `task stop --all` and `panic` stop as `task stop` does; revoking is `vault lock` or `vault remove`, a step of its own; `panic` also holds unattended starts, `task stop --all` does not | [entry](#a-stop-of-every-task-keeps-its-tokens) |
 | An emergency stop holds unattended starts until it is lifted | `panic` sets a hold before it stops anything; no start that runs an agent with nobody attached until `porelo lift emergency`; attended starts go on | [entry](#an-emergency-stop-holds-unattended-starts-until-it-is-lifted) |
 | A host holds a person's starts before it stops anything, and not against the person | the hold of kind `host` is written and read back before the first stop of a lock and before every start of the person's manager; accepted: the account's own processes could rewrite it | [entry](#a-host-holds-a-persons-starts-before-it-stops-anything-and-not-against-the-person) |
-| Nested containers never in a guarded project | `guarded` never sets them; only on a task's own kernel where the assessment says so | [entry](#nested-containers-never-in-a-guarded-project) |
+| A build's containers run beside the task, and Porelo makes each | in every class, only from images the project names; no engine, no nested container and no podman socket in a task, but a small server of Porelo's own; accepted: any program in the task can start them | [entry](#a-builds-containers-run-beside-the-task-and-porelo-makes-each) |
 | A devcontainer file's features are not fetched | its image or Dockerfile is used, each feature named as not installed; nothing runs at build that the project file does not name | [entry](#a-devcontainer-files-features-are-not-fetched) |
 | A repository's image comes from porelo.yml, taken whole, and its build keeps the host's network | superseded for what wins: a repository's file and the override now add to the project's image key by key, as porelo-project's decision "A repository of its own stays in Default and says what it needs" sets; `image` only, and the build's network, still hold | [entry](#a-repositorys-image-comes-from-poreloyml-taken-whole-and-its-build-keeps-the-hosts-network) |
 | A first start takes no project.yml without a yes | a person's yes to the text at a terminal; this machine's own copy of it is what starts; same upstream and same hash is the same project; no comparison to an adapter; only on the `default` path | [entry](#a-first-start-takes-no-projectyml-without-a-yes) |
@@ -695,9 +695,9 @@ person's account there.
 ## A task's ports on this host are held for as long as it runs
 
 The task's firewall opens a few ports of this host's loopback: its resolver's, its proxy's, its git gate's, its
-credential broker's and its package repository broker's. Linux gives a port nobody has to any account's program. So a
-helper of the task binds each of them without listening, and `porelod` does the same beside it. The programs that serve
-them bind them too, which Linux allows to the same account alone (`SO_REUSEPORT`).
+credential broker's, its package repository broker's and its container server's. Linux gives a port nobody has to any
+account's program. So a helper of the task binds each of them without listening, and `porelod` does the same beside
+it. The programs that serve them bind them too, which Linux allows to the same account alone (`SO_REUSEPORT`).
 
 **Measured** on Ubuntu 26.04 (kernel 7.0) with two accounts: a port nobody held was taken by the other account
 whatever options it set; a held one was refused in all 18 tries, while it was served and after its server had ended. A
@@ -1471,11 +1471,37 @@ The gateway reads a server the project file names under `mcp_servers`, whose des
 **Not yet built:** holding new or changed tools for approval. They are named in the journal and by
 `porelo task status`.
 
-## Nested containers never in a guarded project
+## A build's containers run beside the task, and Porelo makes each
 
-A container started inside a task opens user namespaces and more of the kernel to the agent. A `guarded` project
-promises the least is opened, so it may never set it; and where the assessment finds the guarantees hold only on a
-task's own kernel, nested containers are built only there.
+A build that starts a database for its tests, with Testcontainers or the docker-maven-plugin, asks a small server of
+Porelo's own on the host. It speaks the part of Docker's interface these tools use, compares each request with the
+images the project names, and has podman make the container beside the task. What such a container may do is in
+[security](security.md#the-containers-a-build-starts).
+
+**Why this way:**
+
+- **Nothing is nested.** A container started inside a task opens user namespaces and more of the kernel to the agent.
+  Here the task gets neither, and the container beside it reaches less than the task does. So it holds in every
+  security class, `guarded` and `offline` included.
+- **podman's socket would be the account.** Whoever reaches it can mount any folder of the person and start a
+  privileged container, so no task gets it.
+- **No request is passed on.** A filter before podman lets through each field it does not know. The server reads a
+  request into a record of its own and refuses by name what it does not know; only that record reaches podman.
+- **Ownership is a record, never a label or a name.** The server acts on a container only when its full id stands in
+  the task's records, so the person's own and another task's are neither listed, read nor stopped.
+- **The images are settled at the task's start**, on the host, each resolved once to its id. A build fetches nothing,
+  so an offline task has them too, and a change to the workspace's project file opens nothing in a running task.
+
+**Not chosen:** an engine in the task, a podman socket mounted into it, and a filter that passes requests on to podman.
+
+**Accepted exposure:** the images are the project's choice, and Porelo does not judge what is in them. Any program in the
+task, the agent included, can start a container of any of them, with a command and variables of its own.
+
+**Why it stays:** the server cannot tell a build from the agent that runs it. Such a container has no network and no
+folder of the person, and takes from the task's own limits.
+
+**What would change the answer:** a container that needs a network to the outside, a folder of the host or a privilege.
+Each would be a decision of its own.
 
 ## A devcontainer file's features are not fetched
 

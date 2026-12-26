@@ -517,6 +517,31 @@ Then check and build the image:
 For longer setup, use `run_file: "tooling.dockerinclude"` instead of `run`.
 See [image layers and rebuild choices](running-details.md#adding-your-own-tooling-to-a-task).
 
+## Containers a build starts for its tests
+
+You want a build in a task to start a database for its tests, with Testcontainers or the docker-maven-plugin.
+
+Name each image the build starts in `project.yml`, or in the repository's `porelo.yml` when it is in `default`:
+
+```yaml
+containers:
+  images:
+    - "postgres:16"
+```
+
+Then start a new task and run the build there as it is:
+
+1. Run `porelo task start`. Porelo loads the images this machine does not have, which can take minutes.
+2. Let the agent run the build, such as `./mvnw verify`. It finds the containers by itself.
+
+- **At a first start**, Porelo proposes the images it finds in your build. It names each place it could not read.
+- **When a build is refused**, its own output says why, such as `the image 'redis:7' is not one of this project's`.
+- **After you change the list**, start a new task. A running or resumed task keeps the old one.
+- **Some things do not work**, such as health checks, folders of your machine, and networks between containers.
+
+In detail: [containers a build starts](running-details.md#containers-a-build-starts-for-its-tests), and
+[what such a container may do](security.md#the-containers-a-build-starts).
+
 ## Porelo in your own MCP client
 
 You want an MCP client on this machine to use your daemon. Configure the client to run

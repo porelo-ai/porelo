@@ -25,10 +25,7 @@ final class StepWorld {
 
     static final String MADE = "c0ffeec0ffee";
 
-    final FakeCommandRunner runner =
-            new FakeCommandRunner()
-                    .failing("container inspect", 1, "Error: no such container")
-                    .answering("podman version", "5.8.1");
+    final FakeCommandRunner runner;
 
     final RecordedNotices notices = new RecordedNotices();
 
@@ -44,6 +41,15 @@ final class StepWorld {
     final StartSteps steps = new StartSteps(step -> progress.add(step.step() + " " + step.state()));
 
     StepWorld(final Path dir) {
+        this(
+                dir,
+                new FakeCommandRunner()
+                        .failing("container inspect", 1, "Error: no such container"));
+    }
+
+    /** A world whose podman is the test's own. */
+    StepWorld(final Path dir, final FakeCommandRunner podman) {
+        runner = podman.answering("podman version", "5.8.1");
         final XdgPaths xdg =
                 new XdgPaths(
                         dir.resolve("config"),

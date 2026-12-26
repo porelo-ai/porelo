@@ -90,6 +90,22 @@ public final class RecordingImages implements TaskImages {
     }
 
     @Override
+    public void load(final String image) {
+        state.ask("load " + image);
+        if (image(image) == null) {
+            state.made++;
+            state.images.put(
+                    image, new RecordingRuntime.Image(image, String.format("%064x", state.made)));
+        }
+    }
+
+    @Override
+    public Optional<String> digest(final String image) {
+        state.ask("digest " + image);
+        return Optional.ofNullable(image(image)).map(held -> "sha256:" + held.id);
+    }
+
+    @Override
     public boolean has(final String image) {
         state.ask("has " + image);
         return image(image) != null;

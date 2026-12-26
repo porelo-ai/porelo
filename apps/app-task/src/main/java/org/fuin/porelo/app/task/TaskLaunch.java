@@ -4964,17 +4964,10 @@ public final class TaskLaunch {
                                             final String named,
                                             final org.fuin.porelo.core.project.SecurityClass
                                                     securityClass,
-                                            final boolean gate,
-                                            final boolean broker,
-                                            final boolean repositories) {
+                                            final NetworkServices.Wanted wanted) {
                                         final NetworkServices.Ports made =
                                                 taskServices(named)
-                                                        .hold(
-                                                                named,
-                                                                securityClass,
-                                                                gate,
-                                                                broker,
-                                                                repositories);
+                                                        .hold(named, securityClass, wanted);
                                         networkPorts = made;
                                         return made;
                                     }
@@ -5636,6 +5629,39 @@ public final class TaskLaunch {
 
                                     /** {@inheritDoc} */
                                     @Override
+                                    public boolean startContainers(
+                                            final Project project, final int port)
+                                            throws java.io.IOException {
+                                        try {
+                                            ContainerService.settle(context, container, project)
+                                                    .forEach(
+                                                            each ->
+                                                                    out.println(
+                                                                            "container " + each));
+                                        } catch (final java.io.IOException ex) {
+                                            err.println(
+                                                    "porelo: the containers of a build cannot be"
+                                                            + " served: "
+                                                            + ex.getMessage());
+                                            err.flush();
+                                            return false;
+                                        }
+                                        final String problem =
+                                                ContainerService.start(
+                                                        context,
+                                                        container,
+                                                        port,
+                                                        TaskLaunch.this::recordHelper,
+                                                        cleanup::startHelper);
+                                        if (problem != null) {
+                                            err.println("porelo: " + problem);
+                                            err.flush();
+                                        }
+                                        return problem == null;
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
                                     public void startMcp(
                                             final McpWiring.Endpoint mcp,
                                             final StartNotices notices) {
@@ -5687,6 +5713,7 @@ public final class TaskLaunch {
                                         at.toolFiles(),
                                         at.issued(),
                                         at.mcp(),
+                                        heldPorts().containers(),
                                         startingBranch != null),
                                 reporter.notices()));
     }
@@ -7410,6 +7437,8 @@ public final class TaskLaunch {
         // Its porelo-mcp went with the helpers; the daemon socket opened for it lives in porelod,
         // which no pid file reaches. Before the state goes: the stop finds porelo-mcp by its file.
         McpWiring.stop(context, container);
+        // Kept as the container's own state is: a stop or a removal asks again and says it.
+        ContainerService.clean(context, container);
         return answer;
     }
 

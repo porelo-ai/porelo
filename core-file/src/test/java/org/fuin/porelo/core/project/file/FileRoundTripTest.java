@@ -236,6 +236,39 @@ class FileRoundTripTest {
     }
 
     @Test
+    void theContainerImagesOfAFileSurviveBeingWrittenAndRead() {
+        final String digest = "@sha256:" + "0123456789abcdef".repeat(4);
+        final String text =
+                """
+                project:
+                  name: shop
+                  security_class: guarded
+                image:
+                  from: "ubuntu:24.04"
+                containers:
+                  images:
+                    - "postgres:16"
+                    - "localhost:5000/acme/db_test%1$s"
+                    - "registry.example/acme/queue:3.1-alpine%1$s"
+                """
+                        .formatted(digest);
+        final ProjectFile file = ProjectFileReader.read(new StringReader(text), "project.yml");
+
+        assertThat(file.containers())
+                .as("a tag, a digest or both, in the order written")
+                .isEqualTo(
+                        new Containers(
+                                List.of(
+                                        "postgres:16",
+                                        "localhost:5000/acme/db_test" + digest,
+                                        "registry.example/acme/queue:3.1-alpine" + digest)));
+        assertThat(
+                        ProjectFileReader.read(
+                                new StringReader(ProjectFileWriter.write(file)), "project.yml"))
+                .isEqualTo(file);
+    }
+
+    @Test
     void whatAFileReleasesOfAServiceSurvivesBeingWrittenAndRead() {
         final String text =
                 """

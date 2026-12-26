@@ -25,7 +25,8 @@ A start records five parts: workspace, landed work, equipment, rights, and what 
 
 - **`readLanded`:** lists other tasks whose landed work this task also reads, read only. The task a start names in
   `fromLanded` is among them ([Starting on landed work](how-it-works-details.md#starting-on-landed-work)).
-- **`projectServices`:** one switch granting the project's credentials, package repositories, host services, and egress.
+- **`projectServices`:** one switch granting the project's credentials, package repositories, host services, egress, and
+  [the containers its builds may start](security.md#the-containers-a-build-starts).
 - **`toolGrants`:** what the task may call of each service the project file lists under `signed` and each MCP
   server under `mcp_servers`: tools, resources and
   prompts by name or pattern, tools by access, and sampling, all within what the file releases

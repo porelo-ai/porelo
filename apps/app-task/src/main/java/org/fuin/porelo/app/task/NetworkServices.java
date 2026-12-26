@@ -103,6 +103,9 @@ public final class NetworkServices {
     /** What the package repository broker is called where one of its ports is named. */
     private static final String REPOSITORIES = "package repository broker";
 
+    /** What the server for a build's containers is called where its port is named. */
+    private static final String CONTAINERS = "container server";
+
     /** The task's network services did not come up, so it must not run. */
     public static final class Down extends RuntimeException {
 
@@ -123,9 +126,18 @@ public final class NetworkServices {
      * @param gate The git gate's, or zero for a task without one.
      * @param broker The credential broker's, or zero where nothing is brokered.
      * @param repositories The package repository broker's, or zero where it serves none.
+     * @param containers The one that starts a build's containers, or zero where the project names
+     *     no image for them.
      */
     public record Ports(
-            int resolver, int lookup, int http, int https, int gate, int broker, int repositories) {
+            int resolver,
+            int lookup,
+            int http,
+            int https,
+            int gate,
+            int broker,
+            int repositories,
+            int containers) {
 
         /**
          * The program's own ports, without a gate's or a broker's.
@@ -136,7 +148,7 @@ public final class NetworkServices {
          * @param https For what the task sends to port 443, or zero.
          */
         public Ports(final int resolver, final int lookup, final int http, final int https) {
-            this(resolver, lookup, http, https, 0, 0, 0);
+            this(resolver, lookup, http, https, 0, 0, 0, 0);
         }
 
         /** Each port by what it serves, as a refusal names it. */
@@ -158,6 +170,9 @@ public final class NetworkServices {
             }
             if (repositories > 0) {
                 named.put(REPOSITORIES, repositories);
+            }
+            if (containers > 0) {
+                named.put(CONTAINERS, containers);
             }
             return named;
         }
@@ -312,7 +327,11 @@ public final class NetworkServices {
      */
     public Ports start(final String container, final Names names, final int gate) {
         final Kept kept =
-                held(container, proxied(names.securityClass()), false, false, false, gate);
+                held(
+                        container,
+                        proxied(names.securityClass()),
+                        new Wanted(false, false, false, false),
+                        gate);
         boolean served = false;
         try {
             serve(container, names, kept.ports());
@@ -332,45 +351,45 @@ public final class NetworkServices {
      *
      * @param container The task.
      * @param securityClass Its class; offline has no proxy.
-     * @param gate Whether it has a git gate.
-     * @param broker Whether anything is brokered for it.
-     * @param repositories Whether it reads a package repository through its broker.
+     * @param wanted What else of this host it is given a port for.
      * @return Them.
      * @throws Down When they could not be held; nothing holds one then.
      */
-    Ports hold(
-            final String container,
-            final SecurityClass securityClass,
-            final boolean gate,
-            final boolean broker,
-            final boolean repositories) {
-        return held(container, proxied(securityClass), gate, broker, repositories, 0).ports();
+    Ports hold(final String container, final SecurityClass securityClass, final Wanted wanted) {
+        return held(container, proxied(securityClass), wanted, 0).ports();
+    }
+
+    /**
+     * What of this host a task is given a port for beside its resolver and its proxy.
+     *
+     * @param gate Whether it has a git gate.
+     * @param broker Whether anything is brokered for it.
+     * @param repositories Whether it reads a package repository through its broker.
+     * @param containers Whether its builds may start containers.
+     */
+    record Wanted(boolean gate, boolean broker, boolean repositories, boolean containers) {
+
+        private int count() {
+            return (gate ? 1 : 0)
+                    + (broker ? 1 : 0)
+                    + (repositories ? 1 : 0)
+                    + (containers ? 1 : 0);
+        }
     }
 
     private Kept held(
-            final String container,
-            final boolean web,
-            final boolean gate,
-            final boolean broker,
-            final boolean repositories,
-            final int standIn) {
+            final String container, final boolean web, final Wanted wanted, final int standIn) {
         try {
             Directories.create(parts.states().apply(container));
             return FileLocks.holding(
-                    parts.others().lock(),
-                    () -> kept(container, web, gate, broker, repositories, standIn));
+                    parts.others().lock(), () -> kept(container, web, wanted, standIn));
         } catch (IOException ex) {
             throw new Down("the task's ports on this host could not be held: " + ex.getMessage());
         }
     }
 
     private Kept kept(
-            final String container,
-            final boolean web,
-            final boolean gate,
-            final boolean broker,
-            final boolean repositories,
-            final int standIn)
+            final String container, final boolean web, final Wanted wanted, final int standIn)
             throws IOException {
         final Path state = parts.states().apply(container);
         final LimitFactors limits = parts.limits().get();
@@ -378,8 +397,7 @@ public final class NetworkServices {
         if (standIn > 0) {
             leftOut.add(standIn);
         }
-        final int count =
-                2 + (web ? 2 : 0) + (gate ? 1 : 0) + (broker ? 1 : 0) + (repositories ? 1 : 0);
+        final int count = 2 + (web ? 2 : 0) + wanted.count();
         for (int attempt = 1; ; attempt++) {
             final Iterator<Integer> free = parts.choice().choose(count, leftOut).iterator();
             final Ports ports =
@@ -388,9 +406,10 @@ public final class NetworkServices {
                             free.next(),
                             web ? free.next() : 0,
                             web ? free.next() : 0,
-                            gate ? free.next() : standIn,
-                            broker ? free.next() : 0,
-                            repositories ? free.next() : 0);
+                            wanted.gate() ? free.next() : standIn,
+                            wanted.broker() ? free.next() : 0,
+                            wanted.repositories() ? free.next() : 0,
+                            wanted.containers() ? free.next() : 0);
             final List<String> holding = holding(state, ports);
             final Process keeper = begin(container, KEEPER, holding, state);
             boolean recorded = false;
@@ -598,6 +617,9 @@ public final class NetworkServices {
             endpoints.add(endpoint("http proxy", ports.http()));
             endpoints.add(endpoint("https proxy", ports.https()));
         }
+        if (ports.containers() > 0) {
+            endpoints.add(endpoint(CONTAINERS, ports.containers()));
+        }
         return List.copyOf(endpoints);
     }
 
@@ -650,7 +672,8 @@ public final class NetworkServices {
                                 clean("cat", "/proc/net/tcp", "/proc/net/udp"),
                                 left(deadline));
                 final boolean read = sockets.exitCode() == 0;
-                final List<String> missing = missing(sockets.standardOutput(), proxied);
+                final List<String> missing =
+                        missing(sockets.standardOutput(), proxied, ports.containers() > 0);
                 if (read && missing.isEmpty()) {
                     return;
                 }
@@ -720,6 +743,17 @@ public final class NetworkServices {
             lines.add(tcp(HTTP, ports.http(), limits));
             lines.add(tcp(HTTPS, ports.https(), limits));
         }
+        if (ports.containers() > 0) {
+            // At the address a build looks for a container's own ports, which it reads from here.
+            lines.add(
+                    ContainerWay.listener(
+                                    ContainerService.TASK_PORT,
+                                    ContainerWay.CALLS,
+                                    ContainerService.TASK_PORT,
+                                    ports.containers(),
+                                    limits)
+                            + " &");
+        }
         lines.add("wait");
         return String.join("\n", lines);
     }
@@ -740,11 +774,14 @@ public final class NetworkServices {
                 + " &";
     }
 
-    private static List<String> expected(final boolean proxied) {
+    private static List<String> expected(final boolean proxied, final boolean containers) {
         final List<String> expected = new ArrayList<>(List.of("udp " + DNS, "tcp " + DNS));
         if (proxied) {
             expected.add("tcp " + HTTP);
             expected.add("tcp " + HTTPS);
+        }
+        if (containers) {
+            expected.add(CONTAINERS + " " + ContainerService.TASK_PORT);
         }
         return expected;
     }
@@ -754,10 +791,12 @@ public final class NetworkServices {
      *
      * @param sockets What the kernel's socket tables say, {@code tcp} first, then {@code udp}.
      * @param proxied Whether the web ports are expected too.
+     * @param containers Whether the port of the container server is expected too.
      * @return Them, none when the forwarder is up.
      */
-    static List<String> missing(final String sockets, final boolean proxied) {
-        final List<String> missing = expected(proxied);
+    static List<String> missing(
+            final String sockets, final boolean proxied, final boolean containers) {
+        final List<String> missing = expected(proxied, containers);
         boolean udp = false;
         int tables = 0;
         for (final String line : sockets.lines().toList()) {
@@ -777,6 +816,8 @@ public final class NetworkServices {
             final String[] local = fields[1].split(":");
             if (local.length == 2 && LOCAL.equalsIgnoreCase(local[0])) {
                 missing.remove((udp ? "udp " : "tcp ") + port(local[1]));
+            } else if (!udp && local.length == 2 && FIRST_LOCAL.equalsIgnoreCase(local[0])) {
+                missing.remove(CONTAINERS + " " + port(local[1]));
             }
         }
         return missing;
@@ -807,6 +848,9 @@ public final class NetworkServices {
     /** The task's address as the kernel's tables write it: its bytes as one little-endian word. */
     private static final String LOCAL = "0200007F";
 
+    /** The address a build finds its containers at, as the kernel's tables write it. */
+    private static final String FIRST_LOCAL = "0100007F";
+
     private static int port(final String hex) {
         try {
             return Integer.parseInt(hex, 16);
@@ -836,7 +880,16 @@ public final class NetworkServices {
                                     helper.command().contains(HTTP_PORT)
                                             || helper.command().contains(HTTPS_PORT);
                             return resolver > 0 && lookup > 0 && (!web || http > 0 && https > 0)
-                                    ? Optional.of(new Ports(resolver, lookup, http, https))
+                                    ? Optional.of(
+                                            new Ports(
+                                                    resolver,
+                                                    lookup,
+                                                    http,
+                                                    https,
+                                                    0,
+                                                    0,
+                                                    0,
+                                                    ContainerService.port(helpers)))
                                     : Optional.empty();
                         });
     }
@@ -876,7 +929,8 @@ public final class NetworkServices {
         return List.copyOf(names);
     }
 
-    private static int port(final List<String> command, final String option) {
+    /** The port a recorded command names after an option, or zero where it names none. */
+    static int port(final List<String> command, final String option) {
         final int at = command.indexOf(option);
         try {
             final int port =

@@ -73,6 +73,8 @@ public final class RunLimitWatch implements AutoCloseable {
 
     private final PortKeeping ports;
 
+    private final ContainersKeeping containers;
+
     private volatile boolean running = true;
 
     /** The tasks whose stop failed, said once until it goes through. */
@@ -114,6 +116,7 @@ public final class RunLimitWatch implements AutoCloseable {
         this.memory = MemoryEnding.of(context);
         this.helpers = new HelperWatch(context, clock);
         this.ports = new PortKeeping(context, log);
+        this.containers = new ContainersKeeping(context, log);
         this.context = context;
         this.every = every;
         this.log = log;
@@ -174,6 +177,7 @@ public final class RunLimitWatch implements AutoCloseable {
         ports.only(up);
         // Before anything that can take long: until then only the task's own helper holds them.
         ports.look(up);
+        containers.look(up);
         for (final ContainerSummary task : tasks) {
             if (task.running()) {
                 lookAtMemory(task.name());

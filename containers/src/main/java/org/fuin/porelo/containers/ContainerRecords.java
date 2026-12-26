@@ -1,0 +1,171 @@
+package org.fuin.porelo.containers;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+import org.fuin.porelo.contracts.base.Json;
+
+/**
+ * Which containers are the task's own: one file for each, in a folder of the task's on this host.
+ * Whatever a build names is looked up here alone, so a container of another task, of an earlier run
+ * or of the person is never found, whatever it is called.
+ */
+public final class ContainerRecords {
+
+    private static final String ENDING = ".json";
+
+    private static final Pattern ID = Pattern.compile("[0-9a-f]{64}");
+
+    private static final Pattern PREFIX = Pattern.compile("[0-9a-f]{1,64}");
+
+    private final Path folder;
+
+    private final Map<String, ContainerRecord> records = new ConcurrentHashMap<>();
+
+    private ContainerRecords(final Path folder) {
+        this.folder = folder;
+    }
+
+    /**
+     * Makes the folder of a run that has no container yet.
+     *
+     * @param folder The folder, which must not be there.
+     * @return The records, empty.
+     * @throws IOException When it is there already or cannot be made.
+     */
+    public static ContainerRecords create(final Path folder) throws IOException {
+        OwnFiles.folder(folder);
+        return new ContainerRecords(folder);
+    }
+
+    /**
+     * Reads the records of a run.
+     *
+     * @param folder The folder.
+     * @return The records.
+     * @throws IOException When the folder is missing, or a file in it cannot be read: that is never
+     *     taken as no container.
+     */
+    public static ContainerRecords open(final Path folder) throws IOException {
+        OwnFiles.requireFolder(folder);
+        final ContainerRecords read = new ContainerRecords(folder);
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(folder)) {
+            for (final Path file : files) {
+                final String name = String.valueOf(file.getFileName());
+                if (name.endsWith(OwnFiles.STAGED)) {
+                    // Never answered to the build: the container it tells of is found by its label.
+                    continue;
+                }
+                read.load(file, name);
+            }
+        } catch (java.nio.file.DirectoryIteratorException ex) {
+            throw ex.getCause();
+        }
+        return read;
+    }
+
+    private void load(final Path file, final String name) throws IOException {
+        final ContainerRecord record;
+        try {
+            record = ContainerRecord.read(StrictObject.parse(OwnFiles.read(file)));
+        } catch (Refused | IllegalArgumentException | ArithmeticException ex) {
+            throw new IOException(file + " cannot be read: " + ex.getMessage(), ex);
+        }
+        if (!ID.matcher(record.id()).matches() || !name.equals(record.id() + ENDING)) {
+            throw new IOException(file + " is not the record of the container it names");
+        }
+        if (record.state() == ContainerState.REMOVED) {
+            Files.delete(file);
+            return;
+        }
+        records.put(record.id(), record);
+    }
+
+    /** Writes a record, and has it found only once it is on the disk. */
+    void put(final ContainerRecord record) {
+        if (!ID.matcher(record.id()).matches()) {
+            throw new IllegalArgumentException("a container's id is 64 digits");
+        }
+        write(record);
+        records.put(record.id(), record);
+    }
+
+    /** Forgets a container that podman has no more. */
+    void removed(final ContainerRecord record) {
+        write(record.with(ContainerState.REMOVED));
+        records.remove(record.id());
+        try {
+            Files.deleteIfExists(file(record.id()));
+        } catch (IOException ex) {
+            throw new UncheckedIOException("The record of a removed container stays", ex);
+        }
+    }
+
+    private void write(final ContainerRecord record) {
+        try {
+            OwnFiles.replace(
+                    file(record.id()),
+                    Json.write(record.written()).getBytes(StandardCharsets.UTF_8));
+        } catch (IOException ex) {
+            throw new UncheckedIOException("A container's record cannot be written", ex);
+        }
+    }
+
+    private Path file(final String id) {
+        return folder.resolve(id + ENDING);
+    }
+
+    /**
+     * Returns the containers, oldest first.
+     *
+     * @return Their records.
+     */
+    public List<ContainerRecord> all() {
+        return records.values().stream()
+                .sorted(
+                        Comparator.comparingLong(ContainerRecord::created)
+                                .thenComparing(ContainerRecord::id))
+                .toList();
+    }
+
+    /**
+     * Finds a container by its full id, its name, or the beginning of its id, in this order.
+     *
+     * @param asked What the build calls it.
+     * @return Its record.
+     * @throws Refused When none of this task's is meant, or more than one.
+     */
+    ContainerRecord find(final String asked) {
+        final ContainerRecord exact = records.get(asked);
+        if (exact != null) {
+            return exact;
+        }
+        final String name = asked.startsWith("/") ? asked.substring(1) : asked;
+        for (final ContainerRecord each : records.values()) {
+            if (each.name().equals(name)) {
+                return each;
+            }
+        }
+        final List<ContainerRecord> begun =
+                PREFIX.matcher(asked).matches()
+                        ? records.values().stream()
+                                .filter(each -> each.id().startsWith(asked))
+                                .toList()
+                        : List.of();
+        if (begun.size() > 1) {
+            throw new Refused(400, "more than one container's id begins with " + asked);
+        }
+        if (begun.isEmpty()) {
+            throw new Refused(404, "No such container: " + StrictObject.shown(asked));
+        }
+        return begun.getFirst();
+    }
+}

@@ -16,6 +16,8 @@ import org.jspecify.annotations.Nullable;
  * @param toolFiles The tool settings to place in the container.
  * @param issued The certificate the task was issued, or {@code null} for an uncertified task.
  * @param mcp The task's MCP endpoint, or {@code null} for none.
+ * @param containers The port held for the helper that starts a build's containers, or zero for a
+ *     task without one.
  * @param startsFromBranch Whether the workspace settled a branch to start from.
  */
 record HelpersToStart(
@@ -25,6 +27,7 @@ record HelpersToStart(
         List<ContainerFile> toolFiles,
         TaskCertification.@Nullable Issued issued,
         McpWiring.@Nullable Endpoint mcp,
+        int containers,
         boolean startsFromBranch) {
 
     /** Refuses a missing part. */

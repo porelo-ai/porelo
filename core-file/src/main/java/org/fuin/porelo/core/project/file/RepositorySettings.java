@@ -3,10 +3,12 @@ package org.fuin.porelo.core.project.file;
 import java.io.Reader;
 import java.io.StringReader;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.SnippetFiles;
 import org.jspecify.annotations.Nullable;
@@ -97,17 +99,19 @@ public final class RepositorySettings {
         final Map<String, String> was = values(root);
         final List<SettingsMerge.Layer> all = new ArrayList<>();
         all.add(new SettingsMerge.Layer(PROJECT, root));
-        final List<String> faults = new ArrayList<>();
+        final List<String> faults = new ArrayList<>(imagesTwice(PROJECT, root));
         for (final Layer layer : layers) {
             final Node added = Binding.compose(new StringReader(layer.text()), layer.source());
             faults.addAll(theProjects(layer.source(), added));
             faults.addAll(withoutImageLines(layer.source(), added));
+            faults.addAll(imagesTwice(layer.source(), added));
             all.add(new SettingsMerge.Layer(layer.source(), added));
         }
         if (!faults.isEmpty()) {
             throw new ProjectException(String.join("; ", faults));
         }
         final SettingsMerge.Merged merged = SettingsMerge.merge(all);
+        imagesOnce(merged.root());
         final Binding binding = new Binding(origin, Sections.PROJECT);
         final ProjectFile file = FileBinder.project(binding, merged.root());
         ProjectFileReader.refuse(binding);
@@ -178,6 +182,49 @@ public final class RepositorySettings {
             }
         }
         return List.of();
+    }
+
+    /** One file names a container image once, as the project's own does. */
+    private static List<String> imagesTwice(final String source, final @Nullable Node root) {
+        final List<String> faults = new ArrayList<>();
+        final Set<String> named = new HashSet<>();
+        for (final Node image : containerImages(root)) {
+            if (image instanceof ScalarNode && !named.add(text(image))) {
+                faults.add(
+                        source
+                                + ", line "
+                                + (image.getStartMark().getLine() + 1)
+                                + ": 'containers.images' names '"
+                                + ProjectFileCheck.shown(text(image))
+                                + "' twice");
+            }
+        }
+        return faults;
+    }
+
+    /** An image two files name is one image, not a fault neither file has. */
+    private static void imagesOnce(final Node root) {
+        final Set<String> named = new HashSet<>();
+        containerImages(root)
+                .removeIf(image -> image instanceof ScalarNode && !named.add(text(image)));
+    }
+
+    /** The entries of {@code containers.images}, as the tree holds them. */
+    private static List<Node> containerImages(final @Nullable Node root) {
+        return value(value(root, "containers"), "images") instanceof SequenceNode images
+                ? images.getValue()
+                : new ArrayList<>();
+    }
+
+    private static @Nullable Node value(final @Nullable Node node, final String key) {
+        if (node instanceof MappingNode mapping) {
+            for (final NodeTuple tuple : mapping.getValue()) {
+                if (key.equals(text(tuple.getKeyNode()))) {
+                    return tuple.getValueNode();
+                }
+            }
+        }
+        return null;
     }
 
     private static String theProjects(final String source, final Node at, final String key) {

@@ -110,15 +110,40 @@ class ToolsDraftTest {
                                                 null,
                                                 Map.of("JAVA_HOME", "/elsewhere"),
                                                 draft.image().run(),
-                                                null)))
+                                                null),
+                                        List.of()))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("read back");
         assertThatThrownBy(
                         () ->
                                 ToolsDraft.readBack(
                                         draft.text() + "egress:\n  domains:\n    - \"x.example\"\n",
-                                        draft.image()))
-                .as("nothing but the image is a tools draft")
+                                        draft.image(),
+                                        List.of()))
+                .as("nothing but the image and the container images is a tools draft")
+                .isInstanceOf(ProjectException.class);
+    }
+
+    @Test
+    void theContainerImagesAreWrittenBesideTheToolsAndReadBack() {
+        final ProjectProposal made = new ProjectProposal("shop", null, null, null);
+        made.add(
+                "maven",
+                new Detection(
+                        List.of(finding("container.postgres:16", "postgres:16", "DbTest.java")),
+                        List.of()));
+        made.answer();
+        final ToolsDraft draft = ToolsDraft.of(made);
+
+        final String text = draft.text();
+
+        assertThat(draft.isEmpty()).as("a container image alone is worth a draft").isFalse();
+        assertThat(text)
+                .contains("# postgres:16  <- DbTest.java:3")
+                .contains("containers:\n  images:\n")
+                .doesNotContain("image: ");
+        assertThatThrownBy(() -> ToolsDraft.readBack(text, draft.image(), List.of()))
+                .as("an image nobody proposed is no tools draft")
                 .isInstanceOf(ProjectException.class);
     }
 

@@ -837,16 +837,16 @@ say so; and at a terminal, a passphrase kept in the keyring that no longer opens
 
 ### Logs
 
-**`task logs`** shows the files of the gate, credential broker, package repository broker, resolver, proxy and
-clearance watcher, and in `task.log` what an unattended agent printed. `porelo task logs TASK task.log --follow` shows
-that at a terminal while the agent runs, in the agent's own words, or as it came where the agent does not answer; a
-line of more than 4 MiB is left out and named. Into a pipe or a file the log goes as it came. What a program in the
-task prints stays as it prints it (for example, a build tool printing a package repository address with its task
-token); Porelo itself writes that token in no line, and the token is worth nothing outside this account and nothing
-after the task ends. `resolver.log` and `proxy.log` are the names the task asked for and connected to, each with
-`allowed` or `refused`. `events.jsonl` is what the firewall blocked: look there when a task starts and then
-does nothing. The logs **do not survive a restart**: `--zip` keeps them, with what `task status`, `task files` and
-`talk log` say about the task, in `porelo-logs-<task>-<UTC time>.zip` here or in the file you name.
+**`task logs`** shows the files of the gate, credential broker, package repository broker, resolver, proxy, container
+server and clearance watcher, and in `task.log` what an unattended agent printed. `porelo task logs TASK task.log
+--follow` shows that at a terminal while the agent runs, in the agent's own words, or as it came where the agent does
+not answer; a line of more than 4 MiB is left out and named. Into a pipe or a file the log goes as it came. What a
+program in the task prints stays as it prints it (for example, a build tool printing a package repository address with
+its task token); Porelo itself writes that token in no line, and the token is worth nothing outside this account and
+nothing after the task ends. `resolver.log` and `proxy.log` are the names the task asked for and connected to, each
+with `allowed` or `refused`. `events.jsonl` is what the firewall blocked: look there when a task starts and then does
+nothing. The logs **do not survive a restart**: `--zip` keeps them, with what `task status`, `task files` and `talk
+log` say about the task, in `porelo-logs-<task>-<UTC time>.zip` here or in the file you name.
 
 A start that fails because one of these helpers did not come up prints the end of its log, at most 20 lines, the last
 one first, since the task and its logs may be gone then; so does one whose workspace could not be prepared or moved to its

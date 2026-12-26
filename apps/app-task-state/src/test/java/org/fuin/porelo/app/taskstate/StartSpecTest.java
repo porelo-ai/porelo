@@ -76,6 +76,7 @@ class StartSpecTest {
                 .progress(PROGRESS)
                 .task("explicit")
                 .shortName("bk")
+                .containerImages(List.of("docker.io/library/postgres:16"))
                 .startGate(GATE)
                 .build();
     }
@@ -174,6 +175,7 @@ class StartSpecTest {
                         .out(OUT)
                         .wiring(new TaskWiring("192.0.2.5", 9418, null))
                         .allowedDomains(List.of("forge.example"))
+                        .containerImages(List.of("docker.io/library/postgres:16"))
                         .environment(Map.of("PORELO_MARKER", "marker"))
                         .layers(new ImageLayers(List.of("RUN echo marker"), List.of()))
                         .container(CONTAINER)

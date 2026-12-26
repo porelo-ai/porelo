@@ -245,7 +245,14 @@ final class FirstStartDraft {
                                 // go with the egress hosts: without them the start asks no
                                 // adapter, and the task holds no settings file.
                                 project.toolRepositories(),
-                                project.extensions()));
+                                project.extensions(),
+                                null,
+                                null,
+                                null,
+                                null,
+                                Map.of(),
+                                Map.of(),
+                                project.containers()));
         org.fuin.porelo.core.project.file.RepositoryFileReader.readBesideSettings(
                 new java.io.StringReader(written), REPOSITORY_FILE, null);
         return written;

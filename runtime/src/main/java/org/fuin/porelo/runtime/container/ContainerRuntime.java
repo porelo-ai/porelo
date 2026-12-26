@@ -76,6 +76,15 @@ public interface ContainerRuntime {
     java.util.Optional<RuntimeHost> host();
 
     /**
+     * Returns the role that serves the containers a task's builds start.
+     *
+     * @return The role, or empty when this runtime runs none beside a task.
+     */
+    default java.util.Optional<BuildContainers> buildContainers() {
+        return java.util.Optional.empty();
+    }
+
+    /**
      * Returns the role that shows from inside a task that its network block holds.
      *
      * @return The network probe.

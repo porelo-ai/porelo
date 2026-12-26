@@ -402,6 +402,7 @@ public final class ProjectReader {
                                 ? Project.SECRETS_WARN
                                 : Objects.requireNonNull(info.secrets()))
                 .runtime(runtime(info.runtime()))
+                .containerImages(file.containers() == null ? List.of() : file.containers().images())
                 .git(instance(file.git()))
                 .reviews(instance(file.reviews()))
                 .commits(

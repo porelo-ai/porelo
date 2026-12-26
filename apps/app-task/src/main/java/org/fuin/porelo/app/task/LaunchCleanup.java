@@ -517,10 +517,20 @@ final class LaunchCleanup {
         notices.flush();
         if (unrecorded) {
             McpWiring.stop(context, container);
+            containersGone(container, notices);
             // Made and gone again: what the start made for it goes as for one podman never made.
             forgetUnmade(container, notices);
         }
         return code;
+    }
+
+    /** Ends what a build of the task started, and says what is left. */
+    private void containersGone(final String container, final StartNotices notices) {
+        final String left = ContainerService.clean(context, container);
+        if (left != null) {
+            notices.notice(Notice.warning(StartLines.PREFIX + left));
+            notices.flush();
+        }
     }
 
     private int cleanUpRecorded(String container, int code, boolean keep, StartNotices notices) {
@@ -711,6 +721,7 @@ final class LaunchCleanup {
             // And the daemon socket opened for its MCP endpoint, which no stop of a container
             // closes when there is none.
             McpWiring.stop(context, container);
+            containersGone(container, notices);
         } else if (TaskLaunch.reapOrphans(context, container)
                 == org.fuin.porelo.runtime.container.RunAnswer.UNANSWERED) {
             // Kept with their pid files: the container may still run, and a later stop reaps them.

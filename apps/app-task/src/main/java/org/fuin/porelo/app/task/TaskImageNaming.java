@@ -215,6 +215,8 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
                                 LaunchStep.say(
                                         notices, "image env      " + name + " from " + from));
         LaunchStep.say(notices, "task image     " + applied.imageName());
+        applied.containerImages()
+                .forEach(each -> LaunchStep.say(notices, "for its builds " + each));
         return new StepOutcome.GoOn<>(
                 new ImageNamed(gated, project, settled, image, previewRefusal, applied));
     }

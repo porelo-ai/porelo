@@ -106,6 +106,11 @@ public final class PodmanArguments {
         arguments.add("--pids-limit");
         arguments.add(String.valueOf(description.pids()));
 
+        if (description.sharingLimits() && description.runtime() != TaskRuntime.GVISOR) {
+            // Under gVisor it has a slice already, named by its id.
+            arguments.add("--cgroup-parent");
+            arguments.add(SharedSlice.named());
+        }
         if (description.runtime() == TaskRuntime.GVISOR) {
             // gVisor leaves control groups alone, so this is the limit the task meets.
             arguments.add("--ulimit");

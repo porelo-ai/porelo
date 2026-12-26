@@ -1,0 +1,281 @@
+@slow @long
+Feature: A build in a task starts the containers its project names
+
+    A build that starts a database for its tests runs in a task as it does on a machine with Docker. Porelo answers
+    the build's calls itself and starts each container beside the task, from the images the project file names and
+    from no other. What a container may reach, what is refused and what is left afterwards is seen here with a real
+    podman, a real network and the tools people use.
+
+    The task's image holds two small Maven builds and all they load, so no task needs a host opened for them. Their
+    build files say nothing of Porelo. In a task, /opt/container-builds/calls.sh runs them, and makes by itself the
+    few calls a scenario needs without a build.
+
+    Scenario: a build with Testcontainers uses two databases at once in a guarded task
+        Given a project called "boxed" of class "guarded" whose builds start containers
+        When a task called "two" is started in "boxed" without an agent and left running
+        And the task's container runs:
+            """
+            . /opt/container-builds/calls.sh
+            build testcontainers test
+            """
+        Then its output contains "the build ended with 0"
+        And its output contains "its build file is unedited"
+        And its output contains "both databases answered at once"
+
+    # An offline and an online task are other ways into the network, which carries every call and every port.
+    Scenario Outline: the same build runs in an <class> task
+        Given a project called "boxed-<class>" of class "<class>" whose builds start containers
+        When a task called "two" is started in "boxed-<class>" without an agent and left running
+        And the task's container runs:
+            """
+            . /opt/container-builds/calls.sh
+            build testcontainers test
+            """
+        Then its output contains "the build ended with 0"
+        And its output contains "its build file is unedited"
+        And its output contains "both databases answered at once"
+
+        @offline-task
+        Examples:
+            | class   |
+            | offline |
+
+        Examples:
+            | class  |
+            | online |
+
+    Scenario: a build with the docker-maven-plugin starts a database, waits for its log, uses its port and stops it
+        Given a project called "boxed" of class "guarded" whose builds start containers
+        When a task called "plugin" is started in "boxed" without an agent and left running
+        And the task's container runs:
+            """
+            . /opt/container-builds/calls.sh
+            build docker-maven-plugin verify
+            echo "left: $(call GET '/containers/json?all=1')"
+            """
+        Then its output contains "the build ended with 0"
+        And its output contains "its build file is unedited"
+        And its output contains "the database answered at its port"
+        And its output contains "left: []"
+
+    Scenario Outline: a build that asks for <wanted> is refused, and its own output says why
+        Given a project called "boxed" of class "guarded" whose builds start containers
+        When a task called "asks" is started in "boxed" without an agent and left running
+        And the task's container runs:
+            """
+            . /opt/container-builds/calls.sh
+            build testcontainers test -Dtest=Asks "-Dwanted=<wanted>"
+            """
+        Then its output contains "the build ended with 1"
+        And its output contains "<why>"
+        And its output does not contain "the container was started"
+        When a script runs about the task:
+            """
+            id=$(podman container inspect --format '{{.Id}}' {task})
+            echo "containers beside the task: $(podman ps --all --quiet --filter "label=org.fuin.porelo.beside=$id" | wc -l)"
+            """
+        Then its output contains "containers beside the task: 0"
+
+        Examples:
+            | wanted           | why                                                              |
+            | another image    | name it in the project file under containers.images              |
+            | a host folder    | Binds is refused: a task's containers get no folder              |
+            | privileged       | Privileged is refused: a task's containers are never privileged  |
+            | the host network | NetworkMode is refused: a task's containers have no network      |
+
+    Scenario: a program in a container reaches no address outside and not the host
+        Given a project called "boxed" of class "guarded" whose builds start containers
+        When a task called "reach" is started in "boxed" without an agent and left running
+        And a script runs about the task:
+            """
+            work=$(mktemp -d)
+            python3 -I - "$work/port" <<'PY' &
+            import os, socket, sys
+            server = socket.create_server(("0.0.0.0", 0))
+            with open(sys.argv[1] + ".new", "w") as said:
+                said.write(str(server.getsockname()[1]))
+            os.rename(sys.argv[1] + ".new", sys.argv[1])
+            while True:
+                server.accept()[0].close()
+            PY
+            listener=$!
+            trap 'kill $listener' EXIT
+            for i in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.2; done
+            port=$(cat "$work/port")
+            address=$(ip -4 route get 1.1.1.1 | grep -o 'src [0-9.]*' | cut -d' ' -f2)
+            # Both answer this host, so a container that does not reach them is kept from them.
+            timeout 10 bash -c "echo > /dev/tcp/$address/$port" && echo "from the host, the host answers"
+            timeout 10 bash -c 'echo > /dev/tcp/1.1.1.1/443' && echo "from the host, the address outside answers"
+            podman exec --user agent {task} sh -c '
+                . /opt/container-builds/calls.sh
+                id=$(make looks "exec nc -lk -p 8000 -e true") && begin "$id"
+                # Its own port is the proof that the probe can see one that answers.
+                tries() { inside "$id" "for i in 1 2 3; do nc -z -w 5 $2 $3 && echo \"$1: reached\" && exit; sleep 1; done; echo \"$1: closed\""; }
+                tries "its own port" 127.0.0.1 8000
+                tries "the host" "$1" "$2"
+                tries "the host as its task reaches it" 169.254.1.2 "$2"
+                tries "an address outside" 1.1.1.1 443
+            ' sh "$address" "$port"
+            """
+        Then its output contains "from the host, the host answers"
+        And its output contains "from the host, the address outside answers"
+        And its output contains "its own port: reached"
+        And its output contains "the host: closed"
+        And its output contains "the host as its task reaches it: closed"
+        And its output contains "an address outside: closed"
+
+    # The network between a task and its host can drop the rest of a long answer once the client has closed its half.
+    Scenario: long answers arrive whole, many at once, after the client has ended its half
+        Given a project called "boxed" of class "guarded" whose builds start containers
+        When a task called "long" is started in "boxed" without an agent and left running
+        And the task's container runs:
+            """
+            . /opt/container-builds/calls.sh
+            # It answers only when the client has ended its half. The Z are counted, which no head of an answer holds.
+            id=$(make answers "head -c 3000000 /dev/zero | tr '\\0' Z > /tmp/long
+                printf '#!/bin/sh\\ncat > /dev/null\\ncat /tmp/long\\n' > /tmp/answer; chmod 755 /tmp/answer
+                exec nc -lk -p 8000 -e /tmp/answer") && begin "$id"
+            port=$(port_of "$id")
+            asked() { socat -t 120 - "TCP4:127.0.0.1:$1" | tr -cd Z | wc -c; }
+            for i in $(seq 30); do [ "$(echo first | asked "$port")" = 3000000 ] && break; sleep 1; done
+            work=$(mktemp -d)
+            for i in $(seq 20); do echo go | asked "$port" > "$work/port-$i" & done
+            wait
+            echo "from its port: $(cat "$work"/port-* | sort | uniq -c | tr -s ' ')"
+            for i in $(seq 20); do prepare "$id" "cat /tmp/long" > "$work/exec-$i"; done
+            for i in $(seq 20); do
+                printf 'POST /exec/%s/start HTTP/1.1\r\nHost: task\r\nContent-Type: application/json\r\nContent-Length: 12\r\n\r\n{"Tty":true}' \
+                    "$(cat "$work/exec-$i")" | asked 2375 > "$work/call-$i" &
+            done
+            wait
+            echo "from a call: $(cat "$work"/call-* | sort | uniq -c | tr -s ' ')"
+            """
+        Then its output contains "from its port:  20 3000000"
+        And its output contains "from a call:  20 3000000"
+
+    # Without the end, a client that reads an answer to its end waits until its own time limit.
+    Scenario: the end of an answer reaches a client that has not ended its half
+        Given a project called "boxed" of class "guarded" whose builds start containers
+        When a task called "ends" is started in "boxed" without an agent and left running
+        And the task's container runs:
+            """
+            . /opt/container-builds/calls.sh
+            id=$(make ends "head -c 3000000 /dev/zero | tr '\\0' Z > /tmp/long
+                printf '#!/bin/sh\\nread asked\\ncat /tmp/long\\n' > /tmp/answer; chmod 755 /tmp/answer
+                exec nc -lk -p 8000 -e /tmp/answer") && begin "$id"
+            cat > "$HOME/ends.py" <<'PY'
+            import socket, sys
+            with socket.create_connection(("127.0.0.1", int(sys.argv[1])), 20) as client:
+                client.sendall(sys.argv[2].encode().decode("unicode_escape").encode())
+                count = 0
+                try:
+                    while read := client.recv(65536):
+                        count += read.count(b"Z")
+                    print(count, "and its end")
+                except TimeoutError:
+                    print(count, "and no end")
+            PY
+            asked() { python3 -I "$HOME/ends.py" "$1" "$2"; }
+            port=$(port_of "$id")
+            for i in $(seq 30); do said=$(asked "$port" 'go\n'); [ "${said%% *}" = 3000000 ] && break; sleep 1; done
+            echo "from its port: $said"
+            exec=$(prepare "$id" "cat /tmp/long")
+            echo "from a call: $(asked 2375 "POST /exec/$exec/start HTTP/1.1\r\nHost: task\r\nContent-Type: application/json\r\nContent-Length: 12\r\n\r\n{\"Tty\":true}")"
+            """
+        Then its output contains "from its port: 3000000 and its end"
+        And its output contains "from a call: 3000000 and its end"
+
+    Scenario: nothing of a task's containers is left after a stop, a new start and a killed server, and another task's stay
+        Given a project called "boxed" of class "guarded" whose builds start containers
+        And a daemon of this scenario's own
+        When a task called "other" is started in "boxed" without an agent and left running
+        And a script runs about the task:
+            """
+            podman exec --user agent {task} sh -c '. /opt/container-builds/calls.sh; id=$(make stays "exec sleep 3600") && begin "$id" && echo "$id"' > ~/boxed-other
+            echo "the other task's container runs: $(podman container inspect --format '{{.State.Running}}' "$(cat ~/boxed-other)")"
+            """
+        Then its output contains "the other task's container runs: true"
+        When a task called "ends" is started in "boxed" without an agent and left running
+        And a script runs about the task:
+            """
+            cat > ~/boxed-left.sh <<'SH'
+            task=porelo-boxed_ends
+            # One container that runs, with a port, and one that is only made, whose variable of two lines is a secret.
+            fill() {
+                podman exec --user agent "$task" sh -c '. /opt/container-builds/calls.sh
+                    one=$(make runs "exec nc -lk -p 8000 -e true") && begin "$one" && echo "$one"
+                    make waits "exec sleep 3600" "$(printf "NOTE=one\ntwo")"' > ~/boxed-ids
+                podman container inspect --format '{{.Id}}' "$task" > ~/boxed-task
+                podman container inspect --format '{{.HostConfig.CgroupParent}}' "$task" > ~/boxed-slice
+            }
+            containers() { podman ps --all --quiet --filter "label=org.fuin.porelo.beside=$(cat ~/boxed-task)" | wc -l; }
+            secrets() {
+                for each in $(podman secret ls --quiet); do podman secret inspect --format '{{json .Spec.Labels}}' "$each"; done \
+                    | grep -c -F -f ~/boxed-task
+            }
+            # Each names a container by its full id: the forwarder in the task, what watches it and what carries into it.
+            programs() { [ -s ~/boxed-ids ] && ps -ww -eo args= | grep -c -F -f ~/boxed-ids; }
+            # Processes in the slice the task shares with its containers.
+            sliced() {
+                group=$(systemctl --user show --property ControlGroup --value "$(cat ~/boxed-slice)")
+                [ -n "$group" ] || { echo 0; return; }
+                find "/sys/fs/cgroup$group" -name cgroup.procs -exec cat {} + 2>/dev/null | wc -l
+            }
+            some() { [ "$1" -gt 0 ] && echo some || echo none; }
+            left() { echo "$1: containers $(containers), secrets $(secrets), programs $(some "$(programs)")"; }
+            # What podman runs to tidy up after a container may end a moment later.
+            settled() { for i in $(seq 20); do [ "$(programs)" = 0 ] && break; sleep 0.5; done; left "$1"; }
+            other() { echo "$1: the other task's container runs: $(podman container inspect --format '{{.State.Running}}' "$(cat ~/boxed-other)")"; }
+            SH
+            . ~/boxed-left.sh
+            fill; left filled
+            echo "filled: in the slice: $(some "$(sliced)")"
+            porelo task stop {task} > /dev/null 2>&1; echo "the stop ended with $?"
+            settled stopped; other stopped
+            echo "stopped: in the slice: $(some "$(sliced)")"
+            """
+        Then its output contains "filled: containers 2, secrets 1, programs some"
+        And its output contains "filled: in the slice: some"
+        And its output contains "the stop ended with 0"
+        And its output contains "stopped: containers 0, secrets 0, programs none"
+        And its output contains "stopped: the other task's container runs: true"
+        And its output contains "stopped: in the slice: none"
+        When a task called "ends" is started in "boxed" without an agent and left running
+        And a script runs about the task:
+            """
+            . ~/boxed-left.sh
+            settled "started again"; other "started again"
+            podman exec --user agent {task} sh -c '. /opt/container-builds/calls.sh; echo "the build is told of: $(call GET "/containers/json?all=1")"'
+            fill; left "filled again"
+            """
+        Then its output contains "started again: containers 0, secrets 0, programs none"
+        And its output contains "started again: the other task's container runs: true"
+        And its output contains "the build is told of: []"
+        And its output contains "filled again: containers 2, secrets 1, programs some"
+        When a script runs about the task:
+            """
+            kill -KILL "$(cut -d' ' -f1 {state}/containers.pid)" && echo "the server was killed"
+            """
+        Then its output contains "the server was killed"
+        # The daemon looks once a minute.
+        And within 150 seconds this script about the task exits zero:
+            """
+            . ~/boxed-left.sh
+            podman container inspect --format '{{.State.Running}}' {task}
+            left killed
+            [ "$(left killed)" = "killed: containers 0, secrets 0, programs none" ]
+            """
+        When a script runs about the task:
+            """
+            . ~/boxed-left.sh
+            other killed
+            porelo task remove {task} --force > /dev/null 2>&1; echo "the removal ended with $?"
+            settled removed; other removed
+            echo "removed: the slice is $(systemctl --user is-active "$(cat ~/boxed-slice)")"
+            rm -f ~/boxed-left.sh ~/boxed-ids ~/boxed-task ~/boxed-slice ~/boxed-other
+            """
+        Then its output contains "killed: the other task's container runs: true"
+        And its output contains "the removal ended with 0"
+        And its output contains "removed: containers 0, secrets 0, programs none"
+        And its output contains "removed: the other task's container runs: true"
+        And its output contains "removed: the slice is inactive"

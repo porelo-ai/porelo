@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Ends what takes too long: a blocked read, write or connect has no time limit of its own, so one
  * thread looks at every deadline and has the late ones ended.
  */
-final class Deadlines implements AutoCloseable {
+public final class Deadlines implements AutoCloseable {
 
     private final Set<Deadline> open = ConcurrentHashMap.newKeySet();
 
@@ -19,7 +19,7 @@ final class Deadlines implements AutoCloseable {
      *
      * @param every How often.
      */
-    Deadlines(Duration every) {
+    public Deadlines(Duration every) {
         this.looking =
                 Thread.ofPlatform()
                         .name("porelo-deadlines")
@@ -44,7 +44,7 @@ final class Deadlines implements AutoCloseable {
      * @param late Ends it; must not block or throw.
      * @return Its deadline, to be closed with it.
      */
-    Deadline watch(Duration first, Runnable late) {
+    public Deadline watch(Duration first, Runnable late) {
         final Deadline deadline = new Deadline(first, late);
         open.add(deadline);
         return deadline;
@@ -56,7 +56,7 @@ final class Deadlines implements AutoCloseable {
     }
 
     /** When one thing is ended, unless it is given longer. */
-    final class Deadline implements AutoCloseable {
+    public final class Deadline implements AutoCloseable {
 
         private final Runnable late;
 
@@ -67,8 +67,12 @@ final class Deadlines implements AutoCloseable {
             this.at = System.nanoTime() + first.toNanos();
         }
 
-        /** Gives it so long from now. */
-        void in(Duration limit) {
+        /**
+         * Gives it so long from now.
+         *
+         * @param limit How long.
+         */
+        public void in(Duration limit) {
             at = System.nanoTime() + limit.toNanos();
         }
 

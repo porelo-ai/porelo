@@ -1225,7 +1225,11 @@ final class TaskResumer {
             problems.add("a helper of " + container + " could not be ended and may still run");
         }
         McpWiring.stop(context, container);
-        return clean;
+        final String left = ContainerService.clean(context, container);
+        if (left != null) {
+            problems.add(left);
+        }
+        return clean && left == null;
     }
 
     /**
@@ -1433,7 +1437,8 @@ final class TaskResumer {
                     continue;
                 }
             }
-            if (TaskBuilds.HELPER.equals(helper.name())) {
+            if (TaskBuilds.HELPER.equals(helper.name())
+                    || ContainerService.HELPER.equals(helper.name())) {
                 // It follows a run, not a name: the earlier run's mark answers that it ended.
                 final java.util.Optional<org.fuin.porelo.runtime.container.RunMark> run =
                         process == null ? java.util.Optional.empty() : process.mark();

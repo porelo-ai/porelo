@@ -578,6 +578,16 @@ public class Podman
     }
 
     /**
+     * Returns the role that serves the containers a task's builds start.
+     *
+     * @return The role: podman runs them beside the task.
+     */
+    @Override
+    public Optional<org.fuin.porelo.runtime.container.BuildContainers> buildContainers() {
+        return Optional.of(new PodmanBuildContainers(settings));
+    }
+
+    /**
      * Returns the address a container reaches this host at.
      *
      * <p>Asked rather than assumed, because podman decides it: with pasta it is {@code

@@ -27,11 +27,19 @@ public final class HelperScope {
     private static final List<String> ASKED_BY_THE_AGENT =
             List.of("MemoryMax=1G", "TasksMax=256", "CPUWeight=50", ONE_PROCESS);
 
+    /**
+     * The server of a build's containers: each connection it carries is one podman with sixteen
+     * threads and processes and about 11 MiB, and it carries 256 beside 64 calls.
+     */
+    private static final List<String> CONTAINERS =
+            List.of("MemoryMax=4G", "TasksMax=6144", "CPUWeight=50", ONE_PROCESS);
+
     private static final Map<String, List<String>> BY_NAME =
             Map.of(
                     "gate", ASKED_BY_THE_AGENT,
                     "mcp", ASKED_BY_THE_AGENT,
-                    "egress", ASKED_BY_THE_AGENT);
+                    "egress", ASKED_BY_THE_AGENT,
+                    "containers", CONTAINERS);
 
     private HelperScope() {}
 

@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
+import org.fuin.porelo.core.project.ContainerImage;
 import org.fuin.porelo.core.project.ImageInstruction;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
@@ -194,6 +195,9 @@ public final class ProjectFileCheck {
         }
         if (file.build() != null) {
             build(file.build(), label);
+        }
+        if (file.containers() != null) {
+            containers(file.containers());
         }
         if (file.egress() != null) {
             egress(file.egress(), label, securityClass);
@@ -822,6 +826,26 @@ public final class ProjectFileCheck {
         }
         if (image.runFile() != null) {
             runFile(image.runFile(), path + ".run_file");
+        }
+    }
+
+    /**
+     * Checks the images a build in a task may start. {@link #refuseAsOption} is too wide for them:
+     * it takes a pattern, and a name without a tag, which would mean another image tomorrow.
+     */
+    private void containers(final Containers containers) {
+        final Set<String> named = new java.util.HashSet<>();
+        for (final String image : containers.images()) {
+            if (!ContainerImage.isReference(image)) {
+                fault(
+                        "containers.images",
+                        "'containers.images' names an image by its full reference with a tag, a"
+                                + " digest or both, such as postgres:16, not '"
+                                + shown(image)
+                                + "'");
+            } else if (!named.add(image)) {
+                fault("containers.images", "'containers.images' names '" + image + "' twice");
+            }
         }
     }
 

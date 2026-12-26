@@ -94,6 +94,7 @@ final class Sections {
                         "repositories",
                         "image",
                         "build",
+                        "containers",
                         "egress",
                         "limits",
                         "mail",
@@ -138,6 +139,7 @@ final class Sections {
                         "branch"));
         keys.put("image", IMAGE);
         keys.put("build", List.of("package_sources"));
+        keys.put("containers", List.of("images"));
         keys.put("egress", List.of("sets", "domains", "host_services", "refused"));
         keys.put(
                 "limits",

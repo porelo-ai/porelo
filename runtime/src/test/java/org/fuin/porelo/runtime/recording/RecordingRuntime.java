@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.runtime.PinnedBinary;
+import org.fuin.porelo.runtime.container.BuildContainers;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.Guarantee;
 import org.fuin.porelo.runtime.container.ProbeResult;
@@ -115,6 +116,9 @@ public final class RecordingRuntime implements ContainerRuntime {
          * answers each one.
          */
         public java.util.function.@Nullable BooleanSupplier asking;
+
+        /** Where each task's container runs, or {@code null} to run none beside a task. */
+        public BuildContainers.@Nullable Place place;
 
         /** Records a call. */
         void ask(final String line) {
@@ -341,6 +345,11 @@ public final class RecordingRuntime implements ContainerRuntime {
     @Override
     public Optional<RuntimeHost> host() {
         return Optional.of(new RecordingHost(state));
+    }
+
+    @Override
+    public Optional<BuildContainers> buildContainers() {
+        return Optional.ofNullable(state.place).map(RecordingBuildContainers::new);
     }
 
     @Override

@@ -69,24 +69,29 @@ class FirstStartDetectionTest {
 
     /** Recognizes one tool, and counts each lookup in {@code counted}, which finds nothing new. */
     private static EcosystemDetector counting(final AtomicInteger counted) {
+        return finding(
+                counted,
+                List.of(
+                        new Finding(
+                                Finding.Part.TOOLS,
+                                "package.maven",
+                                "",
+                                "pom.xml",
+                                1,
+                                Finding.Origin.CHECKOUT,
+                                false,
+                                "")));
+    }
+
+    private static EcosystemDetector finding(
+            final AtomicInteger counted, final List<Finding> findings) {
         return new EcosystemDetector() {
             @Override
             public Detection detect(
                     final InstalledEcosystems.Description plugin,
                     final Path directory,
                     final Path home) {
-                return new Detection(
-                        List.of(
-                                new Finding(
-                                        Finding.Part.TOOLS,
-                                        "package.maven",
-                                        "",
-                                        "pom.xml",
-                                        1,
-                                        Finding.Origin.CHECKOUT,
-                                        false,
-                                        "")),
-                        List.of());
+                return new Detection(findings, List.of());
             }
 
             @Override
@@ -123,6 +128,44 @@ class FirstStartDetectionTest {
         detection.forgetLookup(checkout.resolve(FirstStartDraft.REPOSITORY_FILE));
         detection.detected(checkout, checkout, ORIGIN, Map.of());
         assertThat(lookups).as("an answered question's lookup is gone").hasValue(3);
+    }
+
+    private static Finding container(final String key, final String value, final int line) {
+        return new Finding(
+                Finding.Part.TOOLS,
+                key,
+                value,
+                "DbTest.java",
+                line,
+                Finding.Origin.CHECKOUT,
+                value.isEmpty(),
+                "");
+    }
+
+    @Test
+    void theQuestionShowsEachContainerImageAndOnceHowToWriteOneNotRead() throws Exception {
+        plugin();
+        final EcosystemDetector detector =
+                finding(
+                        lookups,
+                        List.of(
+                                container("container.strangers/tool:1", "strangers/tool:1", 4),
+                                container("container", "", 7),
+                                container("container", "", 9)));
+        for (final boolean notes : new boolean[] {false, true}) {
+            final java.io.StringWriter said = new java.io.StringWriter();
+
+            new FirstStartAtTerminal(
+                            new FirstStart(context, detector), new java.io.PrintWriter(said), false)
+                    .withNotes(notes)
+                    .choose(checkout, null, "");
+
+            assertThat(said.toString())
+                    .as("said before a yes allows it, with notes: " + notes)
+                    .contains("container image", "strangers/tool:1")
+                    .contains("DbTest.java:7, DbTest.java:9")
+                    .containsOnlyOnce("containers:");
+        }
     }
 
     @Test

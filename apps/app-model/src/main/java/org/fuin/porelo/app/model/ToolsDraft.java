@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.model;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -10,28 +11,33 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.ImageSource;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.SnippetFiles;
+import org.fuin.porelo.core.project.file.Containers;
 import org.fuin.porelo.core.project.file.Image;
+import org.fuin.porelo.core.project.file.ProjectFile;
+import org.fuin.porelo.core.project.file.ProjectFileWriter;
 import org.fuin.porelo.core.project.file.RepositoryFile;
 import org.fuin.porelo.core.project.file.RepositoryFileWriter;
 import org.fuin.porelo.core.project.file.RepositoryImageReader;
+import org.fuin.porelo.core.project.file.RepositorySettings;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The tools of a proposal, written as a repository's {@code .porelo.yml} where the image of {@value
  * DefaultProject#NAME} reads it: the lines and variables the adapters found, the base image left to
- * the project.
+ * the project, and the container images a build starts.
  *
  * <p><strong>Written in the format its reader expects</strong>, by {@link RepositoryFileWriter},
- * and read back through {@link RepositoryImageReader} before anything is written: a draft that does
- * not give the same tools is refused. Where each line and variable was read stands above them as a
- * comment, which the reader skips.
+ * and read back as a start reads it before anything is written: a draft that does not give the same
+ * tools is refused. Where each line and variable was read stands above them as a comment, which the
+ * reader skips.
  *
  * <p><strong>Where its reader finds it.</strong> For a repository added from a checkout, into that
  * checkout, with a line in its {@code .git/info/exclude}, so no tracked file changes and {@code git
@@ -40,8 +46,8 @@ import org.jspecify.annotations.Nullable;
  * there is never written over.
  *
  * <p><strong>Nothing builds from it unasked.</strong> Its lines run as root while the image is
- * built, and the adapters read them from the repository: a start asks for each as it asks for a
- * checkout's.
+ * built, and its container images are programs a build may start; the adapters read them from the
+ * repository, so a start asks for each as it asks for a checkout's.
  */
 public final class ToolsDraft {
 
@@ -53,6 +59,11 @@ public final class ToolsDraft {
 
     /** What a comment may not hold: a line break would start a line of the file. */
     private static final Pattern HIDDEN = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]");
+
+    /** The least a project says, for a draft to be read beside. */
+    private static final String BESIDE =
+            "project:\n  name: \"draft\"\n  security_class: \"guarded\"\n"
+                    + "image:\n  from: \"ubuntu:24.04\"\n";
 
     /** A draft names no file of lines: what it holds is written whole. */
     private static final SnippetFiles NO_FILES =
@@ -77,16 +88,20 @@ public final class ToolsDraft {
 
     private final Image image;
 
+    private final List<String> containers;
+
     private final List<String> sources;
 
     /**
      * Constructor.
      *
      * @param image The tools, with no base image and no file of lines.
+     * @param containers The container images a build starts, each a full reference.
      * @param sources Each line and variable with the file it was read from, one comment each.
      */
-    ToolsDraft(final Image image, final List<String> sources) {
+    ToolsDraft(final Image image, final List<String> containers, final List<String> sources) {
         this.image = image;
+        this.containers = List.copyOf(containers);
         this.sources = List.copyOf(sources);
     }
 
@@ -115,7 +130,10 @@ public final class ToolsDraft {
         for (final ProjectProposal.Placed each : made.imageLines()) {
             sources.add(each.value() + "  <- " + each.source());
         }
-        return new ToolsDraft(image, sources);
+        final List<ProjectProposal.Placed> started = made.containers().placed();
+        started.forEach(each -> sources.add(each.value() + "  <- " + each.source()));
+        return new ToolsDraft(
+                image, started.stream().map(ProjectProposal.Placed::value).toList(), sources);
     }
 
     /**
@@ -128,11 +146,15 @@ public final class ToolsDraft {
     }
 
     /**
-     * Says whether the draft adds nothing to the image, and so is not written.
+     * Says whether the draft adds nothing to the project, and so is not written.
      *
-     * @return {@code true} without a line or a variable.
+     * @return {@code true} without a line, a variable or a container image.
      */
     boolean isEmpty() {
+        return addsNoImage() && containers.isEmpty();
+    }
+
+    private boolean addsNoImage() {
         return image.run() == null && image.env().isEmpty();
     }
 
@@ -145,7 +167,7 @@ public final class ToolsDraft {
     String text() {
         final StringBuilder text = new StringBuilder();
         text.append("# The tools Porelo proposed, from what the ecosystem adapters read.\n")
-                .append("# They add to the project's image; a start asks before it builds them.\n");
+                .append("# They add to the project; a start asks before it takes them.\n");
         if (!sources.isEmpty()) {
             text.append("# Where each was read:\n");
             sources.forEach(
@@ -154,21 +176,72 @@ public final class ToolsDraft {
                                     .append(HIDDEN.matcher(each).replaceAll("?"))
                                     .append('\n'));
         }
-        text.append(RepositoryFileWriter.write(new RepositoryFile(image)));
-        readBack(text.toString(), image);
+        if (!addsNoImage()) {
+            text.append(RepositoryFileWriter.write(new RepositoryFile(image)));
+        }
+        if (!containers.isEmpty()) {
+            text.append(ProjectFileWriter.entry(only(new Containers(containers))));
+        }
+        readBack(text.toString(), image, containers);
         return text.toString();
     }
 
+    /** A file of that one section. */
+    private static ProjectFile only(final Containers containers) {
+        return new ProjectFile(
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Map.of(),
+                null,
+                Map.of(),
+                Map.of(),
+                null,
+                null,
+                Map.of(),
+                List.of(),
+                Map.of(),
+                null,
+                null,
+                null,
+                null,
+                Map.of(),
+                Map.of(),
+                containers);
+    }
+
     /**
-     * Reads a draft back through the image's own reader.
+     * Reads a draft back as a start does: its image through the image's own reader, and what it
+     * asks beside it merged into a project that names nothing.
      *
      * @param text The draft.
      * @param wanted The tools it is to give.
-     * @throws ProjectException If it is refused, holds more than an image, or gives other tools.
+     * @param containers The container images it is to ask for.
+     * @throws ProjectException If it is refused, asks for anything else, or gives other tools.
      */
-    static void readBack(final String text, final Image wanted) {
-        final ImageSource read = RepositoryImageReader.read(text, "the tools draft", NO_FILES);
-        if (!Objects.equals(read.baseImage(), wanted.from())
+    static void readBack(final String text, final Image wanted, final List<String> containers) {
+        final String origin = "the tools draft";
+        final ImageSource read = RepositoryImageReader.readBesideSettings(text, origin, NO_FILES);
+        final List<RepositorySettings.Asked> asked =
+                RepositorySettings.read(
+                                new StringReader(BESIDE),
+                                "project.yml",
+                                NO_FILES,
+                                List.of(new RepositorySettings.Layer(origin, text)))
+                        .asked();
+        final List<RepositorySettings.Asked> images =
+                containers.stream()
+                        .map(
+                                each ->
+                                        new RepositorySettings.Asked(
+                                                "containers.images[" + each + "]", each, "", false))
+                        .toList();
+        if (!asked.equals(images)
+                || !Objects.equals(read.baseImage(), wanted.from())
                 || !Objects.equals(read.snippet(), wanted.run())
                 || !read.env().equals(wanted.env())) {
             throw new ProjectException(

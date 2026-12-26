@@ -98,8 +98,10 @@ final class PodmanContainers implements TaskContainers {
         // daemon was stopped.
         final String target = settings.target(container);
         final Command start = withNetworkConfiguration(settings.podman("start", target));
+        final GvisorContainer.Seen seen = GvisorContainer.seen(settings, target);
         final Optional<GvisorContainer.Recorded> gvisor =
-                GvisorContainer.recorded(settings, target);
+                seen.gvisor() ? Optional.of(seen.recorded()) : Optional.empty();
+        SharedSlice.of(seen).ifPresent(slice -> slice.bound(settings));
         if (gvisor.isPresent()) {
             final Command bounded =
                     GvisorContainer.bounded(settings, container, gvisor.get(), start);
@@ -204,19 +206,30 @@ final class PodmanContainers implements TaskContainers {
     @Override
     public @Nullable String forceRemove(String container) {
         final String target = settings.target(container);
-        final Optional<GvisorContainer.Recorded> gvisor = gvisorToForget(target);
+        final Optional<GvisorContainer.Seen> seen = seenBefore(target);
         final CommandResult result =
                 settings.runner().run(settings.podman("rm", "--force", target));
         if (result.successful() || result.standardError().contains("no such container")) {
-            return gvisor.map(recorded -> GvisorContainer.forget(settings, recorded)).orElse(null);
+            return seen.map(this::forgotten).orElse(null);
         }
         return refusal(result);
     }
 
-    /** What was recorded for a gVisor container; empty too when it cannot be read any more. */
-    private Optional<GvisorContainer.Recorded> gvisorToForget(final String target) {
+    /** Takes away what stood around a container that is gone; says what is left of it. */
+    private @Nullable String forgotten(final GvisorContainer.Seen seen) {
+        return seen.gvisor()
+                ? GvisorContainer.forget(settings, seen.recorded())
+                : SharedSlice.of(seen).map(slice -> slice.forget(settings)).orElse(null);
+    }
+
+    /** What podman said of a container; empty too when it cannot be read any more. */
+    private Optional<GvisorContainer.Seen> seenBefore(final String target) {
         try {
-            return GvisorContainer.recorded(settings, target);
+            final GvisorContainer.Seen seen = GvisorContainer.seen(settings, target);
+            if (seen.gvisor()) {
+                seen.recorded();
+            }
+            return Optional.of(seen);
         } catch (final CommandException | ContainerException ex) {
             // The removal goes on, and podman says itself what it could not remove.
             return Optional.empty();

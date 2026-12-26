@@ -75,6 +75,11 @@ final class FileYaml {
             put(build, "package_sources", file.build().packageSources());
             top.put("build", build);
         }
+        if (file.containers() != null) {
+            final Map<String, Object> containers = new LinkedHashMap<>();
+            put(containers, "images", file.containers().images());
+            top.put("containers", containers);
+        }
         if (file.egress() != null) {
             final Map<String, Object> egress = new LinkedHashMap<>();
             put(egress, "sets", file.egress().sets());

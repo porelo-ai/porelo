@@ -634,7 +634,7 @@ A task records four parts besides its workspace at its first start:
 |---|---|
 | `rights` | What it may do: `push`, `reply`, `openThreads`, `resolveThreads`, `start`, `stop`, `done`, `report`, `reject`. |
 | `readLanded` | The tasks of its project whose landed work it reads. |
-| `projectServices` | Whether it gets the project's credentials, package repositories, and hosts. |
+| `projectServices` | Whether it gets the project's credentials, package repositories, hosts, and the containers its builds may start. |
 | `toolGrants` | What it may call of each service the project file lists under `signed` and each server under `mcp_servers`. |
 
 The daemon's `Start` and `CanStart` take them as members of their own, as `porelo task
@@ -1068,6 +1068,67 @@ need both:
 carries no credential of Porelo's, so Porelo's broker never sees it and cannot have refused it. A 401 there comes from
 the forge or from the tool's own client. Look at the tool first, for example its HTTP version (`git -c
 http.version=HTTP/1.1 clone …`), not at the vault.
+
+## Containers a build starts for its tests
+
+What to write and what a person sees is in [Running](running.md#containers-a-build-starts-for-its-tests); what such a
+container may do, and what stays open, is in [security](security.md#the-containers-a-build-starts).
+
+### What the task gets
+
+- **Two variables:** `DOCKER_HOST=tcp://127.0.0.1:2375`, and `TESTCONTAINERS_RYUK_DISABLED=true`, since Porelo does that
+  clean-up container's work itself. A build needs no setting of its own.
+- **Only with images named:** a task of a project without `containers.images`, or one started without the project's
+  services, has neither the variables nor the server.
+- **The images, loaded at the start:** the start names each image this machine does not have before it loads it, which
+  can take minutes, and says the digest of each. One that cannot be loaded stops the start, with its name and the reason.
+  For a registry that wants a sign-in, the account's podman must hold it, as for `image.from`.
+- **The list as it was at the start:** a task keeps it for its life, through a stop and a resume. A changed list needs a
+  new task.
+
+### What a first start proposes
+
+An ecosystem adapter that finds an image a build starts puts it into the draft's `containers.images`, and the question
+shows it as `container image  postgres:16`. An image without a tag is proposed with `:latest`, which is what the build
+gets. Where the adapter cannot read the name, Porelo names each place and shows once what to write:
+
+```
+a build starts a container image that could not be read, at src/test/java/ShopTest.java:12; write each image it starts into the file:
+  containers:
+    images:
+      - "postgres:16"
+```
+
+In `default`, each image is a setting like any other: a start asks before it allows a new one
+([a repository's own settings](project-file-details.md#a-repositorys-own-settings-in-default)).
+
+### What a refused build prints
+
+The words reach the build as the answer of its container tool, which prints them in its own error:
+
+| The build asks for | It prints |
+|---|---|
+| An image the project does not name | `the image 'redis:7' is not one of this project's: name it in the project file under containers.images and start the task anew` |
+| A folder of the host | `HostConfig.Binds is refused: a task's containers get no folder, volume or mount` |
+| A privileged container | `HostConfig.Privileged is refused: a task's containers are never privileged` |
+| A network of its own, or the host's | `HostConfig.NetworkMode is refused: a task's containers have no network, and their ports are reached at the task's localhost` |
+| A health check | `Healthcheck is refused: Porelo runs no healthcheck, so nothing here ever becomes healthy` |
+| A UDP port | `the port 53/udp is refused: only TCP ports reach a task's container` |
+| To start an ended container again | `the container db has ended, and an ended one is not started again: create a new one` |
+| To build an image | `an image is not built in a task: name a ready one in the project file under containers.images` |
+| One container too many | `a task has at most 32 containers at once: remove one first` |
+| A call that is not served | `POST /networks/create is not served in a task` |
+
+### What does not work
+
+- **A health check:** one the image declares does not run either, so a build that waits for `healthy` waits in vain. Wait
+  for a port or a line of the log instead.
+- **Starting an ended container again:** create a new one.
+- **A folder of the host**, a volume, or a temporary file system.
+- **Pulling an image that is not named:** a pull of a named one is answered at once and fetches nothing.
+- **Networks between containers, and copying files into one or out of it:** not there yet.
+- **Building an image**, and any signal but `SIGKILL`; a stop waits at most 10 seconds.
+- **A restart policy, and limits for one container:** taken without an error and without effect.
 
 ## Porelo in your own MCP client
 

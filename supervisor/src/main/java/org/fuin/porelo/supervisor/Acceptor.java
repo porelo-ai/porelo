@@ -23,11 +23,11 @@ import org.jspecify.annotations.Nullable;
  * are closed unread before any of the others waits for a place. So another account's connections
  * never have one, and they delay the rest by no more than that reading.
  */
-final class Acceptor implements AutoCloseable {
+public final class Acceptor implements AutoCloseable {
 
     /** Tells which connections are this account's. */
     @FunctionalInterface
-    interface Accounts {
+    public interface Accounts {
 
         /**
          * Looks up who opened each connection, all of them together.
@@ -81,7 +81,7 @@ final class Acceptor implements AutoCloseable {
      * @param places One is taken for each connection served, and given back by whoever serves it.
      * @param look How long it waits for a place at most before it looks at an end again.
      */
-    Acceptor(
+    public Acceptor(
             ServerSocketChannel listener,
             Accounts accounts,
             int together,
@@ -100,7 +100,7 @@ final class Acceptor implements AutoCloseable {
      * @param served Is given each connection that has a place, and closes it.
      * @throws InterruptedException When the wait is interrupted.
      */
-    void accept(Consumer<SocketChannel> served) throws InterruptedException {
+    public void accept(Consumer<SocketChannel> served) throws InterruptedException {
         int failed = 0;
         while (running) {
             final List<SocketChannel> taken = new ArrayList<>();
@@ -239,7 +239,7 @@ final class Acceptor implements AutoCloseable {
      *
      * @param client The connection.
      */
-    static void quietly(SocketChannel client) {
+    public static void quietly(SocketChannel client) {
         try {
             client.close();
         } catch (IOException ex) {

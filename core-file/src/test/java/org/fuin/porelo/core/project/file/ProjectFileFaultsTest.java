@@ -64,6 +64,14 @@ class ProjectFileFaultsTest {
         return Arguments.of(yaml, line, path, what);
     }
 
+    private static Arguments noImage(final String image, final String shown) {
+        return refused(
+                BASE + "containers:\n  images: [\"" + image + "\"]\n",
+                7,
+                "containers.images",
+                shown);
+    }
+
     static Stream<Arguments> faultsOfAProjectFile() {
         return Stream.of(
                 // Keys that are not settings where they stand.
@@ -512,6 +520,28 @@ class ProjectFileFaultsTest {
                         7,
                         "build.package_sources",
                         "is not an http or https URL"),
+                // An image a build may start: never an option, a second word or an open choice.
+                noImage("--privileged", "--privileged"),
+                noImage("-v/:/host:1", "-v/:/host:1"),
+                noImage("postgres:16\\n--privileged", "postgres:16?--privileged"),
+                noImage("postgres:16\\u0000", "postgres:16?"),
+                noImage("postgres:16 --privileged", "postgres:16 --privileged"),
+                noImage("postgres:16\\u202e", "by its full reference"),
+                noImage("postgres:*", "postgres:*"),
+                noImage("*", "'*'"),
+                noImage("postgres", "'postgres'"),
+                noImage("", "''"),
+                noImage("a".repeat(100_000) + ":1", "aaa..."),
+                refused(
+                        BASE + "containers:\n  images: [\"postgres:16\", \"postgres:16\"]\n",
+                        7,
+                        "containers.images",
+                        "names 'postgres:16' twice"),
+                refused(
+                        BASE + "containers:\n  images: \"postgres:16\"\n",
+                        7,
+                        "containers.images",
+                        "must be a list"),
                 // The image.
                 refused(BASE + "  env:\n    PATH: /tmp\n", 7, "image.env.PATH", "is set by Porelo"),
                 refused(

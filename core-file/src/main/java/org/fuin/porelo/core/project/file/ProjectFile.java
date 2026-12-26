@@ -43,6 +43,7 @@ import org.jspecify.annotations.Nullable;
  *     in the order written ({@code tools}); a service without an entry releases nothing.
  * @param mcpServers The MCP servers outside of Porelo a task reaches ({@code mcp_servers}), each
  *     name with its destination, in the order written.
+ * @param containers The containers a build in a task may start ({@code containers}).
  */
 public record ProjectFile(
         @Nullable ProjectInfo project,
@@ -66,7 +67,8 @@ public record ProjectFile(
         @Nullable Commits commits,
         @Nullable List<String> signed,
         Map<String, ToolsEntry> tools,
-        Map<String, String> mcpServers) {
+        Map<String, String> mcpServers,
+        @Nullable Containers containers) {
 
     /**
      * Constructor for a file that lists no service to sign for.
@@ -133,7 +135,8 @@ public record ProjectFile(
                 commits,
                 null,
                 Map.of(),
-                Map.of());
+                Map.of(),
+                null);
     }
 
     /**

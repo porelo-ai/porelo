@@ -1,0 +1,715 @@
+package org.fuin.porelo.containers;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.JsonException;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.Scope;
+import org.fuin.porelo.wire.LimitFactors;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Asks podman, always with a list of arguments and with an environment of Porelo's own, so nothing
+ * a build names or sets reaches podman as an option or a variable of its own.
+ */
+public final class PodmanEngine implements Engine {
+
+    /** The label that names the task's own container on everything made for it. */
+    public static final String LABEL = "org.fuin.porelo.beside";
+
+    /** The variables podman gets, each from Porelo's own environment. */
+    private static final String VARIABLES = "variables-";
+
+    private static final List<String> ENVIRONMENT =
+            List.of("HOME", "PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS");
+
+    private static final Pattern ID = Pattern.compile("[0-9a-f]{64}");
+
+    /** Set for every container; none of it follows from what a build asks. */
+    private static final List<String> FIXED =
+            List.of(
+                    "--pull=never",
+                    "--cap-drop=ALL",
+                    "--cap-add=SETUID,SETGID",
+                    "--security-opt=no-new-privileges",
+                    "--read-only=false",
+                    "--image-volume=ignore",
+                    "--no-healthcheck",
+                    "--restart=no",
+                    "--pids-limit=2048",
+                    "--log-driver=k8s-file",
+                    "--log-opt=max-size=10mb",
+                    // Podman would copy this host's own proxy settings into the container.
+                    "--http-proxy=false",
+                    "--env-host=false");
+
+    /** Where a container has the program that carries connections into it. */
+    private static final String CARRIER = "/.porelo";
+
+    /**
+     * How long, in seconds, the port may stay silent once the client has ended its side: a day,
+     * since that end must never cut an answer. A client that has gone away ends the way itself.
+     */
+    private static final int HALF = 86_400;
+
+    /**
+     * The most host tasks of a container under gVisor: 3 for each of its programs, and 200 for
+     * gVisor's own, as for a task.
+     */
+    private static final List<String> BOUNDS = List.of("TasksMax=6344");
+
+    private static final String SEEN = "{\"State\":{{json .State}},\"Created\":{{json .Created}}}";
+
+    private static final String IMAGE =
+            "{\"Entrypoint\":{{json .Config.Entrypoint}},\"Cmd\":{{json .Config.Cmd}},"
+                    + "\"User\":{{json .Config.User}},\"WorkingDir\":{{json .Config.WorkingDir}},"
+                    + "\"ExposedPorts\":{{json .Config.ExposedPorts}},"
+                    + "\"Architecture\":{{json .Architecture}},\"Os\":{{json .Os}},"
+                    + "\"Created\":{{json .Created}},\"Size\":{{json .Size}}}";
+
+    private static final String SECRET =
+            "{\"Name\":{{json .Spec.Name}},\"Labels\":{{json .Spec.Labels}}}";
+
+    /** How long podman may take for one answer, before the factor for machines. */
+    private static final Duration LIMIT = Duration.ofMinutes(2);
+
+    /** How long a removal lets the program end by itself. */
+    private static final int REMOVAL_GRACE = 2;
+
+    private static final int LONGEST_SAID = 400;
+
+    private final SecureRandom random = new SecureRandom();
+
+    private final CommandRunner runner;
+
+    private final String executable;
+
+    private final Path folder;
+
+    private final Map<String, String> environment;
+
+    private final LimitFactors limits;
+
+    private final List<String> gvisor;
+
+    private final Function<String, @Nullable String> own;
+
+    /**
+     * Constructor.
+     *
+     * @param runner Runs podman where its whole answer is read at once.
+     * @param executable Podman's name or path.
+     * @param folder A folder of the task's that this account alone may enter. A file of variables
+     *     lies in it for as long as podman makes a container.
+     * @param own Reads a variable of Porelo's own environment.
+     * @param limits The factors the time limits follow.
+     * @param gvisor The options podman makes and starts a container under gVisor with, as the
+     *     task's own container has them. A standard container never gets them.
+     * @throws IOException When the folder is missing or open to others.
+     */
+    public PodmanEngine(
+            final CommandRunner runner,
+            final String executable,
+            final Path folder,
+            final Function<String, @Nullable String> own,
+            final LimitFactors limits,
+            final List<String> gvisor)
+            throws IOException {
+        OwnFiles.requireFolder(folder);
+        this.runner = runner;
+        this.executable = executable;
+        this.folder = folder;
+        this.limits = limits;
+        this.gvisor = List.copyOf(gvisor);
+        this.own = own;
+        final Map<String, String> chosen = new LinkedHashMap<>();
+        for (final String name : ENVIRONMENT) {
+            final String value = own.apply(name);
+            if (value != null) {
+                chosen.put(name, value);
+            }
+        }
+        this.environment = Map.copyOf(chosen);
+    }
+
+    /**
+     * Removes the files of variables a killed server left in its folder; they may hold secrets.
+     *
+     * @param folder The folder the engine was given; no engine may be making a container in it.
+     * @throws IOException When one cannot be removed.
+     */
+    public static void removeLeftVariables(final Path folder) throws IOException {
+        try (var left = Files.newDirectoryStream(folder, VARIABLES + "*")) {
+            for (final Path each : left) {
+                Files.deleteIfExists(each);
+            }
+        }
+    }
+
+    @Override
+    public Image image(final String id) {
+        final Map<?, ?> read =
+                object(asked("image", "inspect", "--format=" + IMAGE, id(id)), "an image");
+        return new Image(
+                texts(read.get("Entrypoint")),
+                texts(read.get("Cmd")),
+                text(read.get("User")),
+                text(read.get("WorkingDir")),
+                read.get("ExposedPorts") instanceof Map<?, ?> ports
+                        ? ports.keySet().stream().map(String::valueOf).sorted().toList()
+                        : List.of(),
+                text(read.get("Architecture")),
+                text(read.get("Os")),
+                text(read.get("Created")),
+                read.get("Size") instanceof Number size ? size.longValue() : 0);
+    }
+
+    @Override
+    public String create(final Creation creation) {
+        final Path file = folder.resolve(VARIABLES + unique());
+        try {
+            final StringBuilder lines = new StringBuilder();
+            new TreeMap<>(creation.variables())
+                    .forEach(
+                            (name, value) ->
+                                    lines.append(name).append('=').append(value).append('\n'));
+            OwnFiles.create(file, lines.toString().getBytes(StandardCharsets.UTF_8));
+            return made(creating(creation, file));
+        } catch (IOException ex) {
+            throw new EngineException("The variables of a container cannot be handed over", ex);
+        } finally {
+            gone(file);
+        }
+    }
+
+    private String made(final List<String> creating) {
+        final String id =
+                succeeded(run(command(podman(creating.toArray(String[]::new)))), "create").strip();
+        if (!ID.matcher(id).matches()) {
+            throw new EngineException("podman made a container and named no id");
+        }
+        return id;
+    }
+
+    @Override
+    public String createHolder(
+            final String task, final String image, final @Nullable String cgroupParent) {
+        final List<String> arguments =
+                new ArrayList<>(
+                        List.of(
+                                noHooks(),
+                                "create",
+                                "--pull=never",
+                                "--network=none",
+                                "--cap-drop=ALL",
+                                "--security-opt=no-new-privileges",
+                                "--read-only=true",
+                                "--image-volume=ignore",
+                                "--no-healthcheck",
+                                "--restart=no",
+                                "--pids-limit=16",
+                                "--log-driver=none",
+                                "--http-proxy=false",
+                                "--env-host=false",
+                                "--name=" + name(id(task)),
+                                "--label=" + LABEL + "=" + task));
+        if (cgroupParent != null) {
+            arguments.add("--cgroup-parent=" + cgroupParent);
+        }
+        arguments.add("--entrypoint=" + Json.write(List.of("sleep")));
+        arguments.add(id(image));
+        arguments.add("infinity");
+        return made(arguments);
+    }
+
+    /** What stands before podman's own word for a container under gVisor. */
+    private List<String> underGvisor() {
+        if (gvisor.isEmpty()) {
+            throw new EngineException("a container under gVisor is not made without its options");
+        }
+        return gvisor;
+    }
+
+    private List<String> creating(final Creation creation, final Path file) {
+        final String task = id(creation.task());
+        final List<String> arguments = new ArrayList<>();
+        final String holder = creation.holder();
+        if (holder != null) {
+            arguments.addAll(underGvisor());
+        }
+        arguments.add(noHooks());
+        arguments.add("create");
+        if (holder != null) {
+            // gVisor refuses a container with an SELinux label.
+            arguments.add("--security-opt=label=disable");
+        }
+        arguments.add("--network=" + (holder == null ? "none" : "container:" + id(holder)));
+        arguments.add("--volume=" + creation.carrier().folder() + ":" + CARRIER + ":ro,z");
+        arguments.addAll(FIXED);
+        arguments.add("--name=" + name(task));
+        arguments.add("--label=" + LABEL + "=" + task);
+        if (creation.cgroupParent() != null) {
+            arguments.add("--cgroup-parent=" + creation.cgroupParent());
+        }
+        arguments.add("--env-file=" + file);
+        new TreeMap<>(creation.secrets())
+                .forEach(
+                        (name, secret) ->
+                                arguments.add("--secret=" + secret + ",type=env,target=" + name));
+        if (creation.user() != null) {
+            arguments.add("--user=" + creation.user());
+        }
+        if (creation.workingDir() != null) {
+            arguments.add("--workdir=" + creation.workingDir());
+        }
+        final List<String> entrypoint = creation.entrypoint();
+        if (entrypoint != null) {
+            // An empty text is podman's word for none; an empty list would mean the image's.
+            arguments.add(
+                    "--entrypoint=" + Json.write(entrypoint.isEmpty() ? List.of("") : entrypoint));
+        }
+        // Podman reads no option after the image, so a command may begin with a dash.
+        arguments.add(id(creation.image()));
+        arguments.addAll(creation.command());
+        return arguments;
+    }
+
+    /** Hooks are for a task's own container; a folder that is not there holds none. */
+    private String noHooks() {
+        return "--hooks-dir=" + folder.resolve("no-hooks");
+    }
+
+    private String name(final String task) {
+        return "beside-" + task.substring(0, 12) + "-" + unique();
+    }
+
+    private String unique() {
+        final byte[] bytes = new byte[8];
+        random.nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
+    }
+
+    private static void gone(final Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException ex) {
+            throw new EngineException("A file with a container's variables stays at " + file, ex);
+        }
+    }
+
+    @Override
+    public void startHolder(final String id) {
+        outliving(id, "start", null);
+    }
+
+    @Override
+    public void prepare(final String id, final @Nullable String slice) {
+        outliving(id, "init", slice);
+    }
+
+    @Override
+    public void start(final String id, final @Nullable String slice) {
+        outliving(id, "start", slice);
+    }
+
+    /** In a scope of its own: podman leaves the container's monitor in its caller's. */
+    private void outliving(final String id, final String verb, final @Nullable String slice) {
+        final String description = "porelo container " + id(id);
+        final List<String> plain = podman(noHooks(), verb, id);
+        if (slice == null) {
+            succeeded(run(command(Scope.around(description, plain))), verb);
+            return;
+        }
+        // gVisor makes no control group, so the scope itself has to stand in the slice.
+        plain.addAll(1, underGvisor());
+        final List<String> bounded;
+        try {
+            bounded =
+                    Scope.required(
+                            description,
+                            "porelo-" + id + "-" + verb + ".scope",
+                            slice,
+                            plain,
+                            BOUNDS,
+                            own);
+        } catch (IllegalStateException | IllegalArgumentException ex) {
+            throw new EngineException(
+                    "a container under gVisor is started only within the task's bounds, and this"
+                            + " account has no systemd user manager to hold them",
+                    ex);
+        }
+        succeeded(run(command(bounded)), verb);
+    }
+
+    @Override
+    public Optional<Seen> inspect(final String id) {
+        final CommandResult result =
+                run(command(podman("container", "inspect", "--format=" + SEEN, id(id))));
+        if (!result.successful() && missing(result, "no such container")) {
+            return Optional.empty();
+        }
+        final Map<?, ?> read = object(succeeded(result, "container inspect"), "a container");
+        if (!(read.get("State") instanceof Map<?, ?> state)) {
+            throw new EngineException("podman does not say how a container is");
+        }
+        return Optional.of(
+                new Seen(
+                        text(state.get("Status")),
+                        Boolean.TRUE.equals(state.get("Running")),
+                        state.get("ExitCode") instanceof Number code ? code.intValue() : 0,
+                        Boolean.TRUE.equals(state.get("OOMKilled")),
+                        text(read.get("Created")),
+                        text(state.get("StartedAt")),
+                        text(state.get("FinishedAt"))));
+    }
+
+    @Override
+    public void stop(final String id, final Duration grace) {
+        asked("stop", "--time=" + grace.toSeconds(), id(id));
+    }
+
+    @Override
+    public void remove(final String id) {
+        final CommandResult result =
+                run(
+                        command(
+                                podman(
+                                        "rm",
+                                        "--force",
+                                        "--ignore",
+                                        "--volumes",
+                                        "--time=" + REMOVAL_GRACE,
+                                        id(id))));
+        if (!missing(result, "no such container")) {
+            succeeded(result, "rm");
+        }
+    }
+
+    @Override
+    public Running logs(final String id, final LogRequest wanted) {
+        final List<String> arguments = new ArrayList<>();
+        arguments.add("logs");
+        if (wanted.follow()) {
+            arguments.add("--follow");
+        }
+        if (wanted.timestamps()) {
+            arguments.add("--timestamps");
+        }
+        if (wanted.since() != null) {
+            arguments.add("--since=" + wanted.since());
+        }
+        if (wanted.tail() >= 0) {
+            arguments.add("--tail=" + wanted.tail());
+        }
+        arguments.add(id(id));
+        return running(arguments);
+    }
+
+    @Override
+    public Running exec(final String id, final List<String> command) {
+        final List<String> arguments = new ArrayList<>(List.of("exec", id(id)));
+        arguments.addAll(command);
+        return running(arguments);
+    }
+
+    @Override
+    public List<String> labelled(final String task) {
+        final String said =
+                asked("ps", "--all", "--filter=label=" + LABEL + "=" + id(task), "--format=json");
+        final List<String> found = new ArrayList<>();
+        for (final Object each : list(said)) {
+            if (each instanceof Map<?, ?> container
+                    && container.get("Labels") instanceof Map<?, ?> labels
+                    && task.equals(labels.get(LABEL))) {
+                found.add(id(text(container.get("Id"))));
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    @Override
+    public String createSecret(final String task, final byte[] value) {
+        final String name = name(id(task));
+        succeeded(
+                run(
+                        command(
+                                        podman(
+                                                "secret",
+                                                "create",
+                                                "--label=" + LABEL + "=" + task,
+                                                name,
+                                                "-"))
+                                .withBinaryInput(value)),
+                "secret create");
+        return name;
+    }
+
+    @Override
+    public void removeSecret(final String name) {
+        asked("secret", "rm", "--ignore", name);
+    }
+
+    @Override
+    public List<String> secrets(final String task) {
+        id(task);
+        final List<String> found = new ArrayList<>();
+        for (final String each : asked("secret", "ls", "--quiet").lines().toList()) {
+            final CommandResult result =
+                    run(command(podman("secret", "inspect", "--format=" + SECRET, each.strip())));
+            if (!result.successful() && missing(result, "no such secret")) {
+                // Another program removed one of its own meanwhile.
+                continue;
+            }
+            final Map<?, ?> secret = object(succeeded(result, "secret inspect"), "a secret");
+            if (secret.get("Labels") instanceof Map<?, ?> labels
+                    && task.equals(labels.get(LABEL))) {
+                found.add(text(secret.get("Name")));
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    private List<String> podman(final String... arguments) {
+        final List<String> all = new ArrayList<>();
+        all.add(executable);
+        all.addAll(List.of(arguments));
+        return all;
+    }
+
+    private Command command(final List<String> arguments) {
+        return new Command(arguments, null, environment, null, false)
+                .withLimitInstead(limits.machines(LIMIT));
+    }
+
+    private CommandResult run(final Command command) {
+        try {
+            return runner.run(command);
+        } catch (CommandException ex) {
+            // Its own words repeat every argument, a build's command among them.
+            throw new EngineException(
+                    ex.timedOut() ? "podman did not answer in time" : "podman could not be run",
+                    ex);
+        }
+    }
+
+    private String asked(final String... arguments) {
+        return succeeded(run(command(podman(arguments))), verb(arguments));
+    }
+
+    private static String verb(final String... arguments) {
+        for (final String each : arguments) {
+            if (!each.startsWith("-")) {
+                return each;
+            }
+        }
+        return "";
+    }
+
+    private String succeeded(final CommandResult result, final String verb) {
+        if (!result.successful()) {
+            throw new EngineException(
+                    "podman " + verb + " failed: " + said(result.standardError()));
+        }
+        return result.standardOutput();
+    }
+
+    /** The end of podman's own words, without where this account's files lie. */
+    private String said(final String errors) {
+        String said = errors.strip().replaceAll("\\p{Cntrl}+", " ");
+        for (final String name : List.of("XDG_RUNTIME_DIR", "HOME")) {
+            final String path = environment.get(name);
+            if (path != null && path.length() > 1) {
+                said = said.replace(path, "...");
+            }
+        }
+        return said.length() > LONGEST_SAID ? said.substring(said.length() - LONGEST_SAID) : said;
+    }
+
+    private static boolean missing(final CommandResult result, final String words) {
+        return result.standardError().toLowerCase(Locale.ROOT).contains(words);
+    }
+
+    @Override
+    public Way connect(final String id, final int port, final ContainerPolicy.Carrier carrier) {
+        if (port < 1 || port > 65_535) {
+            throw new IllegalArgumentException("a port lies between 1 and 65535");
+        }
+        final ProcessBuilder builder =
+                new ProcessBuilder(
+                        podman(
+                                "exec",
+                                "--interactive",
+                                id(id),
+                                CARRIER + "/" + carrier.loader(),
+                                "--library-path",
+                                CARRIER,
+                                CARRIER + "/" + ContainerPolicy.Carrier.PROGRAM,
+                                // Its notices tell when the port has ended its side.
+                                "-d",
+                                "-d",
+                                "-t",
+                                String.valueOf(HALF),
+                                "-",
+                                "TCP4:127.0.0.1:" + port));
+        final Carried carried = new Carried(started(builder));
+        Thread.ofPlatform()
+                .name("porelo-containers-notices")
+                .daemon(true)
+                .start(carried::endWithThePort);
+        return carried;
+    }
+
+    private Running running(final List<String> arguments) {
+        return new Started(
+                started(
+                        new ProcessBuilder(podman(arguments.toArray(String[]::new)))
+                                .redirectInput(new File("/dev/null"))));
+    }
+
+    private Process started(final ProcessBuilder builder) {
+        builder.environment().clear();
+        builder.environment().putAll(environment);
+        try {
+            return builder.start();
+        } catch (IOException ex) {
+            throw new EngineException("podman could not be run", ex);
+        }
+    }
+
+    /** A podman whose output is read while it runs. */
+    private record Started(Process process) implements Running {
+
+        @Override
+        public InputStream output() {
+            return process.getInputStream();
+        }
+
+        @Override
+        public InputStream errors() {
+            return process.getErrorStream();
+        }
+
+        @Override
+        public int exitCode() throws InterruptedException {
+            return process.waitFor();
+        }
+
+        @Override
+        public void close() {
+            process.destroyForcibly();
+        }
+    }
+
+    /** A podman that carries what it is sent into a container, and back. */
+    private record Carried(Process process) implements Way {
+
+        /** Socat's words for the end of its second address, which is the port. */
+        private static final Pattern PORT_ENDED =
+                Pattern.compile(" N socket 2 \\(fd \\d+\\) is at EOF$");
+
+        /**
+         * Ends the input once the port has ended its side. Podman passes the output's end on only
+         * when the program ends, and the program waits for the input's end: a client that reads an
+         * answer to its end would wait for ever.
+         */
+        void endWithThePort() {
+            try (BufferedReader notices = process.errorReader(StandardCharsets.UTF_8)) {
+                String line;
+                while ((line = notices.readLine()) != null) {
+                    if (PORT_ENDED.matcher(line).find()) {
+                        endInput();
+                    }
+                }
+            } catch (IOException ex) {
+                // The way was closed.
+            }
+        }
+
+        @Override
+        public InputStream output() {
+            return process.getInputStream();
+        }
+
+        @Override
+        public OutputStream input() {
+            return process.getOutputStream();
+        }
+
+        @Override
+        public void endInput() {
+            try {
+                process.getOutputStream().close();
+            } catch (IOException ex) {
+                // The program has ended, and read no more.
+            }
+        }
+
+        @Override
+        public void close() {
+            process.destroyForcibly();
+        }
+    }
+
+    /** Lets nothing but a full id become an argument. */
+    private static String id(final String id) {
+        if (!ID.matcher(id).matches()) {
+            throw new IllegalArgumentException("a full id is 64 digits");
+        }
+        return id;
+    }
+
+    private static Map<?, ?> object(final String said, final String what) {
+        try {
+            if (Json.parse(said) instanceof Map<?, ?> read) {
+                return read;
+            }
+        } catch (JsonException ex) {
+            throw new EngineException("podman's answer on " + what + " cannot be read", ex);
+        }
+        throw new EngineException("podman's answer on " + what + " cannot be read");
+    }
+
+    private static List<?> list(final String said) {
+        try {
+            final Object read = Json.parse(said);
+            if (read instanceof List<?> list) {
+                return list;
+            }
+        } catch (JsonException ex) {
+            throw new EngineException("podman's list of containers cannot be read", ex);
+        }
+        throw new EngineException("podman's list of containers cannot be read");
+    }
+
+    private static List<String> texts(final @Nullable Object value) {
+        return value instanceof List<?> list
+                ? list.stream().map(String::valueOf).toList()
+                : List.of();
+    }
+
+    private static String text(final @Nullable Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+}

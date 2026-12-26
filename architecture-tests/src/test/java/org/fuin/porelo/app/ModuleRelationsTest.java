@@ -541,6 +541,7 @@ class ModuleRelationsTest {
                                     "porelo-wire-adapter",
                                     "porelo-task-records",
                                     "porelo-host-files",
+                                    "porelo-containers",
                                     "porelo-runtime",
                                     "porelo-shield",
                                     "porelo-clearance",
@@ -637,6 +638,15 @@ class ModuleRelationsTest {
                                     "porelo-wire")),
                     Map.entry("org.fuin.porelo.core", CORE_MODULE),
                     Map.entry("org.fuin.porelo.core.project", CORE_MODULE),
+                    Map.entry(
+                            "org.fuin.porelo.containers..",
+                            module(
+                                    "containers",
+                                    "porelo-containers",
+                                    "porelo-contracts-base",
+                                    "porelo-core-process",
+                                    "porelo-supervisor",
+                                    "porelo-wire")),
                     Map.entry("org.fuin.porelo.core.credential..", CORE_MODULE),
                     Map.entry(
                             "org.fuin.porelo.core.project.file..",

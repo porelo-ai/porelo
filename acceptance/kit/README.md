@@ -92,6 +92,14 @@ task made this way, so no scenario about them runs with `runsc`.
 `When a task called "..." is started in "..." without an agent and left running` starts the kind of task these
 scenarios use.
 
+## Builds that start containers
+
+`Given a project called "..." of class "..." whose builds start containers` makes a project whose image holds two small
+Maven builds, one with Testcontainers and one with the docker-maven-plugin, and every library they load, so a task
+without a network runs them. The project file names the one image their containers are made from, pinned by its digest.
+In a task, `/opt/container-builds/calls.sh` is sourced for `build NAME ARGUMENT...` and for the few calls of the Docker
+API a scenario makes itself. The files are in `src/main/resources/org/fuin/porelo/acceptance/container-builds`.
+
 ## Two vocabularies
 
 Steps live in three classes - `TerminalSteps` for the machine and the terminal, `PoreloSteps` for the

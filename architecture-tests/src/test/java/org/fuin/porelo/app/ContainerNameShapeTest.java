@@ -83,6 +83,10 @@ class ContainerNameShapeTest {
                             "apps/app-task/src/main/java/org/fuin/porelo/app/task/TaskNames.java",
                             "a repository's name, whose 'porelo-' a task named after it drops"),
                     Map.entry(
+                            "runtime/src/main/java/org/fuin/porelo/runtime/SharedSlice.java",
+                            "the systemd slice 'porelo-<id>.slice' a task shares with its builds'"
+                                    + " containers"),
+                    Map.entry(
                             "acceptance/legs/src/main/java/org/fuin/porelo/legs/Leg.java",
                             "the AppArmor profile 'porelo-task' the leg checks is loaded"),
                     Map.entry(

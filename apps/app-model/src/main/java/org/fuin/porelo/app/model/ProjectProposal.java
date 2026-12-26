@@ -3,12 +3,16 @@ package org.fuin.porelo.app.model;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.core.project.ContainerImage;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.ToolRepository;
+import org.fuin.porelo.core.project.file.Containers;
 import org.fuin.porelo.core.project.file.Egress;
 import org.fuin.porelo.core.project.file.Image;
 import org.fuin.porelo.core.project.file.ProjectFile;
@@ -86,6 +90,7 @@ public final class ProjectProposal {
     private List<Placed> imageLines = List.of();
     private List<String> refusals = List.of();
     private Map<String, String> env = Map.of();
+    private ProposedContainers containers = new ProposedContainers();
     private boolean applied;
     private String run = "";
 
@@ -470,7 +475,7 @@ public final class ProjectProposal {
     }
 
     /** A value for a line: without the user and password of an address, and cut when long. */
-    private static String shown(final String value) {
+    static String shown(final String value) {
         final String bare =
                 USER_BEFORE_AT
                         .matcher(USER_IN_ADDRESS.matcher(value).replaceAll("$1"))
@@ -518,6 +523,16 @@ public final class ProjectProposal {
     }
 
     /**
+     * Returns the container images the last {@link #answer()} found a build of the repository to
+     * start.
+     *
+     * @return Those the draft names and the places where one could not be read.
+     */
+    public ProposedContainers containers() {
+        return containers;
+    }
+
+    /**
      * Returns the tools the last {@link #answer()} put into the draft's image, as a repository's
      * own file adds them: its lines and variables, the base image left to the project.
      *
@@ -528,7 +543,7 @@ public final class ProjectProposal {
     }
 
     /**
-     * Returns what the last {@link #answer()} left out of the image, and why.
+     * Returns what the last {@link #answer()} left out of the draft, and why.
      *
      * @return One line for each, with its plugin.
      */
@@ -573,6 +588,7 @@ public final class ProjectProposal {
         final List<String> lines = new ArrayList<>();
         run.lines().forEach(line -> lines.add("image.run: " + line));
         env.forEach((name, value) -> lines.add("image.env: " + name + ": " + value));
+        containers.placed().forEach(each -> lines.add("containers.images: " + each.value()));
         hosts.forEach(host -> lines.add("egress.domains: " + host));
         toolRepositories.forEach(
                 each ->
@@ -643,10 +659,18 @@ public final class ProjectProposal {
         final StringBuilder packages = new StringBuilder();
         final Map<String, Map<String, Object>> runs = new TreeMap<>();
         final Map<String, Map<String, Object>> variables = new TreeMap<>();
+        final ProposedContainers started = new ProposedContainers();
         for (var group : groups.entrySet()) {
             final var known = known(group.getValue());
             if (disagree(known)) {
                 disagreements.add(Map.of("key", group.getKey().key(), "values", group.getValue()));
+                continue;
+            }
+            if (ProposedContainers.named(group.getKey().part(), group.getKey().key())) {
+                group.getValue().forEach(started::take);
+                group.getValue().stream()
+                        .filter(value -> Boolean.TRUE.equals(value.get("unknown")))
+                        .forEach(notPlaced::add);
                 continue;
             }
             for (var value : group.getValue()) {
@@ -724,7 +748,7 @@ public final class ProjectProposal {
                 notPlaced.addAll(known);
             }
         }
-        final List<String> refused = new ArrayList<>();
+        final List<String> refused = new ArrayList<>(started.refusals());
         final List<Placed> lines = new ArrayList<>();
         final StringBuilder fetched = new StringBuilder();
         runs.forEach(
@@ -774,6 +798,7 @@ public final class ProjectProposal {
                                     ""));
                 });
         final Map<String, Object> blocks = blocks(notPlaced);
+        containers = started;
         toolRepositories = List.copyOf(repositories);
         extensions = blocks;
         tools = List.copyOf(found);
@@ -789,6 +814,7 @@ public final class ProjectProposal {
                         || !packages.isEmpty()
                         || !placedEnv.isEmpty()
                         || !repositories.isEmpty()
+                        || started.section() != null
                         || !blocks.isEmpty();
         run = packages.toString();
         // What was found and where each value was read is the answer's to say, beside the draft:
@@ -860,7 +886,14 @@ public final class ProjectProposal {
                 null,
                 Map.of(),
                 toolRepositories,
-                extensions);
+                extensions,
+                null,
+                null,
+                null,
+                null,
+                Map.of(),
+                Map.of(),
+                containers.section());
     }
 
     /**
@@ -933,5 +966,156 @@ public final class ProjectProposal {
 
     private static @Nullable String text(@Nullable Object value) {
         return value == null ? null : String.valueOf(value);
+    }
+
+    /**
+     * The container images a repository's build starts, as the adapters found them: each valid one
+     * once, with every place that names it, and each place whose image could not be read.
+     */
+    public static final class ProposedContainers {
+
+        /** What a finding of a container image is called where a person reads it. */
+        public static final String WHAT = "container image";
+
+        /**
+         * How an image is written into a project file, for a person who writes one an adapter lost.
+         */
+        private static final List<String> EXAMPLE =
+                List.of("containers:", "  images:", "    - \"postgres:16\"");
+
+        /** An image an adapter could not read. */
+        private static final String UNREAD = "container";
+
+        /** An image an adapter read, its value the image. */
+        private static final String READ = UNREAD + ".";
+
+        /** What a line for a person may not hold: an adapter's words are a stranger's. */
+        private static final java.util.regex.Pattern CONCEALED =
+                java.util.regex.Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]");
+
+        private final Map<String, Set<String>> images = new LinkedHashMap<>();
+
+        private final List<Placed> unread = new ArrayList<>();
+
+        private final List<String> refusals = new ArrayList<>();
+
+        ProposedContainers() {}
+
+        /**
+         * Returns whether findings of a key name an image a build starts.
+         *
+         * @param part The findings' part.
+         * @param key Their key.
+         * @return {@code true} for {@code container} and {@code container.<image>} among the tools.
+         */
+        static boolean named(final Finding.Part part, final String key) {
+            return part == Finding.Part.TOOLS && (key.equals(UNREAD) || key.startsWith(READ));
+        }
+
+        /**
+         * Takes one finding, as the proposal holds it.
+         *
+         * @param value The finding's fields.
+         */
+        void take(final Map<String, Object> value) {
+            final String place = place(value);
+            if (Boolean.TRUE.equals(value.get("unknown"))) {
+                unread.add(new Placed(WHAT, String.valueOf(value.get("note")), place, ""));
+                return;
+            }
+            final String image = ContainerImage.full(String.valueOf(value.get("value")));
+            if (!ContainerImage.isReference(image)) {
+                refusals.add(
+                        value.get("plugin")
+                                + ": the container image '"
+                                + shown(plain(image))
+                                + "'"
+                                + (place.isEmpty() ? "" : " (" + place + ")")
+                                + " is not proposed: it is no full image reference");
+                return;
+            }
+            images.computeIfAbsent(image, unused -> new LinkedHashSet<>()).add(place);
+        }
+
+        private static String place(final Map<String, Object> value) {
+            final String file = plain(String.valueOf(value.get("file")));
+            return file.isEmpty() ? "" : file + ":" + value.get("line");
+        }
+
+        private static String plain(final String text) {
+            return CONCEALED.matcher(text).replaceAll("?");
+        }
+
+        /**
+         * Returns the images proposed.
+         *
+         * @return Each once, by its full reference, with every place that names it.
+         */
+        public List<Placed> placed() {
+            return images.entrySet().stream()
+                    .map(
+                            each ->
+                                    new Placed(
+                                            WHAT,
+                                            each.getKey(),
+                                            String.join(", ", each.getValue()),
+                                            ""))
+                    .toList();
+        }
+
+        /**
+         * Returns the places that start an image no adapter could read.
+         *
+         * @return Each with the adapter's note as its value and its file and line as its source.
+         */
+        public List<Placed> unread() {
+            return List.copyOf(unread);
+        }
+
+        /**
+         * Says where an image could not be read, and once how a person writes one.
+         *
+         * @return The places in one line and the example under it; empty when every image was read.
+         */
+        public List<String> help() {
+            return help(unread.stream().map(Placed::source).toList());
+        }
+
+        /**
+         * Says where an image could not be read, and once how a person writes one.
+         *
+         * @param places Each file and line.
+         * @return The places in one line and the example under it; empty without a place.
+         */
+        public static List<String> help(final List<String> places) {
+            if (places.isEmpty()) {
+                return List.of();
+            }
+            final List<String> lines = new ArrayList<>();
+            lines.add(
+                    "a build starts a container image that could not be read, at "
+                            + String.join(", ", places)
+                            + "; write each image it starts into the file:");
+            EXAMPLE.forEach(each -> lines.add("  " + each));
+            return List.copyOf(lines);
+        }
+
+        /**
+         * Returns what is not proposed, and why.
+         *
+         * @return One line for each, with its adapter and its place.
+         */
+        List<String> refusals() {
+            return List.copyOf(refusals);
+        }
+
+        /**
+         * Returns the images proposed as a project file's section.
+         *
+         * @return The section, or {@code null} when no image is proposed.
+         */
+        @Nullable Containers section() {
+            return images.isEmpty() ? null : new Containers(List.copyOf(images.keySet()));
+        }
     }
 }

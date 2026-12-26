@@ -144,6 +144,12 @@ public final class TestRuntimes {
             implements ContainerRuntime {
 
         @Override
+        public java.util.Optional<org.fuin.porelo.runtime.container.BuildContainers>
+                buildContainers() {
+            return runtime.buildContainers();
+        }
+
+        @Override
         public TaskContainers containers() {
             return new Made(runtime.containers(), ended);
         }

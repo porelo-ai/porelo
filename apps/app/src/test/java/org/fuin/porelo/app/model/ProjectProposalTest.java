@@ -481,6 +481,96 @@ class ProjectProposalTest {
         assertThat(proposal.refusals()).isEmpty();
     }
 
+    private static Finding container(
+            final String key, final String value, final String file, final int line) {
+        return new Finding(
+                Finding.Part.TOOLS,
+                key,
+                value,
+                file,
+                line,
+                Finding.Origin.CHECKOUT,
+                value.isEmpty(),
+                "");
+    }
+
+    @Test
+    void anImageABuildStartsIsProposedOnceWithEveryPlaceAndLatestWhereItNamesNoTag() {
+        final var proposal = new ProjectProposal("sample", null, null, null);
+        proposal.add(
+                "first",
+                new Detection(
+                        List.of(
+                                container("container.postgres:16", "postgres:16", "A.java", 1),
+                                container("container.postgres:16", "postgres:16", "B.java", 2),
+                                container("container.redis", "redis", "A.java", 3),
+                                container("container.redis:latest", "redis:latest", "C.java", 4)),
+                        List.of()));
+
+        final var answer = proposal.answer();
+
+        assertThat(
+                        ProjectReader.read(
+                                        new StringReader(String.valueOf(answer.get("draft"))),
+                                        "draft")
+                                .containerImages())
+                .containsExactly("postgres:16", "redis:latest");
+        assertThat(proposal.containers().placed())
+                .extracting(ProjectProposal.Placed::source)
+                .containsExactly("A.java:1, B.java:2", "A.java:3, C.java:4");
+        assertThat(proposal.applies()).isTrue();
+        assertThat(proposal.byHand())
+                .containsExactly(
+                        "containers.images: postgres:16", "containers.images: redis:latest");
+        assertThat(answer.get("not_placed")).isEqualTo(List.of());
+    }
+
+    @Test
+    void anInvalidImageReferenceIsNotProposedAndSaidWithItsPlace() {
+        final var proposal = new ProjectProposal("sample", null, null, null);
+        proposal.add(
+                "first",
+                new Detection(
+                        List.of(
+                                container("container.a", "--privileged", "A.java", 1),
+                                container("container.b", "redis:7\n--privileged", "B.java", 2),
+                                container("container.c", "${IMAGE}", "C.java", 3)),
+                        List.of()));
+
+        final var answer = proposal.answer();
+
+        assertThat(answer.get("draft").toString())
+                .as("nothing a runtime would read as an option reaches the draft")
+                .doesNotContain("containers", "privileged");
+        assertThat(proposal.applies()).isFalse();
+        assertThat(proposal.refusals())
+                .satisfiesExactly(
+                        each -> assertThat(each).contains("'--privileged'", "A.java:1"),
+                        each -> assertThat(each).contains("'redis:7?--privileged'", "B.java:2"),
+                        each -> assertThat(each).contains("'${IMAGE}'", "C.java:3"));
+    }
+
+    @Test
+    void everyPlaceWhoseImageCouldNotBeReadIsNamedWithOneExample() {
+        final var proposal = new ProjectProposal("sample", null, null, null);
+        proposal.add(
+                "first",
+                new Detection(
+                        List.of(
+                                container("container", "", "A.java", 1),
+                                container("container", "", "B.java", 2)),
+                        List.of()));
+
+        final var answer = proposal.answer();
+
+        assertThat(proposal.containers().help().getFirst()).contains("A.java:1, B.java:2");
+        assertThat(proposal.containers().help().stream().filter(each -> each.contains("images:")))
+                .hasSize(1);
+        assertThat(proposal.containers().placed()).as("none is guessed").isEmpty();
+        assertThat(answer.get("draft").toString()).doesNotContain("containers");
+        assertThat(answer.get("not_placed").toString()).contains("A.java", "B.java");
+    }
+
     @Test
     void aRepositoryAndASettingAnAdapterFoundBecomeItsToolRepositoryAndItsBlock() {
         var proposal = new ProjectProposal("sample", null, null, null);

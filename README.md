@@ -172,7 +172,8 @@ What each Maven module is, in a few sentences of its own:
   root's control, the domain records, the project file's format, starting and hardening processes, the tests' fixtures.
   The contracts of the daemon and the adapters are in [porelo-contracts](https://github.com/porelo-ai/porelo-contracts)
 - [runtime](runtime/README.md), [shield](shield/README.md), [clearance](clearance/README.md),
-  [vault](vault/README.md), [gate](gate/README.md), [supervisor](supervisor/README.md) - what runs around a task
+  [vault](vault/README.md), [gate](gate/README.md), [supervisor](supervisor/README.md),
+  [containers](containers/README.md) - what runs around a task
 - [organization](organization/README.md) - who may do what, behind an API
 - [agents](agents/README.md), [builds](builds/README.md), [ecosystems](ecosystems/README.md) - the contracts agents,
   build readers and ecosystem adapters are written against

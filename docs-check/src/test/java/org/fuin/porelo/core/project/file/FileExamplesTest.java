@@ -125,6 +125,9 @@ class FileExamplesTest {
         assertThat(file.build().packageSources())
                 .as("the documented package sources")
                 .allMatch(source -> source.startsWith("http://"));
+        assertThat(file.containers().images())
+                .as("the documented image a build may start")
+                .containsExactly("postgres:16");
         assertThat(file.egress().hostServices())
                 .as("the documented services on this host")
                 .containsExactly("forge.internal.example", "registry.internal.example");

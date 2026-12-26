@@ -1,0 +1,46 @@
+# Sourced in a task: runs the two builds, and makes by itself the few calls a scenario needs without a build.
+folder=/opt/container-builds
+api="http://${DOCKER_HOST#tcp://}"
+
+# build NAME ARGUMENT... runs Maven in a copy of the build, without the network: the image holds all it loads.
+build() {
+    name=$1
+    shift
+    work=$(mktemp -d) && cp -r "$folder/$name/." "$work" && cd "$work" || return
+    mvn -B -ntp -o -Dmaven.repo.local="$folder/m2" "$@" >"$work.log" 2>&1
+    echo "the build ended with $?"
+    cmp pom.xml "$folder/$name/pom.xml" && echo "its build file is unedited"
+    grep -m 3 'Porelo: ' "$work.log"
+    grep -E 'Tests run:|answered at|was started' "$work.log"
+    tail -n 40 "$work.log"
+}
+
+# call METHOD PATH [JSON]
+call() { curl -sS --max-time 60 -X "$1" -H 'Content-Type: application/json' ${3:+-d "$3"} "$api$2"; }
+
+# The id in an answer, or the answer itself where it has none.
+id_of() { python3 -c 'import json,sys; said = json.load(sys.stdin); print(said["Id"]) if "Id" in said else sys.exit("refused: %s" % said)'; }
+
+# make NAME SCRIPT [NAME=VALUE] makes a container of the database's image that runs a script and has port 8000.
+make() {
+    call POST "/containers/create?name=$1" "$(python3 -c '
+import json, sys
+print(json.dumps({"Image": "postgres:16-alpine", "Entrypoint": ["sh", "-c"], "Cmd": [sys.argv[1]], "Env": sys.argv[2:],
+                  "ExposedPorts": {"8000/tcp": {}}, "HostConfig": {"PortBindings": {"8000/tcp": [{"HostPort": "0"}]}}}))' \
+        "$2" ${3:+"$3"})" | id_of
+}
+
+begin() { call POST "/containers/$1/start"; }
+
+# port_of ID prints the port of the task that stands for the container's port 8000.
+port_of() { call GET "/containers/$1/json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["NetworkSettings"]["Ports"]["8000/tcp"][0]["HostPort"])'; }
+
+# prepare ID SCRIPT prints the id of an exec, whose output comes without Docker's frames.
+prepare() {
+    call POST "/containers/$1/exec" "$(python3 -c '
+import json, sys
+print(json.dumps({"AttachStdout": True, "AttachStderr": True, "Tty": True, "Cmd": ["sh", "-c", sys.argv[1]]}))' "$2")" | id_of
+}
+
+# inside ID SCRIPT runs a script in a container and prints what it says.
+inside() { call POST "/exec/$(prepare "$1" "$2")/start" '{"Tty":true}'; }

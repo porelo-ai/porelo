@@ -95,8 +95,17 @@ project reader checks the draft before printing.
 | `package.<name>` | Image installation lines |
 | `run.<name>` | Image lines (see `Resolve`) |
 | `env.<NAME>` | Image environment variable (see `Resolve`) |
+| `container.<image>` | `containers.images`, the images a build may start (below) |
 | `credential.<id>` | Ignored: a credential is offered by `OfferedCredentials` with its address and path, never by a bare name |
 | Other tools | Comments for a person to place |
+
+A container image a build starts is a finding of the part `TOOLS`:
+
+- **Read:** key `container.<image>` and the value `<image>`, both exactly as the file writes it, such as
+  `postgres:16`, one finding for each place. The same image at several places is proposed once. An image without a
+  tag or digest is proposed with `:latest`, which is what a build that asks for it gets.
+- **Not readable:** key `container`, no value, `unknown`, with the file and the line. Porelo names each such place and
+  shows once how to write an image into the project file; it never guesses one.
 
 ## At a first start
 

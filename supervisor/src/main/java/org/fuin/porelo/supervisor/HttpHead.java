@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,6 +25,16 @@ public record HttpHead(String method, String target, List<String> names, List<St
 
     /** Largest head accepted, in bytes. Beyond this a client is confused or hostile. */
     private static final int LIMIT = 64 * 1024;
+
+    private static final Pattern STRICT_LINE = Pattern.compile("[A-Z]+ [!-~]+ HTTP/1\\.[01]");
+
+    /**
+     * A field name directly before its colon, and a value without a control character but a tab.
+     */
+    private static final Pattern STRICT_FIELD =
+            Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+:[\\t -~\\x80-\\xff]*");
+
+    private static final Pattern STRICT_LENGTH = Pattern.compile("[0-9]{1,18}");
 
     /**
      * Constructor with all data.
@@ -49,10 +60,30 @@ public record HttpHead(String method, String target, List<String> names, List<St
      * @throws IOException On a read failure or a malformed head.
      */
     public static @Nullable HttpHead read(InputStream in) throws IOException {
+        return read(in, false);
+    }
+
+    /**
+     * Reads a request head that has one reading alone, for a server that answers it itself: the
+     * request line has its three parts, each field name stands directly before its colon, and the
+     * head ends with its blank line.
+     *
+     * @param in Stream positioned at the start of a request.
+     * @return The head, or {@code null} when the peer closed without sending one.
+     * @throws IOException On a read failure or a head that could be read in two ways.
+     */
+    public static @Nullable HttpHead readStrict(InputStream in) throws IOException {
+        return read(in, true);
+    }
+
+    private static @Nullable HttpHead read(InputStream in, boolean strict) throws IOException {
 
         final String requestLine = line(in);
-        if (requestLine == null || requestLine.isEmpty()) {
+        if (requestLine == null || requestLine.isEmpty() && !strict) {
             return null;
+        }
+        if (strict && !STRICT_LINE.matcher(requestLine).matches()) {
+            throw new IOException("Malformed request line");
         }
         final String[] parts = requestLine.split(" ");
         if (parts.length < 2) {
@@ -70,12 +101,18 @@ public record HttpHead(String method, String target, List<String> names, List<St
             if (read > LIMIT) {
                 throw new IOException("Request head exceeds " + LIMIT + " bytes");
             }
+            if (strict && !STRICT_FIELD.matcher(header).matches()) {
+                throw new IOException("Malformed header");
+            }
             final int colon = header.indexOf(':');
             if (colon < 1) {
                 throw new IOException("Malformed header '" + header + "'");
             }
             names.add(header.substring(0, colon).strip());
             values.add(header.substring(colon + 1).strip());
+        }
+        if (strict && header == null) {
+            throw new IOException("The request head ended without its blank line");
         }
         return new HttpHead(parts[0], parts[1], names, values);
     }
@@ -130,6 +167,58 @@ public record HttpHead(String method, String target, List<String> names, List<St
     }
 
     /**
+     * Refuses a head that says in two ways, or in none that can be read, where its body ends: more
+     * than one {@code Content-Length} or {@code Transfer-Encoding}, both of them, a length that is
+     * no plain number, or an encoding other than {@code chunked}.
+     *
+     * @throws IOException When it does.
+     */
+    public void requireOneFraming() throws IOException {
+        final List<String> lengths = all("Content-Length");
+        final List<String> encodings = all("Transfer-Encoding");
+        if (lengths.size() + encodings.size() > 1) {
+            throw new IOException("The request says more than once where its body ends");
+        }
+        if (!lengths.isEmpty() && !STRICT_LENGTH.matcher(lengths.getFirst()).matches()) {
+            throw new IOException("Content-Length is no plain number");
+        }
+        if (!encodings.isEmpty() && !"chunked".equalsIgnoreCase(encodings.getFirst())) {
+            throw new IOException("Transfer-Encoding is not chunked");
+        }
+    }
+
+    /**
+     * Reads the whole body of a head with one framing, and nothing after it.
+     *
+     * @param in Stream positioned after the head.
+     * @param limit Largest body accepted, in bytes.
+     * @return The body, empty when the head names none.
+     * @throws TooLarge When it is larger.
+     * @throws IOException On a read failure, two framings, or a body that ends early.
+     */
+    public byte[] strictBody(InputStream in, int limit) throws IOException {
+        requireOneFraming();
+        if (chunked()) {
+            return readChunked(in, limit);
+        }
+        final long length = Math.max(0, contentLength());
+        if (length > limit) {
+            throw new TooLarge("The body exceeds " + limit + " bytes");
+        }
+        return readExactly(in, (int) length);
+    }
+
+    private List<String> all(String name) {
+        final List<String> found = new ArrayList<>();
+        for (int i = 0; i < names.size(); i++) {
+            if (names.get(i).equalsIgnoreCase(name)) {
+                found.add(values.get(i));
+            }
+        }
+        return found;
+    }
+
+    /**
      * Reads one line of a head or of a chunked body's framing, bounded like the head.
      *
      * @param in Where to read.
@@ -155,8 +244,8 @@ public record HttpHead(String method, String target, List<String> names, List<St
         return text.isEmpty() ? null : text.toString();
     }
 
-    /** A chunked body larger than the reader takes. */
-    static final class TooLarge extends IOException {
+    /** A body larger than the reader takes. */
+    public static final class TooLarge extends IOException {
 
         private static final long serialVersionUID = 1L;
 

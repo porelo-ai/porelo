@@ -289,7 +289,20 @@ final class FirstStartDetection {
                                                     printable(one.source()),
                                                     false,
                                                     "")));
-            proposal.unknowns()
+            // Programs a build may start on this machine: shown whole too.
+            proposal.containers()
+                    .placed()
+                    .forEach(
+                            one ->
+                                    found.add(
+                                            new Found(
+                                                    printable(one.what()),
+                                                    printable(one.value()),
+                                                    printable(one.source()),
+                                                    false,
+                                                    "")));
+            java.util.stream.Stream.concat(
+                            proposal.unknowns().stream(), proposal.containers().unread().stream())
                     .forEach(
                             one ->
                                     found.add(

@@ -51,6 +51,10 @@ class HelperStartingTest {
 
     private boolean withMcp;
 
+    private int containers;
+
+    private boolean containersStarted = true;
+
     private TaskCertification.@Nullable Issued issued;
 
     private TaskCertification.@Nullable Issued gateIssued;
@@ -79,6 +83,7 @@ class HelperStartingTest {
                                 dir.resolve("daemon.sock"),
                                 "t0k3n")
                         : null,
+                containers,
                 startsFromBranch);
     }
 
@@ -143,6 +148,12 @@ class HelperStartingTest {
                             public boolean prepareWorkspace(final TaskWorkspace workspace) {
                                 seen.add("prepare");
                                 return workspacePrepared;
+                            }
+
+                            @Override
+                            public boolean startContainers(final Project project, final int port) {
+                                seen.add("containers at " + port);
+                                return containersStarted;
                             }
 
                             @Override
@@ -229,6 +240,25 @@ class HelperStartingTest {
         assertThat(seen)
                 .containsExactly(
                         "tools", "agent files", "started", "builds", "gate", "set-up failed");
+    }
+
+    @Test
+    void aContainerHelperThatDidNotComeUpEndsTheStart() throws Exception {
+        // Harm: the task runs, and its build finds nothing at the address it was given.
+        containers = 50;
+        containersStarted = false;
+
+        final StepOutcome<HelpersStarted> outcome = start(new RecordedNotices());
+
+        assertThat(outcome).isInstanceOf(StepOutcome.Ended.class);
+        assertThat(seen)
+                .containsExactly(
+                        "tools",
+                        "agent files",
+                        "started",
+                        "builds",
+                        "containers at 50",
+                        "set-up failed");
     }
 
     @Test

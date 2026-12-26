@@ -10,6 +10,7 @@ import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -140,6 +141,47 @@ class TaskRunnerVolumesTest {
                                 ScreenFile.directory(state()),
                                 "/run/porelo/screen",
                                 Purpose.LIVE_CHANNEL));
+    }
+
+    /** Starts a task whose builds may start containers from the image named. */
+    private RecordingRuntime startWithContainers(
+            final RecordingRuntime runtime, final StringWriter said) throws IOException {
+        final Project project =
+                ProjectReader.read(
+                        new StringReader(
+                                """
+                project:
+                  name: shop
+                  security_class: guarded
+                image:
+                  from: ubuntu:24.04
+                """),
+                        "test");
+        new TaskRunner(new FakeCommandRunner(), paths(), runtime)
+                .start(
+                        StartSpec.builder()
+                                .project(project)
+                                .container(CONTAINER)
+                                .containerImages(List.of("docker.io/library/postgres:16"))
+                                .out(new PrintWriter(said))
+                                .build());
+        return runtime;
+    }
+
+    @Test
+    void theImagesOfABuildsContainersAreThereBeforeTheTaskRunsAndItSharesItsLimits()
+            throws IOException {
+        // Harm: a running task fetches an image, or its containers take its limits a second time.
+        final StringWriter said = new StringWriter();
+        final RecordingRuntime runtime = startWithContainers(new RecordingRuntime(), said);
+
+        final List<String> asked = runtime.state().asked;
+        assertThat(asked.indexOf("load docker.io/library/postgres:16"))
+                .isPositive()
+                .isLessThan(asked.indexOf("start " + CONTAINER));
+        assertThat(said.toString()).contains("loading   docker.io/library/postgres:16");
+        assertThat(PodmanArguments.create(runtime.state().described.getFirst()))
+                .anyMatch(argument -> argument.matches("porelo-[0-9a-f]{64}\\.slice"));
     }
 
     @Test

@@ -1,6 +1,5 @@
 package org.fuin.porelo.runtime;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -58,7 +57,8 @@ final class GvisorContainer {
     /** The fields of one inspect, each on a line of its own. */
     private static final String FORMAT =
             "{{.OCIRuntime}}\n{{.Id}}\n{{.HostConfig.Memory}}\n{{.HostConfig.NanoCpus}}\n"
-                    + "{{.HostConfig.PidsLimit}}\n{{.State.Running}}";
+                    + "{{.HostConfig.PidsLimit}}\n{{.State.Running}}\n"
+                    + "{{.HostConfig.CgroupParent}}";
 
     private GvisorContainer() {}
 
@@ -89,18 +89,17 @@ final class GvisorContainer {
             return MemoryGroup.sliceOf(id);
         }
 
+        /** The bound of processes, of its scope and of its slice. */
+        String tasks() {
+            return "TasksMax=" + (TASKS_EACH * pids + TASKS_BESIDE);
+        }
+
         /** The bounds of the scope it starts in. */
         List<String> limits() {
             final List<String> limits = new ArrayList<>();
-            limits.add("TasksMax=" + (TASKS_EACH * pids + TASKS_BESIDE));
+            limits.add(tasks());
             if (nanoCpus > 0) {
-                limits.add(
-                        "CPUQuota="
-                                + BigDecimal.valueOf(nanoCpus)
-                                        .movePointLeft(7)
-                                        .stripTrailingZeros()
-                                        .toPlainString()
-                                + "%");
+                limits.add("CPUQuota=" + SharedSlice.quota(nanoCpus));
             }
             return List.copyOf(limits);
         }
@@ -117,31 +116,62 @@ final class GvisorContainer {
      * @throws ContainerException When its limits cannot be read.
      */
     static Optional<Recorded> recorded(final PodmanSettings settings, final String target) {
+        final Seen seen = seen(settings, target);
+        return seen.gvisor() ? Optional.of(seen.recorded()) : Optional.empty();
+    }
+
+    /**
+     * What podman says of a container, its limits read only where they are asked for.
+     *
+     * @param target The container's id or name.
+     * @param lines The answer's lines.
+     */
+    record Seen(String target, List<String> lines) {
+
+        /** Whether it was made for gVisor. */
+        boolean gvisor() {
+            return !lines.isEmpty() && lines.getFirst().equals(PROGRAM);
+        }
+
+        /** The slice it was made in, or an empty text for podman's own choice. */
+        String parent() {
+            return lines.size() < 7 ? "" : lines.get(6);
+        }
+
+        /** Its limits. */
+        Recorded recorded() {
+            if (lines.size() < 6) {
+                throw new ContainerException(
+                        "the limits recorded for the container " + target + " cannot be read");
+            }
+            try {
+                return new Recorded(
+                        lines.get(1),
+                        Long.parseLong(lines.get(2)),
+                        Long.parseLong(lines.get(3)),
+                        Long.parseLong(lines.get(4)),
+                        lines.get(5).equals("true"));
+            } catch (final NumberFormatException ex) {
+                throw new ContainerException(
+                        "the limits recorded for the container " + target + " cannot be read", ex);
+            }
+        }
+    }
+
+    /**
+     * Asks podman what it recorded for a container.
+     *
+     * @param settings The runtime's settings.
+     * @param target The container's id or name.
+     * @return What it says.
+     */
+    static Seen seen(final PodmanSettings settings, final String target) {
         final CommandResult result =
                 settings.runner()
                         .runOrFail(
                                 settings.podman(
                                         "container", "inspect", "--format", FORMAT, target));
-        final List<String> lines = result.standardOutput().lines().map(String::strip).toList();
-        if (lines.isEmpty() || !lines.getFirst().equals(PROGRAM)) {
-            return Optional.empty();
-        }
-        if (lines.size() < 6) {
-            throw new ContainerException(
-                    "the limits recorded for the container " + target + " cannot be read");
-        }
-        try {
-            return Optional.of(
-                    new Recorded(
-                            lines.get(1),
-                            Long.parseLong(lines.get(2)),
-                            Long.parseLong(lines.get(3)),
-                            Long.parseLong(lines.get(4)),
-                            lines.get(5).equals("true")));
-        } catch (final NumberFormatException ex) {
-            throw new ContainerException(
-                    "the limits recorded for the container " + target + " cannot be read", ex);
-        }
+        return new Seen(target, result.standardOutput().lines().map(String::strip).toList());
     }
 
     /**
@@ -180,7 +210,12 @@ final class GvisorContainer {
                                                 "--runtime",
                                                 slice,
                                                 "MemoryMax=" + most,
-                                                "MemorySwapMax=0")));
+                                                "MemorySwapMax=0",
+                                                recorded.tasks(),
+                                                // On the slice too, where the containers of its
+                                                // builds run beside its scope.
+                                                "CPUQuota="
+                                                        + SharedSlice.quota(recorded.nanoCpus()))));
         if (!set.successful()) {
             throw new ContainerException(
                     "the memory limit of the gVisor container could not be set, so it was not"

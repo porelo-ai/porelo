@@ -1,0 +1,74 @@
+package org.fuin.porelo.app.task;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.Sidecar;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import picocli.CommandLine;
+
+/** What the helper for a build's containers refuses before it answers anybody. */
+class TaskServeContainersCommandTest {
+
+    @TempDir private Path dir;
+
+    private final StringWriter err = new StringWriter();
+
+    private final TaskServeContainersCommand command = new TaskServeContainersCommand();
+
+    private StepWorld world;
+
+    private Path state;
+
+    @BeforeEach
+    void aTaskIsMade() throws IOException {
+        world = new StepWorld(dir, new FakeCommandRunner());
+        state = world.context.paths().tasks().containerState(StepWorld.CONTAINER);
+        Files.createDirectories(state);
+        Files.writeString(state.resolve(Sidecar.RECORDED_ID), "a".repeat(64));
+    }
+
+    private int run(final String mark) {
+        command.setContext(world.context);
+        return new CommandLine(command)
+                .setErr(new PrintWriter(err, true))
+                .execute(
+                        StepWorld.CONTAINER,
+                        "--port=1",
+                        "--run=" + mark,
+                        "--pid-file=" + state.resolve("containers.pid"));
+    }
+
+    @Test
+    void aMarkThatIsNoneIsWrongUse() {
+        assertThat(run(" ")).isEqualTo(64);
+        assertThat(err.toString()).contains("is no run's mark");
+    }
+
+    @Test
+    void itsLogEndsAtABound() {
+        // Harm: a program in the task that connects and leaves again fills this host's disk.
+        for (int i = 0; i < TaskServeContainersCommand.MOST_LINES + 10; i++) {
+            run(" ");
+        }
+
+        assertThat(err.toString().lines().count())
+                .isEqualTo(TaskServeContainersCommand.MOST_LINES + 1);
+        assertThat(err.toString()).endsWith("not written any more" + System.lineSeparator());
+    }
+
+    @Test
+    void aTaskWithoutSettledImagesIsServedNothing() {
+        // Harm: a helper started by a wrong caller starts containers no project named.
+        assertThat(run("2026-12-26T10:00:00Z")).isEqualTo(70);
+        assertThat(err.toString()).contains("cannot be served");
+        assertThat(state.resolve("containers.pid")).doesNotExist();
+    }
+}

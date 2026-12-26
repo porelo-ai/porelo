@@ -433,6 +433,23 @@ final class ProjectSchema {
                             "[\"http://azure.archive.ubuntu.com/ubuntu/\"]",
                             false),
                     key(
+                            "",
+                            "containers",
+                            "The containers a build in a task may start.",
+                            "map",
+                            "",
+                            false),
+                    key(
+                            "containers",
+                            "images",
+                            "The images a build in a task may start containers from, each once and"
+                                    + " by its full reference with a tag, a digest or both, such"
+                                    + " as postgres:16; no pattern. A repository's own file adds"
+                                    + " to them.",
+                            "list",
+                            "[]",
+                            false),
+                    key(
                             "egress",
                             "sets",
                             "Curated sets of destinations by name; 'porelo shield sets' lists this"

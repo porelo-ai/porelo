@@ -79,6 +79,17 @@ class FirstStartDraftTest {
     }
 
     @Test
+    void theRepositorysFileKeepsTheContainerImagesFound() {
+        assertThat(
+                        FirstStartDraft.repositoryDraft(
+                                "project:\n  name: shop-project\n  security_class: guarded\n"
+                                        + "image:\n  from: ubuntu:24.04\n"
+                                        + "containers:\n  images: [\"postgres:16\"]\n"))
+                .contains("containers:\n  images:\n")
+                .contains("postgres:16");
+    }
+
+    @Test
     void aTextChangedSinceTheQuestionWritesNothing() {
         assertThatThrownBy(
                         () ->

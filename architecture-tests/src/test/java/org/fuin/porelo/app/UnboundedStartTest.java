@@ -138,6 +138,7 @@ class UnboundedStartTest {
                     Map.entry(file("apps/app", "app/SetupCommand"), SYSTEM),
                     Map.entry(file("apps/app", "app/MachineReadiness"), VERSION),
                     Map.entry(file("apps/app", "app/SystemdFloor"), VERSION),
+                    Map.entry(file("containers", "containers/PodmanEngine"), PODMAN),
                     Map.entry(file("core-process", "core/process/Command"), NO_START),
                     Map.entry(file("core-process", "core/process/Exec"), NO_START),
                     Map.entry(file("core-process", "core/process/ProcessCommandRunner"), SYSTEM),
@@ -151,6 +152,7 @@ class UnboundedStartTest {
                     Map.entry(file("runtime", "runtime/PodmanContainers"), PODMAN),
                     Map.entry(file("runtime", "runtime/PodmanImages"), PODMAN),
                     Map.entry(file("runtime", "runtime/PodmanSettings"), PODMAN),
+                    Map.entry(file("runtime", "runtime/SharedSlice"), SYSTEM),
                     Map.entry(file("shield", "shield/EgressPolicy"), HOOK),
                     Map.entry(file("shield", "shield/NftEgressEnforcement"), HOOK),
                     Map.entry(file("testing", "testing/FakeCommandRunner"), NO_START),
@@ -198,6 +200,7 @@ class UnboundedStartTest {
                     Map.entry(
                             file("apps/app-egress", "app/egress/ShieldWatchCommand"),
                             "the watcher's reader, inside the watcher's bounded scope"),
+                    Map.entry(file("containers", "containers/PodmanEngine"), PODMAN),
                     Map.entry(file("hooks", "hooks/NftHook"), HOOK),
                     Map.entry(file("hooks", "hooks/ReaderHook"), HOOK),
                     Map.entry(

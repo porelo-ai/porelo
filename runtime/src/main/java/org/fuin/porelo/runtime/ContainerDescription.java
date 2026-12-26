@@ -78,6 +78,8 @@ public class ContainerDescription {
     @org.jspecify.annotations.Nullable
     private String cpus = org.fuin.porelo.core.project.Limits.DEFAULT_CPUS;
 
+    private boolean besideBuilds;
+
     private int pids = org.fuin.porelo.core.project.Limits.DEFAULT_PIDS;
 
     private org.fuin.porelo.core.project.TaskRuntime runtime =
@@ -92,6 +94,26 @@ public class ContainerDescription {
     public ContainerDescription runtime(final org.fuin.porelo.core.project.TaskRuntime chosen) {
         this.runtime = chosen;
         return this;
+    }
+
+    /**
+     * Has the container share its limits with the containers its builds start.
+     *
+     * @param shared Whether its builds may start any.
+     * @return This description.
+     */
+    public ContainerDescription sharingLimits(final boolean shared) {
+        this.besideBuilds = shared;
+        return this;
+    }
+
+    /**
+     * Returns whether the container shares its limits with those its builds start.
+     *
+     * @return {@code true} when its builds may start any.
+     */
+    public boolean sharingLimits() {
+        return besideBuilds;
     }
 
     /**

@@ -30,6 +30,8 @@ import org.jspecify.annotations.Nullable;
  * @param task The logical task its sidecar names.
  * @param shortName The task's original short spelling for its sidecar, or {@code null}.
  * @param startGate What the container is made, recorded and first started through.
+ * @param containerImages The full names of the images the task's builds may start containers from;
+ *     empty for a task whose builds start none.
  */
 public record StartSpec(
         Project project,
@@ -44,7 +46,8 @@ public record StartSpec(
         TaskRunner.StartProgress progress,
         String task,
         @Nullable String shortName,
-        TaskRunner.StartGate startGate) {
+        TaskRunner.StartGate startGate,
+        List<String> containerImages) {
 
     /** Reports nothing: what a start that names no progress is given. */
     private static final TaskRunner.StartProgress NO_PROGRESS =
@@ -95,7 +98,8 @@ public record StartSpec(
                 .progress(progress)
                 .task(task)
                 .shortName(shortName)
-                .startGate(startGate);
+                .startGate(startGate)
+                .containerImages(containerImages);
     }
 
     /**
@@ -124,7 +128,20 @@ public record StartSpec(
         private @Nullable String shortName;
         private TaskRunner.StartGate startGate = TaskRunner.StartGate.OPEN;
 
+        private List<String> containerImages = List.of();
+
         private Builder() {}
+
+        /**
+         * Sets {@code containerImages}. Defaults to {@code List.of()}.
+         *
+         * @param value The full names of the images its builds may start containers from.
+         * @return This builder.
+         */
+        public Builder containerImages(final List<String> value) {
+            this.containerImages = List.copyOf(value);
+            return this;
+        }
 
         /**
          * Sets {@code startGate}. Defaults to {@link TaskRunner.StartGate#OPEN}.
@@ -315,7 +332,8 @@ public record StartSpec(
                             ? Objects.requireNonNull(task, "task")
                             : ContainerName.taskIn(chosen.name(), named),
                     shortName,
-                    startGate);
+                    startGate,
+                    containerImages);
         }
     }
 }

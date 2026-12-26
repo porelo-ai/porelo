@@ -683,6 +683,10 @@ final class TaskStopper {
             awaitEnd(stubborn, context.limits());
         }
         final List<String> surviving = new ArrayList<>();
+        final String left = ended ? ContainerService.clean(context, container) : null;
+        if (left != null) {
+            surviving.add(left);
+        }
         signalled.stream()
                 .filter(TaskLifecycle::living)
                 .map(alive -> alive.pid() + " " + alive.info().command().orElse("?"))

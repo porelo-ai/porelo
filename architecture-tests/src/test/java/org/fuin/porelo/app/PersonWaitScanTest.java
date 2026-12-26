@@ -137,6 +137,9 @@ class PersonWaitScanTest {
                     Map.entry(
                             "builds/api/src/main/java/org/fuin/porelo/build/api/AdapterProcess.java",
                             FILE),
+                    Map.entry(
+                            "containers/src/main/java/org/fuin/porelo/containers/PodmanEngine.java",
+                            "what the program that carries a connection notes"),
                     Map.entry("hooks/src/main/java/org/fuin/porelo/hooks/NftHook.java", HANDED),
                     Map.entry("hooks/src/main/java/org/fuin/porelo/hooks/ReaderHook.java", HANDED),
                     Map.entry(

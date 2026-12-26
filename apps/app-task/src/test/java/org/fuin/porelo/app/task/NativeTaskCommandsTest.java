@@ -45,6 +45,7 @@ class NativeTaskCommandsTest {
                     TaskReportsCommand.class,
                     TaskResumeCommand.class,
                     TaskRunCommand.class,
+                    TaskServeContainersCommand.class,
                     TaskShownCommand.class,
                     TaskStatusCommand.class,
                     TaskStopCommand.class,

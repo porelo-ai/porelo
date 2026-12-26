@@ -18,6 +18,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.CheckoutProject;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.ProjectApprovals;
+import org.fuin.porelo.app.model.ProjectProposal.ProposedContainers;
 import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.task.FirstStart.Answer;
 import org.fuin.porelo.app.task.FirstStart.Found;
@@ -242,6 +243,7 @@ final class FirstStartProjectFile {
         found.add(found("security class", project.securityClass().name().toLowerCase(Locale.ROOT)));
         found.add(found("base image", project.baseImage()));
         project.imageSnippetLines().forEach(line -> found.add(found("image line", line)));
+        project.containerImages().forEach(each -> found.add(found(ProposedContainers.WHAT, each)));
         if (project.packageSources() != null) {
             project.packageSources().forEach(each -> found.add(found("package source", each)));
         }

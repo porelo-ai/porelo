@@ -126,9 +126,12 @@ class GvisorContainerTest {
                 lines.indexOf(
                         "/usr/bin/systemctl --user set-property --runtime porelo-"
                                 + ID
-                                + ".slice MemoryMax=1073741824 MemorySwapMax=0");
+                                + ".slice MemoryMax=1073741824 MemorySwapMax=0"
+                                + " TasksMax=500 CPUQuota=150%");
         final String start = lines.getLast();
-        assertThat(bound).as("the memory limit stands first").isBetween(0, lines.size() - 2);
+        assertThat(bound)
+                .as("the limits it shares with its builds' containers stand first")
+                .isBetween(0, lines.size() - 2);
         assertThat(start)
                 .contains(
                         "--slice=porelo-" + ID + ".slice",

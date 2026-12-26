@@ -252,6 +252,10 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
                                 List.copyOf(refusals.keySet()),
                                 started.egress().hostServices()),
                         input.wired().taskWiring());
+        final boolean containers = ContainerService.wanted(input.parts(), project);
+        if (containers) {
+            environmentCache.putAll(ContainerService.environment());
+        }
         ports.start(
                 StartSpec.builder()
                         .project(started)
@@ -267,6 +271,8 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
                         .task(request.task())
                         .shortName(request.shortName())
                         .startGate(ports.startGate())
+                        .containerImages(
+                                containers ? ContainerService.names(project) : java.util.List.of())
                         .build());
         if (request.reads()) {
             // What it reads cannot be written, so it holds nothing to hand on: said from the

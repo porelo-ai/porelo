@@ -235,6 +235,7 @@ ends alone, and the daemon, the other tasks and the next command go on.
 | Each adapter of an agent, an ecosystem, a forge or a provider, the message filter on one message or on the files given to a start, and each verb of a transport | 1 GiB for one process | `prlimit --data` |
 | The message filter on all that waits in a task's mailbox | 2 GiB for one process | `prlimit --data` |
 | Each helper of a task: its gate, credential broker, package repository broker, clearance watcher, MCP endpoint, and the ones for builds and sources | 1 GiB and 256 processes and threads together | its systemd scope |
+| The container server of a task | 4 GiB and 6144 processes and threads together, for the `podman` each open connection of a build needs | its systemd scope |
 
 - **A refusal says so.** The command, or the daemon's answer, names the program and that it `reached its
   memory bound of 3 GB`. A project whose upstream cannot be measured for it is recorded with that reason, and
@@ -395,7 +396,8 @@ in its throwaway task with the ones it prepared before it probes.
   address. A frame of any other kind is dropped.
 
 - **On this host, the task's own endpoints are open and nothing else.** The rules name one address and
-  the ports of the task's gate, its credential broker, its package repository broker, its resolver and its proxy,
+  the ports of the task's gate, its credential broker, its package repository broker, its resolver, its proxy and,
+  where the project names container images, its [container server](#the-containers-a-build-starts),
   and TCP 443 where the project declares [a service on this host](project-file-details.md#services-on-this-host).
   Every other port of this host is closed, another task's resolver and proxy among them.
 
@@ -526,10 +528,10 @@ A person's Allow of an address is replayed on resume as it was given.
 refused, and what was started for it is ended. Where they end while the task runs, nothing resolves and no
 web connection gets out; the next resume starts them again.
 
-**Their ports, the git gate's, the credential broker's and the package repository broker's, stay held for the task
-until it stops**, so no other account's program can answer in their place. A small helper of the task holds them from
-its start on, and `porelod` holds them beside it from its next look on, which it takes once a minute. Where it finds
-the helper ended, it starts it again; where a port cannot be had back, it stops the task.
+**Their ports, the git gate's, the credential broker's, the package repository broker's and the container server's,
+stay held for the task until it stops**, so no other account's program can answer in their place. A small helper of the
+task holds them from its start on, and `porelod` holds them beside it from its next look on, which it takes once a
+minute. Where it finds the helper ended, it starts it again; where a port cannot be had back, it stops the task.
 
 - **What remains:** a port is free once everything that holds it is gone at the same time: the helper, the program
   that serves the port, and `porelod`, or before its first look at the task. While `porelod` does not run, nothing
@@ -607,7 +609,8 @@ What such a task gives up or does differently:
   other's.
 - **Many small files are slower to write**: 2,000 of them took about 2.5 times as long as in a standard task, measured
   once.
-- **The project's image is still built on the host's kernel**; only the task runs under gVisor.
+- **The project's image is still built on the host's kernel**; only the task and
+  [the containers its builds start](#the-containers-a-build-starts) run under gVisor.
 
 A task keeps the runtime it was made with: one that was there before its project turned to gVisor goes on under the
 host's kernel until it is removed and started anew.
@@ -615,6 +618,52 @@ host's kernel until it is removed and started anew.
 A start is refused, never made on the standard runtime instead, when gVisor is missing, too old, not root's alone or
 being removed. The refusal says which and what helps; `porelo doctor` says so before a start, all but a removal under
 way.
+
+## The containers a build starts
+
+A build in a task can start containers for its tests, such as a database, when the project file names their images under
+[`containers.images`](project-file.md). They run beside the task, never in it, and Porelo makes each one. How a build
+uses them is in [Running](running.md#containers-a-build-starts-for-its-tests); why it is done this way is in
+[the decision](decisions.md#a-builds-containers-run-beside-the-task-and-porelo-makes-each).
+
+### How a build reaches them
+
+- **The server:** `tcp://127.0.0.1:2375` in the task, which `DOCKER_HOST` names. Behind it is a server of Porelo's own on
+  the host, at a port held for the task like its gate's. It is no container engine: it serves a fixed list of calls and
+  refuses every other one. No socket is mounted into the task.
+- **A container's port:** a port of the task's own `127.0.0.1`, the one the build asks for or a free one. Only TCP is
+  carried, and no port is opened on the host.
+- **Who can call it:** connections of this account only, looked up as for the task's gate. There is no token, since
+  every program in the task may use it.
+
+### What such a container may do
+
+| Subject | What holds |
+|---|---|
+| Image | Only one the project names, compared by its full name. It is resolved at the task's start, and each container is made from that image's id. |
+| Network | None: it has its own loopback alone. It reaches no address outside, not the host, not the task and no other container. |
+| Folders | None of the host, but `/.porelo`, read-only, with Porelo's program that carries connections in. A volume the image declares is ignored. |
+| Capabilities | `SETUID` and `SETGID` alone, which images such as `postgres` need to leave root; `no-new-privileges`; never privileged, no device. |
+| Namespaces | Its own; never the host's or another container's. Under gVisor Porelo makes a second container for each, which only sleeps and holds its empty network. |
+| Memory, processors, processes | The task's own limits, shared by the task and all its containers together. |
+| Number and log | At most 32 containers of a task at once; a log of at most 10 MB for each. |
+| Kernel | The task's runtime: under [gVisor](#a-task-under-gvisor) when the task is. |
+| Variables | Handed to podman through an owner-only file or a podman secret, never in a command line. |
+| End | With the task. A stop removes them, and the next start, resume or removal ends what a crash left. |
+
+A request for more is refused with the name of what was refused, a field Porelo does not know included. The server acts
+on this task's containers only; any other, the person's own included, does not exist for the build.
+
+### What stays open
+
+- **The images are the project's choice.** Porelo does not judge what is in one. A tag can name another image at the
+  next task's start; a digest in the project file pins it.
+- **Any program in the task can start any container the project allows**, the agent included, with its own command,
+  user and variables, and can run commands in it.
+- **The images are loaded on the host**, by the account's podman, outside the task's firewall, as the task's base image
+  is. In an offline project too, a start connects to the registry for an image this machine does not have.
+- **What a container writes lies in the account's podman storage** until the container is removed. No limit of the task
+  bounds it.
 
 ## The event log
 
