@@ -76,6 +76,8 @@ Only on your yes does its commit arrive in your checkout, as a branch of its own
 
 ## Getting started
 
+The packages come for x86-64 and arm64 (aarch64); the same lines install either.
+
 **Debian and Ubuntu**
 
 ```sh

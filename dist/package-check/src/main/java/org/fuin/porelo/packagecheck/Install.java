@@ -196,9 +196,10 @@ record Install(
             """;
 
     /**
-     * Starts porelod and each hook. A hook gets no container's state, which each of them names on
-     * its standard error; only the nft hook stops the container then, so the exit code of the other
-     * two shows nothing. {@code hooks} names another directory in a test.
+     * Starts porelod and each hook. A hook is given a container's state without an id, which it has
+     * to name itself: that shows it read its input, where any other failure says something else.
+     * Only the nft hook stops the container then, so each hook's exit status is held to its own.
+     * {@code hooks} names another directory in a test.
      */
     static final String PROGRAMS =
             """
@@ -206,10 +207,13 @@ record Install(
             porelo_version=$(porelo --version 2>/dev/null) \\
                 && daemon_version=$(porelod --version 2>/dev/null) \\
                 && [ "$daemon_version" = "porelod ${porelo_version#porelo }" ] && echo DAEMON-VERSION
-            for hook in nft supervisor reader; do
-                echo "STEP: starting the $hook hook without a container's state"
-                "${hooks:-/usr/libexec/porelo/hooks}/porelo-hook-$hook" probe </dev/null 2>&1 \\
-                    | grep -q "^porelo $hook (probe): " && echo "HOOK-STARTS-$hook"
+            for expected in nft:1 supervisor:0 reader:0; do
+                hook=${expected%:*}
+                echo "STEP: giving the $hook hook a container's state without an id"
+                said=$(echo '{}' | "${hooks:-/usr/libexec/porelo/hooks}/porelo-hook-$hook" probe 2>&1)
+                [ "$?" -eq "${expected#*:}" ] \\
+                    && [ "$said" = "porelo $hook (probe): The OCI state has no 'id'" ] \\
+                    && echo "HOOK-STARTS-$hook"
             done
             """;
 
@@ -268,7 +272,7 @@ record Install(
                         "porelo-hook-nft", "porelo-hook-supervisor", "porelo-hook-reader")) {
             markers.put(
                     "HOOK-STARTS-" + hook.substring("porelo-hook-".length()),
-                    hook + " starts and says that it was given no container's state");
+                    hook + " starts, reads its input and names the missing id");
         }
         markers.put("AGENT-OK", "the agent package installs; its dependency on porelo resolves");
         markers.put("SETUP-OK", "porelo setup writes the podman hook descriptors");

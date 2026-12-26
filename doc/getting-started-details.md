@@ -32,7 +32,8 @@ slirp4netns, or where a container reaches this host at another address than `169
 
 ### Supported distributions
 
-**Supported are Ubuntu 26.04, Debian 13, Fedora 43 and 44, and RHEL 10.** The packages
+**Supported are Ubuntu 26.04, Debian 13, Fedora 43 and 44, and RHEL 10** on x86-64, and all but RHEL 10 on arm64 (aarch64).
+apt and dnf take the packages of the machine's own architecture. The packages
 declare the C library and zlib their binaries need (glibc 2.34), and the build refuses a binary
 that needs more, or a floor above Debian 13's glibc 2.41, so a package that installs also starts.
 
