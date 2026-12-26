@@ -20,22 +20,22 @@ Feature: A host's vault stays open while porelod restarts
         Then its output contains "init exit: 0"
 
     Scenario: a stop, a restart and a crash of porelod leave the vault open
-        When I run "porelo vault status"
-        Then it exits zero
+        When a script runs "porelo vault status; echo status: $?"
+        Then its output contains "status: 0"
         When the daemon's unit is stopped
         And the daemon is started again
-        And I run "porelo vault status"
-        Then it exits zero
+        And a script runs "porelo vault status; echo status: $?"
+        Then its output contains "status: 0"
         When the daemon crashes and systemd restarts it
-        And I run "porelo vault status"
-        Then it exits zero
+        And a script runs "porelo vault status; echo status: $?"
+        Then its output contains "status: 0"
         # The scenario's share is not left in the account's keyring.
-        When I run "porelo vault lock"
-        Then it exits zero
+        When a script runs "porelo vault lock; echo lock: $?"
+        Then its output contains "lock: 0"
 
     Scenario: a lock while porelod runs is not undone by its restart
-        When I run "porelo vault lock"
-        Then it exits zero
+        When a script runs "porelo vault lock; echo lock: $?"
+        Then its output contains "lock: 0"
         When the daemon's unit is stopped
         And the daemon is started again
         And a script runs "porelo vault status; echo status: $?"
@@ -43,8 +43,8 @@ Feature: A host's vault stays open while porelod restarts
 
     Scenario: a lock while no porelod runs is not undone by its start
         When the daemon's unit is stopped
-        And I run "porelo vault lock"
-        Then it exits zero
+        And a script runs "porelo vault lock; echo lock: $?"
+        Then its output contains "lock: 0"
         When the daemon is started again
         And a script runs "porelo vault status; echo status: $?"
         Then its output contains "status: 3"
