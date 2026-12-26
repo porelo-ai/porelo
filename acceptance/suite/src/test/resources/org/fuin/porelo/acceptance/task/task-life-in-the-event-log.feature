@@ -21,7 +21,12 @@ Feature: A task's life stands in the account's event log
             porelo task remove porelo-lifelog_logged --force >/dev/null 2>&1; echo "remove exit $?"
             porelo events | tail -n +$((before + 1)) | awk '$4 == "porelo-lifelog_logged" && $2 ~ /^(task|run)-/ { print $2 }' \
                 | paste -sd ' ' | sed 's/^/lines: /'
-            porelo events --verify | tail -n 1 | sed 's/^/the log /'
+            # A failed check shows the log's end and what the journal holds of it: the machine is gone afterwards.
+            porelo events --verify > ~/verified.txt || {
+                tail -n 40 "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/events.jsonl"
+                journalctl --user --no-pager -o short-iso-precise SYSLOG_IDENTIFIER=porelo-events | tail -n 40
+            }
+            sed 's/^/the log /' ~/verified.txt; rm -f ~/verified.txt
             """
         Then its output contains "stop exit 0"
         And its output contains "remove exit 0"

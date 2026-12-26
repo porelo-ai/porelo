@@ -53,7 +53,12 @@ Feature: A task's records reach a collector the person named
             sleep 12
             porelo task status porelo-exported_second | grep '^export'
             porelo telemetry export status
-            porelo events --verify | tail -n 1 | sed 's/^/the log /'
+            # A failed check shows the log's end and what the journal holds of it: the machine is gone afterwards.
+            porelo events --verify > ~/verified.txt || {
+                tail -n 40 "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/events.jsonl"
+                journalctl --user --no-pager -o short-iso-precise SYSLOG_IDENTIFIER=porelo-events | tail -n 40
+            }
+            sed 's/^/the log /' ~/verified.txt; rm -f ~/verified.txt
             """
         Then its output contains "4 lines wait to be sent since"
         And its output contains "4 wait from line"
