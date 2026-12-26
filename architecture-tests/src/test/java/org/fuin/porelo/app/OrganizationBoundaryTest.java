@@ -160,7 +160,8 @@ class OrganizationBoundaryTest {
     @Test
     void no_class_around_the_organization_runs_git_on_it() throws IOException {
         final List<String> running = new ArrayList<>();
-        for (final String area : List.of("apps/app-vault", "apps/app-organization")) {
+        for (final String area :
+                List.of("apps/app-identity", "apps/app-vault", "apps/app-organization")) {
             running.addAll(runningGit(area));
         }
 

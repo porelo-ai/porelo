@@ -1,0 +1,273 @@
+{
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.identity.CredentialsTrustHostCommand",
+      "fields": [
+        {
+          "name": "fingerprint"
+        },
+        {
+          "name": "host"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.identity.IdentityBackupKeyCommand",
+      "fields": [
+        {
+          "name": "base"
+        },
+        {
+          "name": "card"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "out"
+        },
+        {
+          "name": "scope"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "use"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.identity.IdentityBackupKeyCommand$Scope",
+      "fields": [
+        {
+          "name": "host"
+        },
+        {
+          "name": "organization"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.identity.IdentityCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.identity.IdentityCreateCommand",
+      "fields": [
+        {
+          "name": "base"
+        },
+        {
+          "name": "email"
+        },
+        {
+          "name": "entry"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "keepassxc"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "login"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.identity.IdentityKeysCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.identity.IdentityProposeCommand",
+      "fields": [
+        {
+          "name": "forge"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.identity.IdentityRenewCommand",
+      "fields": [
+        {
+          "name": "base"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.identity.IdentityRevokeCommand",
+      "fields": [
+        {
+          "name": "dryRun"
+        },
+        {
+          "name": "entry"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "keepassxc"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "lost"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.identity.IdentityRotateCommand",
+      "fields": [
+        {
+          "name": "base"
+        },
+        {
+          "name": "entry"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "keepassxc"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.identity.IdentityShowCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

@@ -6,8 +6,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.identity.Probe;
 import org.fuin.porelo.app.kernel.PoreloPaths;
-import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.core.process.CommandResult;
 import org.junit.jupiter.api.Test;
 

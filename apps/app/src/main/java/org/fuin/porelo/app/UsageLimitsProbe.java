@@ -6,7 +6,7 @@ import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.vault.Probe;
+import org.fuin.porelo.app.identity.Probe;
 import org.fuin.porelo.core.process.AdapterCalls;
 
 /**

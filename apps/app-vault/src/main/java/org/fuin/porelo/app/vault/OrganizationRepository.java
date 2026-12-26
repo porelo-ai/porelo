@@ -2,6 +2,8 @@ package org.fuin.porelo.app.vault;
 
 import java.io.IOException;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.identity.IdentityChange;
+import org.fuin.porelo.app.identity.IdentityOrganization;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.gate.MergeRefused;

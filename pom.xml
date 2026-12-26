@@ -547,6 +547,11 @@
 
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-app-identity</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-app-vault</artifactId>
                 <version>${porelo.version}</version>
             </dependency>

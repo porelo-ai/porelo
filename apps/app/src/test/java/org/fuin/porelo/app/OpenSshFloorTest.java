@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.identity.Probe;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.OpenSshFloor;
-import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;

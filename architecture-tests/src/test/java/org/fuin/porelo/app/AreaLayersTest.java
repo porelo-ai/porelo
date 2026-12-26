@@ -48,6 +48,7 @@ class AreaLayersTest {
                     Map.entry("Model", APPS + ".model.."),
                     Map.entry("Export", APPS + ".export.."),
                     Map.entry("Agents", APPS + ".agents.."),
+                    Map.entry("Identity", APPS + ".identity.."),
                     Map.entry("Vault", APPS + ".vault.."),
                     Map.entry("Messaging", APPS + ".messaging.."),
                     Map.entry("Egress", APPS + ".egress.."),
@@ -172,6 +173,8 @@ class AreaLayersTest {
                 .definedBy(LAYERS.get("Export"))
                 .layer("Agents")
                 .definedBy(LAYERS.get("Agents"))
+                .layer("Identity")
+                .definedBy(LAYERS.get("Identity"))
                 .layer("Vault")
                 .definedBy(LAYERS.get("Vault"))
                 .layer("Messaging")
@@ -209,8 +212,11 @@ class AreaLayersTest {
                 .mayOnlyAccessLayers("Account", "Kernel", "Cli", "Base")
                 .whereLayer("Agents")
                 .mayOnlyAccessLayers("Account", "Kernel", "Cli", "Base")
+                .whereLayer("Identity")
+                .mayOnlyAccessLayers("Account", "Kernel", "Base", "Model")
                 .whereLayer("Vault")
-                .mayOnlyAccessLayers("Account", "Kernel", "Cli", "Signing", "Base", "Model")
+                .mayOnlyAccessLayers(
+                        "Account", "Kernel", "Cli", "Signing", "Base", "Model", "Identity")
                 .whereLayer("Messaging")
                 .mayOnlyAccessLayers(
                         "Account", "Kernel", "TaskState", "Mailbox", "Cli", "Base", "Model")
@@ -227,6 +233,7 @@ class AreaLayersTest {
                         "Signing",
                         "Base",
                         "Model",
+                        "Identity",
                         "Export",
                         "Agents",
                         "Vault",
@@ -242,6 +249,7 @@ class AreaLayersTest {
                         "Signing",
                         "Base",
                         "Model",
+                        "Identity",
                         "Agents",
                         "Vault",
                         "Messaging",

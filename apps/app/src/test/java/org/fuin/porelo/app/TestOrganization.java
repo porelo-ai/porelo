@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.vault.IdentityOrganization;
+import org.fuin.porelo.app.identity.IdentityOrganization;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.organization.OrganizationWrites;
 import org.fuin.porelo.organization.access.CommitSigning;

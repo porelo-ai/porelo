@@ -118,7 +118,7 @@ final class MachineMethods implements MachineServer {
                 .build();
     }
 
-    private static Probe probe(final org.fuin.porelo.app.vault.Probe probe) {
+    private static Probe probe(final org.fuin.porelo.app.identity.Probe probe) {
         return Probe.builder()
                 .name(probe.name())
                 .state(probe.state().name())

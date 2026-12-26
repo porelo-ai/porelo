@@ -11,6 +11,8 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.PoreloVersion;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.gate.ForgeListCommand;
+import org.fuin.porelo.app.identity.KeePassXcNeeds;
+import org.fuin.porelo.app.identity.Probe;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.FilterDirectory;
 import org.fuin.porelo.app.mailbox.Mailbox;
@@ -30,8 +32,6 @@ import org.fuin.porelo.app.project.Prune;
 import org.fuin.porelo.app.task.ErrorSaid;
 import org.fuin.porelo.app.task.OpenSshFloor;
 import org.fuin.porelo.app.taskstate.StateScan.UnrecognizedState;
-import org.fuin.porelo.app.vault.KeePassXcNeeds;
-import org.fuin.porelo.app.vault.Probe;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.SocketClients;
 import org.fuin.porelo.wire.SocketContext;
@@ -410,7 +410,7 @@ public final class MachineReadiness {
             return Probe.degraded(
                     name,
                     "the adapter directories cannot be listed ("
-                            + org.fuin.porelo.app.vault.AnswerText.printable(
+                            + org.fuin.porelo.app.identity.AnswerText.printable(
                                     String.valueOf(ex.getMessage()))
                             + "), so nothing a task writes ever leaves this machine",
                     "make the adapters directory listable by this account");

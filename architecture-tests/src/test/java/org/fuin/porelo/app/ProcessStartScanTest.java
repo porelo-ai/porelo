@@ -213,11 +213,11 @@ class ProcessStartScanTest {
                     Map.entry(app("gate", "HostPush"), HOST_PUSH),
                     Map.entry(app("vault", "CardVerifyCommand"), SIGNATURES),
                     Map.entry(app("vault", "HostIdentity"), KEY_COPY),
-                    Map.entry(app("vault", "IdentityFacts"), SIGNATURES),
+                    Map.entry(app("identity", "IdentityFacts"), SIGNATURES),
                     Map.entry(app("vault", "HostUnlockCommand"), HOST_KEY_READ),
-                    Map.entry(app("vault", "IdentityProposeCommand"), LOGIN_PROBE),
+                    Map.entry(app("identity", "IdentityProposeCommand"), LOGIN_PROBE),
                     Map.entry(app("vault", "VaultPutting"), KEY_COPY),
-                    Map.entry(app("vault", "IdentityBackupKeyCommand"), OWN_KEY),
+                    Map.entry(app("identity", "IdentityBackupKeyCommand"), OWN_KEY),
                     host("FollowPeople"),
                     host("HostIdentity"),
                     host("HostTaskCheck"),
@@ -262,9 +262,9 @@ class ProcessStartScanTest {
     private static final Map<String, String> NAMED =
             Map.ofEntries(
                     Map.entry(RUN_PLACE_CHECK, "ssh is a URL scheme, read for its default port"),
-                    Map.entry(app("vault", "KeePassXcNeeds"), "ssh-agent is the name of a need"),
+                    Map.entry(app("identity", "KeePassXcNeeds"), "ssh-agent is the name of a need"),
                     Map.entry(
-                            app("vault", "KeePassXcKey"),
+                            app("identity", "KeePassXcKey"),
                             "ssh-agent is the name of a need, read from KeePassXcNeeds to filter"
                                     + " the needs; it starts the KeePassXC program only"),
                     Map.entry(

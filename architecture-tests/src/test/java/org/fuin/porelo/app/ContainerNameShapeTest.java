@@ -55,7 +55,7 @@ class ContainerNameShapeTest {
                             "dist/package-check/src/main/java/org/fuin/porelo/packagecheck/Main.java",
                             "the package file 'porelo-<version>.rpm'"),
                     Map.entry(
-                            "apps/app-vault/src/main/java/org/fuin/porelo/app/vault/IdentityCreateCommand.java",
+                            "apps/app-identity/src/main/java/org/fuin/porelo/app/identity/IdentityCreateCommand.java",
                             "a person's login, which may not be a forge identity 'porelo-<login>'"),
                     Map.entry(
                             "vault/src/main/java/org/fuin/porelo/vault/PersonCard.java",

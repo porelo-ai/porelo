@@ -28,22 +28,12 @@ class NativeVaultCommandsTest {
                     CredentialsKeysCommand.class,
                     CredentialsListCommand.class,
                     CredentialsSignInCommand.class,
-                    CredentialsTrustHostCommand.class,
                     CredentialsTryPushCommand.class,
                     HostCommand.class,
                     HostFollowCommand.class,
                     HostForgeTokenCommand.class,
                     HostStopSecretsCommand.class,
                     HostUnlockCommand.class,
-                    IdentityBackupKeyCommand.class,
-                    IdentityCommand.class,
-                    IdentityCreateCommand.class,
-                    IdentityKeysCommand.class,
-                    IdentityProposeCommand.class,
-                    IdentityRenewCommand.class,
-                    IdentityRevokeCommand.class,
-                    IdentityRotateCommand.class,
-                    IdentityShowCommand.class,
                     VaultAgentCommand.class,
                     VaultAuthorizeCommand.class,
                     VaultCommand.class,
@@ -76,13 +66,6 @@ class NativeVaultCommandsTest {
                     .as(PicocliCommands.name(command))
                     .contains("Usage:");
         }
-    }
-
-    @Test
-    void theImageCreatesTheScopeGroup() {
-        // picocli creates an argument group's object when one of its options matches.
-        assertThat(PicocliCommands.parse(IdentityBackupKeyCommand.class, "--host", "example.org"))
-                .containsExactly("--host", "example.org");
     }
 
     @Test

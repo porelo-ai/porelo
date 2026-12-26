@@ -65,6 +65,7 @@ class SharedClassUsersTest {
                     Module.app("app-egress", "egress"),
                     Module.app("app-export", "export"),
                     Module.app("app-gate", "gate"),
+                    Module.app("app-identity", "identity"),
                     Module.app("app-messaging", "messaging"),
                     Module.app("app-organization", "organization"),
                     Module.app("app-project", "project"),

@@ -18,6 +18,8 @@ import java.util.TreeSet;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.account.VaultNames;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.identity.IdentityChange;
+import org.fuin.porelo.app.identity.IdentityOrganization;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.LeftDeployKeys;
 import org.fuin.porelo.app.signing.SignedBy;

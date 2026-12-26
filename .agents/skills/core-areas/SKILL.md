@@ -21,6 +21,7 @@ tasks, projects and their records are).
 | shared ground: paths, context, task state, records | `app-account`, `app-kernel`, `app-cli`, `app-signing`, `app-mailbox`, `app-base`, `app-task-state`, `app-model` | - | `10-common` | `PoreloPaths` |
 | agents and providers | `app-agents` | `AgentMethods` | `40-agent` | `AgentPaths` |
 | sending task records to collectors | `app-export` | - | - | `ExportSettings`, `ExportPositions` |
+| a person's identity: `identity`, `credentials trust-host` | `app-identity` | - | - | - |
 | the vault, credentials, grants | `app-vault` | `VaultMethods` | `30-vault` | `VaultPaths` |
 | messages and their conversation | `app-messaging` | `MessagingMethods` | `45-messaging` | `MessagingPaths` |
 | egress, the shield, clearance | `app-egress` | `EgressMethods` | `25-egress` | `EgressPaths` |
@@ -38,10 +39,10 @@ tasks, projects and their records are).
   `project`, `task`, `egress`). Among the areas, `base` depends on none;
   `export` on `base` alone;
   `model` on `base`, `organization/api`, `organization/access` and
-  `organization/forge`; `agents` on `base`; `vault` on `base`, `model`,
-  `organization/api` and `organization/access`; `messaging` on `base` and `model`; `egress` on `base`, `model` and `agents`; `task` on `base`,
-  `model`, `agents`, `export`, `vault`, `messaging`, `egress`, `organization/api` and `organization/access`; `project` on `base`, `model`, `agents`,
-  `vault`, `messaging` and `task`; `gate` on `base`, `model` and `messaging`; `organization` on `base`, `model`, `messaging`,
+  `organization/forge`; `agents` on `base`; `identity` on `base`, `model`,
+  `organization/api` and `organization/access`; `vault` on `base`, `model`, `identity` and `organization/api`; `messaging` on `base` and `model`; `egress` on `base`, `model` and `agents`; `task` on `base`,
+  `model`, `agents`, `export`, `identity`, `vault`, `messaging`, `egress`, `organization/api` and `organization/access`; `project` on `base`, `model`, `agents`,
+  `identity`, `vault`, `messaging` and `task`; `gate` on `base`, `model` and `messaging`; `organization` on `base`, `model`, `messaging`,
   `organization/api` and `organization/access`; `test-support` on `kernel`, `base` and `organization`
   (and, outside the areas, `testing`, `core-process`, `runtime` and `shield`); `app` on every one.
   `vault`, `messaging` and `egress` do not depend on each other. Each module also names Porelo modules outside `apps/`

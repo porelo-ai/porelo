@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.vault.AnswerText;
+import org.fuin.porelo.app.identity.AnswerText;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.SocketPeer;
 import picocli.CommandLine.Command;

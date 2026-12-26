@@ -410,7 +410,7 @@ final class KeywordExceptions {
                             "issue",
                             "issues"),
                     sense(
-                            "apps/app/src/test/java/org/fuin/porelo/app/vault/IdentityKeePassXcTest.java",
+                            "apps/app/src/test/java/org/fuin/porelo/app/identity/IdentityKeePassXcTest.java",
                             "a guard that the shown text names no real forge",
                             "github"),
                     sense(
