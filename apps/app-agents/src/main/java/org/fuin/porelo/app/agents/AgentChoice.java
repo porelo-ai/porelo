@@ -14,6 +14,7 @@ import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
+import org.fuin.porelo.app.kernel.HeldSignIn;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.vault.VaultEntry;
@@ -158,7 +159,7 @@ public final class AgentChoice {
 
     /**
      * Asks one agent what it finds of itself, without its process when it declares no directory of
-     * its own: {@code find} is then never called.
+     * its own: {@code find} is then never called, and the vault alone answers.
      *
      * @param context The machine.
      * @param name The agent's name.
@@ -180,25 +181,21 @@ public final class AgentChoice {
         }
         final String declared = definition.configDirectory();
         if (declared == null) {
-            return new Found(
-                    name, Finding.SignedIn.CANNOT_SAY, false, null, null, null, paths, null, false);
+            return unasked(context, name, definition, paths, null, stored);
         }
         final List<Finding> findings;
         try {
             findings = find.apply(expanded(context, declared));
         } catch (RuntimeException ex) {
-            return new Found(
+            return unasked(
+                    context,
                     name,
-                    Finding.SignedIn.CANNOT_SAY,
-                    false,
-                    null,
-                    null,
-                    null,
+                    definition,
                     paths,
                     ex instanceof org.fuin.porelo.wire.adapter.FunctionNotSupported
                             ? ex.getMessage()
                             : "'" + name + "' failed to say what it finds of itself",
-                    false);
+                    stored);
         }
         for (final Finding finding : findings) {
             if (finding.path() != null && !paths.contains(finding.path())) {
@@ -240,6 +237,46 @@ public final class AgentChoice {
         };
     }
 
+    /** What is said of an agent that did not answer: what the vault holds, else cannot say. */
+    private static Found unasked(
+            final PoreloContext context,
+            final String name,
+            final AgentDefinition definition,
+            final List<String> paths,
+            final @Nullable String warning,
+            final Supplier<Optional<Map<String, VaultEntry>>> stored) {
+        final ByVault vault = byVault(context, definition, stored);
+        return vault.held()
+                ? throughVault(name, vault, paths, warning)
+                : new Found(
+                        name,
+                        Finding.SignedIn.CANNOT_SAY,
+                        false,
+                        null,
+                        null,
+                        null,
+                        paths,
+                        warning,
+                        false);
+    }
+
+    private static Found throughVault(
+            final String name,
+            final ByVault vault,
+            final List<String> paths,
+            final @Nullable String warning) {
+        return new Found(
+                name,
+                Finding.SignedIn.SIGNED_IN,
+                false,
+                vault.provider(),
+                null,
+                null,
+                paths,
+                warning,
+                true);
+    }
+
     private static Found read(
             final PoreloContext context,
             final String name,
@@ -251,20 +288,28 @@ public final class AgentChoice {
                 findings.stream()
                         .filter(finding -> finding.signedIn() == Finding.SignedIn.SIGNED_IN)
                         .toList();
+        final ByVault vault =
+                byVault(context, definition, stored)
+                        .preferring(signedIn.stream().map(Finding::provider).toList());
+        final var speaks = definition.provider();
+        // What the vault holds comes first: the start would otherwise be refused for a sign-in that
+        // was only found, while the vault holds one it takes. A finding that names no provider is
+        // one for the default.
+        final Optional<Finding> imported =
+                signedIn.stream()
+                        .filter(
+                                finding ->
+                                        vault.held()
+                                                && java.util.Objects.equals(
+                                                        vault.provider(),
+                                                        finding.provider() != null || speaks == null
+                                                                ? finding.provider()
+                                                                : speaks.defaultProvider()))
+                        .findFirst();
+        if (vault.held() && imported.isEmpty()) {
+            return throughVault(name, vault, paths, null);
+        }
         if (signedIn.isEmpty()) {
-            final ByVault vault = byVault(context, definition, stored);
-            if (vault.held()) {
-                return new Found(
-                        name,
-                        Finding.SignedIn.SIGNED_IN,
-                        false,
-                        vault.provider(),
-                        null,
-                        null,
-                        paths,
-                        null,
-                        true);
-            }
             final boolean cannotSay =
                     vault.shut()
                             || findings.stream()
@@ -284,18 +329,8 @@ public final class AgentChoice {
                     false);
         }
         final var drivable = SelectedProvider.drivable(context.providers(), definition);
-        // What the person already imported comes first: found first, the start would be refused for
-        // a sign-in they did not choose, while the vault holds the one they did. A locked vault
-        // holds nothing here, and the order below decides as before.
-        final java.util.Map<String, ?> held = stored.get().orElseGet(java.util.Map::of);
         final Finding first =
-                signedIn.stream()
-                        .filter(
-                                finding ->
-                                        finding.provider() != null
-                                                && drivable.contains(finding.provider())
-                                                && held.containsKey(finding.provider()))
-                        .findFirst()
+                imported
                         // The first the import can take, as ExtractCredential answers it, otherwise
                         // the first.
                         .or(
@@ -308,9 +343,11 @@ public final class AgentChoice {
                                                 .findFirst())
                         .orElse(signedIn.getFirst());
         final String provider =
-                first.provider() != null && drivable.contains(first.provider())
-                        ? first.provider()
-                        : null;
+                vault.held()
+                        ? vault.provider()
+                        : first.provider() != null && drivable.contains(first.provider())
+                                ? first.provider()
+                                : null;
         return new Found(
                 name,
                 Finding.SignedIn.SIGNED_IN,
@@ -324,52 +361,54 @@ public final class AgentChoice {
     }
 
     /**
-     * What the vault answers for an agent with no sign-in of its own.
+     * What the vault answers for an agent.
      *
      * @param held Whether it holds a credential a start of the agent takes.
      * @param provider The provider that credential serves, or {@code null} when none or the agent
      *     is not brokered.
      * @param shut Whether the vault could not be read where it would have decided.
+     * @param others The providers it holds one for where the default's is not among them.
      */
-    private record ByVault(boolean held, @Nullable String provider, boolean shut) {}
+    private record ByVault(
+            boolean held, @Nullable String provider, boolean shut, List<String> others) {
+
+        /** Takes the first the agent found of several others, which have no order of their own. */
+        private ByVault preferring(final List<@Nullable String> found) {
+            for (final String name : found) {
+                if (name != null && others.contains(name)) {
+                    return new ByVault(held, name, shut, others);
+                }
+            }
+            return this;
+        }
+    }
 
     private static ByVault byVault(
             final PoreloContext context,
             final AgentDefinition definition,
             final Supplier<Optional<Map<String, VaultEntry>>> stored) {
-        final java.util.Map<String, org.fuin.porelo.agent.api.ProviderDefinition> providers =
-                context.providers();
-        // The provider a start takes by default first, then every other it can drive.
-        final List<SelectedProvider.Choice> starts = new ArrayList<>();
-        starts.add(SelectedProvider.consider(providers, definition, null));
-        SelectedProvider.drivable(providers, definition)
-                .forEach(
-                        name -> starts.add(SelectedProvider.consider(providers, definition, name)));
-        final List<SelectedProvider.Choice> usable =
-                starts.stream()
-                        // A start through no provider never reads the vault, so it decides nothing.
-                        .filter(choice -> choice.refusal() == null && choice.selection() != null)
-                        .toList();
-        if (usable.isEmpty()) {
-            // Every start is refused whatever the vault holds, so it decides nothing.
-            return new ByVault(false, null, false);
+        if (definition.provider() == null) {
+            // A start through no provider never reads the vault, so it decides nothing.
+            return new ByVault(false, null, false, List.of());
         }
-        Optional<Map<String, VaultEntry>> held;
-        try {
-            held = stored.get();
-        } catch (RuntimeException ex) {
-            // A vault that fails to read cannot say, and the agent list must still answer.
-            held = Optional.empty();
-        }
-        if (held.isEmpty()) {
-            return new ByVault(false, null, true);
-        }
-        for (final SelectedProvider.Choice choice : usable) {
-            if (AgentSignIns.holds(held.get(), definition.name(), choice)) {
-                return new ByVault(true, choice.wanted(), false);
-            }
-        }
-        return new ByVault(false, null, false);
+        final HeldSignIn held =
+                HeldSignIn.of(
+                        context.providers(),
+                        definition,
+                        () -> {
+                            try {
+                                return stored.get();
+                            } catch (RuntimeException ex) {
+                                // A vault that fails to read cannot say, and the agent list must
+                                // still answer.
+                                return Optional.empty();
+                            }
+                        });
+        return new ByVault(
+                held.state() == HeldSignIn.State.HELD,
+                held.state() == HeldSignIn.State.HELD ? held.choice().wanted() : null,
+                held.state() == HeldSignIn.State.SHUT,
+                held.others());
     }
 
     private static Path expanded(final PoreloContext context, final String declared) {
@@ -529,13 +568,34 @@ public final class AgentChoice {
      * @param source Where the agent was named, so a plan can say it.
      * @param found What each agent found, signed-in ones first; empty when a name decided and
      *     nothing was asked.
+     * @param held The provider whose credential the vault holds for an agent a name decided, or
+     *     {@code null} when it holds none or no name decided.
      */
     public record Choice(
             @Nullable InstalledAgent agent,
             @Nullable AgentRefusal refusal,
             String detail,
             Source source,
-            List<Found> found) {
+            List<Found> found,
+            @Nullable String held) {
+
+        /**
+         * A choice the vault was not asked for beside what was found.
+         *
+         * @param agent The agent, or {@code null}.
+         * @param refusal Why it was refused, or {@code null}.
+         * @param detail What to tell a person.
+         * @param source Where the agent was named.
+         * @param found What each agent found.
+         */
+        public Choice(
+                final @Nullable InstalledAgent agent,
+                final @Nullable AgentRefusal refusal,
+                final String detail,
+                final Source source,
+                final List<Found> found) {
+            this(agent, refusal, detail, source, found, null);
+        }
 
         /**
          * Returns what one agent found.
@@ -569,13 +629,13 @@ public final class AgentChoice {
         }
 
         /**
-         * Returns the provider the chosen agent was found signed in to.
+         * Returns the provider the chosen agent is signed in to, which a named one overrides.
          *
-         * @return Its name, or {@code null} when none was found.
+         * @return Its name, or {@code null} for the agent's default.
          */
         public @Nullable String provider() {
             final Found chosen = chosen();
-            return chosen == null ? null : chosen.provider();
+            return chosen == null ? held : chosen.provider();
         }
 
         /**
@@ -656,7 +716,10 @@ public final class AgentChoice {
      *
      * <p>{@code --agent}; the repository's; exactly one agent found signed in; several signed in,
      * or several installed and none signed in, is refused; one installed is that one. Agents are
-     * asked what they find only when neither name decides, and every call asks again.
+     * asked what they find only when neither name decides, or when the vault holds credentials of
+     * several providers and not the default's; every call asks again. The provider is the agent's
+     * default when the vault holds its credential, else the first of those held the agent finds,
+     * else the first by name.
      *
      * @param context The machine.
      * @param agents What is installed.
@@ -686,7 +749,18 @@ public final class AgentChoice {
                         List.of());
             }
             if (named != null) {
-                return new Choice(named, null, name, source, List.of());
+                final Supplier<Optional<Map<String, VaultEntry>>> stored = vaultOnce(context);
+                final ByVault vault = byVault(context, named.definition(), stored);
+                return new Choice(
+                        named,
+                        null,
+                        name,
+                        source,
+                        List.of(),
+                        // Asked only where the vault leaves several, as an unnamed agent is.
+                        vault.others().size() > 1
+                                ? found(context, named, stored).provider()
+                                : vault.provider());
             }
             final String found =
                     agents.names().isEmpty() ? "none" : String.join(", ", agents.names());

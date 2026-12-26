@@ -19,6 +19,7 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.VaultEntry;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -45,7 +46,7 @@ class SignInOrderTest {
               from: "ubuntu:24.04"
             """;
 
-    private static PoreloContext context(final Path dir) throws IOException {
+    static PoreloContext context(final Path dir) throws IOException {
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -104,14 +105,23 @@ class SignInOrderTest {
 
     private static StartCheck.Result start(final PoreloContext context, final Path dir)
             throws IOException {
+        return start(context, dir, "only", null);
+    }
+
+    static StartCheck.Result start(
+            final PoreloContext context,
+            final Path dir,
+            final @Nullable String agent,
+            final @Nullable String provider)
+            throws IOException {
         final Path project = dir.resolve("project.yml");
         Files.writeString(project, MINIMAL);
         return StartCheck.check(
                 context,
                 StartCheckRequest.builder()
                         .projectFile(project)
-                        .agentName("only")
-                        .providerName(null)
+                        .agentName(agent)
+                        .providerName(provider)
                         .credentialType(null)
                         .needsRepository(false)
                         .build());

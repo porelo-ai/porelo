@@ -172,8 +172,79 @@ class AgentSignInsTest {
                 .doesNotContainKey("signed_in");
     }
 
+    /** An agent of dialect-b, which provider-c and provider-f serve, with a default or none. */
+    private static Map<String, Object> dialectB(final String byDefault, final String... held) {
+        final Map<String, VaultEntry> entries = new java.util.HashMap<>();
+        for (final String name : held) {
+            entries.put(name, VaultEntry.of(SECRET));
+        }
+        return rows(AgentSignIns.report(
+                        List.of(
+                                agent(
+                                        "agent-b",
+                                        "provider:\n"
+                                                + (byDefault.isEmpty()
+                                                        ? ""
+                                                        : "  default: " + byDefault + "\n")
+                                                + "  dialect: dialect-b\n  endpoint: url\n")),
+                        providers(),
+                        true,
+                        Optional.of(entries)))
+                .get(0);
+    }
+
+    /** Harm: a host's play stops for a sign-in the vault already holds. */
     @Test
-    void anAgentWithNoDefaultProviderNamesNoEntry() {
+    void anAgentIsSignedInUnderTheOtherProviderItCanUseWhoseEntryIsThere() {
+        for (final String byDefault : List.of("provider-c", "", "nowhere")) {
+            assertThat(dialectB(byDefault, "provider-f"))
+                    .as("default '" + byDefault + "'")
+                    .containsEntry("credential", "provider-f")
+                    .containsEntry("signed_in", true);
+        }
+        assertThat(dialectB("provider-c", "provider-a"))
+                .as("an entry of a provider it cannot use")
+                .containsEntry("credential", "provider-c")
+                .containsEntry("signed_in", false);
+    }
+
+    /** Harm: "signed in" for a credential the start then refuses as unusable. */
+    @Test
+    void aCredentialOfAKindItsProviderCannotCarryIsNoSignIn() {
+        final VaultEntry signIn = new VaultEntry(SECRET, "oauth", Map.of());
+        final List<AgentSignIns.Found> agents =
+                List.of(
+                        agent(
+                                "agent-b",
+                                "provider: { default: provider-b, dialect: dialect-b, endpoint: url }\n"));
+
+        assertThat(
+                        rows(AgentSignIns.report(
+                                        agents,
+                                        providers(),
+                                        true,
+                                        Optional.of(Map.of("provider-b", signIn))))
+                                .get(0))
+                .containsEntry("credential", "provider-b")
+                .containsEntry("signed_in", false);
+        assertThat(
+                        rows(AgentSignIns.report(
+                                        agents,
+                                        providers(),
+                                        true,
+                                        Optional.of(
+                                                Map.of(
+                                                        "provider-b",
+                                                        signIn,
+                                                        "provider-f",
+                                                        VaultEntry.of(SECRET)))))
+                                .get(0))
+                .containsEntry("credential", "provider-f")
+                .containsEntry("signed_in", true);
+    }
+
+    @Test
+    void anAgentWithNoDefaultProviderNamesNoEntryWhileItIsNotSignedIn() {
 
         final Map<String, Object> report =
                 AgentSignIns.report(
@@ -191,7 +262,8 @@ class AgentSignInsTest {
 
         assertThat(rows(report).get(0))
                 .as("a start would have to choose a provider first")
-                .containsOnlyKeys(DECLARED)
+                .doesNotContainKey("credential")
+                .containsEntry("signed_in", false)
                 .containsEntry("defaultProvider", null);
     }
 
@@ -233,7 +305,7 @@ class AgentSignInsTest {
     }
 
     @Test
-    void anAgentWhoseProviderCannotBeUsedNamesNoEntry() {
+    void anAgentThatCanUseNoProviderNamesNoEntryAndNoSignIn() {
 
         // Its start is refused whatever the vault holds, so a play asking for a sign-in would ask
         // a person for nothing.
@@ -245,7 +317,7 @@ class AgentSignInsTest {
                                         """
                                 provider:
                                   default: nowhere
-                                  dialect: dialect-b
+                                  dialect: dialect-nobody-serves
                                   endpoint: url
                                 """)),
                         providers(),

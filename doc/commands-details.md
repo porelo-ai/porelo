@@ -648,12 +648,16 @@ Without `--agent`, the start takes the agent the project file names for the repo
 
 With
 neither, it asks each installed agent what it finds of itself and takes the one found signed in, with the provider
-it is signed in to unless `--provider` says otherwise, and names the choice and where it was found. Signed in to
-several, it takes the one the vault already holds, otherwise the first the agent names.
+it is signed in to, and names the choice and where it was found. Signed in to several, it takes the first the agent
+names.
 
-An agent with no sign-in
-of its own whose provider's credential the vault holds is signed in through the Porelo-Vault to that provider, and
-the start says so; with the vault shut it cannot say. An agent that cannot say is never read as not signed in.
+However the agent was chosen, the start uses its default provider when the vault holds that credential, otherwise
+another provider the agent can use whose credential the vault holds: of several, the first the agent finds itself signed
+in to, else the first by name. A credential of a kind the broker cannot carry to its provider does not count.
+`--provider` always wins: a start that names one is refused when its credential is missing, never given another.
+
+An agent whose provider's credential the vault holds is signed in through the Porelo-Vault to that provider, whatever
+it found of itself, and the start says so; with the vault shut it cannot say. An agent that cannot say is never read as not signed in.
 Otherwise, with several installed, it lists them, those found signed in first, and asks which, by number; without a terminal it asks for `--agent` as before.
 
 An agent found signed in

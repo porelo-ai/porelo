@@ -14,7 +14,7 @@ import java.util.function.Consumer;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
-import org.fuin.porelo.app.kernel.CredentialHeaders;
+import org.fuin.porelo.app.kernel.HeldSignIn;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.process.RunningTelemetry;
@@ -48,9 +48,7 @@ public final class AgentSignInRuns {
         /** The vault is shut: whether it holds one cannot be said until it is opened. */
         VAULT_LOCKED,
 
-        /**
-         * The agent's default provider cannot be used, so which credential it needs is the start's.
-         */
+        /** No provider can be judged, so which credential it needs is the start's. */
         CANNOT_SAY
     }
 
@@ -217,9 +215,9 @@ public final class AgentSignInRuns {
     }
 
     /**
-     * Says whether the vault holds the credential an agent's sign-in makes, by the rule a login
-     * stores by and a start reads by: under its default provider, or its own name where an older
-     * vault or an agent that is not brokered keeps it.
+     * Says whether the vault holds a credential a start of the agent takes, by the rule a start
+     * reads by: its default provider's, else another provider's it can use, or the one under its
+     * own name for an agent that is not brokered.
      *
      * @param context The machine.
      * @param definition The agent.
@@ -230,7 +228,7 @@ public final class AgentSignInRuns {
     }
 
     /**
-     * Says whether the vault holds the credential an agent's sign-in makes, from the vault read
+     * Says whether the vault holds a credential a start of the agent takes, from the vault read
      * once for several agents.
      *
      * @param providers The providers this machine declares.
@@ -242,11 +240,17 @@ public final class AgentSignInRuns {
             final Map<String, org.fuin.porelo.agent.api.ProviderDefinition> providers,
             final AgentDefinition definition,
             final Optional<Map<String, org.fuin.porelo.vault.VaultEntry>> stored) {
-        return state(providers, definition, stored, null);
+        return switch (HeldSignIn.of(providers, definition, () -> stored).state()) {
+            case HELD -> State.SIGNED_IN;
+            case NOT_HELD -> State.NOT_SIGNED_IN;
+            case SHUT -> State.VAULT_LOCKED;
+            case NO_PROVIDER -> State.CANNOT_SAY;
+        };
     }
 
     /**
-     * Says whether the vault holds an agent's credential for a provider.
+     * Says whether the vault holds an agent's credential for one provider, never another's: a
+     * sign-in is not done because the agent is signed in elsewhere.
      *
      * @param providers The providers this machine declares.
      * @param definition The agent.
@@ -267,14 +271,7 @@ public final class AgentSignInRuns {
         if (stored.isEmpty()) {
             return State.VAULT_LOCKED;
         }
-        final String key = SelectedProvider.credentialKey(definition.name(), choice.wanted());
-        final SelectedProvider selection = choice.selection();
-        final Map<String, String> headers =
-                selection == null ? Map.of() : selection.definition().credentialHeaders();
-        final org.fuin.porelo.vault.VaultEntry entry = stored.get().get(key);
-        // As a start judges it: a sign-in lacking what its provider sends beside the token is
-        // refused there.
-        return entry != null && CredentialHeaders.lacking(entry, headers) == null
+        return HeldSignIn.holds(stored.get(), definition.name(), choice)
                 ? State.SIGNED_IN
                 : State.NOT_SIGNED_IN;
     }

@@ -8,7 +8,7 @@ import java.util.Optional;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentProvider;
 import org.fuin.porelo.agent.api.ProviderDefinition;
-import org.fuin.porelo.app.kernel.CredentialHeaders;
+import org.fuin.porelo.app.kernel.HeldSignIn;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.vault.VaultEntry;
 import org.jspecify.annotations.Nullable;
@@ -17,8 +17,9 @@ import org.jspecify.annotations.Nullable;
  * Which installed agents the vault holds a credential for, in a form a program reads.
  *
  * <p>A host's play stops for an agent's sign-in only where one is missing, so "signed in" follows
- * the rule a login stores by: under the provider the agent defaults to, or under its own name when
- * it is not brokered. It carries names and whether something is stored, never a value.
+ * the rule a start reads by, {@link HeldSignIn}: under a provider the agent can use, its default
+ * first, or under its own name when it is not brokered. It carries names and whether something is
+ * stored, never a value.
  */
 public final class AgentSignIns {
 
@@ -48,14 +49,16 @@ public final class AgentSignIns {
      *
      * <p>{@code signed_in} is given only while the vault is open: shut, whether anything is stored
      * is unknown, and with no vault the play has a vault to make before any sign-in. {@code
-     * credential} and {@code signed_in} are both left out for an agent whose default provider
-     * cannot be used - none named, none declared, or a dialect it does not serve - since a start is
-     * refused whatever the vault holds. A sign-in lacking a setting its provider sends beside the
-     * token is not signed in. Each row carries {@code flow} with the declared sign-in spelling, or
-     * an empty string when undeclared, so the interface can show its hint before a sign-in starts.
-     * Every row also carries what its definition declares, as {@code agents --verbose} prints it:
-     * {@code defaultProvider}, {@code commits}, {@code trailer}, {@code allowedDomains}, {@code
-     * refusedDomains}, {@code resume} and {@code subagents}; {@code found_by} is its executable.
+     * credential} is the entry it is signed in under, or its default provider's while it is under
+     * none, and left out when that default cannot be used - none named, none declared, or a dialect
+     * it does not serve. {@code signed_in} is left out for an agent that can use no provider
+     * declared here, since a start is refused whatever the vault holds. A sign-in lacking a setting
+     * its provider sends beside the token is not signed in. Each row carries {@code flow} with the
+     * declared sign-in spelling, or an empty string when undeclared, so the interface can show its
+     * hint before a sign-in starts. Every row also carries what its definition declares, as {@code
+     * agents --verbose} prints it: {@code defaultProvider}, {@code commits}, {@code trailer},
+     * {@code allowedDomains}, {@code refusedDomains}, {@code resume} and {@code subagents}; {@code
+     * found_by} is its executable.
      *
      * @param agents The installed agents, in the order they are listed.
      * @param providers The providers this machine declares.
@@ -103,38 +106,17 @@ public final class AgentSignIns {
         row.put("refusedDomains", agent.refusedDomains());
         row.put("resume", agent.supportsResume());
         row.put("subagents", agent.subagents().name());
-        final SelectedProvider.Choice choice = SelectedProvider.consider(providers, agent, null);
-        if (choice.refusal() != null) {
-            // A start is refused whatever the vault holds, so a sign-in would change nothing.
-            return row;
+        final HeldSignIn held =
+                HeldSignIn.of(
+                        providers, agent, () -> open ? Optional.of(stored) : Optional.empty());
+        if (held.choice().refusal() == null) {
+            row.put(
+                    "credential",
+                    SelectedProvider.credentialKey(agent.name(), held.choice().wanted()));
         }
-        final String credential = SelectedProvider.credentialKey(agent.name(), choice.wanted());
-        row.put("credential", credential);
-        if (open) {
-            row.put("signed_in", holds(stored, agent.name(), choice));
+        if (open && held.state() != HeldSignIn.State.NO_PROVIDER) {
+            row.put("signed_in", held.state() == HeldSignIn.State.HELD);
         }
         return row;
-    }
-
-    /**
-     * Says whether the vault holds the credential a start of an agent on a provider looks for.
-     *
-     * @param stored The vault's entries.
-     * @param agentName The agent's own name.
-     * @param choice The provider the start would use, not refused.
-     * @return Whether it holds one the start takes.
-     */
-    static boolean holds(
-            final Map<String, VaultEntry> stored,
-            final String agentName,
-            final SelectedProvider.Choice choice) {
-        final String credential = SelectedProvider.credentialKey(agentName, choice.wanted());
-        final SelectedProvider selection = choice.selection();
-        final Map<String, String> headers =
-                selection == null ? Map.of() : selection.definition().credentialHeaders();
-        // As a start judges it: a sign-in lacking what its provider sends beside the token is
-        // refused there, so it is no sign-in here.
-        return stored.containsKey(credential)
-                && CredentialHeaders.lacking(stored.get(credential), headers) == null;
     }
 }

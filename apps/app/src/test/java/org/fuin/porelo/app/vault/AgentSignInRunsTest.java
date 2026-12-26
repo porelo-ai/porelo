@@ -4,13 +4,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import org.fuin.porelo.agent.api.AgentDefinition;
+import org.fuin.porelo.agent.api.AgentDefinitionReader;
+import org.fuin.porelo.agent.api.ProviderDefinition;
+import org.fuin.porelo.agent.api.ProviderDirectory;
+import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.Test;
 
 /** One sign-in per agent, started by the daemon, and the wait a client takes on it. */
@@ -90,6 +98,97 @@ class AgentSignInRunsTest {
                     ? AgentSignInRuns.State.SIGNED_IN
                     : state.get();
         }
+    }
+
+    private static AgentDefinition agent(final String provider) {
+        return AgentDefinitionReader.read(
+                new java.io.StringReader(
+                        """
+                        name: example
+                        binary: example-cli
+                        git_identity: { name: Example, email: noreply@example.com }
+                        headless: { prompt_flag: "-p" }
+                        """
+                                + provider),
+                "test.yaml");
+    }
+
+    private static final String DIALECT_B = "provider: { dialect: dialect-b, endpoint: url";
+
+    private static final Map<String, ProviderDefinition> PROVIDERS =
+            new ProviderDirectory(List.of(Path.of("src", "test", "resources", "providers"))).all();
+
+    private static Optional<Map<String, VaultEntry>> holding(final String name) {
+        return Optional.of(Map.of(name, VaultEntry.of("made-up-value")));
+    }
+
+    /** Harm: the window holds every start of an agent signed in to another provider. */
+    @Test
+    void anAgentIsSignedInWithAnyProviderItCanUseWhoseCredentialIsThere() {
+        for (final String byDefault : List.of(", default: provider-c }", " }", ", default: no }")) {
+            final AgentDefinition agent = agent(DIALECT_B + byDefault);
+            assertThat(AgentSignInRuns.state(PROVIDERS, agent, holding("provider-f")))
+                    .as("the other provider's credential, " + byDefault)
+                    .isEqualTo(AgentSignInRuns.State.SIGNED_IN);
+            assertThat(AgentSignInRuns.state(PROVIDERS, agent, holding("provider-a")))
+                    .as("a credential it cannot use, " + byDefault)
+                    .isEqualTo(AgentSignInRuns.State.NOT_SIGNED_IN);
+            assertThat(AgentSignInRuns.state(PROVIDERS, agent, Optional.empty()))
+                    .as("a shut vault, " + byDefault)
+                    .isEqualTo(AgentSignInRuns.State.VAULT_LOCKED);
+        }
+        assertThat(
+                        AgentSignInRuns.state(
+                                PROVIDERS,
+                                agent("provider: { dialect: nobody-serves, endpoint: url }"),
+                                holding("provider-f")))
+                .as("no provider can be judged")
+                .isEqualTo(AgentSignInRuns.State.CANNOT_SAY);
+    }
+
+    @Test
+    void aCredentialOfAKindItsProviderCannotCarryLeavesTheUsableOneToDecide() {
+        final AgentDefinition agent = agent(DIALECT_B + ", default: provider-b }");
+        final VaultEntry signIn = new VaultEntry("made-up-value", "oauth", Map.of());
+
+        assertThat(
+                        AgentSignInRuns.state(
+                                PROVIDERS, agent, Optional.of(Map.of("provider-b", signIn))))
+                .isEqualTo(AgentSignInRuns.State.NOT_SIGNED_IN);
+        assertThat(
+                        AgentSignInRuns.state(
+                                PROVIDERS,
+                                agent,
+                                Optional.of(
+                                        Map.of(
+                                                "provider-b",
+                                                signIn,
+                                                "provider-f",
+                                                VaultEntry.of("made-up-value")))))
+                .isEqualTo(AgentSignInRuns.State.SIGNED_IN);
+    }
+
+    @Test
+    void anAgentThatIsNotBrokeredIsSignedInUnderItsOwnName() {
+        assertThat(AgentSignInRuns.state(PROVIDERS, agent(""), holding("example")))
+                .isEqualTo(AgentSignInRuns.State.SIGNED_IN);
+        assertThat(AgentSignInRuns.state(PROVIDERS, agent(""), holding("provider-f")))
+                .isEqualTo(AgentSignInRuns.State.NOT_SIGNED_IN);
+        assertThat(AgentSignInRuns.state(PROVIDERS, agent(""), Optional.empty()))
+                .isEqualTo(AgentSignInRuns.State.VAULT_LOCKED);
+    }
+
+    /** Harm: a sign-in that stored nothing is told as done, for one made long before elsewhere. */
+    @Test
+    void whatASignInStoredIsNeverAnsweredByAnotherProvidersCredential() {
+        final AgentDefinition agent = agent(DIALECT_B + ", default: provider-c }");
+        for (final String provider : new String[] {null, "provider-c"}) {
+            assertThat(AgentSignInRuns.state(PROVIDERS, agent, holding("provider-f"), provider))
+                    .as("signed in for " + provider)
+                    .isEqualTo(AgentSignInRuns.State.NOT_SIGNED_IN);
+        }
+        assertThat(AgentSignInRuns.state(PROVIDERS, agent, holding("provider-f"), "provider-f"))
+                .isEqualTo(AgentSignInRuns.State.SIGNED_IN);
     }
 
     @Test

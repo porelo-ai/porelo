@@ -32,6 +32,8 @@ import org.fuin.porelo.vault.VaultEntry;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Which agent a start on a repository works with: {@code --agent}, the repository's, the machine's.
@@ -204,6 +206,9 @@ public class AgentChoiceTest {
         }
 
         private static List<Finding> findings(final String said) throws IOException {
+            if (said.equals("throws")) {
+                throw new IllegalStateException("nothing can be read");
+            }
             if (said.equals("hangs")) {
                 try {
                     Thread.sleep(java.time.Duration.ofHours(1));
@@ -503,7 +508,7 @@ public class AgentChoiceTest {
     }
 
     @Test
-    void aNameWinsOverWhatIsFoundAndNobodyIsAsked(@TempDir final Path dir) throws Exception {
+    void aNameWinsOverWhatIsFoundAndNoAgentIsAsked(@TempDir final Path dir) throws Exception {
 
         final PoreloContext context = withProviders(dir);
         installed(context, "first", NOT_SIGNED_IN);
@@ -516,7 +521,101 @@ public class AgentChoiceTest {
                     AgentChoice.considerAgent(context, agents, null, workedWith("first"));
             assertThat(byProject.agent().name()).isEqualTo("first");
             assertThat(byProject.found()).as("asked only when no name decides").isEmpty();
-            assertThat(byProject.provider()).as("so it gives no provider").isNull();
+            assertThat(byProject.provider()).as("no vault holds one").isNull();
+        }
+    }
+
+    /** The agent's own answers beside which the vault decides; "none" declares no directory. */
+    private static final List<String> ANSWERS =
+            List.of(NOT_SIGNED_IN, SIGNED_IN_ALPHA, SIGNED_IN_BETA, CANNOT_SAY, "throws", "none");
+
+    /** Harm: whether a start finds its credential depends on how its agent was named. */
+    @ParameterizedTest
+    @CsvSource({"beta, beta", "alpha, alpha", "alpha beta, alpha"})
+    void theProviderTheVaultHoldsIsTakenHoweverTheAgentIsNamedAndWhateverItFound(
+            final String held, final String expected, @TempDir final Path dir) throws Exception {
+
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                KernelKeyring.available(), "no kernel keyring here");
+        final PoreloContext context = withProviders(dir);
+        for (int i = 0; i < ANSWERS.size(); i++) {
+            installed(context, "agent-" + i, ANSWERS.get(i));
+            if (ANSWERS.get(i).equals("none")) {
+                final Path definition =
+                        context.paths().xdg().data().resolve("adapters/agent-" + i + ".yaml");
+                Files.writeString(
+                        definition,
+                        Files.readString(definition).replaceFirst("(?m)^config_dir:.*\\n", ""));
+            }
+        }
+        final Map<String, VaultEntry> entries = new java.util.HashMap<>();
+        for (final String name : held.split(" ")) {
+            entries.put(name, VaultEntry.of("made-up-value"));
+        }
+        final KernelKeyring keyring = openVault(context, entries);
+
+        try (InstalledAgents agents = context.agents()) {
+            final AgentChoice.Choice unnamed =
+                    AgentChoice.considerAgent(context, agents, null, null);
+            final var softly = new org.assertj.core.api.SoftAssertions();
+            for (int i = 0; i < ANSWERS.size(); i++) {
+                final String agent = "agent-" + i;
+                softly.assertThat(
+                                AgentChoice.considerAgent(context, agents, agent, null).provider())
+                        .as("named with --agent, answering " + ANSWERS.get(i))
+                        .isEqualTo(expected);
+                softly.assertThat(
+                                AgentChoice.considerAgent(context, agents, null, workedWith(agent))
+                                        .provider())
+                        .as("named by the project file, answering " + ANSWERS.get(i))
+                        .isEqualTo(expected);
+                softly.assertThat(unnamed.foundBy(agent).provider())
+                        .as("not named, answering " + ANSWERS.get(i))
+                        .isEqualTo(expected);
+                softly.assertThat(unnamed.foundBy(agent).state())
+                        .as("not named, answering " + ANSWERS.get(i))
+                        .isEqualTo(Finding.SignedIn.SIGNED_IN);
+            }
+            softly.assertAll();
+        } finally {
+            keyring.forget();
+        }
+    }
+
+    /** Harm: naming the agent, or an update, moves a run to another account that is signed in. */
+    @ParameterizedTest
+    @CsvSource({"true, delta", "false, beta"})
+    void ofSeveralOtherProvidersHeldTheFirstTheAgentFindsIsTakenElseTheFirstByName(
+            final boolean finds, final String expected, @TempDir final Path dir) throws Exception {
+
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                KernelKeyring.available(), "no kernel keyring here");
+        final PoreloContext context = withProviders(dir);
+        provider(context, "delta", "spoken");
+        installed(
+                context,
+                "only",
+                finds ? SIGNED_IN_BETA.replace("beta", "delta") + ";" + SIGNED_IN_BETA : "throws");
+        final KernelKeyring keyring =
+                openVault(
+                        context,
+                        Map.of(
+                                "beta",
+                                VaultEntry.of("made-up-value"),
+                                "delta",
+                                VaultEntry.of("made-up-value")));
+
+        try (InstalledAgents agents = context.agents()) {
+            final var softly = new org.assertj.core.api.SoftAssertions();
+            softly.assertThat(AgentChoice.considerAgent(context, agents, null, null).provider())
+                    .as("agent not named")
+                    .isEqualTo(expected);
+            softly.assertThat(AgentChoice.considerAgent(context, agents, "only", null).provider())
+                    .as("agent named")
+                    .isEqualTo(expected);
+            softly.assertAll();
+        } finally {
+            keyring.forget();
         }
     }
 

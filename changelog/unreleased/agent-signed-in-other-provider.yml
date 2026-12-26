@@ -1,0 +1,2 @@
+title: "An agent signed in only to another provider than its default starts when it is named, from the window too: its default provider is used when the vault holds that credential, else another one it can use, and `porelo agents --json` says `signed_in` by the same rule; a provider that is named is never replaced"
+type: fixed
