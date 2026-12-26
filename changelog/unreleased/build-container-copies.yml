@@ -1,0 +1,2 @@
+title: A build in a task copies files into the containers it starts and reads files back, before their start and while they run, as Testcontainers does with withCopyFileToContainer; the files are unpacked inside the container and never on this machine.
+type: added

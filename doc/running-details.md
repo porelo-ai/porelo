@@ -1112,6 +1112,8 @@ The words reach the build as the answer of its container tool, which prints them
 | A folder of the host | `HostConfig.Binds is refused: a task's containers get no folder, volume or mount` |
 | A privileged container | `HostConfig.Privileged is refused: a task's containers are never privileged` |
 | The host's network, or another container's | `HostConfig.NetworkMode is refused: a container joins no network but one its build made, and its ports are reached at the task's localhost` |
+| To copy a link, or a device, into a container | `the archive is refused: 'bin/tool' is a link or a device, and only files and folders are copied into a container` |
+| To copy a compressed archive | `the archive is refused: it is compressed with gzip, and only a plain one is read` |
 | A second network for a container | `a container joins one network` |
 | To join a running container to a network | `POST /networks/shop/connect is refused: a container joins its network when it is created, and stays in it` |
 | To remove a network with containers in it | `the network shop has containers in it: remove them first` |
@@ -1123,6 +1125,21 @@ The words reach the build as the answer of its container tool, which prints them
 | To build an image | `an image is not built in a task: name a ready one in the project file under containers.images` |
 | One container too many | `a task has at most 32 containers at once: remove one first` |
 | A call that is not served | `POST /volumes/create is not served in a task` |
+
+### Files copied into and out of a container
+
+Testcontainers' `withCopyFileToContainer`, `copyFileToContainer` and `copyFileFromContainer` work as with Docker: before the
+container's start, such as a script PostgreSQL runs when it starts, and while it runs. The files belong to root.
+
+- **The task's image does the copying:** Porelo uses its `tar`. An image without one starts containers all the same, and a
+  copy says that `tar` is missing.
+- **A variable with a `.` or a `-` in its name**, such as `discovery.type`: when the task's image has no `bash`, files are
+  copied into such a container only after its start, and an earlier copy is refused with the variable's name. The image
+  Porelo builds on Ubuntu, Debian, Fedora or Alpine is not affected. The same holds with any shell for a container whose
+  image or build sets `PWD`, `OLDPWD` or `SHLVL`, since a shell sets these itself.
+- **An ended container** takes no files and gives none.
+
+The bounds are in [security](security.md#files-copied-into-and-out-of-a-container).
 
 ### Networks between containers
 

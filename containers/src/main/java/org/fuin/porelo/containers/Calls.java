@@ -2,6 +2,7 @@ package org.fuin.porelo.containers;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -45,6 +46,8 @@ final class Calls implements AutoCloseable {
     private final Containers containers;
 
     private final Execs execs = new Execs();
+
+    private final Copies copies;
 
     private final Semaphore pulls = new Semaphore(PULLS);
 
@@ -122,6 +125,14 @@ final class Calls implements AutoCloseable {
                             this::logs),
                     Route.of("POST", "/containers/{}/exec", NONE, NONE, this::exec),
                     Route.of(
+                            "PUT",
+                            "/containers/{}/archive",
+                            Set.of("path"),
+                            Set.of("noOverwriteDirNonDir"),
+                            this::copyIn),
+                    Route.of("GET", "/containers/{}/archive", Set.of("path"), NONE, this::copyOut),
+                    Route.of("HEAD", "/containers/{}/archive", Set.of("path"), NONE, this::copyOut),
+                    Route.of(
                             "DELETE", "/containers/{}", Set.of("force"), Set.of("v"), this::remove),
                     Route.of("POST", "/exec/{}/start", NONE, NONE, this::startExec),
                     Route.of("GET", "/exec/{}/json", NONE, NONE, this::inspectExec),
@@ -151,6 +162,8 @@ final class Calls implements AutoCloseable {
         this.policy = parts.policy();
         this.engine = parts.engine();
         this.containers = new Containers(parts);
+        this.copies =
+                new Copies(engine::transfer, new CarriedTools(policy.carrier()), Copies.Bounds.SET);
     }
 
     /** Answers one call. */
@@ -525,6 +538,11 @@ final class Calls implements AutoCloseable {
 
     private void exec(final Call call, final String name, final Reply reply) throws IOException {
         final StrictObject body = call.json();
+        // docker-java, and so Testcontainers, repeats the address's container here.
+        final String repeated = body.text("containerId");
+        if (repeated != null && !repeated.equals(name)) {
+            throw new Refused(400, "containerId names another container than the address");
+        }
         body.flag("AttachStdout");
         body.flag("AttachStderr");
         body.text("DetachKeys");
@@ -586,6 +604,29 @@ final class Calls implements AutoCloseable {
             throws IOException {
         call.nothing();
         reply.json(200, Answers.exec(execs.find(id)));
+    }
+
+    private void copyIn(final Call call, final String name, final Reply reply) throws IOException {
+        final CopyPath folder = CopyPath.absolute(call.text("path"));
+        final String id = containers.copied(name).id();
+        copies.in(id, folder, call.stream(), call::giveUp);
+        reply.empty(200);
+    }
+
+    private void copyOut(final Call call, final String name, final Reply reply) throws IOException {
+        call.nothing();
+        final CopyPath path = CopyPath.absolute(call.text("path"));
+        final String id = containers.copied(name).id();
+        copies.out(
+                id,
+                path,
+                (stat, copy) -> {
+                    final OutputStream to = reply.archive(stat);
+                    // A client without anything to send may end its half at once and still read.
+                    call.drop(copy::close, false);
+                    return to;
+                },
+                call::giveUp);
     }
 
     private Engine.Running opened(final Engine.Running program) {
@@ -669,5 +710,6 @@ final class Calls implements AutoCloseable {
         containers.close();
         closed = true;
         open.forEach(Engine.Running::close);
+        copies.close();
     }
 }

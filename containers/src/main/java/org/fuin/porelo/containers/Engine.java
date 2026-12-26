@@ -3,6 +3,7 @@ package org.fuin.porelo.containers;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,7 @@ public interface Engine {
      * @param os The system it is for.
      * @param created When it was made.
      * @param size Its size in bytes.
+     * @param variables The names of the variables it sets.
      */
     record Image(
             List<String> entrypoint,
@@ -39,7 +41,8 @@ public interface Engine {
             String architecture,
             String os,
             String created,
-            long size) {}
+            long size,
+            List<String> variables) {}
 
     /**
      * A container to make.
@@ -57,6 +60,8 @@ public interface Engine {
      * @param holder The full id of the holder whose network it joins, or {@code null} for none but
      *     a loopback of its own.
      * @param carrier The program that is mounted into it to carry connections.
+     * @param waiting The folder that tells its first program when to go on, or {@code null} for a
+     *     container that waits for nothing.
      */
     record Creation(
             String task,
@@ -70,7 +75,8 @@ public interface Engine {
             @Nullable String cgroupParent,
             boolean gvisor,
             @Nullable String holder,
-            ContainerPolicy.Carrier carrier) {
+            ContainerPolicy.Carrier carrier,
+            @Nullable Path waiting) {
 
         /** Without the values of the variables, which may be secrets. */
         @Override
@@ -160,7 +166,15 @@ public interface Engine {
             boolean outOfMemory,
             String created,
             String started,
-            String finished) {}
+            String finished) {
+
+        private static final String NEVER = "0001-01-01T00:00:00Z";
+
+        /** What a build is told of one that runs and still waits for its start. */
+        Seen notStarted() {
+            return new Seen("created", false, 0, false, created, NEVER, NEVER);
+        }
+    }
 
     /**
      * Which of a container's log is wanted.
@@ -323,6 +337,26 @@ public interface Engine {
      * @return The program at work, whose exit code is the command's.
      */
     Running exec(String id, List<String> command);
+
+    /**
+     * Runs a command of Porelo's own in a running container to its end, as the container's own user
+     * and within podman's own time limit.
+     *
+     * @param id The container.
+     * @param command The command and its arguments.
+     * @return Its exit code.
+     */
+    int run(String id, List<String> command);
+
+    /**
+     * Runs a program from the carrier's folder in a running container, as its root and with no
+     * right that the container does not have.
+     *
+     * @param id The container.
+     * @param command The command, made by Porelo alone.
+     * @return The program at work, whose exit code is the command's.
+     */
+    Transfer transfer(String id, List<String> command);
 
     /**
      * Opens a way to a port on a running container's loopback. Whether anything answers there shows

@@ -86,6 +86,17 @@ final class FakeEngine implements Engine {
     /** Runs at the beginning of a create. */
     volatile Runnable whenCreating = () -> {};
 
+    volatile List<String> imageVariables = List.of("PATH");
+
+    /** Runs a program of Porelo's own in the place of a container. */
+    volatile Transfer.Programs programs =
+            (id, command) -> {
+                throw new EngineException("no program planted");
+            };
+
+    /** What a command of Porelo's own ends with. */
+    volatile int runCode;
+
     volatile String printed = "";
 
     volatile String printedErrors = "";
@@ -121,7 +132,8 @@ final class FakeEngine implements Engine {
                 "amd64",
                 "linux",
                 "2026-01-02T03:04:05+01:00",
-                4711);
+                4711,
+                imageVariables);
     }
 
     @Override
@@ -161,7 +173,8 @@ final class FakeEngine implements Engine {
                                 null,
                                 false,
                                 null,
-                                TestServer.NO_CARRIER));
+                                TestServer.NO_CARRIER,
+                                null));
         containers.get(id).status = "running";
         return id;
     }
@@ -184,7 +197,8 @@ final class FakeEngine implements Engine {
                                 cgroupParent,
                                 false,
                                 null,
-                                TestServer.NO_CARRIER));
+                                TestServer.NO_CARRIER,
+                                null));
         containers.get(id).holds = true;
         containers.get(id).place = place;
         return id;
@@ -337,6 +351,18 @@ final class FakeEngine implements Engine {
         ask("exec", id);
         commands.add(command);
         return new Printed(null, execCode);
+    }
+
+    @Override
+    public int run(final String id, final List<String> command) {
+        ask("run", id);
+        return runCode;
+    }
+
+    @Override
+    public Transfer transfer(final String id, final List<String> command) {
+        ask("transfer", id);
+        return programs.transfer(id, command);
     }
 
     /** Prints what the test planted, and goes on until its container ends where it has one. */

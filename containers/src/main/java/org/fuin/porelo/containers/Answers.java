@@ -233,8 +233,13 @@ final class Answers {
                         object(
                                 "NetworkID", joined.id(),
                                 "Aliases", joined.aliases(),
-                                "IPAddress", joined.address(),
+                                "IPAddress", address(record, joined),
                                 "Gateway", ""));
+    }
+
+    /** One that waits for its start has an address already, but does not run for the build. */
+    private static String address(final ContainerRecord record, final NetworkRecord.Joined joined) {
+        return record.state() == ContainerState.PREPARED ? "" : joined.address();
     }
 
     /**
@@ -247,7 +252,7 @@ final class Answers {
         final Map<String, Object> containers = new LinkedHashMap<>();
         for (final ContainerRecord each : in) {
             final NetworkRecord.Joined joined = each.network();
-            if (joined != null && !joined.address().isEmpty()) {
+            if (joined != null && !address(each, joined).isEmpty()) {
                 containers.put(
                         each.id(), object("Name", each.name(), "IPv4Address", joined.address()));
             }

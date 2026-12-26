@@ -10,8 +10,9 @@ import java.util.stream.Stream;
 import org.fuin.porelo.core.process.CommandResult;
 
 /**
- * Copies the program that carries bytes into a build's container out of the task's own image, with
- * its loader and libraries: the container's image may have neither the program nor its C library.
+ * Copies the programs that Porelo runs in a build's container out of the task's own image, with
+ * their loader and libraries: the container's image may have neither them nor their C library. One
+ * carries bytes; a shell, {@code sleep} and {@code tar} have files copied into the container.
  *
  * @param folder The folder on this host that holds them, mounted read-only into each container.
  * @param loader The file name of the loader, which starts the program.
@@ -28,13 +29,21 @@ public record ContainerCarrier(Path folder, String loader) {
 
     /** Run in the image without its environment; each path is one the loader itself names. */
     private static final String COPY =
-            "set -eu; for each in "
-                    + Containerfile.SOCAT
-                    + " $(ldd "
-                    + Containerfile.SOCAT
-                    + " | grep -o '/[^ ]*' | sort -u); do cp -L \"$each\" "
+            "set -eu; copy() { cp -L \"$1\" "
                     + OUT
-                    + "/; done; chmod 0755 "
+                    + "/\"$2\"; for each in $(ldd \"$1\" | grep -o '/[^ ]*' | sort -u);"
+                    + " do cp -L \"$each\" "
+                    + OUT
+                    + "/; done; }; copy "
+                    + Containerfile.SOCAT
+                    + " "
+                    + PROGRAM
+                    // One busybox is several of them, by the name it is given as an argument. An
+                    // image without tar starts containers all the same, and copies nothing.
+                    + "; for name in bash sh sleep tar; do"
+                    + " file=$(command -v \"$name\") || continue;"
+                    + " case $(readlink -f \"$file\") in */busybox) name=busybox;; esac;"
+                    + " copy \"$file\" \"$name\"; done; chmod 0755 "
                     + OUT
                     + "/*";
 

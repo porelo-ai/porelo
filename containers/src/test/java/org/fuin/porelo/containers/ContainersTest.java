@@ -65,7 +65,9 @@ class ContainersTest {
         final String id =
                 server.created("{\"Image\":\"postgres:16\",\"Entrypoint\":[\"sleep\",\"9\"]}");
 
-        assertThat(server.engine.containers.get(id).creation.command()).isEmpty();
+        assertThat(server.engine.containers.get(id).creation.command())
+                .as("what the container runs once it is started")
+                .containsExactly("sleep", "9");
     }
 
     // Harm: a holder that runs and stands in no record is nobody's while the task lives.
@@ -121,7 +123,9 @@ class ContainersTest {
         Files.delete(server.carrier.resolve("ld-linux.so.2"));
         assertThat(server.call("POST", V + "/containers/create", SECRET).text())
                 .contains("ld-linux.so.2");
-        Files.delete(server.carrier.resolve("socat"));
+        for (final String each : List.of("socat", "bash", "sleep", "tar")) {
+            Files.delete(server.carrier.resolve(each));
+        }
         Files.delete(server.carrier);
 
         final var answer = server.call("POST", V + "/containers/create", SECRET);
@@ -168,7 +172,17 @@ class ContainersTest {
     // Harm: a container nobody has a record of runs on.
     @Test
     void aContainerWhoseRecordCannotBeWrittenIsRemoved() throws Exception {
-        Files.delete(server.folder);
+        server.engine.whenCreating =
+                () -> {
+                    try (var files = Files.list(server.folder)) {
+                        for (final Path each : files.toList()) {
+                            Files.delete(each);
+                        }
+                        Files.delete(server.folder);
+                    } catch (IOException ex) {
+                        throw new UncheckedIOException(ex);
+                    }
+                };
 
         final var answer = server.call("POST", V + "/containers/create", SECRET);
 
@@ -203,7 +217,22 @@ class ContainersTest {
 
         assertThat(answer.status()).isEqualTo(500);
         assertThat(answer.text()).contains("5432").contains("taken");
-        assertThat(server.engine.asked).doesNotContain("start " + id);
+        assertThat(server.records.waiting(server.records.find(id).waiting()))
+                .as("its own program never got the word")
+                .isEmptyDirectory();
+        assertThat(state(id)).isEqualTo(ContainerState.ENDED);
+    }
+
+    @Test
+    void aProgramThatIsNotThereFailsTheStartInPodmansWords() throws Exception {
+        final String id = server.created("{\"Image\":\"postgres:16\",\"Entrypoint\":[\"nope\"]}");
+        server.engine.runCode = 127;
+
+        final var answer = server.post(V + "/containers/" + id + "/start");
+
+        assertThat(answer.status()).isEqualTo(500);
+        assertThat((String) answer.at("message"))
+                .contains("executable file `nope` not found in $PATH");
         assertThat(state(id)).isEqualTo(ContainerState.ENDED);
     }
 

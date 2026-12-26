@@ -57,3 +57,23 @@ print(json.dumps({"AttachStdout": True, "AttachStderr": True, "Tty": True, "Cmd"
 
 # inside ID SCRIPT runs a script in a container and prints what it says.
 inside() { call POST "/exec/$(prepare "$1" "$2")/start" '{"Tty":true}'; }
+
+# put ID FOLDER sends the archive on standard input into a container's folder and prints the answer and its status.
+put() { curl -sS --max-time 60 -X PUT -H 'Content-Type: application/x-tar' --data-binary @- -w ' %{http_code}\n' "$api/containers/$1/archive?path=$2"; }
+
+# packed KIND NAME prints an archive with one entry of a kind: file, link, hardlink, device or gzip.
+packed() {
+    python3 -I -c '
+import io, sys, tarfile
+kind, name = sys.argv[1:]
+with tarfile.open(fileobj=sys.stdout.buffer, mode="w|gz" if kind == "gzip" else "w|") as out:
+    entry = tarfile.TarInfo(name)
+    entry.uid = entry.gid = 4711
+    if kind in ("file", "gzip"):
+        entry.size = 6
+        out.addfile(entry, io.BytesIO(b"marker"))
+    else:
+        entry.type = {"link": tarfile.SYMTYPE, "hardlink": tarfile.LNKTYPE, "device": tarfile.CHRTYPE}[kind]
+        entry.linkname = "" if kind == "device" else "/etc/passwd"
+        out.addfile(entry)' "$1" "$2"
+}

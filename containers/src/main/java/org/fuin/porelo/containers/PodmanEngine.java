@@ -62,7 +62,8 @@ public final class PodmanEngine implements Engine {
             List.of(
                     "--pull=never",
                     "--cap-drop=ALL",
-                    "--cap-add=SETUID,SETGID",
+                    // The last one, since files are copied into it by its own root.
+                    "--cap-add=SETUID,SETGID,DAC_OVERRIDE",
                     "--security-opt=no-new-privileges",
                     "--read-only=false",
                     "--image-volume=ignore",
@@ -75,8 +76,15 @@ public final class PodmanEngine implements Engine {
                     "--http-proxy=false",
                     "--env-host=false");
 
+    /**
+     * What an image or a build may have set for the programs in a container, and that would have
+     * the loader of Porelo's own programs load a library of theirs.
+     */
+    private static final List<String> UNLOADED =
+            List.of("--env=LD_PRELOAD=", "--env=LD_AUDIT=", "--env=LD_LIBRARY_PATH=");
+
     /** Where a container has the program that carries connections into it. */
-    private static final String CARRIER = "/.porelo";
+    private static final String CARRIER = CarriedTools.MOUNT;
 
     /**
      * How long, in seconds, the port may stay silent once the client has ended its side: a day,
@@ -97,7 +105,8 @@ public final class PodmanEngine implements Engine {
                     + "\"User\":{{json .Config.User}},\"WorkingDir\":{{json .Config.WorkingDir}},"
                     + "\"ExposedPorts\":{{json .Config.ExposedPorts}},"
                     + "\"Architecture\":{{json .Architecture}},\"Os\":{{json .Os}},"
-                    + "\"Created\":{{json .Created}},\"Size\":{{json .Size}}}";
+                    + "\"Created\":{{json .Created}},\"Size\":{{json .Size}},"
+                    + "\"Env\":{{json .Config.Env}}}";
 
     private static final String NETWORK =
             "{\"id\":{{json .ID}},\"name\":{{json .Name}},"
@@ -214,7 +223,8 @@ public final class PodmanEngine implements Engine {
                 text(read.get("Architecture")),
                 text(read.get("Os")),
                 text(read.get("Created")),
-                read.get("Size") instanceof Number size ? size.longValue() : 0);
+                read.get("Size") instanceof Number size ? size.longValue() : 0,
+                texts(read.get("Env")).stream().map(each -> each.split("=", 2)[0]).toList());
     }
 
     @Override
@@ -314,6 +324,9 @@ public final class PodmanEngine implements Engine {
         }
         arguments.add("--network=" + (holder == null ? "none" : "container:" + id(holder)));
         arguments.add("--volume=" + creation.carrier().folder() + ":" + CARRIER + ":ro,z");
+        if (creation.waiting() != null) {
+            arguments.add("--volume=" + creation.waiting() + ":" + FirstProgram.MOUNT + ":ro,z");
+        }
         arguments.addAll(FIXED);
         arguments.add("--name=" + name(task));
         arguments.add("--label=" + LABEL + "=" + task);
@@ -488,6 +501,26 @@ public final class PodmanEngine implements Engine {
         final List<String> arguments = new ArrayList<>(List.of("exec", id(id)));
         arguments.addAll(command);
         return running(arguments);
+    }
+
+    @Override
+    public int run(final String id, final List<String> command) {
+        final List<String> arguments = podman("exec");
+        arguments.addAll(UNLOADED);
+        arguments.add(id(id));
+        arguments.addAll(command);
+        return run(command(arguments)).exitCode();
+    }
+
+    @Override
+    public Transfer transfer(final String id, final List<String> command) {
+        final List<String> arguments = podman("exec", "--interactive", "--user=0");
+        arguments.addAll(UNLOADED);
+        // More options for tar, such as one that has it follow links.
+        arguments.add("--env=TAR_OPTIONS=");
+        arguments.add(id(id));
+        arguments.addAll(command);
+        return new Started(started(new ProcessBuilder(arguments)));
     }
 
     @Override
@@ -791,24 +824,23 @@ public final class PodmanEngine implements Engine {
         if (port < 1 || port > 65_535) {
             throw new IllegalArgumentException("a port lies between 1 and 65535");
         }
-        final ProcessBuilder builder =
-                new ProcessBuilder(
-                        podman(
-                                "exec",
-                                "--interactive",
-                                id(id),
-                                CARRIER + "/" + carrier.loader(),
-                                "--library-path",
-                                CARRIER,
-                                CARRIER + "/" + ContainerPolicy.Carrier.PROGRAM,
-                                // Its notices tell when the port has ended its side.
-                                "-d",
-                                "-d",
-                                "-t",
-                                String.valueOf(HALF),
-                                "-",
-                                "TCP4:127.0.0.1:" + port));
-        final Carried carried = new Carried(started(builder));
+        final List<String> arguments = podman("exec", "--interactive");
+        arguments.addAll(UNLOADED);
+        arguments.addAll(
+                List.of(
+                        id(id),
+                        CARRIER + "/" + carrier.loader(),
+                        "--library-path",
+                        CARRIER,
+                        CARRIER + "/" + ContainerPolicy.Carrier.PROGRAM,
+                        // Its notices tell when the port has ended its side.
+                        "-d",
+                        "-d",
+                        "-t",
+                        String.valueOf(HALF),
+                        "-",
+                        "TCP4:127.0.0.1:" + port));
+        final Carried carried = new Carried(started(new ProcessBuilder(arguments)));
         Thread.ofPlatform()
                 .name("porelo-containers-notices")
                 .daemon(true)
@@ -833,8 +865,26 @@ public final class PodmanEngine implements Engine {
         }
     }
 
+    private static void ended(final OutputStream input) {
+        try {
+            input.close();
+        } catch (IOException ex) {
+            // The program has ended, and read no more.
+        }
+    }
+
     /** A podman whose output is read while it runs. */
-    private record Started(Process process) implements Running {
+    private record Started(Process process) implements Transfer {
+
+        @Override
+        public OutputStream input() {
+            return process.getOutputStream();
+        }
+
+        @Override
+        public void endInput() {
+            ended(process.getOutputStream());
+        }
 
         @Override
         public InputStream output() {
@@ -894,11 +944,7 @@ public final class PodmanEngine implements Engine {
 
         @Override
         public void endInput() {
-            try {
-                process.getOutputStream().close();
-            } catch (IOException ex) {
-                // The program has ended, and read no more.
-            }
+            ended(process.getOutputStream());
         }
 
         @Override

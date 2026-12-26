@@ -32,6 +32,7 @@ public final class ContainerBuildSteps {
                     new Placed("testcontainers/pom.xml", "testcontainers.xml"),
                     test("testcontainers", "TwoDatabasesTest.java"),
                     test("testcontainers", "Asks.java"),
+                    test("testcontainers", "Copies.java"),
                     test("testcontainers", "LibrariesTest.java"),
                     new Placed("docker-maven-plugin/pom.xml", "docker-maven-plugin.xml"),
                     test("docker-maven-plugin", "DatabaseIT.java"),
@@ -82,17 +83,17 @@ public final class ContainerBuildSteps {
                     .append(path);
         }
         return """
-                  run: |
-                    RUN apt-get update && apt-get install -y --no-install-recommends \
-                maven openjdk-21-jdk-headless && rm -rf /var/lib/apt/lists/*
-                    %s
-                    RUN cd %s/testcontainers && %s test -Dtest=LibrariesTest \
-                && cd ../docker-maven-plugin && %s verify -Ddocker.skip -Dit.test=LibrariesTest \
-                && chmod -R a+rwX %s
-                containers:
-                  images:
-                    - "%s"
-                """
+          run: |
+            RUN apt-get update && apt-get install -y --no-install-recommends \
+        maven openjdk-21-jdk-headless && rm -rf /var/lib/apt/lists/*
+            %s
+            RUN cd %s/testcontainers && %s test -Dtest=LibrariesTest \
+        && cd ../docker-maven-plugin && %s verify -Ddocker.skip -Dit.test=LibrariesTest \
+        && chmod -R a+rwX %s
+        containers:
+          images:
+            - "%s"
+        """
                 .formatted(files, FOLDER, MAVEN, MAVEN, FOLDER, IMAGE);
     }
 

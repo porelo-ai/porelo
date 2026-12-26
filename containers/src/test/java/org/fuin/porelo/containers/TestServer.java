@@ -92,7 +92,8 @@ final class TestServer implements AutoCloseable {
             final boolean gvisor)
             throws IOException {
         carrier = Files.createDirectories(directory.resolve("carrier"));
-        for (final String each : List.of(ContainerPolicy.Carrier.PROGRAM, "ld-linux.so.2")) {
+        for (final String each :
+                List.of(ContainerPolicy.Carrier.PROGRAM, "ld-linux.so.2", "bash", "sleep", "tar")) {
             Files.writeString(carrier.resolve(each), "");
         }
         folder = directory.resolve("records");
@@ -274,7 +275,7 @@ final class TestServer implements AutoCloseable {
     String written() throws IOException {
         final StringBuilder all = new StringBuilder();
         try (var files = Files.list(folder)) {
-            for (final Path each : files.toList()) {
+            for (final Path each : files.filter(Files::isRegularFile).toList()) {
                 all.append(each.getFileName()).append(Files.readString(each));
             }
         }

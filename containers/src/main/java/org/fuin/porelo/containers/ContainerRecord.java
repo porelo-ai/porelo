@@ -27,6 +27,10 @@ import org.jspecify.annotations.Nullable;
  * @param holder The full id of the holder whose network it is in, which is made for it alone and
  *     never shown to the build, or {@code null} for one with nothing but a loopback of its own.
  * @param network How it is in a network of the task, or {@code null} when it is in none.
+ * @param waiting The name of the folder that tells its first program when to go on, or {@code null}
+ *     for a container that waits for nothing.
+ * @param dropped The names of the variables for whose sake it does not wait, since a waiting one
+ *     would lose them.
  * @param secrets The podman secrets made for it that are not removed yet.
  * @param created When it was made, in seconds since 1970.
  * @param state How far it is.
@@ -47,6 +51,8 @@ public record ContainerRecord(
         boolean gvisor,
         @Nullable String holder,
         NetworkRecord.@Nullable Joined network,
+        @Nullable String waiting,
+        List<String> dropped,
         List<String> secrets,
         long created,
         ContainerState state) {
@@ -59,6 +65,7 @@ public record ContainerRecord(
         exposed = List.copyOf(exposed);
         ports = Map.copyOf(ports);
         bound = Map.copyOf(bound);
+        dropped = List.copyOf(dropped);
         secrets = List.copyOf(secrets);
     }
 
@@ -83,6 +90,8 @@ public record ContainerRecord(
                 holder,
                 // Podman gives an ended one's address to another.
                 network != null && reached == ContainerState.ENDED ? network.at("") : network,
+                waiting,
+                dropped,
                 kept,
                 created,
                 reached);
@@ -110,6 +119,8 @@ public record ContainerRecord(
                 gvisor,
                 holder,
                 now,
+                waiting,
+                dropped,
                 secrets,
                 created,
                 state);
@@ -136,6 +147,10 @@ public record ContainerRecord(
         if (network != null) {
             written.put("network", network.written());
         }
+        if (waiting != null) {
+            written.put("waiting", waiting);
+        }
+        written.put("dropped", dropped);
         written.put("secrets", secrets);
         written.put("created", created);
         written.put("state", state.name());
@@ -169,6 +184,8 @@ public record ContainerRecord(
                         from.given("network")
                                 ? NetworkRecord.Joined.read(from.object("network"))
                                 : null,
+                        from.text("waiting"),
+                        orNone(from.texts("dropped")),
                         orNone(from.texts("secrets")),
                         from.number("created"),
                         ContainerState.valueOf(from.required("state")));

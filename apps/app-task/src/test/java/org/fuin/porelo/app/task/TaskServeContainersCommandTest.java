@@ -89,4 +89,22 @@ class TaskServeContainersCommandTest {
         assertThat(err.toString()).contains("cannot be served");
         assertThat(state.resolve("containers.pid")).doesNotExist();
     }
+
+    // Harm: the task's stop fails, or what a link names is deleted with its records.
+    @Test
+    void theRecordsGoWithTheFoldersInThemAndNoLinkIsFollowed(@TempDir final Path home)
+            throws IOException {
+        final Path kept = Files.createDirectory(home.resolve("kept"));
+        Files.writeString(kept.resolve("marker"), "marker");
+        final Path records = Files.createDirectory(home.resolve("records"));
+        Files.writeString(records.resolve("one.json"), "{}");
+        Files.createDirectory(records.resolve("waiting-0123456789abcdef"));
+        Files.writeString(records.resolve("waiting-0123456789abcdef/go"), "");
+        Files.createSymbolicLink(records.resolve("link"), kept);
+
+        TaskServeContainersCommand.delete(records);
+
+        assertThat(records).doesNotExist();
+        assertThat(kept.resolve("marker")).hasContent("marker");
+    }
 }

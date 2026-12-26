@@ -130,6 +130,73 @@ final class Reply {
         return new Stream(out, framed);
     }
 
+    /**
+     * Begins an archive, which goes in chunks, so that a client can tell one that broke off.
+     *
+     * @param stat What Docker says of what is in it.
+     * @return Where it goes, to be closed only once it is whole, which leaves the connection open;
+     *     {@code null} when only the head was asked for.
+     * @throws IOException When the client is gone.
+     */
+    @Nullable OutputStream archive(final String stat) throws IOException {
+        write(
+                head(
+                                200,
+                                "application/x-tar",
+                                "X-Docker-Container-Path-Stat: "
+                                        + stat
+                                        + "\r\nTransfer-Encoding: chunked\r\n")
+                        .getBytes(StandardCharsets.UTF_8));
+        return headOnly ? null : new Chunks(out);
+    }
+
+    /** Writes a body in chunks; its close writes the last one. */
+    private static final class Chunks extends OutputStream {
+
+        private static final byte[] END = {'\r', '\n'};
+
+        private final OutputStream out;
+
+        private Chunks(final OutputStream out) {
+            this.out = out;
+        }
+
+        @Override
+        public void write(final int one) throws IOException {
+            write(new byte[] {(byte) one}, 0, 1);
+        }
+
+        @Override
+        public void write(final byte[] bytes, final int at, final int length) throws IOException {
+            // An empty chunk would be the last one.
+            if (length > 0) {
+                chunk(bytes, at, length);
+            }
+        }
+
+        @Override
+        public void flush() throws IOException {
+            out.flush();
+        }
+
+        @Override
+        public void close() throws IOException {
+            chunk(END, 0, 0);
+            out.flush();
+        }
+
+        private void chunk(final byte[] bytes, final int at, final int length) throws IOException {
+            final byte[] size =
+                    (Integer.toHexString(length) + "\r\n").getBytes(StandardCharsets.US_ASCII);
+            out.write(
+                    ByteBuffer.allocate(size.length + length + END.length)
+                            .put(size)
+                            .put(bytes, at, length)
+                            .put(END)
+                            .array());
+        }
+    }
+
     /** A program's output on its way to the client, written by two threads in turn. */
     static final class Stream {
 

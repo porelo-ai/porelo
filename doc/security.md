@@ -642,8 +642,8 @@ uses them is in [Running](running.md#containers-a-build-starts-for-its-tests); w
 |---|---|
 | Image | Only one the project names, compared by its full name. It is resolved at the task's start, and each container is made from that image's id. |
 | Network | None but one its build made: without one it has its own loopback alone. It reaches no address outside, not the host, not the task and no container but those in the same network. |
-| Folders | None of the host, but `/.porelo`, read-only, with Porelo's program that carries connections in. A volume the image declares is ignored. |
-| Capabilities | `SETUID` and `SETGID` alone, which images such as `postgres` need to leave root; `no-new-privileges`; never privileged, no device. |
+| Folders | None of the host but two of Porelo's own, both read-only: `/.porelo` with the programs that carry connections and files in, and `/.porelo-go`, where the container sees that it is started. A volume the image declares is ignored. |
+| Capabilities | `SETUID` and `SETGID`, which images such as `postgres` need to leave root, and `DAC_OVERRIDE`, for [copied files](#files-copied-into-and-out-of-a-container); `no-new-privileges`; never privileged, no device. |
 | Namespaces | Its own; never the host's or another container's. Under gVisor, and in a network, Porelo makes a second container for each, which only sleeps and holds its network. |
 | Memory, processors, processes | The task's own limits, shared by the task and all its containers together. |
 | Number and log | At most 32 containers and 16 networks of a task at once; a log of at most 10 MB for each. |
@@ -666,6 +666,27 @@ on this task's containers and networks only; any other, the person's own include
   runs. When it does not stand as it was put, the container is removed and the build is told.
 - **Names:** podman's name server knows the names of the same network. For a name outside, or one in another network, it
   says that there is none.
+
+### Files copied into and out of a container
+
+A build can copy files into a container it started and read files back, before the container's start and while it runs.
+
+- **Nothing is unpacked on the host.** `tar` from the task's own image unpacks and packs inside the container, as the
+  container's root. So a path or a link in it, whoever made it, leads to the container's own files only.
+- **What goes in** is read by the server and written anew: plain files and folders with their names, modes and times. A
+  link, a device, a name with `..`, a compressed archive and an extension the server does not know are refused. The files
+  belong to root, whatever the archive says.
+- **What comes out:** a link is copied as a link and never followed. Devices and pipes are left out. An archive that
+  breaks off reaches the build as an error, never as a whole one.
+- **Bounds:** four copies at once; 1 GiB and 100,000 files and folders for each copy in, and 8 GiB for all copies into a
+  task's containers. A copy that moves nothing for 30 seconds ends. The server keeps no archive.
+- **`DAC_OVERRIDE`:** with it the container's root writes to a folder and reads a file that another user of the container
+  owns, as it does with Docker. A container has nothing of the host but Porelo's two read-only folders and its own user
+  namespace, so the right reaches the container's own files. Under the standard runtime it also lets one more file of
+  `/proc` be written, `latency` of the container's own first process; under gVisor it adds none.
+- **Code of the image can gain that right** while a copy runs, for example through a library that the image has every
+  program load, even where the container's own program runs as another user. It reaches nothing outside the container by
+  it. Such code can also run before the build starts the container, in the shell that waits there.
 
 ### What stays open
 

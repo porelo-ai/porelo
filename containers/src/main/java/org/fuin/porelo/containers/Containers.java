@@ -42,6 +42,8 @@ final class Containers implements AutoCloseable {
 
     private final Networks networks;
 
+    private final CarriedTools tools;
+
     private final Map<String, ReentrantLock> locks = new ConcurrentHashMap<>();
 
     /** The names of the containers that are being made. */
@@ -63,6 +65,7 @@ final class Containers implements AutoCloseable {
         this.forwards = parts.forwards();
         this.log = parts.log();
         this.networks = new Networks(parts);
+        this.tools = new CarriedTools(policy.carrier());
     }
 
     /** The task's networks, to look at; what changes one goes through this class. */
@@ -190,8 +193,14 @@ final class Containers implements AutoCloseable {
             throw new Refused(400, "neither the image nor the build names a command");
         }
         policy.carrier().require();
+        final Set<String> names = new TreeSet<>(image.variables());
+        names.addAll(asked.variables().keySet());
+        final List<String> dropped = FirstProgram.dropped(tools, names);
+        final List<String> program = new ArrayList<>(entrypoint);
+        program.addAll(command);
         final Map<String, String> secrets = new LinkedHashMap<>();
         String holder = null;
+        String waiting = null;
         boolean done = false;
         try {
             if (policy.gvisor() || network != null) {
@@ -205,13 +214,18 @@ final class Containers implements AutoCloseable {
             variables
                     .secrets()
                     .forEach((name, value) -> secrets.put(name, engine.createSecret(task, value)));
+            if (dropped.isEmpty()) {
+                waiting = records.waiting();
+            }
             final String id =
                     engine.create(
                             new Engine.Creation(
                                     task,
                                     asked.image().id(),
-                                    asked.entrypoint(),
-                                    command,
+                                    waiting == null
+                                            ? asked.entrypoint()
+                                            : FirstProgram.waiting(tools),
+                                    waiting == null ? command : program,
                                     asked.user(),
                                     asked.workingDir(),
                                     variables.plain(),
@@ -219,7 +233,8 @@ final class Containers implements AutoCloseable {
                                     policy.cgroupParent(),
                                     policy.gvisor(),
                                     holder,
-                                    policy.carrier()));
+                                    policy.carrier(),
+                                    waiting == null ? null : records.waiting(waiting)));
             final ContainerRecord record =
                     record(
                             id,
@@ -231,6 +246,8 @@ final class Containers implements AutoCloseable {
                             policy.gvisor(),
                             holder,
                             network,
+                            waiting,
+                            dropped,
                             secrets);
             try {
                 records.put(record);
@@ -246,6 +263,9 @@ final class Containers implements AutoCloseable {
                 final String left = holder;
                 if (left != null) {
                     quietly(() -> engine.remove(left));
+                }
+                if (waiting != null) {
+                    records.waited(waiting);
                 }
                 forget(List.copyOf(secrets.values()));
             }
@@ -273,6 +293,8 @@ final class Containers implements AutoCloseable {
             final boolean gvisor,
             final @Nullable String holder,
             final @Nullable NetworkRecord network,
+            final @Nullable String waiting,
+            final List<String> dropped,
             final Map<String, String> secrets) {
         final Map<Integer, Integer> ports = new TreeMap<>(asked.ports());
         final Set<Integer> exposed = new TreeSet<>(asked.exposed());
@@ -303,6 +325,8 @@ final class Containers implements AutoCloseable {
                         ? null
                         : new NetworkRecord.Joined(
                                 network.id(), network.name(), asked.aliases(), ""),
+                waiting,
+                dropped,
                 List.copyOf(secrets.values()),
                 Instant.now().getEpochSecond(),
                 ContainerState.RECORDED);
@@ -329,7 +353,7 @@ final class Containers implements AutoCloseable {
                                 final ContainerRecord record = look(id).record();
                                 return switch (record.state()) {
                                     case STARTED -> false;
-                                    case RECORDED -> {
+                                    case RECORDED, PREPARED -> {
                                         begin(record);
                                         yield true;
                                     }
@@ -355,7 +379,7 @@ final class Containers implements AutoCloseable {
      */
     List<ContainerRecord> settled(final String network) {
         for (final ContainerRecord each : networks.in(network)) {
-            if (each.state() == ContainerState.STARTED) {
+            if (each.state() == ContainerState.STARTED || each.state() == ContainerState.PREPARED) {
                 try {
                     look(each.id());
                 } catch (Refused ex) {
@@ -367,33 +391,123 @@ final class Containers implements AutoCloseable {
         return networks.in(network);
     }
 
+    /**
+     * Has a container run so that files can be copied into it or out of it. One that was not
+     * started yet waits in its first program, and is still not started for the build.
+     *
+     * @param asked What the build calls it.
+     * @return Its record.
+     */
+    ContainerRecord copied(final String asked) {
+        final ContainerRecord wanted = records.find(asked);
+        final String id = wanted.id();
+        return changing(
+                () -> {
+                    // As before a start: it joins its network now.
+                    if (wanted.network() != null && wanted.state() == ContainerState.RECORDED) {
+                        settled(wanted.network().id());
+                    }
+                    return locked(
+                            id,
+                            () -> {
+                                final ContainerRecord record = look(id).record();
+                                return switch (record.state()) {
+                                    case STARTED, PREPARED -> record;
+                                    case RECORDED -> waiting(record);
+                                    default ->
+                                            throw new Refused(
+                                                    409,
+                                                    "the container "
+                                                            + record.name()
+                                                            + " has ended, and files are only"
+                                                            + " copied while it runs or before"
+                                                            + " its start");
+                                };
+                            });
+                });
+    }
+
+    private ContainerRecord waiting(final ContainerRecord record) {
+        if (record.waiting() == null) {
+            throw new Refused(
+                    409,
+                    "files are copied into the container "
+                            + record.name()
+                            + " only after its start: the shell of the task's image, in which it"
+                            + " would wait for them, does not hand on its variable '"
+                            + StrictObject.shown(String.join("', '", record.dropped()))
+                            + "' as it is"
+                            + (record.dropped().stream().allMatch(FirstProgram::kept)
+                                    ? "; with bash in the task's image it does"
+                                    : ""));
+        }
+        return orEnded(record.id(), () -> prepared(record));
+    }
+
     private void begin(final ContainerRecord asked) {
         final String id = asked.id();
+        orEnded(
+                id,
+                () -> {
+                    final ContainerRecord record =
+                            asked.state() == ContainerState.PREPARED ? asked : prepared(asked);
+                    final String waiting = record.waiting();
+                    if (waiting != null) {
+                        final String program =
+                                record.entrypoint().isEmpty()
+                                        ? record.command().getFirst()
+                                        : record.entrypoint().getFirst();
+                        FirstProgram.require(
+                                engine.run(id, FirstProgram.check(tools, program)), program);
+                    }
+                    final Map<Integer, Integer> bound = new TreeMap<>();
+                    for (final Map.Entry<Integer, Integer> each :
+                            new TreeMap<>(record.ports()).entrySet()) {
+                        bound.put(each.getKey(), opened(id, each.getKey(), each.getValue()));
+                    }
+                    if (waiting == null) {
+                        engine.start(id, slice(record));
+                    } else {
+                        records.go(waiting);
+                    }
+                    final ContainerRecord begun =
+                            record.with(ContainerState.STARTED, bound, record.secrets());
+                    records.put(begun);
+                    return begun;
+                });
+        final ContainerRecord begun = records.find(id);
+        records.put(begun.with(ContainerState.STARTED, begun.bound(), forget(begun.secrets())));
+    }
+
+    /** Sets a container up, and has one that waits run its first program. */
+    private ContainerRecord prepared(final ContainerRecord asked) {
         ContainerRecord record = asked;
-        boolean started = false;
+        final String holder = record.holder();
+        if (holder != null) {
+            engine.startHolder(holder);
+            final NetworkRecord.Joined network = record.network();
+            if (network != null) {
+                record = guarded(record, holder, network);
+            }
+        }
+        engine.prepare(record.id(), slice(record));
+        record = record.with(ContainerState.PREPARED);
+        records.put(record);
+        if (record.waiting() != null) {
+            engine.start(record.id(), slice(record));
+        }
+        return record;
+    }
+
+    private ContainerRecord orEnded(final String id, final Supplier<ContainerRecord> work) {
+        boolean done = false;
         try {
-            final String holder = record.holder();
-            if (holder != null) {
-                engine.startHolder(holder);
-                final NetworkRecord.Joined network = record.network();
-                if (network != null) {
-                    record = guarded(record, holder, network);
-                }
-            }
-            engine.prepare(id, slice(record));
-            records.put(record.with(ContainerState.PREPARED));
-            final Map<Integer, Integer> bound = new TreeMap<>();
-            for (final Map.Entry<Integer, Integer> each :
-                    new TreeMap<>(record.ports()).entrySet()) {
-                bound.put(each.getKey(), opened(id, each.getKey(), each.getValue()));
-            }
-            engine.start(id, slice(record));
-            records.put(record.with(ContainerState.STARTED, bound, record.secrets()));
-            started = true;
-            records.put(record.with(ContainerState.STARTED, bound, forget(record.secrets())));
+            final ContainerRecord record = work.get();
+            done = true;
+            return record;
         } finally {
-            if (!started && records.has(id)) {
-                ended(record, true);
+            if (!done && records.has(id)) {
+                ended(records.find(id), true);
             }
         }
     }
@@ -514,11 +628,17 @@ final class Containers implements AutoCloseable {
                         gone(record);
                         throw new Refused(404, "No such container: " + StrictObject.shown(asked));
                     }
+                    final boolean begun =
+                            record.state() == ContainerState.STARTED
+                                    || record.state() == ContainerState.PREPARED;
+                    if (begun && !seen.get().running()) {
+                        return new Look(ended(record, false), seen.get());
+                    }
                     return new Look(
-                            record.state() == ContainerState.STARTED && !seen.get().running()
-                                    ? ended(record, false)
-                                    : record,
-                            seen.get());
+                            record,
+                            record.state() == ContainerState.PREPARED
+                                    ? seen.get().notStarted()
+                                    : seen.get());
                 });
     }
 

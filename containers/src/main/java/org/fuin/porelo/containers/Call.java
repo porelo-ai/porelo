@@ -179,6 +179,21 @@ final class Call {
         return body;
     }
 
+    /**
+     * Reads the body as it comes, for a call whose body is large. From then on the call itself
+     * watches that something arrives, and gives up with {@link #giveUp}.
+     */
+    BodyStream stream() throws IOException {
+        final BodyStream body = new BodyStream(head, connection.in());
+        arrived.run();
+        return body;
+    }
+
+    /** Closes the connection of a client that sends nothing more. */
+    void giveUp() {
+        connection.close();
+    }
+
     StrictObject json() throws IOException {
         return StrictObject.parse(body());
     }

@@ -144,7 +144,8 @@ class PodmanEngineTest {
                 "porelo-task.slice",
                 gvisor,
                 holder,
-                TestServer.NO_CARRIER);
+                TestServer.NO_CARRIER,
+                gvisor ? null : Path.of("/nowhere/waiting"));
     }
 
     @Test
@@ -165,8 +166,9 @@ class PodmanEngineTest {
                         "--pull=never",
                         "--network=none",
                         "--volume=/nowhere/carrier:/.porelo:ro,z",
+                        "--volume=/nowhere/waiting:/.porelo-go:ro,z",
                         "--cap-drop=ALL",
-                        "--cap-add=SETUID,SETGID",
+                        "--cap-add=SETUID,SETGID,DAC_OVERRIDE",
                         "--security-opt=no-new-privileges",
                         "--read-only=false",
                         "--image-volume=ignore",
@@ -488,6 +490,9 @@ class PodmanEngineTest {
                 .containsExactly(
                         "exec",
                         "--interactive",
+                        "--env=LD_PRELOAD=",
+                        "--env=LD_AUDIT=",
+                        "--env=LD_LIBRARY_PATH=",
                         ID,
                         "/.porelo/ld-linux.so.2",
                         "--library-path",
@@ -664,6 +669,47 @@ class PodmanEngineTest {
         engine.remove(ID);
 
         assertThat(arguments()).contains("--time=10", "--force", "--time=2");
+    }
+
+    @Test
+    void aCopysProgramRunsAsRootWithNoOtherRightAndIsSentBytes() throws Exception {
+        // Harm: a program that follows the build's paths has more rights than the container.
+        try (Transfer program = engine.transfer(ID, List.of("/.porelo/ld", "--privileged"))) {
+            program.input().write("marker".getBytes());
+            program.endInput();
+            assertThat(program.exitCode()).isZero();
+        }
+
+        assertThat(arguments())
+                .containsExactly(
+                        "exec",
+                        "--interactive",
+                        "--user=0",
+                        "--env=LD_PRELOAD=",
+                        "--env=LD_AUDIT=",
+                        "--env=LD_LIBRARY_PATH=",
+                        "--env=TAR_OPTIONS=",
+                        ID,
+                        "/.porelo/ld",
+                        "--privileged",
+                        "--end--");
+    }
+
+    @Test
+    void aCommandOfPorelosOwnGivesItsCode() throws Exception {
+        fail(127, "");
+
+        assertThat(engine.run(ID, List.of("/.porelo/ld"))).isEqualTo(127);
+        assertThat(arguments())
+                .as("no library of the image's is loaded into it")
+                .containsExactly(
+                        "exec",
+                        "--env=LD_PRELOAD=",
+                        "--env=LD_AUDIT=",
+                        "--env=LD_LIBRARY_PATH=",
+                        ID,
+                        "/.porelo/ld",
+                        "--end--");
     }
 
     @Test

@@ -74,7 +74,8 @@ class ContainerCleanupTest {
                             null,
                             true,
                             holder,
-                            TestServer.NO_CARRIER));
+                            TestServer.NO_CARRIER,
+                            null));
         }
 
         final List<String> holders = engine.holders();

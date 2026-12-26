@@ -6,8 +6,10 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -220,17 +222,26 @@ public class TaskServeContainersCommand implements Callable<Integer>, PoreloFact
         }
     }
 
-    /** Deletes the records' folder, which holds files alone. */
-    private static void delete(final Path folder) throws IOException {
-        if (!Files.isDirectory(folder)) {
+    /** Deletes the records' folder, which holds files, and folders of files alone. */
+    static void delete(final Path folder) throws IOException {
+        if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
-        try (Stream<Path> files = Files.list(folder)) {
-            for (final Path each : files.toList()) {
-                Files.delete(each);
+        for (final Path each : in(folder)) {
+            if (Files.isDirectory(each, LinkOption.NOFOLLOW_LINKS)) {
+                for (final Path file : in(each)) {
+                    Files.delete(file);
+                }
             }
+            Files.delete(each);
         }
         Files.delete(folder);
+    }
+
+    private static List<Path> in(final Path folder) throws IOException {
+        try (Stream<Path> files = Files.list(folder)) {
+            return files.toList();
+        }
     }
 
     /** Bounded, since what a build does causes the lines and the log lies on this host. */

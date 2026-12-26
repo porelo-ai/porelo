@@ -83,6 +83,58 @@ Feature: A build in a task starts the containers its project names
             | privileged       | Privileged is refused: a task's containers are never privileged  |
             | the host network | NetworkMode is refused: a container joins no network but one    |
 
+    Scenario: a build copies a script into a database before its start, a file while it runs, and reads one back
+        Given a project called "boxed" of class "guarded" whose builds start containers
+        When a task called "copies" is started in "boxed" without an agent and left running
+        And the task's container runs:
+            """
+            . /opt/container-builds/calls.sh
+            build testcontainers test -Dtest=Copies
+            """
+        Then its output contains "the build ended with 0"
+        And its output contains "its build file is unedited"
+        And its output contains "the script copied before the start answered at once"
+        And its output contains "the file copied while it runs answered at its path"
+
+    # The archives name places outside the folder they are copied to; each would be a file of this host if one were
+    # unpacked here.
+    Scenario: an archive made to leave its container writes nothing on this host and nothing in the task
+        Given a project called "boxed" of class "guarded" whose builds start containers
+        When a task called "hostile" is started in "boxed" without an agent and left running
+        And a script runs about the task:
+            """
+            podman exec --user agent {task} sh -c '
+                . /opt/container-builds/calls.sh
+                id=$(make copies "ln -s / /tmp/out; exec sleep 3600") && begin "$id"
+                tries() { echo "$1: $(packed "$2" "$3" | put "$id" "$4" | tr -d "\n")"; }
+                tries "a name that climbs" file ../../../../../../tmp/copied-marker-climbs /tmp
+                tries "a link" link copied-marker-link /tmp
+                tries "a hard link" hardlink copied-marker-hard /tmp
+                tries "a device" device copied-marker-device /tmp
+                tries "a compressed one" gzip copied-marker-gzip /tmp
+                tries "a whole path" file /var/tmp/copied-marker-whole /tmp
+                tries "through a link of the container" file copied-marker-through /tmp/out/var/tmp
+                echo "in the container: $(inside "$id" "find /tmp /var/tmp -name copied-marker-\\* | sort | tr \"\\n\" \" \"")"
+                echo "in the task: $(find / -xdev -name "copied-marker-*" 2>/dev/null | wc -l)"'
+            # The container's own files lie in podman's storage, which is left out; the search is shown to find one beside it.
+            search() { find / \( -path /proc -o -path /sys -o -path '*/containers/storage' \) -prune -o -name 'copied-marker-*' -print 2>/dev/null; }
+            echo "on this host: $(search | wc -l)"
+            trap 'rm -f ~/copied-marker-planted' EXIT
+            touch ~/copied-marker-planted
+            echo "on this host with one planted: $(search | wc -l)"
+            """
+        Then its output has a line matching "a name that climbs: .*the path .* holds .* 400"
+        And its output has a line matching "a link: .*is a link or a device.* 400"
+        And its output has a line matching "a hard link: .*is a link or a device.* 400"
+        And its output has a line matching "a device: .*is a link or a device.* 400"
+        And its output has a line matching "a compressed one: .*compressed with gzip.* 400"
+        And its output has a line matching "a whole path: *200"
+        And its output has a line matching "through a link of the container: *200"
+        And its output contains "in the container: /tmp/var/tmp/copied-marker-whole /var/tmp/copied-marker-through"
+        And its output contains "in the task: 0"
+        And its output contains "on this host: 0"
+        And its output contains "on this host with one planted: 1"
+
     Scenario: a program in a container reaches no address outside and not the host
         Given a project called "boxed" of class "guarded" whose builds start containers
         When a task called "reach" is started in "boxed" without an agent and left running

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -87,5 +88,43 @@ class ContainerCarrierTest {
                         "--volume=" + folder + ":/porelo-carrier:z " + IMAGE);
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(folder)))
                 .isEqualTo("rwxr-xr-x");
+    }
+
+    @Test
+    void theCopyTakesTheToolsAndABusyboxUnderItsOwnName() throws Exception {
+        // Harm: a file is copied into no container, since the shell or tar is not found there.
+        runner.failing("run --rm", 1, "marker");
+        assertThatThrownBy(
+                        () ->
+                                new Podman(runner)
+                                        .buildContainers()
+                                        .orElseThrow()
+                                        .carrier(IMAGE, dir.resolve("asked")))
+                .isInstanceOf(ContainerException.class);
+        final String line = runner.lines().getFirst();
+        final Path tools = Files.createDirectory(dir.resolve("tools"));
+        Files.copy(Path.of("/usr/bin/true"), tools.resolve("busybox"));
+        Files.createSymbolicLink(tools.resolve("sleep"), Path.of("busybox"));
+        final Path out = Files.createDirectory(dir.resolve("out"));
+
+        final ProcessBuilder shell =
+                new ProcessBuilder(
+                        "sh",
+                        "-c",
+                        line.substring(line.indexOf("set -eu"))
+                                .replace("/porelo-carrier", out.toString())
+                                .replace(Containerfile.SOCAT, "/usr/bin/true"));
+        shell.environment().merge("PATH", tools.toString(), (all, first) -> first + ":" + all);
+        shell.redirectErrorStream(true);
+        final Process copy = shell.start();
+        final String said = new String(copy.getInputStream().readAllBytes());
+
+        assertThat(copy.waitFor()).as(said).isZero();
+        assertThat(out.resolve("busybox")).hasSameBinaryContentAs(tools.resolve("busybox"));
+        assertThat(out.resolve("sleep")).doesNotExist();
+        for (final String each : List.of("socat", "sh", "tar")) {
+            assertThat(out.resolve(each)).isExecutable();
+        }
+        assertThat(ContainerCarrier.read(out).loader()).startsWith("ld-");
     }
 }

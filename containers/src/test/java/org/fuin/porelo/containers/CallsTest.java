@@ -36,6 +36,9 @@ class CallsTest {
                     "POST /containers/%s/kill",
                     "POST /containers/%s/wait",
                     "POST /containers/%s/exec",
+                    "PUT /containers/%s/archive?path=/",
+                    "GET /containers/%s/archive?path=/etc",
+                    "HEAD /containers/%s/archive?path=/etc",
                     "DELETE /containers/%s?force=1");
 
     @TempDir private Path directory;
@@ -294,6 +297,26 @@ class CallsTest {
                 .isEqualTo(409);
     }
 
+    // Harm: Testcontainers runs no command in a container, since its client repeats the container's
+    // id in the body.
+    @Test
+    void anExecTakesTheContainerItsBodyRepeatsAndNoOther() throws Exception {
+        final String id = server.started(TestServer.CREATE);
+        final String other = server.started(TestServer.CREATE);
+        final String body =
+                "{\"containerId\":\"%s\",\"AttachStdin\":null,\"AttachStdout\":true,\"AttachStderr\":true,"
+                        + "\"Tty\":null,\"Privileged\":null,\"User\":null,\"Cmd\":[\"id\"],\"Env\":null,"
+                        + "\"WorkingDir\":null}";
+        final String path = V + "/containers/" + id + "/exec";
+
+        assertThat(server.call("POST", path, body.formatted(id)).status())
+                .as("the body docker-java sends")
+                .isEqualTo(201);
+        assertThat(server.call("POST", path, body.formatted(other)).status())
+                .as("a body that names another container than the address")
+                .isEqualTo(400);
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {
@@ -369,8 +392,6 @@ class CallsTest {
         assertThat(volumes.status()).isEqualTo(501);
         assertThat((String) volumes.at("message"))
                 .isEqualTo("Porelo: POST /volumes/create is not served in a task");
-        assertThat(server.call("PUT", V + "/containers/x/archive?path=/", "").status())
-                .isEqualTo(501);
         final var build = server.call("POST", V + "/build?t=x", "tar");
         assertThat(build.status()).isEqualTo(403);
         assertThat(server.get("/v1.45/info").status()).isEqualTo(400);

@@ -331,6 +331,61 @@ class NetworksTest {
         assertThat(server.engine.containers.get(holds(server, id)).running()).isFalse();
     }
 
+    /** A copy before the start, which has the container wait in its network. */
+    private void copyInto(final String id) throws Exception {
+        server.call("PUT", V + "/containers/" + id + "/archive?path=/", "");
+        assertThat(server.records.find(id).state()).isEqualTo(ContainerState.PREPARED);
+    }
+
+    // Harm: the script a build copies goes into a container whose name leads to one that ended.
+    @Test
+    void aCopyBeforeTheStartJoinsOnlyOnceThoseThatEndedHaveLeft() throws Exception {
+        network("n");
+        final String first = server.started(in("n", "database"));
+        final String waiting = server.created(in("n", "database"));
+        endsByItself(first);
+
+        copyInto(waiting);
+
+        assertThat(server.engine.asked)
+                .containsSubsequence(
+                        "stop " + holds(server, first), "hold " + holds(server, waiting));
+    }
+
+    @Test
+    void oneThatOnlyWaitsForACopyIsShownWithoutAnAddressUntilItsStart() throws Exception {
+        final String network = network("n");
+        final String id = server.created(in("n"));
+        copyInto(id);
+
+        assertThat(server.get(V + "/networks/n").at("Containers")).isEqualTo(Map.of());
+        assertThat(
+                        server.get(V + "/containers/" + id + "/json")
+                                .at("NetworkSettings", "Networks", "n", "IPAddress"))
+                .isEqualTo("");
+        assertThat(delete("n").status()).as("it is in use").isEqualTo(403);
+        assertThat(server.engine.asked).doesNotContain("unnetwork " + network);
+
+        server.post(V + "/containers/" + id + "/start");
+
+        assertThat(((Map<?, ?>) server.get(V + "/networks/n").at("Containers")).containsKey(id))
+                .isTrue();
+    }
+
+    @Test
+    void oneThatEndedWhileItWaitedKeepsNoNameBesideANewOne() throws Exception {
+        network("n");
+        final String waited = server.created(in("n", "database"));
+        copyInto(waited);
+        endsByItself(waited);
+
+        server.started(in("n", "database"));
+
+        assertThat(server.engine.asked)
+                .containsSubsequence("stop " + holds(server, waited), "create ");
+        assertThat(server.records.find(waited).state()).isEqualTo(ContainerState.ENDED);
+    }
+
     // Harm: a container is made in a network that was removed meanwhile.
     @Test
     void aCreateHoldsItsNetworkUntilItIsDone() throws Exception {

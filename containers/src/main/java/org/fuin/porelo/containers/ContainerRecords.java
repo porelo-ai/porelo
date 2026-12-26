@@ -6,7 +6,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.security.SecureRandom;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,6 +28,11 @@ public final class ContainerRecords {
     private static final Pattern ID = Pattern.compile("[0-9a-f]{64}");
 
     private static final Pattern PREFIX = Pattern.compile("[0-9a-f]{1,64}");
+
+    /** The beginning of the name of a folder that tells one container's first program to go on. */
+    private static final String WAITING = "waiting-";
+
+    private final SecureRandom random = new SecureRandom();
 
     private final Path folder;
 
@@ -65,6 +73,9 @@ public final class ContainerRecords {
                 final String name = String.valueOf(file.getFileName());
                 if (name.endsWith(OwnFiles.STAGED)) {
                     // Never answered to the build: the container it tells of is found by its label.
+                    continue;
+                }
+                if (name.startsWith(WAITING)) {
                     continue;
                 }
                 if (name.startsWith(NetworkRecords.BEGINNING)) {
@@ -124,6 +135,10 @@ public final class ContainerRecords {
         } catch (IOException ex) {
             throw new UncheckedIOException("The record of a removed container stays", ex);
         }
+        final String waiting = record.waiting();
+        if (waiting != null) {
+            waited(waiting);
+        }
     }
 
     private void write(final ContainerRecord record) {
@@ -133,6 +148,51 @@ public final class ContainerRecords {
                     Json.write(record.written()).getBytes(StandardCharsets.UTF_8));
         } catch (IOException ex) {
             throw new UncheckedIOException("A container's record cannot be written", ex);
+        }
+    }
+
+    /**
+     * Makes the folder that tells one container's first program when to go on.
+     *
+     * @return Its name.
+     */
+    String waiting() {
+        final byte[] bytes = new byte[8];
+        random.nextBytes(bytes);
+        final String name = WAITING + HexFormat.of().formatHex(bytes);
+        final Path made = folder.resolve(name);
+        try {
+            Files.createDirectory(made);
+            // Entered by whatever user the program runs as; the folder it lies in is this
+            // account's alone.
+            Files.setPosixFilePermissions(made, PosixFilePermissions.fromString("rwxr-xr-x"));
+        } catch (IOException ex) {
+            throw new UncheckedIOException("A container cannot be made to wait", ex);
+        }
+        return name;
+    }
+
+    /** Where such a folder lies on this host. */
+    Path waiting(final String name) {
+        return folder.resolve(name).toAbsolutePath();
+    }
+
+    /** Tells the container's first program to go on. */
+    void go(final String name) {
+        try {
+            Files.createFile(waiting(name).resolve(FirstProgram.GO));
+        } catch (IOException ex) {
+            throw new UncheckedIOException("A waiting container cannot be told to go on", ex);
+        }
+    }
+
+    /** Removes such a folder, once its container is gone. */
+    void waited(final String name) {
+        try {
+            Files.deleteIfExists(waiting(name).resolve(FirstProgram.GO));
+            Files.deleteIfExists(waiting(name));
+        } catch (IOException ex) {
+            throw new UncheckedIOException("The folder of a removed container stays", ex);
         }
     }
 

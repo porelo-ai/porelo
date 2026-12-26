@@ -51,6 +51,8 @@ class ContainerRecordsTest {
                 true,
                 HOLDER,
                 new NetworkRecord.Joined(NETWORK, "net", List.of("one", "two"), "10.89.0.2"),
+                "waiting-0123456789abcdef",
+                List.of("a.b"),
                 List.of("one"),
                 17,
                 ContainerState.STARTED);
@@ -65,6 +67,23 @@ class ContainerRecordsTest {
                         PosixFilePermissions.toString(
                                 Files.getPosixFilePermissions(folder.resolve(ID + ".json"))))
                 .isEqualTo("rw-------");
+    }
+
+    // Harm: a database starts at once, before the script it is to run is there.
+    @Test
+    void theFolderAContainerWaitsForIsOpenInsideAndGoesWithIt() throws IOException {
+        final String waiting = records.waiting();
+        final Path made = records.waiting(waiting);
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(made)))
+                .isEqualTo("rwxr-xr-x");
+        assertThat(made).isEmptyDirectory();
+        assertThat(ContainerRecords.open(folder).all()).isEmpty();
+
+        records.go(waiting);
+
+        assertThat(made.resolve("go")).isEmptyFile();
+        records.waited(waiting);
+        assertThat(folder).isEmptyDirectory();
     }
 
     @Test
