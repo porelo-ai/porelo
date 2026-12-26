@@ -39,6 +39,7 @@ would change the answer.
 | A time limit does not cut off a person who is watching | a start may shorten the limit, never lengthen it; an attached person is warned and the stop waits for their detach (not yet built) | [entry](#a-time-limit-does-not-cut-off-a-person-who-is-watching) |
 | What carries an agent's words is kept for a period | `task.log` and a session's recording cut after 30 days, even while the task lives; a setting | [entry](#what-carries-an-agents-words-is-kept-for-a-period) |
 | A kernel of its own for a task is measured before it is decided | adopted only on measured answers: it works, the ruleset still fails closed, its cost | [entry](#a-kernel-of-its-own-for-a-task-is-measured-before-it-is-decided) |
+| A task in a virtual machine of its own with libkrun is measured | it works with passt and without `podman exec`; `no-new-privileges` and the limits on processes and on one program are set in the guest; a checkout takes about 4 s instead of 0.2 s, a build about twice as long; its channel is `podman attach` over plain pipes | [entry](#a-task-in-a-virtual-machine-of-its-own-with-libkrun-is-measured) |
 | A view of a task is guarded by Porelo's token, not by VNC's password | switched on per project, only through Porelo's relay, a strong one-time token before a byte reaches VNC | [entry](#a-view-of-a-task-is-guarded-by-porelos-token-not-by-vncs-password) |
 | A run left to itself comes back from a restart at the person's Go on | it waits, HELD, until `porelo lift restart`, then comes back with its session; a task somebody drove comes back with `--restarted` | [entry](#a-run-left-to-itself-comes-back-from-a-restart-at-the-persons-go-on) |
 | A task's terminal is tmux, and a person's own settings come after Porelo's | `$XDG_CONFIG_HOME/porelo/tmux.conf` read after Porelo's; `history-limit` and `default-terminal` set again after it | [entry](#a-tasks-terminal-is-tmux-and-a-persons-own-settings-come-after-porelos) |
@@ -1710,6 +1711,107 @@ The second wall is worth something against kernel bugs, but its cost falls on th
 the sockets. Adoption is decided on measured answers: whether a kernel of its own works, whether the ruleset still
 fails closed, and what it costs. Snapshot and restore of a task, its running agent with it, is a goal such a runtime
 may make reachable.
+
+## A task in a virtual machine of its own with libkrun is measured
+
+libkrun runs a container as a small virtual machine: the same image and folders, but a kernel of its own. This is what a
+Porelo task keeps and loses under it. Every value is **measured** unless it says *inferred*.
+
+**Where:** Fedora 44 (kernel 7.3.11, SELinux enforcing), podman 5.8.11 without root, crun and crun-krun 1.32-1 from its
+testing channel, libkrun 1.19.8, libkrunfw 5.6.2, passt 20261204. That machine was a virtual machine itself ("nested"
+below), so its times under libkrun are an upper bound. The times of files and builds were measured again with the same
+versions on a machine that is not virtual, inside a container on Ubuntu's kernel 7.0. The rules were a real task's,
+loaded by Porelo's own hooks for a container made by hand; `socat` stood in for the task's forwarder.
+
+**Running commands.** The virtual machine starts, with kernel 6.12.109 of its own. `podman exec` is refused in every
+form Porelo uses ("the handler does not support exec"): with a terminal, with standard input, with `--env`, as a named
+user, several at once. `--detach` answers 0 and an id, and nothing runs. `podman top` shows one row, the virtual
+machine's process, whose words are the first command's; so it cannot tell whether an agent runs.
+
+**Network.**
+
+| | crun | libkrun with passt | libkrun's own way (Transparent Socket Impersonation, TSI) |
+|---|---|---|---|
+| a blocked address, another resolver over UDP and TCP, UDP 443, IPv6, another port of this host | blocked | blocked | blocked |
+| a lookup through the forwarder over UDP | works | works | **no answer** |
+| an allowed name over ports 80 and 443 | works | works | fails, for want of the name |
+| a refused name | refused | refused | no answer to the lookup |
+| a refused name asked at the forwarder's address | refused | refused | refused |
+| the git gate | answers | answers | answers |
+| the agent's user binds port 53, 80 or 443 | refused | refused | refused |
+
+- Without rules, an outside address over TCP and another resolver over UDP were reachable under all three, with passt
+  once its route was set. IPv6 was unreachable without rules as well; UDP 443 and the other port were not tried without.
+- The packaged passt gives the guest an address with prefix 0 and no default route. The guest's root has to replace the
+  one and add the other; before that nothing leaves the guest, so TSI is off in this mode (*inferred*). passt itself
+  listens on tens of thousands of ports inside the task's network namespace.
+- The resolver, the proxy and the gate answered. A connection from the task showed as the person's own account, as they
+  require, under crun and TSI; with passt that is *inferred*.
+- Not measured: the credential broker, and what the IPv6 rule counted.
+
+**Rights in the guest.** Its root has every capability, no seccomp filter and no `no-new-privileges`, and it can mount.
+A program with the setuid bit or a file capability gives the agent root of the guest. `setpriv --no-new-privs` where
+Porelo drops to the agent closes both. An empty capability bounding set alone does not close the setuid bit; it can be
+set in the guest and is refused under crun. Of the devices tried, the agent can open `/dev/kmsg` alone, which gave it no
+text. It can neither signal nor read the first command. The process on this host runs as `container_kvm_t`, under crun
+as `container_t`.
+
+**Limits.**
+
+| Limit | Under libkrun | What holds in its place |
+|---|---|---|
+| CPU (`--cpus`) | holds, though the guest sees more processors than that | `krun.cpus` set to the same number, for speed |
+| memory of the whole task | holds, and ends the whole task (137) where crun ends one program | |
+| memory of one program | ends the whole task, as above | `memory.max` of a control group the guest's root makes: it ends that program, and the task goes on |
+| number of processes (`--pids-limit`) | does not hold: 700 started at a limit of 512 | `ulimit -u` set before the drop, or `pids.max` of such a group; the agent can neither raise nor leave them |
+
+**Files.** Reading, writing, owners, the `:Z` label and read-only folders behave as under crun. `podman diff` and
+`podman cp` in and out of a running and a stopped task work. A stop does not reach the first process: it ends by SIGKILL
+after its grace. After a start again the work is there.
+
+**What it costs**, in seconds, each the range of three runs on the machine that is not virtual, with `--cpus 4` and 4
+GiB:
+
+| | crun, folder | libkrun, folder | crun, tmpfs | libkrun, tmpfs |
+|---|---|---|---|---|
+| checkout of 6,000 files | 0.21 | 3.9 to 4.0 | 0.17 | 0.18 to 0.19 |
+| `git status` over them | 0.004 to 0.005 | 0.033 to 0.044 | 0.004 to 0.005 | 0.017 |
+| Maven build of a library after one changed file | 3.1 to 3.7 | 7.3 to 7.9 | 3.2 to 3.4 | 7.1 to 7.5 |
+
+The checkout loses its time to the folder shared with the guest. On a tmpfs the build loses most of its time to the
+guest's number of processors: `--cpus` does not reach the guest, which gets as many as the process may use, at most 16.
+The annotation `krun.cpus` sets it; crun's documentation does not name it, its source does. With 4 processors in place
+of 16 the build on a tmpfs took 4.4 to 4.6 s instead of 7.7 to 7.9 s. In the folder it took 7.6 to 9.8 s with 4 and 9.6
+to 10.5 s with 16; the machine was busier than for the table, and crun was not run beside it. Nested, the checkout took
+15 to 31 s and the build about 9 s. A start took 1.3 to 1.4 s against 0.1 s, nested, and in one reading a task at rest
+held about 72 MiB against 1 MiB.
+
+**Two channels can stand in for exec.**
+
+| | `podman attach` over plain pipes | a connection out of the task to this host |
+|---|---|---|
+| a keystroke and its echo, median | 0.4 to 0.6 ms (exec under crun 0.2 ms) | 0.5 ms over TSI |
+| 100 MiB beside keystrokes | passed in 5 of 5 runs, and 1 MiB with every byte value came back unchanged | hung in 2 of 2 runs over TSI; not measured over passt |
+| who can reach it | not the agent | the agent as well, so it needs a secret |
+| after its end on this host is lost | no answer until the task is stopped and started | *inferred:* a new connection |
+
+`--log-driver none` keeps no log of an attach. With a terminal on the container a later attach works after small
+exchanges, but under libkrun 4 of 5 runs with bulk data hung, and a further attach then got nothing, so that form is not
+used.
+
+**Without usable KVM** no start under libkrun succeeds. Without the device the message is "`/dev/kvm` unavailable" and
+the code 1, though `podman start` itself answers 0; a processor whose virtualization is switched off gives the same;
+with a device the account may not open, libkrun panics with code 139. The first and the last of Porelo's hooks ran, and
+the ended container and the task's record folder were left. A hook that fails under libkrun was not tried.
+
+**What follows:** it is to be built, for Fedora with crun 1.32, on passt, with a channel of Porelo's own over `podman
+attach` with plain pipes in place of exec, `krun.cpus` set to the task's limit, and `no-new-privileges` and both limits
+set in the guest. When the process on this host that holds the attach is lost, the agent goes on as long as the first
+program does not end with its input, but nothing reaches the task any more until a stop, which ends the agent, and a
+start. No Ubuntu release packages libkrun.
+
+**What would change the answer:** an exec of libkrun's own, which would make the channel needless, or projects whose
+builds cannot bear twice the time.
 
 ## A storage class Porelo cannot prove is shown as user-scoped
 
