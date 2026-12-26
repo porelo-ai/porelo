@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.core.process.BoundedPrograms;
-import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.vault.SshCertificate;
 import org.fuin.porelo.vault.SshSignature;
 

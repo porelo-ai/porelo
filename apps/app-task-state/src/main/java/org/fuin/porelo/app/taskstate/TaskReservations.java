@@ -799,7 +799,7 @@ public final class TaskReservations {
      */
     private boolean olderRecord(TaskIdentities.Refused refused, String container) {
         return refused.reason() == TaskIdentities.Reason.INVALID_RECORD
-                && container.matches(org.fuin.porelo.runtime.ContainerName.NAME_PATTERN)
+                && container.matches(org.fuin.porelo.core.project.ContainerName.NAME_PATTERN)
                 && context.recordedId(container) != null;
     }
 

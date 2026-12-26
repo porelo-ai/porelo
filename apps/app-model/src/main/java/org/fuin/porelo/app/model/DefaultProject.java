@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.account.RepositoryAddress;
+import org.fuin.porelo.app.account.UnclearAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.contracts.base.Json;
@@ -301,7 +302,7 @@ public final class DefaultProject {
                 .findFirst()
                 .ifPresent(
                         entry -> {
-                            throw UnclearAddress.kept(entry.name());
+                            throw UnclearAddress.kept(NAME, entry.name());
                         });
         return usableEntries().stream()
                 .filter(entry -> RepositoryAddress.same(entry.upstream(), upstream))
@@ -507,7 +508,7 @@ public final class DefaultProject {
      */
     public void refuseUnclear(final String name) {
         if (entries().stream().anyMatch(entry -> entry.name().equals(name) && unclear(entry))) {
-            throw UnclearAddress.kept(name);
+            throw UnclearAddress.kept(NAME, name);
         }
     }
 

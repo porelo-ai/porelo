@@ -7,9 +7,9 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import org.fuin.porelo.supervisor.DeviceGrant;
-import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.testing.StepLines;
+import org.fuin.porelo.vault.oauth.DeviceGrant;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 

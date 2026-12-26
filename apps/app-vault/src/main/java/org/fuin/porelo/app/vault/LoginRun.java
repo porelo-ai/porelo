@@ -223,7 +223,7 @@ final class LoginRun {
             final org.fuin.porelo.runtime.container.RuntimeHost host) {
         final org.fuin.porelo.runtime.container.ContainerRuntime podman = parts.runtime().get();
         final LoginStore store = new LoginStore(context, parts);
-        final String container = org.fuin.porelo.runtime.ContainerName.login();
+        final String container = org.fuin.porelo.core.project.ContainerName.login();
         final Path named = containerFile(context, agent.name());
         final Path collected = copies.resolve("collected");
         final Path watched = copies.resolve("watch");

@@ -1,8 +1,8 @@
 package org.fuin.porelo.app.model;
 
 import org.fuin.porelo.app.base.ProviderViews;
-import org.fuin.porelo.supervisor.Grants;
 import org.fuin.porelo.vault.VaultEntry;
+import org.fuin.porelo.vault.oauth.Grants;
 import org.jspecify.annotations.Nullable;
 
 /**

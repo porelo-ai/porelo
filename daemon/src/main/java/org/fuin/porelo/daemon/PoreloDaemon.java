@@ -22,7 +22,7 @@ import org.fuin.porelo.contracts.http.PeerCallerSource;
 import org.fuin.porelo.contracts.http.PeerReader;
 import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.process.SocketClients;
-import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.wire.SocketContext;
 import org.jspecify.annotations.Nullable;
 

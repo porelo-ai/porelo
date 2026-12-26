@@ -17,7 +17,7 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.cli.Suggests;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskTarget;
-import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.wire.TaskProfile;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -142,7 +142,7 @@ public class TaskLogsCommand implements Callable<Integer>, PoreloFactory.Context
         // checkout.
         if (container != null
                 && log == null
-                && !org.fuin.porelo.runtime.ContainerName.isPorelo(
+                && !org.fuin.porelo.core.project.ContainerName.isPorelo(
                         TaskTarget.spelled(context, container))) {
             final java.util.List<String> started =
                     TaskTarget.fromCheckout(context, java.nio.file.Path.of("."));
@@ -388,7 +388,7 @@ public class TaskLogsCommand implements Callable<Integer>, PoreloFactory.Context
             final PrintWriter err,
             final String container,
             final List<TaskInventory.Log> logs) {
-        final String name = org.fuin.porelo.runtime.ContainerName.unprefixed(container);
+        final String name = org.fuin.porelo.core.project.ContainerName.unprefixed(container);
         final java.nio.file.Path target =
                 zip == null || zip.isBlank()
                         ? java.nio.file.Path.of(

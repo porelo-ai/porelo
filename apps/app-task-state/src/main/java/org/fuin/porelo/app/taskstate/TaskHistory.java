@@ -126,9 +126,9 @@ public final class TaskHistory {
         if (kept.isPresent()) {
             return kept.get().project().equals(project) && kept.get().task().equals(task);
         }
-        return name.equals(org.fuin.porelo.runtime.ContainerName.contract(project, task))
-                || task.equals(org.fuin.porelo.runtime.ContainerName.taskIn(project, name))
-                || org.fuin.porelo.runtime.ContainerName.isEncoded(project, task, name);
+        return name.equals(org.fuin.porelo.core.project.ContainerName.contract(project, task))
+                || task.equals(org.fuin.porelo.core.project.ContainerName.taskIn(project, name))
+                || org.fuin.porelo.core.project.ContainerName.isEncoded(project, task, name);
     }
 
     private static boolean sameOwner(TaskIdentity first, TaskIdentity second) {
@@ -150,8 +150,8 @@ public final class TaskHistory {
                     if (!name.endsWith(".json")) continue;
                     name = name.substring(0, name.length() - ".json".length());
                 }
-                if (name.matches(org.fuin.porelo.runtime.ContainerName.NAME_PATTERN)
-                        && org.fuin.porelo.runtime.ContainerName.isTask(name)) names.add(name);
+                if (name.matches(org.fuin.porelo.core.project.ContainerName.NAME_PATTERN)
+                        && org.fuin.porelo.core.project.ContainerName.isTask(name)) names.add(name);
             }
         }
     }

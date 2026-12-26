@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.account.GitCredentialNames;
-import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.messaging.HostPerson;

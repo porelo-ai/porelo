@@ -130,11 +130,11 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
         if (!projectOption.matches(RemoteStart.PROJECT)) {
             return "--host needs a project's name, " + RemoteStart.PROJECT;
         }
-        if (org.fuin.porelo.runtime.ContainerName.isPorelo(task)) {
+        if (org.fuin.porelo.core.project.ContainerName.isPorelo(task)) {
             return "--host needs the task's own name, not its container's";
         }
         final Optional<String> misnamed =
-                org.fuin.porelo.runtime.ContainerName.refusal(projectOption, task);
+                org.fuin.porelo.core.project.ContainerName.refusal(projectOption, task);
         if (misnamed.isPresent()) {
             return misnamed.get();
         }

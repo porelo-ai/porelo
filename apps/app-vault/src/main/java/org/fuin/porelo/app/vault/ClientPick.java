@@ -10,8 +10,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.agent.api.Credential;
-import org.fuin.porelo.supervisor.OAuthHttp;
-import org.fuin.porelo.supervisor.TokenPurchase;
+import org.fuin.porelo.vault.oauth.OAuthHttp;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -101,7 +101,7 @@ final class ClientPick {
                 || refresh == null
                 || idList.isEmpty()
                 || secretList.isEmpty()
-                || !org.fuin.porelo.supervisor.Grants.secure(url)) {
+                || !org.fuin.porelo.vault.oauth.Grants.secure(url)) {
             // Nothing to ask with, or nowhere a refresh token may be sent: kept with no client, so
             // it is said not renewable rather than renewed with a guess.
             attributes.remove(Credential.CLIENT_ID);

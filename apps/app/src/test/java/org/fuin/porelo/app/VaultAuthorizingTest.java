@@ -14,10 +14,10 @@ import org.fuin.porelo.app.model.CredentialLifetime;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.vault.VaultAuthorizing;
-import org.fuin.porelo.supervisor.DeviceGrant;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.vault.oauth.DeviceGrant;
 import org.junit.jupiter.api.Test;
 
 /** Grant decisions without HTTP, a terminal or a kernel keyring. */

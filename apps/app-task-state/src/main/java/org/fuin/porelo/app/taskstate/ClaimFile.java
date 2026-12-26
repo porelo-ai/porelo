@@ -177,7 +177,7 @@ final class ClaimFile {
      * @throws IllegalArgumentException When it is none.
      */
     static void validate(String container) {
-        if (!container.matches(org.fuin.porelo.runtime.ContainerName.NAME_PATTERN))
+        if (!container.matches(org.fuin.porelo.core.project.ContainerName.NAME_PATTERN))
             throw new IllegalArgumentException("Invalid actual task name");
     }
 

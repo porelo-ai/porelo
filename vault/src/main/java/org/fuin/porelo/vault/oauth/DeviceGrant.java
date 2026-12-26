@@ -1,4 +1,4 @@
-package org.fuin.porelo.supervisor;
+package org.fuin.porelo.vault.oauth;
 
 import java.net.URI;
 import java.net.http.HttpResponse;

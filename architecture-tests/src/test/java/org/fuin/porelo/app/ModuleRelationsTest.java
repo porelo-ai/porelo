@@ -483,7 +483,6 @@ class ModuleRelationsTest {
                                     "porelo-clearance",
                                     "porelo-vault",
                                     "porelo-gate",
-                                    "porelo-supervisor",
                                     "porelo-agent-api")),
                     Map.entry(
                             "org.fuin.porelo.app.organization..",
@@ -742,7 +741,6 @@ class ModuleRelationsTest {
                                     "porelo-gate",
                                     "porelo-runtime",
                                     "porelo-shield",
-                                    "porelo-supervisor",
                                     "porelo-vault",
                                     "porelo-wire",
                                     "porelo-wire-adapter",
@@ -892,6 +890,7 @@ class ModuleRelationsTest {
                                     "vault",
                                     "porelo-vault",
                                     "porelo-contracts-base",
+                                    "porelo-forge-http",
                                     "porelo-core-process",
                                     "porelo-wire")),
                     Map.entry(WIRE, module("wire", "porelo-wire", "porelo-contracts-base")),

@@ -16,11 +16,11 @@ import org.fuin.porelo.contracts.daemon.common.ToolGrant;
 import org.fuin.porelo.contracts.daemon.taskcontrol.Mode;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
 import org.fuin.porelo.contracts.http.Caller;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.core.project.ToolRelease;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
-import org.fuin.porelo.runtime.ContainerName;
 import org.jspecify.annotations.Nullable;
 
 /**

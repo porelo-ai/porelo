@@ -10,7 +10,7 @@ import org.fuin.porelo.contracts.base.WireRecord;
 import org.fuin.porelo.contracts.http.Call;
 import org.fuin.porelo.contracts.http.ContractRoutes;
 import org.fuin.porelo.core.process.RunningTelemetry;
-import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.telemetry.Span;
 import org.jspecify.annotations.Nullable;
 

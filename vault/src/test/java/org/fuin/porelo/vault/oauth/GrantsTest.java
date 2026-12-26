@@ -1,4 +1,4 @@
-package org.fuin.porelo.supervisor;
+package org.fuin.porelo.vault.oauth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.util.Map;
+import org.fuin.porelo.testing.Recorded;
 import org.junit.jupiter.api.Test;
 
 /**

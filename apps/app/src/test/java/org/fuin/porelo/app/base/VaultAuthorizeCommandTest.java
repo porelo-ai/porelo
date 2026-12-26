@@ -14,9 +14,9 @@ import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.vault.Keyslots;
 import org.fuin.porelo.app.vault.VaultAuthorizing;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.supervisor.DeviceGrant;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
+import org.fuin.porelo.vault.oauth.DeviceGrant;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -72,7 +72,7 @@ class VaultAuthorizeCommandTest {
                                 "service",
                                 new org.fuin.porelo.vault.VaultEntry(
                                         "-",
-                                        org.fuin.porelo.supervisor.CodeGrant.KIND,
+                                        org.fuin.porelo.vault.oauth.CodeGrant.KIND,
                                         Map.of(
                                                 "client_id", "test-client",
                                                 "authorization_url", "http://127.0.0.1:1/auth",
@@ -131,7 +131,7 @@ class VaultAuthorizeCommandTest {
                                 "service",
                                 new org.fuin.porelo.vault.VaultEntry(
                                         "-",
-                                        org.fuin.porelo.supervisor.CodeGrant.KIND,
+                                        org.fuin.porelo.vault.oauth.CodeGrant.KIND,
                                         Map.of(
                                                 "client_id", "test-client",
                                                 "authorization_url", "http://127.0.0.1:1/auth",

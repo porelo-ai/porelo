@@ -1,8 +1,8 @@
 package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.UnclearAddress;
 import org.fuin.porelo.app.model.TaskBase;
-import org.fuin.porelo.app.model.UnclearAddress;
 import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.core.project.AddressCredential;

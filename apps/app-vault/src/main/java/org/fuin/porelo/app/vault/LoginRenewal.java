@@ -4,9 +4,9 @@ import java.io.PrintWriter;
 import java.time.Clock;
 import java.time.Instant;
 import org.fuin.porelo.app.model.TaskSecrets;
-import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
  * <p>The task never sees any of it: it holds its phantom token, and a renewal it asks for itself is
  * refused by the proxy.
  */
-final class LoginRenewal implements org.fuin.porelo.supervisor.TokenSource {
+final class LoginRenewal implements org.fuin.porelo.vault.oauth.TokenSource {
 
     private final String name;
 
@@ -31,7 +31,7 @@ final class LoginRenewal implements org.fuin.porelo.supervisor.TokenSource {
 
     private final java.util.function.Supplier<VaultFile.Opener> opener;
 
-    private final org.fuin.porelo.supervisor.OAuthHttp http;
+    private final org.fuin.porelo.vault.oauth.OAuthHttp http;
 
     private final Clock clock;
 
@@ -74,7 +74,7 @@ final class LoginRenewal implements org.fuin.porelo.supervisor.TokenSource {
             final VaultEntry entry,
             final VaultFile vault,
             final java.util.function.Supplier<VaultFile.Opener> opener,
-            final org.fuin.porelo.supervisor.OAuthHttp http,
+            final org.fuin.porelo.vault.oauth.OAuthHttp http,
             final Clock clock,
             final PrintWriter err,
             final org.fuin.porelo.wire.LimitFactors limits) {
@@ -152,8 +152,8 @@ final class LoginRenewal implements org.fuin.porelo.supervisor.TokenSource {
                                                 + remedy);
                         return entries;
                     }
-                    final org.fuin.porelo.supervisor.Grants.Service client =
-                            org.fuin.porelo.supervisor.Grants.service(
+                    final org.fuin.porelo.vault.oauth.Grants.Service client =
+                            org.fuin.porelo.vault.oauth.Grants.service(
                                     entry.type(), entry.value(), entry.settings());
                     final String[] rotated = {refresh.value()};
                     final TokenPurchase purchase =

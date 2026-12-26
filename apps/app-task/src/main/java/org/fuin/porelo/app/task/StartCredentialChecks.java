@@ -582,6 +582,6 @@ final class StartCredentialChecks {
     boolean ungrantedAuthorization(String name) {
         final org.fuin.porelo.vault.VaultEntry entry =
                 context.namedCredentials().map(stored -> stored.get(name)).orElse(null);
-        return entry != null && org.fuin.porelo.supervisor.Grants.isGrant(entry.type());
+        return entry != null && org.fuin.porelo.vault.oauth.Grants.isGrant(entry.type());
     }
 }

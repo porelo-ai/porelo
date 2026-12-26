@@ -7,7 +7,7 @@ import java.util.stream.Collectors;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.testsupport.NetworkServicesStandIn;
-import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.wire.Sidecar;
 
 /** The id and sidecar a legacy start writes, independent of a task's spelling. */

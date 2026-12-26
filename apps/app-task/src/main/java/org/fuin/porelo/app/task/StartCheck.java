@@ -1713,7 +1713,7 @@ public final class StartCheck {
         for (final String name : named) {
             final org.fuin.porelo.vault.VaultEntry entry = stored.get().get(name);
             if (entry != null
-                    && org.fuin.porelo.supervisor.Grants.isGrant(entry.type())
+                    && org.fuin.porelo.vault.oauth.Grants.isGrant(entry.type())
                     && !grants.get().containsKey(name)) {
                 return name;
             }

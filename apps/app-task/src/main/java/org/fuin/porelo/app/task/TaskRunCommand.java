@@ -1012,11 +1012,11 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             return "--host needs a project's name, " + RemoteStart.PROJECT;
         }
         // The host would take a container's spelling for the task it names, and certify that.
-        if (org.fuin.porelo.runtime.ContainerName.isPorelo(task)) {
+        if (org.fuin.porelo.core.project.ContainerName.isPorelo(task)) {
             return "--host needs the task's own name, not its container's";
         }
         final java.util.Optional<String> misnamed =
-                org.fuin.porelo.runtime.ContainerName.refusal(projectName, task);
+                org.fuin.porelo.core.project.ContainerName.refusal(projectName, task);
         if (misnamed.isPresent()) {
             return misnamed.get();
         }

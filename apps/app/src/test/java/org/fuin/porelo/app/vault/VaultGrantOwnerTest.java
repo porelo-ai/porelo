@@ -30,10 +30,10 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.supervisor.TokenPurchase;
-import org.fuin.porelo.supervisor.TokenSource;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
+import org.fuin.porelo.vault.oauth.TokenSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

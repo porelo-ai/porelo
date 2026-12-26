@@ -37,6 +37,11 @@
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-forge-http</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-wire</artifactId>
         </dependency>
 
@@ -75,6 +80,7 @@
                         <configuration>
                             <sources>
                                 <source>${maven.multiModuleProjectDirectory}/testing/src/keyring-test/java</source>
+                                <source>${maven.multiModuleProjectDirectory}/testing/src/observer-test/java</source>
                             </sources>
                         </configuration>
                     </execution>

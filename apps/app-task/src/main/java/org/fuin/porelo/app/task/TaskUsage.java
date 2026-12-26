@@ -7,7 +7,7 @@ import java.time.ZoneId;
 import java.util.Comparator;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.UsageSums;
-import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.core.project.ContainerName;
 
 /** Finds current or retained task usage for both the command line and daemon. */
 public record TaskUsage(PoreloContext context) {

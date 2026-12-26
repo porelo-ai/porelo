@@ -227,8 +227,8 @@ public final class VaultPutting {
 
     /** Whether an entry's kind is a device or code grant, whose client secret may be absent. */
     static boolean isGrantKind(final @Nullable String kind) {
-        return org.fuin.porelo.supervisor.DeviceGrant.KIND.equals(kind)
-                || org.fuin.porelo.supervisor.CodeGrant.KIND.equals(kind);
+        return org.fuin.porelo.vault.oauth.DeviceGrant.KIND.equals(kind)
+                || org.fuin.porelo.vault.oauth.CodeGrant.KIND.equals(kind);
     }
 
     /** A validated key and its algorithm, with the value redacted in descriptions. */

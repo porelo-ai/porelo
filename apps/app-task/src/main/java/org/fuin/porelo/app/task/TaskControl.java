@@ -11,7 +11,7 @@ import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.model.UnhandedWork;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
-import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.jspecify.annotations.Nullable;
 

@@ -920,7 +920,8 @@ final class TaskStart {
             throw new Failed(
                     FileFailure.said(
                             "the session of task "
-                                    + org.fuin.porelo.runtime.ContainerName.unprefixed(container)
+                                    + org.fuin.porelo.core.project.ContainerName.unprefixed(
+                                            container)
                                     + " cannot be opened",
                             ex));
         }

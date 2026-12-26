@@ -17,7 +17,7 @@ import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.process.StepLog;
-import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.runtime.ContainerSummary;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;

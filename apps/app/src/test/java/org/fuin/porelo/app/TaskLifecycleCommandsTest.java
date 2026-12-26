@@ -519,7 +519,7 @@ class TaskLifecycleCommandsTest {
                 TaskNames.fromRepository(context, project, "example-shop-api-templates");
 
         assertThat(first).as("cut at a word to the room left").isEqualTo("example-shop-api");
-        assertThat(org.fuin.porelo.runtime.ContainerName.refusal(project, first))
+        assertThat(org.fuin.porelo.core.project.ContainerName.refusal(project, first))
                 .as("the start takes the name it chose")
                 .isEmpty();
 
@@ -535,7 +535,7 @@ class TaskLifecycleCommandsTest {
         assertThat(second)
                 .as("the second's number counts inside the room")
                 .isEqualTo("example-shop-api-2");
-        assertThat(org.fuin.porelo.runtime.ContainerName.refusal(project, second))
+        assertThat(org.fuin.porelo.core.project.ContainerName.refusal(project, second))
                 .as("the second fits as well")
                 .isEmpty();
     }
@@ -578,7 +578,7 @@ class TaskLifecycleCommandsTest {
                 TaskNames.fromRepository(context, project, "example-shop-api-1234-templates");
 
         assertThat(second).as("cut back a word to make room").isEqualTo("example-shop-api-2");
-        assertThat(org.fuin.porelo.runtime.ContainerName.refusal(project, second))
+        assertThat(org.fuin.porelo.core.project.ContainerName.refusal(project, second))
                 .as("the start takes it")
                 .isEmpty();
     }

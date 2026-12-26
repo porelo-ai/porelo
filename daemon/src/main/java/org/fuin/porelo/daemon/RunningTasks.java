@@ -4,7 +4,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.contracts.daemon.common.NoSuchTask;
 import org.fuin.porelo.contracts.daemon.taskfiles.NotRunning;
 import org.fuin.porelo.contracts.http.ContractException;
-import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.core.project.ContainerName;
 
 /** Tells whether a task a call names is one of Porelo's and running. */
 final class RunningTasks {

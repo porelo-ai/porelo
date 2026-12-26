@@ -111,14 +111,14 @@ import org.fuin.porelo.contracts.http.Call;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.runtime.ContainerSummary;
-import org.fuin.porelo.supervisor.DeviceGrant;
-import org.fuin.porelo.supervisor.Grants;
-import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.NotAHostVaultException;
 import org.fuin.porelo.vault.OtherVaultKeyException;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
+import org.fuin.porelo.vault.oauth.DeviceGrant;
+import org.fuin.porelo.vault.oauth.Grants;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.jspecify.annotations.Nullable;
 
 /**

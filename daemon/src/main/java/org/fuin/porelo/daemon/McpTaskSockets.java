@@ -26,11 +26,11 @@ import org.fuin.porelo.contracts.http.HttpServer;
 import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.contracts.http.PeerReader;
 import org.fuin.porelo.core.process.ProgramLog;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.TaskParts;
-import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.SocketContext;
 import org.jspecify.annotations.Nullable;
 

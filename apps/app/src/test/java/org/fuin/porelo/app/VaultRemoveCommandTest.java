@@ -195,7 +195,7 @@ class VaultRemoveCommandTest {
         VaultAuthorizing.of(context)
                 .keepGranted(
                         GrantedProvider.NAME,
-                        new org.fuin.porelo.supervisor.DeviceGrant.Outcome(
+                        new org.fuin.porelo.vault.oauth.DeviceGrant.Outcome(
                                 "granted", null, "at-marker", null));
 
         assertThat(execute(context, "vault", "remove", GrantedProvider.NAME)).isEqualTo(1);
@@ -237,7 +237,7 @@ class VaultRemoveCommandTest {
             VaultAuthorizing.of(context)
                     .keepGranted(
                             GrantedProvider.NAME,
-                            new org.fuin.porelo.supervisor.DeviceGrant.Outcome(
+                            new org.fuin.porelo.vault.oauth.DeviceGrant.Outcome(
                                     "granted",
                                     "rt-marker",
                                     "at-marker",
@@ -283,7 +283,7 @@ class VaultRemoveCommandTest {
             VaultAuthorizing.of(context)
                     .keepGranted(
                             GrantedProvider.NAME,
-                            new org.fuin.porelo.supervisor.DeviceGrant.Outcome(
+                            new org.fuin.porelo.vault.oauth.DeviceGrant.Outcome(
                                     "granted",
                                     "rt-marker",
                                     "at-marker",

@@ -338,7 +338,7 @@ or resource of a module's `src/main` carries a forge's API address** (`api.githu
 address scan reads the host too. No class breaks the first two rules, and each is shown to fail on a planted class that
 breaks it. The classes that use `java.net.http` for something other than a named forge call are listed in the test one
 by one, since every class of the apps shares one package and no package list could approve them: a model list, a task's
-repository proxy, the supervisor's grants, the trust store's builder, and the credential sign-in and renewal, the
+repository proxy, the vault's grants, the trust store's builder, and the credential sign-in and renewal, the
 vault's removal and a task's token purchase, which are generic OAuth or token exchanges that may reach a forge's host
 (that this is right is not yet confirmed). Each listed class is checked to be imported and to still use `java.net.http`,
 and the list is bounded at its size, so it only shrinks. The files that hold an address are named in the scan with their

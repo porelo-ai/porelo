@@ -464,7 +464,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                         .filter(each -> each.getValue().authQuery() == null)
                         .map(Map.Entry::getKey)
                         .collect(java.util.stream.Collectors.toUnmodifiableSet());
-        final Map<String, org.fuin.porelo.supervisor.TokenSource> purchases =
+        final Map<String, org.fuin.porelo.vault.oauth.TokenSource> purchases =
                 new java.util.LinkedHashMap<>();
         final java.util.Set<String> ungranted = new java.util.LinkedHashSet<>();
         try {
@@ -528,7 +528,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                     routes.keySet().stream())
                             .toList()) {
                 final org.fuin.porelo.vault.VaultEntry entry = entries.get(name);
-                if (entry != null && org.fuin.porelo.supervisor.Grants.isGrant(entry.type())) {
+                if (entry != null && org.fuin.porelo.vault.oauth.Grants.isGrant(entry.type())) {
                     // Grants are hidden from the credentials; this is the one view of them.
                     final org.fuin.porelo.vault.VaultEntry held =
                             context.readableGrants().map(grants -> grants.get(name)).orElse(null);
@@ -540,7 +540,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                     }
                     // A grant a person gave once: spent with its refresh token, kept hidden beside
                     // it.
-                    final org.fuin.porelo.supervisor.TokenSource granted;
+                    final org.fuin.porelo.vault.oauth.TokenSource granted;
                     try {
                         granted = granted(name, entry, err);
                     } catch (IllegalArgumentException ex) {
@@ -576,12 +576,12 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                     continue;
                 }
                 if (entry != null
-                        && org.fuin.porelo.supervisor.TokenPurchase.KIND.equals(entry.type())) {
+                        && org.fuin.porelo.vault.oauth.TokenPurchase.KIND.equals(entry.type())) {
                     try {
                         purchases.put(
                                 name,
-                                new org.fuin.porelo.supervisor.TokenPurchase(
-                                                org.fuin.porelo.supervisor.TokenPurchase.Client.of(
+                                new org.fuin.porelo.vault.oauth.TokenPurchase(
+                                                org.fuin.porelo.vault.oauth.TokenPurchase.Client.of(
                                                         entry.value(), entry.settings()),
                                                 org.fuin.porelo.app.model.EntryService.reached(
                                                         context, name, tokenHttp.get()),
@@ -769,7 +769,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             TokenBroker broker,
             PhantomToken token,
             Map<String, String> credentials,
-            Map<String, org.fuin.porelo.supervisor.TokenSource> purchases,
+            Map<String, org.fuin.porelo.vault.oauth.TokenSource> purchases,
             java.util.Set<String> ungranted,
             java.util.Set<String> keyless,
             java.util.function.BiConsumer<String, String> needed) {
@@ -800,14 +800,14 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                                         + scope
                                                         + "'");
                                     }
-                                    final org.fuin.porelo.supervisor.TokenSource purchase =
+                                    final org.fuin.porelo.vault.oauth.TokenSource purchase =
                                             scope == null ? null : purchases.get(scope);
                                     if (purchase == null) {
                                         return new TokenExchange.Granted(real, scope);
                                     }
                                     try {
                                         return new TokenExchange.Granted(purchase.current(), scope);
-                                    } catch (org.fuin.porelo.supervisor.TokenPurchase.Ended ex) {
+                                    } catch (org.fuin.porelo.vault.oauth.TokenPurchase.Ended ex) {
                                         // The grant ended at the service: a person authorizes
                                         // again, and is asked to.
                                         needed.accept(scope, AuthorizationsNeeded.ENDED);
@@ -815,7 +815,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                                 java.util.Objects.requireNonNullElse(
                                                         ex.getMessage(),
                                                         "the grant is no longer valid"));
-                                    } catch (org.fuin.porelo.supervisor.TokenPurchase.Refused ex) {
+                                    } catch (org.fuin.porelo.vault.oauth.TokenPurchase.Refused ex) {
                                         // Said as the authorization server's, not as a wrong key or
                                         // an expired task token.
                                         return new TokenExchange.Unavailable(
@@ -852,7 +852,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
      * @param err Where a problem is said.
      * @return The purchase, or {@code null}.
      */
-    org.fuin.porelo.supervisor.@Nullable TokenSource granted(
+    org.fuin.porelo.vault.oauth.@Nullable TokenSource granted(
             String name, org.fuin.porelo.vault.VaultEntry entry, PrintWriter err) {
         final java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opener = context.opener();
         if (opener.isEmpty()) {
@@ -863,7 +863,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
         if (grant == null) {
             return null;
         }
-        org.fuin.porelo.supervisor.Grants.service(entry.type(), entry.value(), entry.settings());
+        org.fuin.porelo.vault.oauth.Grants.service(entry.type(), entry.value(), entry.settings());
         return new LoginRenewal(
                 name,
                 entry,

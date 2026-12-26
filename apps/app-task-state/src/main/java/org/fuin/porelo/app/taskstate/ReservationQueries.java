@@ -430,7 +430,7 @@ final class ReservationQueries {
         return java.util.Optional.of(
                 new TaskIdentity(
                         container.equals(
-                                        org.fuin.porelo.runtime.ContainerName.contract(
+                                        org.fuin.porelo.core.project.ContainerName.contract(
                                                 owner.project(), owner.task()))
                                 ? TaskIdentity.Format.LEGACY
                                 : TaskIdentity.Format.ENCODED,

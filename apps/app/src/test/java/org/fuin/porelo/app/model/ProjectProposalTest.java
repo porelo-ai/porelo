@@ -219,11 +219,11 @@ class ProjectProposalTest {
         final String repository = "example-shop-api-templates";
         final String project = ProjectProposal.projectName(repository);
 
-        assertThat(org.fuin.porelo.runtime.ContainerName.refusal(project, "a".repeat(16)))
+        assertThat(org.fuin.porelo.core.project.ContainerName.refusal(project, "a".repeat(16)))
                 .as("a project proposed for any repository leaves a task 16 characters")
                 .isEmpty();
         assertThat(
-                        org.fuin.porelo.runtime.ContainerName.refusal(
+                        org.fuin.porelo.core.project.ContainerName.refusal(
                                 ProjectProposal.projectName("x".repeat(80)), "a".repeat(16)))
                 .as("even for the longest repository name")
                 .isEmpty();

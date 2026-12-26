@@ -170,7 +170,7 @@ public final class RunningClearance {
                     "",
                     "expected one of " + String.join(", ", MODES.stream().sorted().toList()));
         }
-        if (!org.fuin.porelo.runtime.ContainerName.isTask(container)) {
+        if (!org.fuin.porelo.core.project.ContainerName.isTask(container)) {
             return new Result(Outcome.NO_SUCH_TASK, "", "", container + " is not a Porelo task");
         }
         final Path state = context.paths().tasks().containerState(container);

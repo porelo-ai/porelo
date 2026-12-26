@@ -116,7 +116,7 @@ public final class ProjectProposal {
         // At most 40 characters, so a task named after the repository still has 16 beside it.
         final String word = repository.replace('.', '-');
         final String atWord =
-                org.fuin.porelo.runtime.ContainerName.shortened(word, PROPOSED_REPOSITORY_PART)
+                org.fuin.porelo.core.project.ContainerName.shortened(word, PROPOSED_REPOSITORY_PART)
                         + "-project";
         // A cut back to a word can drop the repository's own '-project' and so take its name.
         return atWord.equals(word)
@@ -145,7 +145,7 @@ public final class ProjectProposal {
      * @return The refusal, naming the room, or {@code null}.
      */
     public static @Nullable String crampedProject(final String project) {
-        final int room = org.fuin.porelo.runtime.ContainerName.taskRoom(project);
+        final int room = org.fuin.porelo.core.project.ContainerName.taskRoom(project);
         if (room >= SECOND_UNNAMED.length()) {
             return null;
         }
@@ -154,7 +154,7 @@ public final class ProjectProposal {
                 + "' leaves a task "
                 + Math.max(0, room)
                 + " characters of a container name's "
-                + org.fuin.porelo.runtime.ContainerName.MAX_LENGTH
+                + org.fuin.porelo.core.project.ContainerName.MAX_LENGTH
                 + ", too few for '"
                 + SECOND_UNNAMED
                 + "': give the project a name of at most "

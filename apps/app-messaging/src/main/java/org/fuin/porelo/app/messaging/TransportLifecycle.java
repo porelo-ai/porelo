@@ -32,7 +32,7 @@ import org.fuin.porelo.contracts.messaging.transport.Member;
 import org.fuin.porelo.contracts.messaging.transport.MembersAnswer;
 import org.fuin.porelo.contracts.messaging.transport.SettingsAnswer;
 import org.fuin.porelo.contracts.messaging.transport.SetupAnswer;
-import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.Directories;

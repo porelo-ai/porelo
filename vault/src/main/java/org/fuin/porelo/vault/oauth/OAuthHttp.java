@@ -1,4 +1,4 @@
-package org.fuin.porelo.supervisor;
+package org.fuin.porelo.vault.oauth;
 
 import java.io.IOException;
 import java.net.http.HttpRequest;

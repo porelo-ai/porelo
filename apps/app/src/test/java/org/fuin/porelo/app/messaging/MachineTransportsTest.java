@@ -1014,6 +1014,6 @@ class MachineTransportsTest {
                 new Chat(project, "plan-1"),
                 scheme,
                 display,
-                org.fuin.porelo.runtime.ContainerName.taskIn(project, container));
+                org.fuin.porelo.core.project.ContainerName.taskIn(project, container));
     }
 }

@@ -201,7 +201,7 @@ final class WatchPeers {
     @Nullable String reserved(final String container, final @Nullable String project)
             throws IOException {
         if (project == null
-                || !container.matches(org.fuin.porelo.runtime.ContainerName.NAME_PATTERN)) {
+                || !container.matches(org.fuin.porelo.core.project.ContainerName.NAME_PATTERN)) {
             return null;
         }
         final TaskReservations.Owner pending = parts.reservations().get().unmade(container);

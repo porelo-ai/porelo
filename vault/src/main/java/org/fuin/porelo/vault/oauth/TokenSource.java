@@ -1,4 +1,4 @@
-package org.fuin.porelo.supervisor;
+package org.fuin.porelo.vault.oauth;
 
 /**
  * Where the broker gets the token it attaches for a credential that is not a fixed value: one

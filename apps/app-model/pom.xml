@@ -136,10 +136,6 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-supervisor</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-agent-api</artifactId>
         </dependency>
         <dependency>

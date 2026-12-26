@@ -696,7 +696,8 @@ class TaskReservationsTest {
     @Test
     void reservingARetiredNameDeletesItsLeftoverMailbox() throws Exception {
         final PoreloContext context = context();
-        final String container = org.fuin.porelo.runtime.ContainerName.encoded("web", "x", 1000);
+        final String container =
+                org.fuin.porelo.core.project.ContainerName.encoded("web", "x", 1000);
         final TaskReservations reservations = new TaskReservations(context);
         try (final var original = reservations.reserve("web", "x", container, "first")) {}
         reservations.retire(container);
@@ -718,7 +719,8 @@ class TaskReservationsTest {
     @Test
     void reservingARetiredNameDeletesTheRepositoryItsLastReviewerServed() throws Exception {
         final PoreloContext context = context();
-        final String container = org.fuin.porelo.runtime.ContainerName.encoded("web", "x", 1000);
+        final String container =
+                org.fuin.porelo.core.project.ContainerName.encoded("web", "x", 1000);
         final TaskReservations reservations = new TaskReservations(context);
         try (final var original = reservations.reserve("web", "x", container, "first")) {}
         reservations.retire(container);
@@ -739,7 +741,8 @@ class TaskReservationsTest {
                 "root".equals(System.getProperty("user.name")),
                 "root deletes from a directory without write permission");
         final PoreloContext context = context();
-        final String container = org.fuin.porelo.runtime.ContainerName.encoded("web", "x", 1000);
+        final String container =
+                org.fuin.porelo.core.project.ContainerName.encoded("web", "x", 1000);
         final TaskReservations reservations = new TaskReservations(context);
         try (final var original = reservations.reserve("web", "x", container, "first")) {}
         reservations.retire(container);
@@ -794,7 +797,8 @@ class TaskReservationsTest {
     @Test
     void aRetiredMailboxThatCannotBeDeletedRefusesTheStartWithRecoveryGuidance() throws Exception {
         final PoreloContext context = context();
-        final String container = org.fuin.porelo.runtime.ContainerName.encoded("web", "x", 1000);
+        final String container =
+                org.fuin.porelo.core.project.ContainerName.encoded("web", "x", 1000);
         final TaskReservations reservations = new TaskReservations(context);
         try (final var original = reservations.reserve("web", "x", container, "first")) {}
         reservations.retire(container);
@@ -858,7 +862,8 @@ class TaskReservationsTest {
     @Test
     void anotherOwnerCannotDeleteARetiredTasksLeftoverMailbox() throws Exception {
         final PoreloContext context = context();
-        final String container = org.fuin.porelo.runtime.ContainerName.contract("web", "app-x");
+        final String container =
+                org.fuin.porelo.core.project.ContainerName.contract("web", "app-x");
         final TaskReservations reservations = new TaskReservations(context);
         try (final var original = reservations.reserve("web", "app-x", container, "first")) {}
         reservations.retire(container);

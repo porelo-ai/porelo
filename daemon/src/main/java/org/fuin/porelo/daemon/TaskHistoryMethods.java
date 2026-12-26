@@ -54,8 +54,8 @@ import org.fuin.porelo.contracts.http.Call;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.core.UsageSums;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.daemon.LogFormatting.Formatting;
-import org.fuin.porelo.runtime.ContainerName;
 import org.jspecify.annotations.Nullable;
 
 /**

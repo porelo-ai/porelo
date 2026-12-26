@@ -71,8 +71,8 @@ public class TalkPassCommand implements Callable<Integer>, PoreloFactory.Context
             return 64;
         }
         if (!container.matches(
-                org.fuin.porelo.runtime.ContainerName.isPorelo(container)
-                        ? org.fuin.porelo.runtime.ContainerName.NAME_PATTERN
+                org.fuin.porelo.core.project.ContainerName.isPorelo(container)
+                        ? org.fuin.porelo.core.project.ContainerName.NAME_PATTERN
                         : org.fuin.porelo.core.project.Project.TASK_NAME_PATTERN)) {
             err.println("porelo: " + container + " is no task's container name");
             err.flush();

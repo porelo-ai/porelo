@@ -198,7 +198,7 @@ public record TaskResult(PoreloPaths paths) {
      * @return {@code true} for a task's name; a name with a directory part is none.
      */
     public static boolean named(final String container) {
-        return org.fuin.porelo.runtime.ContainerName.isTask(container)
+        return org.fuin.porelo.core.project.ContainerName.isTask(container)
                 && container.matches("[A-Za-z0-9_.-]{1,64}")
                 && !container.contains("..");
     }

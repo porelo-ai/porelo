@@ -18,6 +18,8 @@ import org.fuin.porelo.telemetry.Span;
 import org.fuin.porelo.telemetry.TelemetryInMemory;
 import org.fuin.porelo.telemetry.TelemetryInMemory.FinishedSpan;
 import org.fuin.porelo.telemetry.TelemetryInMemory.Kind;
+import org.fuin.porelo.vault.oauth.OAuthHttp;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

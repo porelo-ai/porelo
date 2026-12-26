@@ -177,8 +177,8 @@ class ClientPickTest {
         tried.clear();
 
         final String renewed =
-                new org.fuin.porelo.supervisor.TokenPurchase(
-                                new org.fuin.porelo.supervisor.TokenPurchase.Refresh(
+                new org.fuin.porelo.vault.oauth.TokenPurchase(
+                                new org.fuin.porelo.vault.oauth.TokenPurchase.Refresh(
                                         picked.attributes().get(Credential.TOKEN_URL),
                                         picked.attributes().get(Credential.CLIENT_ID),
                                         picked.attributes().get(Credential.CLIENT_SECRET),
@@ -319,8 +319,8 @@ class ClientPickTest {
         assertThat(tried).isEmpty();
     }
 
-    private static org.fuin.porelo.supervisor.OAuthHttp service() {
-        return new org.fuin.porelo.supervisor.OAuthHttp(
+    private static org.fuin.porelo.vault.oauth.OAuthHttp service() {
+        return new org.fuin.porelo.vault.oauth.OAuthHttp(
                 new org.fuin.porelo.forge.http.Http(
                         HttpClient.newHttpClient(), org.fuin.porelo.forge.http.HttpObserver.NONE),
                 "provider-a");

@@ -1956,7 +1956,7 @@ public class TaskRunCommandTest {
         final List<String> complete = new ArrayList<>();
         for (String row : rows.lines().toList()) {
             final String[] original = row.split("\t", -1);
-            if (!org.fuin.porelo.runtime.ContainerName.isTask(original[0])) {
+            if (!org.fuin.porelo.core.project.ContainerName.isTask(original[0])) {
                 complete.add(row);
                 continue;
             }

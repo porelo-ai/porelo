@@ -2201,7 +2201,7 @@ public final class TaskLaunch {
             if (new TaskIdentities(context)
                     .newTaskRefusal(project.name(), request.task())
                     .isPresent()) {
-                return org.fuin.porelo.runtime.ContainerName.of(project, request.task());
+                return org.fuin.porelo.core.project.ContainerName.of(project, request.task());
             }
             throw unnamed;
         }
@@ -6956,7 +6956,7 @@ public final class TaskLaunch {
     private @Nullable String purchaseRefused(String name) {
         final org.fuin.porelo.vault.VaultEntry entry =
                 context.namedCredentials().map(stored -> stored.get(name)).orElse(null);
-        if (entry != null && org.fuin.porelo.supervisor.Grants.isGrant(entry.type())) {
+        if (entry != null && org.fuin.porelo.vault.oauth.Grants.isGrant(entry.type())) {
             // Only whether a person has granted it: spending it here could rotate it under the
             // broker.
             final boolean granted = credentialChecks.authorizationStored(name);
@@ -6966,12 +6966,12 @@ public final class TaskLaunch {
                             + name
                             + "'";
         }
-        if (entry == null || !org.fuin.porelo.supervisor.TokenPurchase.KIND.equals(entry.type())) {
+        if (entry == null || !org.fuin.porelo.vault.oauth.TokenPurchase.KIND.equals(entry.type())) {
             return null;
         }
         try {
-            new org.fuin.porelo.supervisor.TokenPurchase(
-                            org.fuin.porelo.supervisor.TokenPurchase.Client.of(
+            new org.fuin.porelo.vault.oauth.TokenPurchase(
+                            org.fuin.porelo.vault.oauth.TokenPurchase.Client.of(
                                     entry.value(), entry.settings()),
                             org.fuin.porelo.app.model.EntryService.reached(
                                     context,
@@ -6988,7 +6988,7 @@ public final class TaskLaunch {
             return null;
         } catch (IllegalArgumentException ex) {
             return ex.getMessage();
-        } catch (org.fuin.porelo.supervisor.TokenPurchase.Refused ex) {
+        } catch (org.fuin.porelo.vault.oauth.TokenPurchase.Refused ex) {
             return ex.getMessage();
         }
     }

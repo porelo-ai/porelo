@@ -700,7 +700,7 @@ class WorkspaceSetupTest {
                                 .paths()
                                 .tasks()
                                 .identity(
-                                        org.fuin.porelo.runtime.ContainerName.of(
+                                        org.fuin.porelo.core.project.ContainerName.of(
                                                 online.project(), "b")))
                 .as("no claim")
                 .doesNotExist();

@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.concurrent.Semaphore;
 import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.supervisor.ProxyResponse.Reading;
+import org.fuin.porelo.vault.oauth.OAuthHttp;
 import org.jspecify.annotations.Nullable;
 
 /**

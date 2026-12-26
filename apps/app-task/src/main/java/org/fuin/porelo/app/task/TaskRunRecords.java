@@ -694,7 +694,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                 && project.equals(found.identity().project())) {
             return found.identity().task();
         }
-        return org.fuin.porelo.runtime.ContainerName.taskIn(project, container);
+        return org.fuin.porelo.core.project.ContainerName.taskIn(project, container);
     }
 
     /**

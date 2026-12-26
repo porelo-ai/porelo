@@ -279,7 +279,8 @@ final class WorkspaceSetup {
                     if (gate.waitingWork(candidate) == null
                             && rescuedUnderName(gate, candidate) == null
                             && !containers.contains(
-                                    org.fuin.porelo.runtime.ContainerName.of(project, candidate))
+                                    org.fuin.porelo.core.project.ContainerName.of(
+                                            project, candidate))
                             && !containers.contains(newName(project, candidate))) {
                         freeName = candidate;
                     }

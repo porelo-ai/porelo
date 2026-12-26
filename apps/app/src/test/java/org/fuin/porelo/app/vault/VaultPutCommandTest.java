@@ -167,7 +167,7 @@ class VaultPutCommandTest {
                                                 .getBytes(java.nio.charset.StandardCharsets.UTF_8)),
                                 "api-key",
                                 noTerminal()));
-        assertThat(VaultPutting.fileValue("", org.fuin.porelo.supervisor.DeviceGrant.KIND))
+        assertThat(VaultPutting.fileValue("", org.fuin.porelo.vault.oauth.DeviceGrant.KIND))
                 .as("an empty grant's file is a public client, as an empty answer is")
                 .isEqualTo(GrantEntry.NO_SECRET);
         final String key =

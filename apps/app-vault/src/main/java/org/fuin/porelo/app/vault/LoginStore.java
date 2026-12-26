@@ -20,7 +20,7 @@ import org.fuin.porelo.app.vault.AgentLogin.Detached;
 import org.fuin.porelo.app.vault.AgentLogin.Outcome;
 import org.fuin.porelo.app.vault.AgentLogin.Result;
 import org.fuin.porelo.app.vault.AgentLogin.Signing;
-import org.fuin.porelo.supervisor.TokenPurchase;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.jspecify.annotations.Nullable;
 
 /** Collects a login's credential in memory and stores it with the opener taken before the login. */
@@ -230,7 +230,7 @@ final class LoginStore {
                 || refresh.isBlank()
                 || url == null
                 || client == null
-                || !org.fuin.porelo.supervisor.Grants.secure(url)) {
+                || !org.fuin.porelo.vault.oauth.Grants.secure(url)) {
             return value;
         }
         final String[] rotated = {refresh};

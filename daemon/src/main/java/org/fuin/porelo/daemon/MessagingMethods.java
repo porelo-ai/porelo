@@ -405,7 +405,7 @@ final class MessagingMethods implements MessagingServer {
         final ModerateRequest request = call.request();
 
         final String task = request.task();
-        if (task != null && !org.fuin.porelo.runtime.ContainerName.isTask(task)) {
+        if (task != null && !org.fuin.porelo.core.project.ContainerName.isTask(task)) {
             throw new NoSuchTask(task);
         }
         final org.fuin.porelo.core.project.Project project =
@@ -477,7 +477,7 @@ final class MessagingMethods implements MessagingServer {
      */
     private static org.fuin.porelo.app.mailbox.Mailbox mailboxOf(
             PoreloContext context, String task) {
-        if (!org.fuin.porelo.runtime.ContainerName.isTask(task)) {
+        if (!org.fuin.porelo.core.project.ContainerName.isTask(task)) {
             // '' and '..' resolved to directories that exist; a name that is no task's is answered
             // as one.
             throw new NoSuchTask(task);

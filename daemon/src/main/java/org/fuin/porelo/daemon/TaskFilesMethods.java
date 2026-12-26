@@ -35,7 +35,7 @@ import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.contracts.http.MethodNotFound;
-import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.core.project.ContainerName;
 import org.jspecify.annotations.Nullable;
 
 /** Serves the contract that hands work in to a task and takes it back. */

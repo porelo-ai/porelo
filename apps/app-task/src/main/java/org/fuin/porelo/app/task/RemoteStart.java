@@ -622,7 +622,7 @@ final class RemoteStart {
     private static boolean named(String project, @Nullable String task, String principal) {
         final String prefix = "task:" + project + ":";
         if (task != null) {
-            return org.fuin.porelo.runtime.ContainerName.refusal(project, task).isEmpty()
+            return org.fuin.porelo.core.project.ContainerName.refusal(project, task).isEmpty()
                     && principal.equals(prefix + task);
         }
         return principal.startsWith(prefix)

@@ -251,7 +251,7 @@ public final class TaskPanic {
                     java.nio.file.Files.list(root)) {
                 entries.filter(java.nio.file.Files::isDirectory)
                         .map(path -> path.getFileName().toString())
-                        .filter(org.fuin.porelo.runtime.ContainerName::isTask)
+                        .filter(org.fuin.porelo.core.project.ContainerName::isTask)
                         .forEach(names::add);
             } catch (final java.io.IOException ex) {
                 throw new java.io.UncheckedIOException("cannot list recorded tasks in " + root, ex);

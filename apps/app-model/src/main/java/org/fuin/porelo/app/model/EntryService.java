@@ -2,7 +2,7 @@ package org.fuin.porelo.app.model;
 
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.forge.http.Http;
-import org.fuin.porelo.supervisor.OAuthHttp;
+import org.fuin.porelo.vault.oauth.OAuthHttp;
 
 /** How the authorization service of a vault entry is reached. */
 public final class EntryService {

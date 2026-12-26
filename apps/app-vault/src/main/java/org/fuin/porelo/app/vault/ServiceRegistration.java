@@ -5,15 +5,15 @@ import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.account.VaultNames;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.supervisor.ClientRegistration;
-import org.fuin.porelo.supervisor.CodeGrant;
-import org.fuin.porelo.supervisor.DeviceGrant;
-import org.fuin.porelo.supervisor.Grants;
-import org.fuin.porelo.supervisor.OAuthHttp;
-import org.fuin.porelo.supervisor.ServiceMetadata;
-import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.vault.oauth.ClientRegistration;
+import org.fuin.porelo.vault.oauth.CodeGrant;
+import org.fuin.porelo.vault.oauth.DeviceGrant;
+import org.fuin.porelo.vault.oauth.Grants;
+import org.fuin.porelo.vault.oauth.OAuthHttp;
+import org.fuin.porelo.vault.oauth.ServiceMetadata;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.jspecify.annotations.Nullable;
 
 /**

@@ -13,10 +13,10 @@ import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialFieldsChanged;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.process.ToTheEnd;
-import org.fuin.porelo.supervisor.Grants;
-import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.vault.oauth.Grants;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -184,7 +184,7 @@ final class CredentialRenewal {
                 new TokenPurchase(
                                 new TokenPurchase.Refresh(
                                         url, client, null, refreshToken, next -> rotated[0] = next),
-                                new org.fuin.porelo.supervisor.OAuthHttp(
+                                new org.fuin.porelo.vault.oauth.OAuthHttp(
                                         http(), credential.instance().adapter()),
                                 clock)
                         .limitedBy(context.limits());

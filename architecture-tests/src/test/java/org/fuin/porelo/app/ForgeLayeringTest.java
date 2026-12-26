@@ -57,11 +57,11 @@ class ForgeLayeringTest {
 
     /**
      * The classes that use {@code java.net.http} for something other than a named forge call: the
-     * supervisor's grants and token purchases, which are generic OAuth or token exchanges that may
-     * reach a forge's host; the model lists, a task's two brokers, the trust store's builder and
-     * the observer of a broker's calls, which is only told an answer's headers and sends nothing.
-     * Each is named by its outermost class, and the list is held to what is imported and to what
-     * still uses {@code java.net.http}, so it only shrinks.
+     * grants and token purchases, which are generic OAuth or token exchanges that may reach a
+     * forge's host; the model lists, a task's two brokers, the trust store's builder and the
+     * observer of a broker's calls, which is only told an answer's headers and sends nothing. Each
+     * is named by its outermost class, and the list is held to what is imported and to what still
+     * uses {@code java.net.http}, so it only shrinks.
      */
     private static final Set<String> NOT_A_FORGE =
             Stream.of(
@@ -70,20 +70,22 @@ class ForgeLayeringTest {
                             Set.of("org.fuin.porelo.core.process.ServedTask"),
                             names(
                                     "org.fuin.porelo.supervisor",
-                                    "ClientRegistration",
-                                    "CodeGrant",
-                                    "DeviceGrant",
-                                    "Grants",
                                     "McpExchange",
-                                    "OAuthHttp",
                                     "PassedOn",
                                     "ProxyRequest",
                                     "ProxyResponse",
                                     "RepositoryProxy",
-                                    "ServiceMetadata",
-                                    "TokenPurchase",
                                     "UnixHttp",
-                                    "VaultProxy"))
+                                    "VaultProxy"),
+                            names(
+                                    "org.fuin.porelo.vault.oauth",
+                                    "ClientRegistration",
+                                    "CodeGrant",
+                                    "DeviceGrant",
+                                    "Grants",
+                                    "OAuthHttp",
+                                    "ServiceMetadata",
+                                    "TokenPurchase"))
                     .flatMap(Set::stream)
                     .collect(Collectors.toUnmodifiableSet());
 

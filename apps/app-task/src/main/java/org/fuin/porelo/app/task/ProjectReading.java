@@ -93,7 +93,7 @@ final class ProjectReading implements LaunchStep<Requested, ProjectRead> {
             final StartNotices notices) {
         // Only a name that reads as a container name can be another task's: a plain task name is
         // taken as given, and a dry run asks podman nothing for it.
-        if (!org.fuin.porelo.runtime.ContainerName.isPorelo(request.task())) {
+        if (!org.fuin.porelo.core.project.ContainerName.isPorelo(request.task())) {
             return request;
         }
         final TaskIdentities.Result identity = lookup.apply(request.task(), project.name());

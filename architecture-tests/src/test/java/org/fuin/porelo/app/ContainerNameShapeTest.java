@@ -27,7 +27,7 @@ class ContainerNameShapeTest {
 
     /** The one place that knows the shape. */
     private static final String CONTAINER_NAME =
-            "runtime/src/main/java/org/fuin/porelo/runtime/ContainerName.java";
+            "core/src/main/java/org/fuin/porelo/core/project/ContainerName.java";
 
     /** Names beginning like a container's that are none, by file, with why. */
     private static final Map<String, String> NO_CONTAINER =
@@ -77,8 +77,7 @@ class ContainerNameShapeTest {
                             "the line 'porelo-host:' a host answers with"),
                     Map.entry(
                             "core/src/main/java/org/fuin/porelo/core/project/ShortName.java",
-                            "a short name, which core refuses to begin 'porelo-' below"
-                                    + " ContainerName's module"),
+                            "a short name, which may not begin 'porelo-'"),
                     Map.entry(
                             "apps/app-task/src/main/java/org/fuin/porelo/app/task/TaskNames.java",
                             "a repository's name, whose 'porelo-' a task named after it drops"),
@@ -153,7 +152,7 @@ class ContainerNameShapeTest {
                         "if (name.startsWith(\"porelo-\")) {",
                         "if (name.startsWith(\"porelo_\")) {",
                         "request.task().startsWith(ContainerName.PREFIX)",
-                        "x.startsWith(org.fuin.porelo.runtime.ContainerName.PREFIX)",
+                        "x.startsWith(org.fuin.porelo.core.project.ContainerName.PREFIX)",
                         "name.substring(\"porelo-\".length())")) {
             assertThat(shapes(line)).as(line).hasSize(1);
         }

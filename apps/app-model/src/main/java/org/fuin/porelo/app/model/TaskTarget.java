@@ -2,7 +2,6 @@ package org.fuin.porelo.app.model;
 
 import java.nio.file.Path;
 import java.util.List;
-import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.core.process.PersonWait;
@@ -299,7 +298,7 @@ public final class TaskTarget {
         if (found.container() != null
                 || found.reason() != TaskIdentities.Reason.INVALID_RECORD
                 || given == null
-                || !given.strip().matches(org.fuin.porelo.runtime.ContainerName.NAME_PATTERN)
+                || !given.strip().matches(org.fuin.porelo.core.project.ContainerName.NAME_PATTERN)
                 || context.recordedId(given.strip()) == null) {
             return found;
         }
@@ -319,8 +318,8 @@ public final class TaskTarget {
             return new Found(given.strip(), "", 0, found.reason());
         }
         return found.reason() != TaskIdentities.Reason.AMBIGUOUS
-                        && org.fuin.porelo.runtime.ContainerName.isTask(given)
-                        && given.matches(org.fuin.porelo.runtime.ContainerName.NAME_PATTERN)
+                        && org.fuin.porelo.core.project.ContainerName.isTask(given)
+                        && given.matches(org.fuin.porelo.core.project.ContainerName.NAME_PATTERN)
                 ? new Found(given, "", 0, found.reason())
                 : found;
     }

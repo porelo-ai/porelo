@@ -186,7 +186,8 @@ class ApprovalBranchTest {
                         context.paths()
                                 .tasks()
                                 .containerState(
-                                        org.fuin.porelo.runtime.ContainerName.of(project, "fix"))),
+                                        org.fuin.porelo.core.project.ContainerName.of(
+                                                project, "fix"))),
                 forgeBranch);
     }
 
@@ -217,7 +218,8 @@ class ApprovalBranchTest {
                         context.paths()
                                 .tasks()
                                 .containerState(
-                                        org.fuin.porelo.runtime.ContainerName.of(project, "fix")));
+                                        org.fuin.porelo.core.project.ContainerName.of(
+                                                project, "fix")));
 
         assertThat(ApprovalBranch.of(context, project, project.ownRepository(), "fix", null))
                 .as("the task's branch, not the starting branch")

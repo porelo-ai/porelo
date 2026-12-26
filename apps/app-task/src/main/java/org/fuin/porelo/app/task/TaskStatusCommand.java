@@ -107,7 +107,7 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
 
-        if (!org.fuin.porelo.runtime.ContainerName.isTask(container)) {
+        if (!org.fuin.porelo.core.project.ContainerName.isTask(container)) {
             err.println("porelo: '" + container + "' is not a task of this machine");
             Suggests.offer(err, this);
             err.flush();

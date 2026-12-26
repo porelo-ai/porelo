@@ -114,14 +114,14 @@ public class TaskRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
                                 TaskTarget.console(spec.commandLine().getOut())));
         if (found.container() == null
                 && container != null
-                && org.fuin.porelo.runtime.ContainerName.isTask(container.strip())
+                && org.fuin.porelo.core.project.ContainerName.isTask(container.strip())
                 && new TaskReservations(context).pendingRemoval(container.strip())) {
             found = new TaskTarget.Found(container.strip(), "", 0);
         }
         if ((found.reason() == TaskIdentities.Reason.MISSING
                         || found.reason() == TaskIdentities.Reason.MISSING_RECORD)
                 && container != null
-                && !org.fuin.porelo.runtime.ContainerName.isTask(container.strip())) {
+                && !org.fuin.porelo.core.project.ContainerName.isTask(container.strip())) {
             // A start refused before its container exists, or a container removed outside Porelo,
             // has no identity to find it by, only its claim, which says whether it is unmade.
             final java.util.List<String> unmade =
@@ -143,7 +143,7 @@ public class TaskRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
         if (found.reason() == TaskIdentities.Reason.MISSING && container != null) {
             final PrintWriter out = spec.commandLine().getOut();
             final PrintWriter err = spec.commandLine().getErr();
-            if (!org.fuin.porelo.runtime.ContainerName.isTask(container.strip())) {
+            if (!org.fuin.porelo.core.project.ContainerName.isTask(container.strip())) {
                 err.println("porelo: '" + container.strip() + "' is not a task Porelo created");
                 Suggests.offer(err, this);
                 err.flush();

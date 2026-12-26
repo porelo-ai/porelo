@@ -23,10 +23,10 @@ import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.credential.CredentialRegistry;
-import org.fuin.porelo.supervisor.CodeGrant;
-import org.fuin.porelo.supervisor.DeviceGrant;
-import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.vault.VaultException;
+import org.fuin.porelo.vault.oauth.CodeGrant;
+import org.fuin.porelo.vault.oauth.DeviceGrant;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -491,8 +491,8 @@ final class CredentialSignIn {
     private DeviceGrant.Outcome granted(
             final SignInGrant grant, final String adapter, final PrintWriter out)
             throws InterruptedException {
-        final org.fuin.porelo.supervisor.OAuthHttp service =
-                new org.fuin.porelo.supervisor.OAuthHttp(http, adapter);
+        final org.fuin.porelo.vault.oauth.OAuthHttp service =
+                new org.fuin.porelo.vault.oauth.OAuthHttp(http, adapter);
         final VaultAuthorizing.Flow flow;
         try {
             final Map<String, String> settings = new LinkedHashMap<>();

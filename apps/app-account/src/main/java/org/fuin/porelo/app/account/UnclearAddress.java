@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import org.fuin.porelo.core.project.ProjectException;
 
@@ -39,15 +39,16 @@ public final class UnclearAddress extends ProjectException {
     }
 
     /**
-     * Returns the refusal of a repository {@code default} already keeps with such an address.
+     * Returns the refusal of a repository a project already keeps with such an address.
      *
-     * @param repository Its name in {@code default}.
+     * @param project The project {@code porelo project default} changes.
+     * @param repository Its name in it.
      * @return It.
      */
-    static UnclearAddress kept(final String repository) {
+    public static UnclearAddress kept(final String project, final String repository) {
         return new UnclearAddress(
                 "'"
-                        + DefaultProject.NAME
+                        + project
                         + "' keeps the repository '"
                         + repository
                         + "' with an address that may hold a password that cannot be told apart"

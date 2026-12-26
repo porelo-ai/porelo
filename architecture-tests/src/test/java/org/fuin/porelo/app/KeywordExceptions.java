@@ -585,7 +585,7 @@ final class KeywordExceptions {
                             "the licence's own text: 'issue' in its legal sense",
                             "issue"),
                     sense(
-                            "supervisor/src/main/java/org/fuin/porelo/supervisor/ClientRegistration.java",
+                            "vault/src/main/java/org/fuin/porelo/vault/oauth/ClientRegistration.java",
                             "the verb 'issue' for handing out a credential, token or certificate",
                             "issues"),
                     sense(
@@ -593,7 +593,7 @@ final class KeywordExceptions {
                             "the verb 'issue' for handing out a credential, token or certificate",
                             "issues"),
                     sense(
-                            "supervisor/src/main/java/org/fuin/porelo/supervisor/TokenPurchase.java",
+                            "vault/src/main/java/org/fuin/porelo/vault/oauth/TokenPurchase.java",
                             "the verb 'issue' for handing out a credential, token or certificate",
                             "issues"),
                     sense(

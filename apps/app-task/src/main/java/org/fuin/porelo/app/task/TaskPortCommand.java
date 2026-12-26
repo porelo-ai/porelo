@@ -171,8 +171,8 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
         container = TaskTarget.spelled(context, container);
         // The whole name, before any path is built from it: a name that only begins as a task's
         // does, such as one holding '..', would name a directory outside the runtime directory.
-        if (!container.matches(org.fuin.porelo.runtime.ContainerName.NAME_PATTERN)
-                || !org.fuin.porelo.runtime.ContainerName.isTask(container)) {
+        if (!container.matches(org.fuin.porelo.core.project.ContainerName.NAME_PATTERN)
+                || !org.fuin.porelo.core.project.ContainerName.isTask(container)) {
             err.println("porelo: '" + container + "' is not a task of this machine");
             Suggests.offer(err, this);
             err.flush();

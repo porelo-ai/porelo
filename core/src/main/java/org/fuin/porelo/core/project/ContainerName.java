@@ -1,8 +1,5 @@
-package org.fuin.porelo.runtime;
+package org.fuin.porelo.core.project;
 
-import org.fuin.porelo.core.project.Mail;
-import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.core.project.ShortName;
 import org.jspecify.annotations.Nullable;
 
 /**

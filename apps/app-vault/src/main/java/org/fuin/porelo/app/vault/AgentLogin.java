@@ -20,8 +20,8 @@ import org.fuin.porelo.app.account.HostVaultConnection;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
-import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
@@ -297,7 +297,7 @@ public final class AgentLogin {
                     context::runtime,
                     provider ->
                             over(
-                                    new org.fuin.porelo.supervisor.OAuthHttp(
+                                    new org.fuin.porelo.vault.oauth.OAuthHttp(
                                             VaultAuthorizing.http(context), provider)));
         }
     }
@@ -402,7 +402,7 @@ public final class AgentLogin {
     }
 
     /** Asks a token endpoint over one client. */
-    private static TokenAsking over(final org.fuin.porelo.supervisor.OAuthHttp http) {
+    private static TokenAsking over(final org.fuin.porelo.vault.oauth.OAuthHttp http) {
         return new TokenAsking() {
             @Override
             public Credential pick(
@@ -517,7 +517,7 @@ public final class AgentLogin {
                 tokenUrl,
                 kept,
                 directory,
-                over(new org.fuin.porelo.supervisor.OAuthHttp(http, key)));
+                over(new org.fuin.porelo.vault.oauth.OAuthHttp(http, key)));
     }
 
     /**
@@ -554,7 +554,7 @@ public final class AgentLogin {
                 tokenUrl,
                 kept,
                 directory,
-                over(new org.fuin.porelo.supervisor.OAuthHttp(http, key)),
+                over(new org.fuin.porelo.vault.oauth.OAuthHttp(http, key)),
                 limits);
     }
 

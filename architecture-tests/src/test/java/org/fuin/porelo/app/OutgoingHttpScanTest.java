@@ -18,7 +18,7 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.fuin.porelo.forge.http.Http;
 import org.fuin.porelo.forge.http.Route;
-import org.fuin.porelo.supervisor.OAuthHttp;
+import org.fuin.porelo.vault.oauth.OAuthHttp;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;

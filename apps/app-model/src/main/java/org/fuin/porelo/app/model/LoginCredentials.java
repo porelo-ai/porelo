@@ -108,7 +108,7 @@ public final class LoginCredentials {
                         && !refresh.isBlank()
                         && url != null
                         && client != null
-                        && org.fuin.porelo.supervisor.Grants.secure(url);
+                        && org.fuin.porelo.vault.oauth.Grants.secure(url);
         if (renewable) {
             settings.put(TOKEN_URL, url);
             settings.put(CLIENT_ID, client);

@@ -399,7 +399,7 @@ class PersonsWordsTest {
                 new Chat(project, "plan-1"),
                 scheme,
                 display,
-                org.fuin.porelo.runtime.ContainerName.taskIn(project, container));
+                org.fuin.porelo.core.project.ContainerName.taskIn(project, container));
     }
 
     // Harm: a line whose addressees cannot be read went to every task, or one marked in a way

@@ -17,7 +17,7 @@ import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectMembers;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.contracts.base.Json;
-import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;

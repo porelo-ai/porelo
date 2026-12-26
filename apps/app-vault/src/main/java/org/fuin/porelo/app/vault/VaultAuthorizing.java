@@ -10,11 +10,11 @@ import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.process.StepLog;
-import org.fuin.porelo.supervisor.CodeGrant;
-import org.fuin.porelo.supervisor.DeviceGrant;
-import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.vault.oauth.CodeGrant;
+import org.fuin.porelo.vault.oauth.DeviceGrant;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.jspecify.annotations.Nullable;
 
 /** Selects authorization flows and keeps grants independently of the calling interface. */
@@ -253,7 +253,7 @@ public final class VaultAuthorizing {
         if (refusal != null) {
             throw new IllegalArgumentException(refusal);
         }
-        final org.fuin.porelo.supervisor.OAuthHttp http =
+        final org.fuin.porelo.vault.oauth.OAuthHttp http =
                 org.fuin.porelo.app.model.EntryService.reached(context, name, http(context));
         ServiceRegistration.complete(context, name, http);
         final VaultEntry entry = context.credentials().get(name);
@@ -291,7 +291,7 @@ public final class VaultAuthorizing {
     static Flow device(
             final PoreloContext context,
             final DeviceGrant.Client client,
-            final org.fuin.porelo.supervisor.OAuthHttp http) {
+            final org.fuin.porelo.vault.oauth.OAuthHttp http) {
         final DeviceGrant grant = new DeviceGrant(client, http).limitedBy(context.limits());
         return new Flow() {
 
@@ -327,7 +327,7 @@ public final class VaultAuthorizing {
     static Flow browser(
             final PoreloContext context,
             final CodeGrant.Client client,
-            final org.fuin.porelo.supervisor.OAuthHttp http) {
+            final org.fuin.porelo.vault.oauth.OAuthHttp http) {
         final CodeGrant grant = new CodeGrant(client, http).limitedBy(context.limits());
         return new Flow() {
 
@@ -457,8 +457,8 @@ public final class VaultAuthorizing {
             if (client == null) {
                 return new Kept(false, "the vault holds no client for '" + name + "'");
             }
-            final org.fuin.porelo.supervisor.Grants.Service service =
-                    org.fuin.porelo.supervisor.Grants.service(
+            final org.fuin.porelo.vault.oauth.Grants.Service service =
+                    org.fuin.porelo.vault.oauth.Grants.service(
                             client.type(), client.value(), client.settings());
             signed =
                     ProviderCredentials.Signed.of(

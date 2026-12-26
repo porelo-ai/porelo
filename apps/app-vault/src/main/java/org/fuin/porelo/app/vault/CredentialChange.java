@@ -11,10 +11,10 @@ import org.fuin.porelo.app.model.LoginCredentials;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSecrets;
-import org.fuin.porelo.supervisor.Grants;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.vault.oauth.Grants;
 import org.jspecify.annotations.Nullable;
 
 /**

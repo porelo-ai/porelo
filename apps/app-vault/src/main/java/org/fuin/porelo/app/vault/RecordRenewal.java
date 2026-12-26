@@ -9,7 +9,7 @@ import org.fuin.porelo.app.base.ProviderViews;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;
-import org.fuin.porelo.supervisor.TokenPurchase;
+import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
  * refresh token back, and whoever comes second finds a token that is good and takes it. The record
  * stays the one given out; only the secret's parts and {@code expires} change.
  */
-final class RecordRenewal implements org.fuin.porelo.supervisor.TokenSource {
+final class RecordRenewal implements org.fuin.porelo.vault.oauth.TokenSource {
 
     /** How long a failed renewal is answered from memory. */
     static final java.time.Duration FAILURE_HELD = LoginRenewal.FAILURE_HELD;
@@ -166,7 +166,7 @@ final class RecordRenewal implements org.fuin.porelo.supervisor.TokenSource {
                                         held.clientSecret(),
                                         refresh,
                                         next -> rotated[0] = next),
-                                new org.fuin.porelo.supervisor.OAuthHttp(http, name),
+                                new org.fuin.porelo.vault.oauth.OAuthHttp(http, name),
                                 clock)
                         .limitedBy(limits);
         final String bought;

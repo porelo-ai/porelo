@@ -1,4 +1,4 @@
-package org.fuin.porelo.supervisor;
+package org.fuin.porelo.testing;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
@@ -10,20 +10,21 @@ import org.fuin.porelo.forge.http.Http;
 import org.fuin.porelo.forge.http.HttpObserver;
 import org.fuin.porelo.forge.http.Observed;
 import org.fuin.porelo.forge.http.Route;
+import org.fuin.porelo.vault.oauth.OAuthHttp;
 
 /** An observer that keeps everything it is told, and gives every request one trace. */
-final class Recorded implements HttpObserver {
+public final class Recorded implements HttpObserver {
 
     /** The gateway's own trace, as this observer gives it. */
-    static final String PARENT = "00-" + "a".repeat(32) + "-" + "b".repeat(16) + "-01";
+    public static final String PARENT = "00-" + "a".repeat(32) + "-" + "b".repeat(16) + "-01";
 
     /** The name the authorization service of {@link #service} has. */
-    static final String PROVIDER = "provider-a";
+    public static final String PROVIDER = "provider-a";
 
     private final List<Request> requests = new CopyOnWriteArrayList<>();
 
     /** One request and all that was told of it, in order. */
-    static final class Request implements Observed {
+    public static final class Request implements Observed {
 
         private final Route route;
 
@@ -39,23 +40,23 @@ final class Recorded implements HttpObserver {
             this.port = port;
         }
 
-        Route route() {
+        public Route route() {
             return route;
         }
 
-        String host() {
+        public String host() {
             return host;
         }
 
-        int port() {
+        public int port() {
             return port;
         }
 
-        List<String> told() {
+        public List<String> told() {
             return told;
         }
 
-        boolean closed() {
+        public boolean closed() {
             return told.contains("close");
         }
 
@@ -117,21 +118,21 @@ final class Recorded implements HttpObserver {
         return request;
     }
 
-    List<Request> requests() {
+    public List<Request> requests() {
         return requests;
     }
 
-    List<Route> routes() {
+    public List<Route> routes() {
         return requests.stream().map(Request::route).toList();
     }
 
     /** An authorization service whose calls this observer is told of. */
-    OAuthHttp service() {
+    public OAuthHttp service() {
         return new OAuthHttp(new Http(HttpClient.newHttpClient(), this), PROVIDER);
     }
 
     /** An authorization service in a test that looks at no observer. */
-    static OAuthHttp unobserved() {
+    public static OAuthHttp unobserved() {
         return new OAuthHttp(new Http(HttpClient.newHttpClient(), HttpObserver.NONE), PROVIDER);
     }
 }

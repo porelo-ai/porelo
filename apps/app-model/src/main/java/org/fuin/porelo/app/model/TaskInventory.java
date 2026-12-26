@@ -27,13 +27,13 @@ import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProgramLog;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.gate.review.ReviewHolds;
-import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
@@ -202,7 +202,8 @@ public final class TaskInventory {
                             ? logicalTask
                             : project == null
                                     ? ""
-                                    : org.fuin.porelo.runtime.ContainerName.taskIn(project, name);
+                                    : org.fuin.porelo.core.project.ContainerName.taskIn(
+                                            project, name);
             return within.isEmpty() ? null : within;
         }
 
@@ -328,7 +329,8 @@ public final class TaskInventory {
                             ? logicalTask
                             : project == null
                                     ? ""
-                                    : org.fuin.porelo.runtime.ContainerName.taskIn(project, name);
+                                    : org.fuin.porelo.core.project.ContainerName.taskIn(
+                                            project, name);
             map.put("task", within);
             map.put("short", within);
             map.put("named", named == null ? "" : named);
@@ -1499,7 +1501,7 @@ public final class TaskInventory {
                 listed.stream().map(Task::name).collect(java.util.stream.Collectors.toSet());
         return parts.containers().get().stream()
                 .map(name -> name.split("\t", 2)[0])
-                .filter(org.fuin.porelo.runtime.ContainerName::isTask)
+                .filter(org.fuin.porelo.core.project.ContainerName::isTask)
                 .filter(name -> !names.contains(name))
                 .distinct()
                 .toList();
@@ -2891,7 +2893,8 @@ public final class TaskInventory {
 
     public List<Log> logs(String container) {
         final Path state = parts.paths().get().tasks().containerState(container);
-        if (!org.fuin.porelo.runtime.ContainerName.isTask(container) || !Files.isDirectory(state)) {
+        if (!org.fuin.porelo.core.project.ContainerName.isTask(container)
+                || !Files.isDirectory(state)) {
             return List.of();
         }
         try (Stream<Path> files = Files.list(state)) {

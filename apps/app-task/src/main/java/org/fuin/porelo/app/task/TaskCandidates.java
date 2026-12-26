@@ -8,9 +8,9 @@ import org.fuin.porelo.runtime.ContainerSummary;
  * The task names a command could have been given.
  *
  * <p>Read through {@code poreloTasks()}, which filters on {@link
- * org.fuin.porelo.runtime.ContainerName#isTask} - so the throwaway containers {@code vault login}
- * creates are not offered. Building this on the {@code porelo-} prefix instead would put them back,
- * which is the defect that put them in {@code task list}.
+ * org.fuin.porelo.core.project.ContainerName#isTask} - so the throwaway containers {@code vault
+ * login} creates are not offered. Building this on the {@code porelo-} prefix instead would put
+ * them back, which is the defect that put them in {@code task list}.
  */
 public final class TaskCandidates {
 

@@ -151,7 +151,7 @@ class CredentialChangeTest {
                         VaultAuthorizing.of(context)
                                 .keepGranted(
                                         GrantedProvider.NAME,
-                                        new org.fuin.porelo.supervisor.DeviceGrant.Outcome(
+                                        new org.fuin.porelo.vault.oauth.DeviceGrant.Outcome(
                                                 "granted", refresh, access, ends))
                                 .kept())
                 .isTrue();

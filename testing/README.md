@@ -10,3 +10,6 @@ registers the guard.
 
 The guard sets `porelo.keyring.prefix` to `porelo-test-<pid>` unless already configured and watches
 only that JVM's prefix, so concurrent builds and real vault unlocks keep their own cached passphrases.
+
+`src/observer-test/java` is compiled as test code by `vault` and `supervisor`: `Recorded`, an observer that keeps every
+call to another host it is told of. It builds the vault's `OAuthHttp`, so this module cannot hold it either.

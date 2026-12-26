@@ -20,8 +20,8 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.ScreenRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.TailAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.TailRequest;
 import org.fuin.porelo.contracts.http.Answers;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.daemon.LogFormatting.Formatting;
-import org.fuin.porelo.runtime.ContainerName;
 import org.jspecify.annotations.Nullable;
 
 /** Answers the calls that follow a task's log and show its terminal. */

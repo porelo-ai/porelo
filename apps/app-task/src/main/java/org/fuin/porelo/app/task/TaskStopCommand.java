@@ -96,7 +96,7 @@ public class TaskStopCommand implements Callable<Integer>, PoreloFactory.Context
         if (found.reason() == TaskIdentities.Reason.MISSING && container != null) {
             final PrintWriter out = spec.commandLine().getOut();
             final PrintWriter err = spec.commandLine().getErr();
-            if (!org.fuin.porelo.runtime.ContainerName.isTask(container.strip())) {
+            if (!org.fuin.porelo.core.project.ContainerName.isTask(container.strip())) {
                 err.println("porelo: '" + container.strip() + "' is not a task Porelo created");
                 Suggests.offer(err, this);
                 err.flush();
