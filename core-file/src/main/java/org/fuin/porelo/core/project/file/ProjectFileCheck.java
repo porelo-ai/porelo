@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
+import org.fuin.porelo.core.project.ImageInstruction;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.SecurityClass;
@@ -111,11 +112,6 @@ public final class ProjectFileCheck {
 
     /** The most of a value a message shows. */
     private static final int SHOWN = 80;
-
-    /** A quoted string that does not name a here-document's end, as {@code echo '<<EOF'} does. */
-    private static final Pattern QUOTED = Pattern.compile("(?<!<<)(?<!<<-)(['\"])(?:(?!\\1).)*\\1");
-
-    private static final Pattern HEREDOC = Pattern.compile("<<-?\\s*[\"']?([A-Za-z_][\\w]*)[\"']?");
 
     private final List<Fault> faults = new ArrayList<>();
     private final @Nullable SnippetFiles snippets;
@@ -856,50 +852,33 @@ public final class ProjectFileCheck {
      */
     private void instructions(final String run, final String path) {
         final List<String> lines = run.lines().toList();
-        boolean continued = false;
-        String heredoc = null;
-        for (int index = 0; index < lines.size(); index++) {
-            final String line = lines.get(index);
-            if (heredoc != null) {
-                if (line.strip().equals(heredoc)) {
-                    heredoc = null;
-                }
-                continue;
-            }
-            final String stripped = line.strip();
-            if (stripped.isEmpty() || stripped.startsWith("#")) {
-                continue;
-            }
-            if (!continued) {
-                final String instruction = stripped.split("\\s+", 2)[0].toUpperCase(Locale.ROOT);
-                if ("COPY".equals(instruction)) {
-                    if (!pinnedCopy(lines, index)) {
-                        fault(
-                                path,
-                                "'"
-                                        + path
-                                        + "' line "
-                                        + (index + 1)
-                                        + ": COPY is not allowed but as one COPY"
-                                        + " --from=<image>@sha256:<digest>");
-                    }
-                } else if (!RUN_INSTRUCTIONS.contains(instruction)) {
+        for (final ImageInstruction each : ImageInstruction.of(lines)) {
+            final int index = each.line();
+            // Of its first line alone: a name that is itself continued is none of the three.
+            final String instruction =
+                    lines.get(index).strip().split("\\s+", 2)[0].toUpperCase(Locale.ROOT);
+            if ("COPY".equals(instruction)) {
+                if (!pinnedCopy(lines, index)) {
                     fault(
                             path,
                             "'"
                                     + path
                                     + "' line "
                                     + (index + 1)
-                                    + ": "
-                                    + shown(instruction)
-                                    + " is not allowed; only RUN, ARG and ENV");
+                                    + ": COPY is not allowed but as one COPY"
+                                    + " --from=<image>@sha256:<digest>");
                 }
-                final Matcher here = HEREDOC.matcher(QUOTED.matcher(stripped).replaceAll(""));
-                if ("RUN".equals(instruction) && here.find()) {
-                    heredoc = here.group(1);
-                }
+            } else if (!RUN_INSTRUCTIONS.contains(instruction)) {
+                fault(
+                        path,
+                        "'"
+                                + path
+                                + "' line "
+                                + (index + 1)
+                                + ": "
+                                + shown(instruction)
+                                + " is not allowed; only RUN, ARG and ENV");
             }
-            continued = stripped.endsWith("\\");
         }
     }
 

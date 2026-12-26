@@ -5,6 +5,7 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerException;
 import org.fuin.porelo.runtime.LoopbackMapping;
+import org.fuin.porelo.runtime.MadeForAnotherProcessor;
 import org.fuin.porelo.runtime.container.RuntimeHost;
 import org.jspecify.annotations.Nullable;
 
@@ -42,6 +43,20 @@ public final class HostNetwork {
      * @return The refusal, or empty where a task reaches this host at the mapped address.
      */
     public static Optional<String> refusal(final RuntimeHost host, final @Nullable String image) {
+        return refusal(host, image, () -> {});
+    }
+
+    /**
+     * As {@link #refusal(RuntimeHost, String)}, for a start, whose image is asked about first: one
+     * made for another processor must not run here, not even in an emulation.
+     *
+     * @param host The runtime's host.
+     * @param image An image to ask with, or {@code null} when none could be named.
+     * @param before Loads the image and refuses it, right before a container of it runs.
+     * @return The refusal, or empty where a task reaches this host at the mapped address.
+     */
+    static Optional<String> refusal(
+            final RuntimeHost host, final @Nullable String image, final Runnable before) {
         final String command;
         final String address;
         try {
@@ -52,7 +67,11 @@ public final class HostNetwork {
             if (!LoopbackMapping.PASTA.equals(command)) {
                 return Optional.of(unmapped(command) + "; " + INSTALL);
             }
+            before.run();
             address = image == null ? null : host.hostAddress(image).orElse(null);
+        } catch (final MadeForAnotherProcessor ex) {
+            // No question of the network: the sentence is whole, and no package brings it right.
+            return Optional.of(String.valueOf(ex.getMessage()));
         } catch (final ContainerException | CommandException ex) {
             if (ex instanceof CommandException stopped && stopped.cancelled()) {
                 throw ex;

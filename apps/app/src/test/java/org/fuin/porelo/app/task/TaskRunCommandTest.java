@@ -5565,6 +5565,46 @@ public class TaskRunCommandTest {
                 .doesNotExist();
     }
 
+    /** An image of one digest, as a project's line copies from it. */
+    private static final String COPIED_IMAGE =
+            "registry.test/tool@sha256:" + "0123456789abcdef".repeat(4);
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anImageMadeForAnotherProcessorRefusesAStartAndBuildsNothing(
+            final boolean copied, @TempDir Path dir) throws IOException {
+        // Harm: an agent and tools fetched for the wrong processor, on an image that cannot run, or
+        // runs in an emulation.
+        final PoreloContext context = countingContext(dir);
+        final boolean arm = List.of("aarch64", "arm64").contains(System.getProperty("os.arch"));
+        final String image = copied ? COPIED_IMAGE : "ubuntu:24.04";
+        runner.answering("{{.Architecture}} " + image, (arm ? "amd64" : "arm64") + "\n");
+        final String project =
+                projectFile(
+                        dir,
+                        MINIMAL + "  run: |\n    COPY --from=" + COPIED_IMAGE + " /tool /tool\n");
+
+        final int started = execute(context, "task", "start", "-p", project, "--agent", "preview");
+
+        assertThat(started).as("refused: %s", err).isEqualTo(69);
+        assertThat(err.toString().lines())
+                .containsExactly(
+                        "porelo: the image "
+                                + image
+                                + " is made for "
+                                + (arm ? "amd64" : "arm64")
+                                + ", and this machine is "
+                                + (arm ? "arm64" : "amd64"));
+        assertThat(runner.lines())
+                .as("nothing is built, no container is made, and none ran the base image")
+                .noneMatch(line -> line.startsWith("podman build") && line.contains("--tag"))
+                .noneMatch(line -> line.startsWith("podman create"))
+                .noneMatch(line -> !copied && line.startsWith("podman run"));
+        assertThat(context.paths().tasks().containerState("porelo-uc_shell"))
+                .as("nothing of the task is left")
+                .doesNotExist();
+    }
+
     @Test
     void aStartWhoseLoadedRulesDifferIsStoppedKeptAndRefusedBeforeAnyHelperServesItsAgent(
             @TempDir Path dir) throws IOException {
@@ -12074,6 +12114,8 @@ public class TaskRunCommandTest {
                                         // How a container is connected, asked with a throwaway.
                                         || line.startsWith("podman info ")
                                         || line.startsWith("podman image exists ")
+                                        || line.startsWith(
+                                                "podman image inspect --format {{.Architecture}} ")
                                         || line.startsWith("podman run --rm ")
                                                 && line.endsWith(" cat /etc/hosts"));
     }

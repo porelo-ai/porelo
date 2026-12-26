@@ -67,10 +67,12 @@ public interface TaskImages {
     Terminal building(Project project, Path contextDirectory, ImageLayers layers, Rebuild rebuild);
 
     /**
-     * Loads the images a project's build starts from that are not there yet.
+     * Loads the images a project's build starts from that are not there yet, and refuses one the
+     * project names that is made for another processor than this machine's.
      *
      * @param project The project.
      * @param layers The layers it is built from.
+     * @throws org.fuin.porelo.runtime.MadeForAnotherProcessor If one is.
      */
     void load(Project project, ImageLayers layers);
 

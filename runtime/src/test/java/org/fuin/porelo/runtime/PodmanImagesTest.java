@@ -321,4 +321,128 @@ class PodmanImagesTest extends TaskImagesContract {
                         "porelo: a.test stalled in apt-get update after 180 s; trying the next"
                                 + " mirror, http://b.test/ubuntu/");
     }
+
+    /** An architecture this machine does not have, whichever it has. */
+    private static final String OTHER =
+            "arm64".equals(PodmanImages.podmanName(System.getProperty("os.arch")))
+                    ? "amd64"
+                    : "arm64";
+
+    // Harm of the ones below: an agent and tools fetched for the wrong processor, built in on an
+    // image that fails at a step that names no reason, or passes and fails in the task.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"amd64, aarch64, arm64", "arm64, amd64, amd64"})
+    void anImageMadeForAnotherProcessorIsRefusedNamingBoth(
+            final String told, final String java, final String machine) {
+        runner.answering("{{.Architecture}} ubuntu:24.04", told + "\n");
+
+        assertThatThrownBy(
+                        () -> podman.checkProcessor("ubuntu:24.04", PodmanImages.podmanName(java)))
+                .isInstanceOf(MadeForAnotherProcessor.class)
+                .hasMessage(
+                        "the image ubuntu:24.04 is made for "
+                                + told
+                                + ", and this machine is "
+                                + machine);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "amd64, amd64",
+        "x86_64, amd64",
+        "aarch64, arm64",
+        "riscv64, riscv64"
+    })
+    void anImageMadeForThisMachineIsTaken(final String java, final String told) {
+        runner.answering("{{.Architecture}} ubuntu:24.04", told + "\n");
+
+        podman.checkProcessor("ubuntu:24.04", PodmanImages.podmanName(java));
+
+        assertThat(runner.lines())
+                .containsExactly("podman image inspect --format {{.Architecture}} ubuntu:24.04");
+    }
+
+    @Test
+    void anImageWhoseProcessorPodmanDoesNotSayIsRefused() {
+        runner.answering("{{.Architecture}}", "\n");
+        assertThatThrownBy(() -> podman.checkProcessor("ubuntu:24.04", "amd64"))
+                .isInstanceOf(MadeForAnotherProcessor.class)
+                .hasMessageContaining("ubuntu:24.04")
+                .hasMessageContaining("amd64");
+
+        runner.failing("{{.Architecture}}", 125, "Error: marker\n");
+        assertThatThrownBy(() -> podman.checkProcessor("ubuntu:24.04", "amd64"))
+                .isInstanceOf(MadeForAnotherProcessor.class)
+                .hasMessageContaining("ubuntu:24.04")
+                .hasMessageContaining("Error: marker");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void aBaseImageMadeForAnotherProcessorEndsTheBuildBeforeItBegins(
+            final boolean there, @TempDir Path context) {
+        if (!there) {
+            runner.failing("image exists", 1, "");
+        }
+        runner.answering("{{.Architecture}} ubuntu:24.04", OTHER + "\n");
+
+        assertThatThrownBy(() -> podman.buildImage(PROJECT, context))
+                .isInstanceOf(MadeForAnotherProcessor.class);
+        assertThat(runner.lines()).noneMatch(line -> line.contains("--tag"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {
+                "COPY --from=%s /tool /usr/bin/tool",
+                "copy --chmod=755 --from=%s /tool /usr/bin/tool",
+                "COPY \\\n    # a comment\n    --from=%s \\\n    /tool /usr/bin/tool"
+            })
+    void anImageAProjectsLineCopiesFromIsHeldToTheSame(final String line, @TempDir Path context) {
+        runner.answering("{{.Architecture}} " + COPIED, OTHER + "\n");
+        final ImageLayers layers =
+                ImageLayers.none().forProject(List.of(line.formatted(COPIED).split("\n")));
+
+        assertThatThrownBy(() -> podman.buildImage(PROJECT, context, layers))
+                .isInstanceOf(MadeForAnotherProcessor.class)
+                .hasMessageContaining(COPIED);
+        assertThat(runner.lines()).noneMatch(each -> each.contains("--tag"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {
+                "COPY --from=builder /tool /usr/bin/tool",
+                "RUN echo \\\n    COPY --from=%s /tool /tool",
+                "RUN cat <<EOF > /tmp/recipe\nCOPY --from=%s /tool /tool\nEOF",
+                "RUN cat <<-'EOF' > /tmp/recipe \\\n    && true\nCOPY --from=%s /tool /tool\n    EOF"
+            })
+    void aBuildStageAndTextALineOnlyPrintsAreNoImages(final String lines, @TempDir Path context) {
+        // Harm: a start waits for, or is refused for, an image its build never reads.
+        final List<String> named = List.of(lines.replace("%s", COPIED).split("\n"));
+
+        podman.buildImage(PROJECT, context, ImageLayers.none().forProject(named));
+        podman.buildImage(PROJECT, context, new ImageLayers(named, List.of()));
+
+        assertThat(runner.lines()).noneMatch(line -> line.contains(COPIED));
+        assertThat(runner.lines())
+                .filteredOn(line -> line.contains("{{.Architecture}}"))
+                .containsOnly("podman image inspect --format {{.Architecture}} ubuntu:24.04");
+    }
+
+    @Test
+    void anImageCopiedFromAfterTextALinePrintsIsHeldToTheSame(@TempDir Path context) {
+        runner.answering("{{.Architecture}} " + COPIED, OTHER + "\n");
+        final ImageLayers layers =
+                ImageLayers.none()
+                        .forProject(
+                                List.of(
+                                        "RUN cat <<EOF > /tmp/recipe",
+                                        "text \\",
+                                        "EOF",
+                                        "COPY --from=" + COPIED + " /tool /tool"));
+
+        assertThatThrownBy(() -> podman.buildImage(PROJECT, context, layers))
+                .isInstanceOf(MadeForAnotherProcessor.class);
+    }
 }

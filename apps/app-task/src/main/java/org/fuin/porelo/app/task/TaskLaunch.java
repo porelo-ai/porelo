@@ -3736,7 +3736,13 @@ public final class TaskLaunch {
                                 .flatMap(
                                         host ->
                                                 HostNetwork.refusal(
-                                                        host, underway.project().baseImage()));
+                                                        host,
+                                                        underway.project().baseImage(),
+                                                        () ->
+                                                                loadImages(
+                                                                        org.fuin.porelo.runtime
+                                                                                .ImageLayers
+                                                                                .none())));
                     }
 
                     /** {@inheritDoc} */
@@ -3815,6 +3821,7 @@ public final class TaskLaunch {
                             () -> settleFetchedImage(reporter),
                             () -> refusedGateless(reporter),
                             () -> settleLayers(agents, reporter),
+                            this::refusedImages,
                             () -> enrollAndRecord(agents, runner, container, reporter),
                             () -> wireBroker(container, reporter),
                             () -> settleEnvironment(agents, runner, container, reporter),
@@ -3957,6 +3964,14 @@ public final class TaskLaunch {
                     container,
                     reporter,
                     StartRefusal.AGENT_UNAVAILABLE,
+                    String.valueOf(ex.getMessage()));
+        } catch (org.fuin.porelo.runtime.MadeForAnotherProcessor ex) {
+            // The build's own guard: a name moved since the start asked.
+            return failed(
+                    runner,
+                    container,
+                    reporter,
+                    StartRefusal.MACHINE_UNSUPPORTED,
                     String.valueOf(ex.getMessage()));
         } catch (RunStartRefused ex) {
             // Cleaned up where it refused; its caller answers with the refusal as it was.
@@ -4683,6 +4698,28 @@ public final class TaskLaunch {
             return CARRY_ON;
         }
         return ended(outcome);
+    }
+
+    /** Loads the images the task's image is built from, and refuses a project's foreign one. */
+    private void loadImages(final org.fuin.porelo.runtime.ImageLayers layers) {
+        context.images().ifPresent(images -> images.load(underway.project(), layers));
+    }
+
+    /**
+     * Refuses an image made for another processor before anything is made or spent for the task:
+     * the build would refuse it too, but only after the task's key is spent.
+     */
+    private java.util.Optional<StartResult> refusedImages() {
+        try {
+            loadImages(underway.layers());
+            return CARRY_ON;
+        } catch (final org.fuin.porelo.runtime.MadeForAnotherProcessor ex) {
+            return java.util.Optional.of(
+                    new StartResult.Refused(
+                            StartRefusal.MACHINE_UNSUPPORTED,
+                            java.util.List.of(String.valueOf(ex.getMessage())),
+                            false));
+        }
     }
 
     /**

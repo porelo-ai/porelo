@@ -21,6 +21,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.project.ImageInstruction;
 import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.runtime.container.ImageProgress;
@@ -40,7 +41,7 @@ final class PodmanImages implements TaskImages {
 
     private static final Pattern COPIED_IMAGE =
             Pattern.compile(
-                    "COPY\\s.*?--from=([a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64})(?:\\s.*)?");
+                    "(?i:COPY)\\s.*?--from=([a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64})(?:\\s.*)?");
 
     /** What podman puts before the name of an image built on this machine. */
     private static final String LOCAL = "localhost/";
@@ -185,6 +186,9 @@ final class PodmanImages implements TaskImages {
      * <p>podman alone waits on a silent registry without an end. A mirror it is configured with
      * ({@code registries.conf}) is its second source when one refuses; it leaves none that stalls.
      *
+     * <p>One the project names is refused when it is made for another processor than this
+     * machine's.
+     *
      * @param project The project.
      * @param layers What the agent and the project contribute.
      */
@@ -195,19 +199,84 @@ final class PodmanImages implements TaskImages {
 
     private void load(
             final Project project, final ImageLayers layers, final Consumer<Boolean> asked) {
+        final Set<String> named = new LinkedHashSet<>();
+        named.add(project.baseImage());
+        named.addAll(copied(layers.ofProject()));
         final Set<String> images = new LinkedHashSet<>();
         images.add(project.baseImage());
         for (final List<String> part :
                 List.of(layers.asRoot(), layers.ofProject(), layers.asAgent())) {
-            for (final String line : part) {
-                line.lines()
-                        .map(String::strip)
-                        .map(COPIED_IMAGE::matcher)
-                        .filter(Matcher::matches)
-                        .forEach(found -> images.add(found.group(1)));
+            images.addAll(copied(part));
+        }
+        for (final String image : images) {
+            load(image, asked);
+            if (named.contains(image)) {
+                checkProcessor(image, podmanName(System.getProperty("os.arch")));
             }
         }
-        images.forEach(image -> load(image, asked));
+    }
+
+    /** Returns the images some lines copy from, in order. */
+    private static Set<String> copied(final List<String> lines) {
+        return ImageInstruction.of(String.join("\n", lines).lines().toList()).stream()
+                .map(ImageInstruction::text)
+                .map(COPIED_IMAGE::matcher)
+                .filter(Matcher::matches)
+                .map(found -> found.group(1))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /**
+     * Refuses an image that is not made for a machine's processor: podman only warns of one and
+     * fails at the first program the build runs from it, or not at all where it runs none.
+     *
+     * @param image The image, which is on this machine.
+     * @param machine The machine's architecture, as podman names it.
+     * @throws MadeForAnotherProcessor If it is made for another one, or podman does not say.
+     */
+    void checkProcessor(final String image, final String machine) {
+        final CommandResult result =
+                settings.runner()
+                        .run(
+                                settings.podman(
+                                        "image",
+                                        "inspect",
+                                        "--format",
+                                        "{{.Architecture}}",
+                                        image));
+        final String made = shown(result.trimmedOutput());
+        if (!result.successful() || made.isBlank()) {
+            throw new MadeForAnotherProcessor(
+                    "podman does not say which processor the image "
+                            + image
+                            + " is made for, and this machine is "
+                            + machine
+                            + ": "
+                            + said(result.standardError()));
+        }
+        if (!made.equals(machine)) {
+            throw new MadeForAnotherProcessor(
+                    "the image "
+                            + image
+                            + " is made for "
+                            + made
+                            + ", and this machine is "
+                            + machine);
+        }
+    }
+
+    /**
+     * Returns podman's name for an architecture.
+     *
+     * @param architecture What Java calls it, as {@code os.arch} says.
+     * @return Podman's name; the same where the two agree.
+     */
+    static String podmanName(final String architecture) {
+        return switch (architecture) {
+            case "x86_64" -> "amd64";
+            case "aarch64" -> "arm64";
+            default -> architecture;
+        };
     }
 
     /**

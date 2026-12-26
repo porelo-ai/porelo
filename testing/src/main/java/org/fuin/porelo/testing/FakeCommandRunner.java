@@ -29,8 +29,18 @@ public class FakeCommandRunner implements CommandRunner {
     private final java.util.Set<String> timingOut = new HashSet<>();
 
     private CommandResult fallback(Command command) {
-        return new CommandResult(command, 0, "", "");
+        // podman always says what an image is made for: this machine, unless a test says otherwise.
+        final boolean processor = command.describe().contains("{{.Architecture}}");
+        return new CommandResult(command, 0, processor ? HERE + "\n" : "", "");
     }
+
+    /** This machine's architecture as podman names it. */
+    private static final String HERE =
+            switch (System.getProperty("os.arch")) {
+                case "x86_64" -> "amd64";
+                case "aarch64" -> "arm64";
+                case final String other -> other;
+            };
 
     /**
      * Answers any command containing the given text with a successful result.

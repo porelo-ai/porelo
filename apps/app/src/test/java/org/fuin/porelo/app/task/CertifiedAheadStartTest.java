@@ -63,6 +63,11 @@ class CertifiedAheadStartTest {
 
     private String certifier;
 
+    private String projectFile = PROJECT_FILE;
+
+    private final FakeCommandRunner runner =
+            new FakeCommandRunner().answering("podman version", "5.8.1");
+
     @Test
     void aStartWithAnEmptyStockWaitsForThePersonAndSaysSo() throws Exception {
         machine(0);
@@ -137,6 +142,56 @@ class CertifiedAheadStartTest {
         assertThat(new CallerKeyClaims(context).claim("p", KEY, "porelo-p-other"))
                 .as("the claim was freed")
                 .isNotNull();
+    }
+
+    // Harm: each try at an image that can never start uses up a key a person certified.
+    @Test
+    void aStartRefusedForAnImageOfAnotherProcessorSpendsNoKeyAndLeavesNothing() throws Exception {
+        machine(1);
+        final String name = stock.left("p", PURPOSE).get(0).name();
+        final String copied = "registry.test/tool@sha256:" + "0123456789abcdef".repeat(4);
+        final boolean arm = List.of("aarch64", "arm64").contains(System.getProperty("os.arch"));
+        runner.answering("RootlessNetworkCmd", "pasta\n")
+                .answering("cat /etc/hosts", "169.254.1.2\thost.containers.internal\n")
+                .answering("{{.Architecture}} " + copied, (arm ? "amd64" : "arm64") + "\n");
+        installHooks();
+        projectFile =
+                PROJECT_FILE.replace(
+                        "24.04'", "24.04', run: 'COPY --from=" + copied + " /tool /tool'");
+
+        final StartResult result = launch(launchShaped(PURPOSE, b -> b.noGate(true)));
+
+        assertThat(leftDuring).as("the start drew the key").contains(0);
+        assertThat(stock.left("p", PURPOSE))
+                .extracting(KeyStock.Left::name)
+                .as("the key is in its stock again")
+                .containsExactly(name);
+        assertThat(StartLines.lines(result))
+                .containsExactly(
+                        "porelo: the image "
+                                + copied
+                                + " is made for "
+                                + (arm ? "amd64" : "arm64")
+                                + ", and this machine is "
+                                + (arm ? "arm64" : "amd64"));
+        assertThat(heldByTasks()).as("and no task keeps a copy").isEmpty();
+        assertThat(context.paths().tasks().containerState("porelo-p_" + name))
+                .as("nothing of the task is left")
+                .doesNotExist();
+    }
+
+    /** What a start asks of the machine's hooks, so that it goes on to its image. */
+    private void installHooks() throws IOException {
+        final PoreloPaths paths = context.paths();
+        Files.createDirectories(paths.binaryDirectory());
+        for (final String name :
+                List.of("porelo-hook-nft", "porelo-hook-supervisor", "porelo-hook-reader")) {
+            final Path binary = paths.binaryDirectory().resolve(name);
+            Files.writeString(binary, "#!/bin/sh\n");
+            binary.toFile().setExecutable(true);
+        }
+        new org.fuin.porelo.runtime.HookInstaller(paths.hooksDirectory(), paths.binaryDirectory())
+                .install();
     }
 
     @Test
@@ -703,7 +758,7 @@ class CertifiedAheadStartTest {
             final java.util.function.Consumer<org.fuin.porelo.app.model.StartStep> seen,
             final java.util.function.UnaryOperator<LaunchRequest.Builder> shape)
             throws IOException {
-        final Path file = Files.writeString(dir.resolve("project.yml"), PROJECT_FILE);
+        final Path file = Files.writeString(dir.resolve("project.yml"), projectFile);
         final LaunchRequest launchRequest =
                 shape.apply(
                                 LaunchRequest.builder()
@@ -797,7 +852,7 @@ class CertifiedAheadStartTest {
                         paths.home());
         context =
                 new PoreloContext(
-                                new FakeCommandRunner().answering("podman version", "5.8.1"),
+                                runner,
                                 new PoreloPaths(xdg, dir.resolve("bin")),
                                 arguments -> {
                                     throw new AssertionError("a start refused must never attach");

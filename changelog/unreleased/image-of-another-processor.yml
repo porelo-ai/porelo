@@ -1,0 +1,2 @@
+title: A start refuses an image made for another processor than the machine's, in `image.from` or in a `COPY --from` of the project, before anything is built, and names both architectures
+type: added

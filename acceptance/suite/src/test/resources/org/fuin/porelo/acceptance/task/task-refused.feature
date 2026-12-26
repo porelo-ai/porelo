@@ -41,6 +41,37 @@ Feature: A task that must not start, and what its refusal leaves behind
         And its output contains "no helper is running"
         And its output contains "no pid file is left"
 
+    Scenario: an image made for another processor is refused before anything is built, the index's own starts
+        # One image of ubuntu for each processor, and the index both are listed in.
+        Given a project called "foreign" of class "guarded" whose project file also says:
+            """
+            image:
+              from: "docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac"
+            """
+        When a script runs:
+            """
+            index=68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac
+            amd64=a2d43bffc46670d7108bb3c0468c67c5557c4c92e83e1e34cbff1322ad1b94dc
+            arm64=18b33ff3829707f31ada654a963b9ee35f2e6f0241b964bd17a22a9b330cb63d
+            case "$(uname -m)" in aarch64) other=$amd64; said="amd64, and this machine is arm64" ;; *) other=$arm64; said="arm64, and this machine is amd64" ;; esac
+            trap 'porelo task remove porelo-foreign_own --force > /dev/null 2>&1; podman rmi porelo/foreign "docker.io/library/ubuntu@sha256:$other" > /dev/null 2>&1' EXIT
+            sed -i "s/$index/$other/" ~/foreign/project.yml && git -C ~/foreign commit -q -am other
+            timeout 600 porelo task start other --project foreign --repository foreign --agent stub --attach shell --detach --clearance deny > ~/foreign.said 2>&1
+            echo "other exit $?"
+            grep -qF "the image docker.io/library/ubuntu@sha256:$other is made for $said" ~/foreign.said && echo "both are named" || cat ~/foreign.said
+            rm -f ~/foreign.said
+            podman image exists porelo/foreign && echo "an image was built" || echo "no image was built"
+            podman ps -a --format '{{.Names}}' | grep -q '^porelo-foreign_other' && echo "a container was made" || echo "no container was made"
+            sed -i "s/$other/$index/" ~/foreign/project.yml && git -C ~/foreign commit -q -am index
+            timeout 600 porelo task start own --project foreign --repository foreign --agent stub --attach shell --detach --clearance deny
+            echo "own exit $?"
+            """
+        Then its output has a line matching "other exit [1-9][0-9]*"
+        And its output contains "both are named"
+        And its output contains "no image was built"
+        And its output contains "no container was made"
+        And its output contains "own exit 0"
+
     Scenario: an unattended run with a locked vault is refused, and creates nothing
         # The one case where Porelo refuses instead of warning: nobody is watching, so the failure would be
         # found later by somebody who did not start it, with a workspace and a container to clear up.
