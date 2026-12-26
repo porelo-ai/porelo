@@ -21,6 +21,7 @@ Feature: A build in a task starts the containers its project names
         Then its output contains "the build ended with 0"
         And its output contains "its build file is unedited"
         And its output contains "both databases answered at once"
+        And its output contains "the inspect answered at once with the password"
 
     # An offline and an online task are other ways into the network, which carries every call and every port.
     Scenario Outline: the same build runs in an <class> task

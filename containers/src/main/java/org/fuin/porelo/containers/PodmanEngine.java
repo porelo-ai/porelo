@@ -7,11 +7,12 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,6 +22,8 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.base.JsonException;
 import org.fuin.porelo.core.process.Command;
@@ -49,9 +52,10 @@ public final class PodmanEngine implements Engine {
 
     private static final String YES = "yes";
 
-    /** The variables podman gets, each from Porelo's own environment. */
-    private static final String VARIABLES = "variables-";
+    /** Podman reads a container's variables from its input, so no file of Porelo's holds them. */
+    private static final String INPUT = "/dev/stdin";
 
+    /** The variables podman gets, each from Porelo's own environment. */
     private static final List<String> ENVIRONMENT =
             List.of("HOME", "PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS");
 
@@ -153,8 +157,7 @@ public final class PodmanEngine implements Engine {
      *
      * @param runner Runs podman where its whole answer is read at once.
      * @param executable Podman's name or path.
-     * @param folder A folder of the task's that this account alone may enter. A file of variables
-     *     lies in it for as long as podman makes a container.
+     * @param folder A folder of the task's that this account alone may enter.
      * @param own Reads a variable of Porelo's own environment.
      * @param limits The factors the time limits follow.
      * @param gvisor The options podman makes and starts a container under gVisor with, as the
@@ -200,20 +203,6 @@ public final class PodmanEngine implements Engine {
         this.environment = Map.copyOf(chosen);
     }
 
-    /**
-     * Removes the files of variables a killed server left in its folder; they may hold secrets.
-     *
-     * @param folder The folder the engine was given; no engine may be making a container in it.
-     * @throws IOException When one cannot be removed.
-     */
-    public static void removeLeftVariables(final Path folder) throws IOException {
-        try (var left = Files.newDirectoryStream(folder, VARIABLES + "*")) {
-            for (final Path each : left) {
-                Files.deleteIfExists(each);
-            }
-        }
-    }
-
     @Override
     public Image image(final String id) {
         final Map<?, ?> read =
@@ -230,30 +219,105 @@ public final class PodmanEngine implements Engine {
                 text(read.get("Os")),
                 text(read.get("Created")),
                 read.get("Size") instanceof Number size ? size.longValue() : 0,
-                texts(read.get("Env")).stream().map(each -> each.split("=", 2)[0]).toList());
+                variables(texts(read.get("Env"))));
+    }
+
+    private static Map<String, String> variables(final List<String> set) {
+        final Map<String, String> variables = new LinkedHashMap<>();
+        for (final String each : set) {
+            final String[] parts = each.split("=", 2);
+            variables.put(parts[0], parts.length == 2 ? parts[1] : "");
+        }
+        return variables;
     }
 
     @Override
     public String create(final Creation creation) {
-        final Path file = folder.resolve(VARIABLES + unique());
-        try {
-            final StringBuilder lines = new StringBuilder();
-            new TreeMap<>(creation.variables())
-                    .forEach(
-                            (name, value) ->
-                                    lines.append(name).append('=').append(value).append('\n'));
-            OwnFiles.create(file, lines.toString().getBytes(StandardCharsets.UTF_8));
-            return made(creating(creation, file));
-        } catch (IOException ex) {
-            throw new EngineException("The variables of a container cannot be handed over", ex);
-        } finally {
-            gone(file);
-        }
+        final StringBuilder lines = new StringBuilder();
+        new TreeMap<>(creation.variables())
+                .forEach(
+                        (name, value) -> lines.append(name).append('=').append(value).append('\n'));
+        final Command command =
+                command(podman(creating(creation).toArray(String[]::new)))
+                        .withBinaryInput(lines.toString().getBytes(StandardCharsets.UTF_8));
+        return made(without(creation.variables().values(), run(command)));
     }
 
-    private String made(final List<String> creating) {
-        final String id =
-                succeeded(run(command(podman(creating.toArray(String[]::new)))), "create").strip();
+    /** A result whose errors hold none of the values the command was handed. */
+    private static CommandResult without(
+            final Collection<String> values, final CommandResult result) {
+        if (result.successful()) {
+            return result;
+        }
+        if (values.stream().anyMatch(PodmanEngine::unprintable)) {
+            return new CommandResult(
+                    result.command(),
+                    result.exitCode(),
+                    result.standardOutput(),
+                    "its message is left out, since it may name a variable's value",
+                    result.standardOutputCut());
+        }
+        String errors = result.standardError();
+        final List<String> parts =
+                values.stream()
+                        .flatMap(each -> Stream.concat(Stream.of(each), each.lines()))
+                        // Podman quotes some of what it names.
+                        .flatMap(each -> Stream.of(each, quoted(each)))
+                        .filter(each -> !each.isEmpty())
+                        .distinct()
+                        // The longest first, or a part of one would be left where another is in it.
+                        .sorted(Comparator.comparingInt(String::length).reversed())
+                        .toList();
+        if (!parts.isEmpty()) {
+            // In one pass, so that no value is found in what stands for another.
+            errors =
+                    Pattern.compile(
+                                    parts.stream()
+                                            .map(Pattern::quote)
+                                            .collect(Collectors.joining("|")))
+                            .matcher(errors)
+                            .replaceAll("***");
+        }
+        return new CommandResult(
+                result.command(),
+                result.exitCode(),
+                result.standardOutput(),
+                errors,
+                result.standardOutputCut());
+    }
+
+    /**
+     * Whether podman may write a character of the value in a form {@link #quoted} does not know.
+     */
+    private static boolean unprintable(final String value) {
+        return value.codePoints()
+                .filter(each -> each != ' ' && each != '\n' && each != '\r' && each != '\t')
+                .anyMatch(
+                        each ->
+                                switch (Character.getType(each)) {
+                                    case Character.CONTROL,
+                                            Character.FORMAT,
+                                            Character.SURROGATE,
+                                            Character.PRIVATE_USE,
+                                            Character.UNASSIGNED,
+                                            Character.SPACE_SEPARATOR,
+                                            Character.LINE_SEPARATOR,
+                                            Character.PARAGRAPH_SEPARATOR ->
+                                            true;
+                                    default -> false;
+                                });
+    }
+
+    private static String quoted(final String value) {
+        return value.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+    }
+
+    private String made(final CommandResult result) {
+        final String id = succeeded(result, "create").strip();
         if (!ID.matcher(id).matches()) {
             throw new EngineException("podman made a container and named no id");
         }
@@ -293,7 +357,7 @@ public final class PodmanEngine implements Engine {
         arguments.add("--entrypoint=" + Json.write(List.of("sleep")));
         arguments.add(id(image));
         arguments.add("infinity");
-        return made(arguments);
+        return made(run(command(podman(arguments.toArray(String[]::new)))));
     }
 
     /** Podman's own way to name a network and what a container is called there. */
@@ -316,7 +380,7 @@ public final class PodmanEngine implements Engine {
         return gvisor;
     }
 
-    private List<String> creating(final Creation creation, final Path file) {
+    private List<String> creating(final Creation creation) {
         final String task = id(creation.task());
         final List<String> arguments = new ArrayList<>();
         final String holder = creation.holder();
@@ -346,7 +410,7 @@ public final class PodmanEngine implements Engine {
         if (creation.cgroupParent() != null) {
             arguments.add("--cgroup-parent=" + creation.cgroupParent());
         }
-        arguments.add("--env-file=" + file);
+        arguments.add("--env-file=" + INPUT);
         new TreeMap<>(creation.secrets())
                 .forEach(
                         (name, secret) ->
@@ -382,14 +446,6 @@ public final class PodmanEngine implements Engine {
         final byte[] bytes = new byte[8];
         random.nextBytes(bytes);
         return HexFormat.of().formatHex(bytes);
-    }
-
-    private static void gone(final Path file) {
-        try {
-            Files.deleteIfExists(file);
-        } catch (IOException ex) {
-            throw new EngineException("A file with a container's variables stays at " + file, ex);
-        }
     }
 
     @Override
@@ -732,16 +788,11 @@ public final class PodmanEngine implements Engine {
     @Override
     public String createSecret(final String task, final byte[] value) {
         final String name = name(id(task));
+        final Command command =
+                command(podman("secret", "create", "--label=" + LABEL + "=" + task, name, "-"))
+                        .withBinaryInput(value);
         succeeded(
-                run(
-                        command(
-                                        podman(
-                                                "secret",
-                                                "create",
-                                                "--label=" + LABEL + "=" + task,
-                                                name,
-                                                "-"))
-                                .withBinaryInput(value)),
+                without(List.of(new String(value, StandardCharsets.UTF_8)), run(command)),
                 "secret create");
         return name;
     }

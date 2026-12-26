@@ -54,8 +54,14 @@ final class Containers implements AutoCloseable {
 
     private boolean closed;
 
-    /** One container and how podman says it is. */
-    record Look(ContainerRecord record, Engine.Seen seen) {}
+    /**
+     * One container.
+     *
+     * @param record Its record.
+     * @param seen How podman says it is.
+     * @param environment Its variables, or {@code null} once the server is closed.
+     */
+    record Look(ContainerRecord record, Engine.Seen seen, @Nullable Environment environment) {}
 
     Containers(final ContainerServer.Parts parts) {
         this.task = parts.task();
@@ -93,11 +99,15 @@ final class Containers implements AutoCloseable {
         return records.all();
     }
 
+    static Refused takenDown() {
+        return new Refused(503, "the task's containers are being taken down");
+    }
+
     /** Runs a call that changes something, unless the task is being taken down. */
     private <T> T changing(final Supplier<T> change) {
         synchronized (this) {
             if (closed) {
-                throw new Refused(503, "the task's containers are being taken down");
+                throw takenDown();
             }
             changing++;
         }
@@ -193,7 +203,7 @@ final class Containers implements AutoCloseable {
             throw new Refused(400, "neither the image nor the build names a command");
         }
         policy.carrier().require();
-        final Set<String> names = new TreeSet<>(image.variables());
+        final Set<String> names = new TreeSet<>(image.variables().keySet());
         names.addAll(asked.variables().keySet());
         final List<String> dropped = FirstProgram.dropped(tools, names);
         final List<String> program = new ArrayList<>(entrypoint);
@@ -250,7 +260,7 @@ final class Containers implements AutoCloseable {
                             dropped,
                             secrets);
             try {
-                records.put(record);
+                records.put(record, Environment.of(asked.variables(), image.variables()));
             } catch (RuntimeException ex) {
                 // One without a record would be nobody's until the task's clean-up.
                 suppressed(ex, () -> engine.remove(id));
@@ -530,7 +540,6 @@ final class Containers implements AutoCloseable {
 
     private void withdrawn(final ContainerRecord record) {
         engine.remove(record.id());
-        withoutHolder(record);
         gone(record);
     }
 
@@ -568,8 +577,13 @@ final class Containers implements AutoCloseable {
         return ended;
     }
 
-    /** Drops the record of a container that is gone, but while a secret of it stays. */
+    /**
+     * Drops what is kept of a container that is gone; its record not while a secret of it stays.
+     */
     private boolean gone(final ContainerRecord record) {
+        // First, since each step after it can fail.
+        records.withoutEnvironment(record.id());
+        withoutHolder(record);
         final List<String> left = forget(record.secrets());
         if (left.isEmpty()) {
             records.removed(record);
@@ -624,7 +638,6 @@ final class Containers implements AutoCloseable {
                     final Optional<Engine.Seen> seen = engine.inspect(id);
                     if (seen.isEmpty()) {
                         forwards.end(id);
-                        withoutHolder(record);
                         gone(record);
                         throw new Refused(404, "No such container: " + StrictObject.shown(asked));
                     }
@@ -632,13 +645,14 @@ final class Containers implements AutoCloseable {
                             record.state() == ContainerState.STARTED
                                     || record.state() == ContainerState.PREPARED;
                     if (begun && !seen.get().running()) {
-                        return new Look(ended(record, false), seen.get());
+                        return new Look(ended(record, false), seen.get(), records.environment(id));
                     }
                     return new Look(
                             record,
                             record.state() == ContainerState.PREPARED
                                     ? seen.get().notStarted()
-                                    : seen.get());
+                                    : seen.get(),
+                            records.environment(id));
                 });
     }
 
@@ -692,10 +706,11 @@ final class Containers implements AutoCloseable {
                                     }
                                     forwards.end(id);
                                     engine.remove(id);
+                                    // Before the look, which can fail.
+                                    records.withoutEnvironment(id);
                                     if (engine.inspect(id).isPresent()) {
                                         throw new EngineException("the container is still there");
                                     }
-                                    withoutHolder(look.record());
                                     if (!gone(look.record())) {
                                         throw new EngineException(
                                                 "the container is gone, but variables of it are"
@@ -732,6 +747,7 @@ final class Containers implements AutoCloseable {
                 Thread.currentThread().interrupt();
             }
         }
+        records.withoutEnvironments();
         records.all().forEach(each -> forwards.end(each.id()));
     }
 }

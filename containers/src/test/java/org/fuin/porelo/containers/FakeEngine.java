@@ -86,7 +86,7 @@ final class FakeEngine implements Engine {
     /** Runs at the beginning of a create. */
     volatile Runnable whenCreating = () -> {};
 
-    volatile List<String> imageVariables = List.of("PATH");
+    volatile Map<String, String> imageVariables = Map.of("PATH", "/usr/bin");
 
     /** Runs a program of Porelo's own in the place of a container. */
     volatile Transfer.Programs programs =
@@ -336,6 +336,9 @@ final class FakeEngine implements Engine {
         final Made made = containers.remove(id);
         if (made != null) {
             made.status = "gone";
+        }
+        if (failing.contains("inspect after remove")) {
+            failing.add("inspect");
         }
     }
 

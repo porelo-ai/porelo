@@ -154,6 +154,10 @@ final class Answers {
     static Object container(final Containers.Look look) {
         final ContainerRecord record = look.record();
         final Engine.Seen seen = look.seen();
+        final Environment environment = look.environment();
+        if (environment == null) {
+            throw Containers.takenDown();
+        }
         final List<String> all = new ArrayList<>(record.entrypoint());
         all.addAll(record.command());
         final Map<String, Object> exposed = new LinkedHashMap<>();
@@ -205,6 +209,7 @@ final class Answers {
                                 "Hostname", record.id().substring(0, 12),
                                 "Entrypoint", record.entrypoint(),
                                 "Cmd", record.command(),
+                                "Env", environment.entries(),
                                 "User", record.user(),
                                 "WorkingDir", record.workingDir(),
                                 "Labels", record.labels(),

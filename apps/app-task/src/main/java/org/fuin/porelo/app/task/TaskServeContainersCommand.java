@@ -137,7 +137,6 @@ public class TaskServeContainersCommand implements Callable<Integer>, PoreloFact
         final ContainerCleanup cleanup = new ContainerCleanup(engine);
         // What an earlier run's helper left, which this run's build must not find.
         requireNothing(cleanup.clean(task));
-        PodmanEngine.removeLeftVariables(state);
         delete(records);
         carrier(runtime, policy);
         final AtomicBoolean told = new AtomicBoolean();

@@ -1,5 +1,6 @@
 package org.fuin.porelo.containers;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -106,7 +107,7 @@ record CreateRequest(
 
     /** Constructor that keeps its own copies. */
     CreateRequest {
-        variables = Map.copyOf(variables);
+        variables = Collections.unmodifiableMap(new LinkedHashMap<>(variables));
         labels = Map.copyOf(labels);
         exposed = Set.copyOf(exposed);
         ports = Map.copyOf(ports);

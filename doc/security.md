@@ -656,7 +656,7 @@ uses them is in [Running](running.md#containers-a-build-starts-for-its-tests); w
 | Memory, processors, processes | The task's own limits, shared by the task and all its containers together. |
 | Number and log | At most 32 containers and 16 networks of a task at once; a log of at most 10 MB for each. |
 | Kernel | The task's runtime: under [gVisor](#a-task-under-gvisor) when the task is. |
-| Variables | Handed to podman through an owner-only file or a podman secret, never in a command line. |
+| Variables | Handed to podman over its standard input, never in a command line or a file of Porelo's. [Who can read them](#the-variables-of-a-container). |
 | End | With the task. A stop removes them and their networks, and the next start, resume or removal ends what a crash left. |
 
 A request for more is refused with the name of what was refused, a field Porelo does not know included. The server acts
@@ -679,6 +679,19 @@ images do not start or do not work without it.
   container's own network (`net.ipv4.ip_unprivileged_port_start=0`), not a right: the task, networks of other
   containers and this machine keep theirs.
 - **No build can ask for more:** `CapAdd`, `Sysctls`, `Privileged` and security options are refused.
+
+### The variables of a container
+
+- **Who can read them:** any program of the same task, by an inspect of the container. While the container runs, such a
+  program can read them with a command in it too; an inspect also gives them before the start and after the end.
+- **For how long:** until the container is removed, at the latest when the task ends. Another task, or a later run of
+  the same one, finds nothing.
+- **Where Porelo keeps them:** in the memory of the task's container server alone, for the inspect. It writes them into
+  no file, no log and no error, and takes them out of what podman says when it fails to make the container.
+- **What podman keeps:** the container's variables, with the container in the account's podman storage, until it is
+  removed. A value of several lines, or a very long one, is a podman secret besides, until the container starts or is
+  removed. What a killed server leaves of either, the task's stop or its next start removes.
+- **None is a secret of Porelo's:** a container gets what the build's request and the image hold, and nothing else.
 
 ### A network between a build's containers
 

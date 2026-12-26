@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import org.fuin.porelo.contracts.base.Json;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Which containers are the task's own: one file for each, in a folder of the task's on this host.
@@ -37,6 +38,9 @@ public final class ContainerRecords {
     private final Path folder;
 
     private final Map<String, ContainerRecord> records = new ConcurrentHashMap<>();
+
+    /** The containers' variables by id, which are never written: a value may be a secret. */
+    private final Map<String, Environment> environments = new ConcurrentHashMap<>();
 
     private final NetworkRecords networks;
 
@@ -117,11 +121,31 @@ public final class ContainerRecords {
         records.put(record.id(), record);
     }
 
+    /** Writes the record of a new container, and keeps its variables beside it in memory. */
+    void put(final ContainerRecord record, final Environment environment) {
+        write(record);
+        // Before the record is found, so that nobody finds one without its variables.
+        environments.put(record.id(), environment);
+        records.put(record.id(), record);
+    }
+
+    /** The variables of a container, or {@code null} once they are forgotten. */
+    @Nullable Environment environment(final String id) {
+        return environments.get(id);
+    }
+
+    /** Forgets the variables of a container that podman has no more, whatever stays of it here. */
+    void withoutEnvironment(final String id) {
+        environments.remove(id);
+    }
+
+    /** Forgets the variables of every container. */
+    void withoutEnvironments() {
+        environments.clear();
+    }
+
     /** Writes a record, and has it found only once it is on the disk. */
     void put(final ContainerRecord record) {
-        if (!ID.matcher(record.id()).matches()) {
-            throw new IllegalArgumentException("a container's id is 64 digits");
-        }
         write(record);
         records.put(record.id(), record);
     }
@@ -142,6 +166,9 @@ public final class ContainerRecords {
     }
 
     private void write(final ContainerRecord record) {
+        if (!ID.matcher(record.id()).matches()) {
+            throw new IllegalArgumentException("a container's id is 64 digits");
+        }
         try {
             OwnFiles.replace(
                     file(record.id()),

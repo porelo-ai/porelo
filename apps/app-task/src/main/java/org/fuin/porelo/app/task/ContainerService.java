@@ -197,7 +197,6 @@ final class ContainerService {
             return null;
         }
         try {
-            PodmanEngine.removeLeftVariables(held);
             final ContainerCleanup.Left left =
                     new ContainerCleanup(engines.engine(context, runtime(context), held))
                             .clean(id(context, container));

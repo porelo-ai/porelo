@@ -1,0 +1,2 @@
+title: A build in a task that inspects a container it made gets the variables it set and those of the image, as with Docker, so Spring Boot's docker compose support finds a database's password; Porelo keeps them in memory alone, until the container is removed
+type: fixed

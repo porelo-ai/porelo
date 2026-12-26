@@ -29,7 +29,7 @@ class PodmanEngineTest {
 
     private static final String HOLDER = "8".repeat(64);
 
-    /** Notes its arguments, environment, input and file of variables, and prints an answer. */
+    /** Notes its arguments, environment, input and variables, and prints an answer. */
     private static final String PODMAN =
             """
             #!/bin/sh
@@ -40,8 +40,8 @@ class PodmanEngineTest {
             for each in "$@"; do
                 case "$each" in
                     --env-file=*)
-                        /bin/cp "${each#--env-file=}" "$here/variables"
-                        /usr/bin/stat -c %%a "${each#--env-file=}" > "$here/mode" ;;
+                        /bin/cat "${each#--env-file=}" > "$here/variables"
+                        /bin/ls -A "$here/own" > "$here/during" ;;
                 esac
             done
             case "$1 $2" in
@@ -579,13 +579,15 @@ class PodmanEngineTest {
                         "LD_PRELOAD=/evil.so",
                         "PASSWORD=hunter2 #\"'\\ ",
                         "PATH=/evil");
-        assertThat(noted("mode").strip()).isEqualTo("600");
     }
 
+    // Harm: a server that is killed while podman makes a container leaves its password in a file.
     @Test
-    void theFileOfVariablesIsGoneAfterACreateAndAFailedOne() throws Exception {
+    void noFileHoldsTheVariablesWhileAContainerIsMadeOrAfterwards() throws Exception {
         final Engine.Creation creation = creation(List.of(), Map.of("A", "hunter2"), false, null);
         engine.create(creation);
+        assertThat(noted("variables")).as("what podman read").isEqualTo("A=hunter2\n");
+        assertThat(noted("during")).as("the engine's folder at that time").isEmpty();
         assertThat(folder).isEmptyDirectory();
 
         fail(125, "Error: no space under /home/person/.local/share\n");
@@ -595,6 +597,60 @@ class PodmanEngineTest {
                 .hasMessageNotContaining("hunter2")
                 .hasMessageNotContaining("/home/person");
         assertThat(folder).isEmptyDirectory();
+    }
+
+    // Harm: podman repeats a password in its error, and the build's output and a log keep it.
+    @Test
+    void podmansErrorIsHandedOnWithoutTheValuesItWasGiven() throws Exception {
+        final Map<String, String> variables =
+                Map.of("SHORT", "marker", "LONG", "marker-long", "ODD", "a \"b\"\\c");
+        fail(125, "Error: 'marker-long' and 'marker' and \"a \\\"b\\\"\\\\c\" on the disk\n");
+
+        assertThatThrownBy(() -> engine.create(creation(List.of(), variables, false, null)))
+                .isInstanceOf(EngineException.class)
+                .hasMessage("podman create failed: Error: '***' and '***' and \"***\" on the disk");
+
+        fail(125, "Error: no room for one-marker\ntwo-marker, nor for \"one-marker\" alone\n");
+        assertThatThrownBy(
+                        () ->
+                                engine.createSecret(
+                                        TASK,
+                                        "one-marker\ntwo-marker".getBytes(StandardCharsets.UTF_8)))
+                .isInstanceOf(EngineException.class)
+                .hasMessageContaining("no room for")
+                .hasMessageNotContaining("marker");
+
+        fail(125, "Error: \"one\\btwo\" is not taken\n");
+        assertThatThrownBy(
+                        () ->
+                                engine.create(
+                                        creation(
+                                                List.of(),
+                                                Map.of("BELL", "one\btwo"),
+                                                false,
+                                                null)))
+                .as("a character podman writes in a form of its own")
+                .isInstanceOf(EngineException.class)
+                .hasMessageContaining("left out")
+                .hasMessageNotContaining("one")
+                .hasMessageNotContaining("two");
+    }
+
+    // Harm: a value of the image is cut, or printed where the image is named.
+    @Test
+    void anImagesVariablesAreReadWholeAndNeverPrinted() throws Exception {
+        answer("{\"Env\":[\"PATH=/usr/bin\",\"OPTIONS=-Da=hunter2 -Db\",\"EMPTY=\",\"BARE\"]}\n");
+
+        final Engine.Image image = engine.image(ID);
+
+        assertThat(image.variables())
+                .isEqualTo(
+                        Map.of(
+                                "PATH", "/usr/bin",
+                                "OPTIONS", "-Da=hunter2 -Db",
+                                "EMPTY", "",
+                                "BARE", ""));
+        assertThat(image.toString()).contains("OPTIONS").doesNotContain("hunter2");
     }
 
     @Test

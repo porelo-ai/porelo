@@ -138,6 +138,68 @@ class CallsTest {
         assertThat(server.written()).as("the records").isEmpty();
     }
 
+    // Harm: a build that reads its database's password from an inspect finds none, and its tests
+    // fail.
+    @Test
+    void anInspectAnswersTheVariablesAsTheBuildAndTheImageSetThemUntilTheRemoval()
+            throws Exception {
+        server.engine.imageVariables = Map.of("PG_MAJOR", "16", "POSTGRES_USER", "postgres");
+        final String id =
+                server.created(
+                        "{\"Image\":\"postgres:16\",\"Env\":[\"POSTGRES_USER=shop\","
+                                + "\"POSTGRES_PASSWORD=a=b c\",\"EMPTY=\",\"NOTE=one\\ntwo\"]}");
+        final String path = V + "/containers/" + id;
+        final List<String> set =
+                List.of(
+                        "POSTGRES_USER=shop",
+                        "POSTGRES_PASSWORD=a=b c",
+                        "EMPTY=",
+                        "NOTE=one\ntwo",
+                        "PG_MAJOR=16");
+
+        assertThat(server.get(path + "/json").at("Config", "Env"))
+                .as("before the start")
+                .isEqualTo(set);
+        server.post(path + "/start");
+        assertThat(server.get(path + "/json").at("Config", "Env"))
+                .as("while it runs")
+                .isEqualTo(set);
+        server.post(path + "/kill");
+        assertThat(server.get(path + "/json").at("Config", "Env"))
+                .as("after its end")
+                .isEqualTo(set);
+
+        server.call("DELETE", path, "");
+        assertThat(server.records.environment(id)).as("what the server still has").isNull();
+        final var gone = server.get(path + "/json");
+        assertThat(gone.status()).isEqualTo(404);
+        assertThat((String) gone.at("message")).contains("No such container");
+    }
+
+    @Test
+    void anInspectWithoutAnyVariableAnswersAnEmptyList() throws Exception {
+        server.engine.imageVariables = Map.of();
+        final String id = server.created(TestServer.CREATE);
+
+        assertThat(server.get(V + "/containers/" + id + "/json").at("Config", "Env"))
+                .isEqualTo(List.of());
+    }
+
+    // Harm: a value that may be a secret is in an answer where Docker has none.
+    @Test
+    void aListAndAnImageHoldNoVariable() throws Exception {
+        server.engine.imageVariables = Map.of("OF_IMAGE", "marker-image");
+        server.created("{\"Image\":\"postgres:16\",\"Env\":[\"OF_BUILD=marker-build\"]}");
+
+        assertThat(
+                        server.get(V + "/containers/json?all=1").text()
+                                + server.get(V + "/images/json").text()
+                                + server.get(V + "/images/postgres:16/json").text())
+                .contains("postgres:16")
+                .doesNotContain("marker-")
+                .doesNotContain("OF_");
+    }
+
     private static void refusesEachCall(final TestServer at, final String foreign)
             throws Exception {
         at.engine.asked.clear();

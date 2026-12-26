@@ -30,7 +30,7 @@ public interface Engine {
      * @param os The system it is for.
      * @param created When it was made.
      * @param size Its size in bytes.
-     * @param variables The names of the variables it sets.
+     * @param variables The variables it sets, by name.
      */
     record Image(
             List<String> entrypoint,
@@ -42,7 +42,20 @@ public interface Engine {
             String os,
             String created,
             long size,
-            List<String> variables) {}
+            Map<String, String> variables) {
+
+        /** Without the values of the variables, which may be secrets. */
+        @Override
+        public String toString() {
+            return "Image[entrypoint="
+                    + entrypoint
+                    + ", command="
+                    + command
+                    + ", variables="
+                    + new TreeSet<>(variables.keySet())
+                    + "]";
+        }
+    }
 
     /**
      * A container to make.

@@ -7,12 +7,12 @@ import java.util.Map;
 /**
  * A container's variables by the way each reaches podman.
  *
- * @param plain Those a line of a file carries as they are.
+ * @param plain Those a line of podman's input carries as they are.
  * @param secrets Those a line would change, which a podman secret carries.
  */
 record Variables(Map<String, String> plain, Map<String, byte[]> secrets) {
 
-    /** Podman reads a file of variables by lines of less than 64 KiB. */
+    /** Podman reads variables by lines of less than 64 KiB. */
     private static final int LONGEST_LINE = 60_000;
 
     /** The most one podman secret holds. */

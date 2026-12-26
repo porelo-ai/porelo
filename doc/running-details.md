@@ -1141,6 +1141,12 @@ container's start, such as a script PostgreSQL runs when it starts, and while it
 
 The bounds are in [security](security.md#files-copied-into-and-out-of-a-container).
 
+### What an inspect gives
+
+An inspect of a container gives the variables the build set, exactly as it set them, and those of its image, as with
+Docker; Spring Boot reads a database's password there. A variable both set has the build's value. A list of containers
+and an inspect of an image give none. Who else can read them is in [security](security.md#the-variables-of-a-container).
+
 ### Networks between containers
 
 A build can make networks and create its containers in them, as Testcontainers does with `withNetwork` and

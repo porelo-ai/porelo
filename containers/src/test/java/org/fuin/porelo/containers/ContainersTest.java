@@ -149,8 +149,111 @@ class ContainersTest {
         server.post(V + "/containers/" + id + "/start");
 
         assertThat(server.engine.secrets).isEmpty();
-        final String shown = server.get(V + "/containers/" + id + "/json").text();
-        assertThat(server.written() + server.log + shown).doesNotContain("hunter");
+        assertThat(server.written() + server.log).doesNotContain("hunter");
+    }
+
+    /** The files below the records' folder that hold a text. */
+    private List<Path> holding(final String text) throws IOException {
+        final List<Path> found = new ArrayList<>();
+        try (var files = Files.walk(server.folder)) {
+            for (final Path each : files.filter(Files::isRegularFile).toList()) {
+                if (Files.readString(each).contains(text)) {
+                    found.add(each);
+                }
+            }
+        }
+        return found;
+    }
+
+    // Harm: a build's password is read from a file or a log of this host.
+    @Test
+    void aVariablesValueIsInNoFileAndNothingPrinted() throws Exception {
+        final String id = server.created(SECRET);
+        final String path = V + "/containers/" + id;
+
+        assertThat(holding("hunter")).as("before the start").isEmpty();
+        server.post(path + "/start");
+        assertThat(holding("hunter")).as("while it runs").isEmpty();
+        server.engine.failing.add("inspect");
+        assertThat(server.get(path + "/json").text()).contains("planted").doesNotContain("hunter");
+        server.engine.failing.clear();
+        server.post(path + "/kill");
+        assertThat(holding("hunter")).as("after its end").isEmpty();
+
+        assertThat(server.records.find(id) + " " + server.records.environment(id))
+                .contains("KEY", "PLAIN")
+                .doesNotContain("hunter");
+        assertThat(server.log.toString()).doesNotContain("hunter");
+        final Path planted = server.folder.resolve("waiting-planted").resolve("file");
+        Files.createDirectory(planted.getParent());
+        Files.writeString(planted, "KEY=hunter2");
+        assertThat(holding("hunter")).as("the search finds one").containsExactly(planted);
+    }
+
+    // Harm: a password stays in the server's memory after the container that had it.
+    @Test
+    void theVariablesGoWithARemovedContainerThoughASecretOfItStays() throws Exception {
+        final String id = server.created(SECRET);
+        assertThat(server.records.environment(id)).isNotNull();
+        server.engine.failing.add("unsecret");
+
+        assertThat(server.call("DELETE", V + "/containers/" + id, "").status()).isEqualTo(500);
+
+        assertThat(server.records.all()).as("its record stays").hasSize(1);
+        assertThat(server.records.environment(id)).isNull();
+    }
+
+    @Test
+    void theVariablesGoWithARemovedContainerThoughPodmanDoesNotSayAfterwards() throws Exception {
+        final String id = server.created(SECRET);
+        server.engine.failing.add("inspect after remove");
+
+        assertThat(server.call("DELETE", V + "/containers/" + id, "").status()).isEqualTo(500);
+
+        assertThat(server.records.all()).as("its record stays").hasSize(1);
+        assertThat(server.records.environment(id)).isNull();
+    }
+
+    @Test
+    void theVariablesGoWithAContainerThatWentByItselfThoughItsHolderStays(@TempDir final Path other)
+            throws Exception {
+        try (TestServer gvisor = TestServer.underGvisor(other)) {
+            final String id = gvisor.created(SECRET);
+            assertThat(gvisor.records.environment(id)).isNotNull();
+            gvisor.engine.containers.remove(id);
+            gvisor.engine.failing.add("remove");
+
+            assertThat(gvisor.get(V + "/containers/" + id + "/json").status()).isEqualTo(500);
+
+            assertThat(gvisor.engine.holders()).hasSize(1);
+            assertThat(gvisor.records.environment(id)).isNull();
+        }
+    }
+
+    @Test
+    void theVariablesGoWithAContainerWhoseNetworkHasNoRule() throws Exception {
+        server.call("POST", V + "/networks/create", "{\"Name\":\"n\"}");
+        final String id =
+                server.created(
+                        "{\"Image\":\"postgres:16\",\"Env\":[\"KEY=hunter2\"],"
+                                + "\"HostConfig\":{\"NetworkMode\":\"n\"}}");
+        assertThat(server.records.environment(id)).isNotNull();
+        server.engine.failing.add("guard");
+
+        assertThat(server.post(V + "/containers/" + id + "/start").status()).isEqualTo(500);
+
+        assertThat(server.records.all()).isEmpty();
+        assertThat(server.records.environment(id)).isNull();
+    }
+
+    @Test
+    void theVariablesGoWithTheServer() throws Exception {
+        final String id = server.created(SECRET);
+        assertThat(server.records.environment(id)).isNotNull();
+
+        server.close();
+
+        assertThat(server.records.environment(id)).isNull();
     }
 
     @Test
@@ -189,7 +292,10 @@ class ContainersTest {
         assertThat(answer.status()).isEqualTo(500);
         assertThat(server.engine.containers).isEmpty();
         assertThat(server.engine.secrets).isEmpty();
-        assertThat(server.log.toString()).doesNotContain("hunter");
+        assertThat(answer.text() + server.log).doesNotContain("hunter");
+        assertThat(server.records.environment(FakeEngine.id(2)))
+                .as("the variables of the container, whose id comes after its secret's")
+                .isNull();
     }
 
     @Test

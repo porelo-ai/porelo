@@ -164,17 +164,6 @@ class ContainerServiceTest {
     }
 
     @Test
-    void theEndRemovesTheVariablesAKilledHelperLeftAndNothingElse() throws IOException {
-        // Harm: a build's password stays readable in the folder of a stopped task.
-        ContainerService.settle(context, TASK, project("postgres:16"));
-        final Path left = Files.writeString(state.resolve("variables-1"), "PASSWORD=x");
-
-        assertThat(clean()).isNull();
-        assertThat(left).doesNotExist();
-        assertThat(state.resolve(TaskRunner.CONTAINERS_FILE)).exists();
-    }
-
-    @Test
     void aRuntimeThatDoesNotAnswerIsNotTakenForNothingLeft() throws IOException {
         ContainerService.settle(context, TASK, project("postgres:16"));
         engine.silent = true;
