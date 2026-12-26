@@ -329,7 +329,8 @@ class OrgDisplayTest {
                     .as("the one output object is still the kept answer")
                     .isEqualTo(true);
             final long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
-            while (!Files.exists(started) && System.nanoTime() < until) Thread.sleep(10);
+            while ((!Files.exists(started) || Files.size(started) == 0)
+                    && System.nanoTime() < until) Thread.sleep(10);
             assertThat(started).as("a separate process was scheduled").exists();
             assertThat(started.resolveSibling("refresh-told"))
                     .as("the name it records under and the display's trace")

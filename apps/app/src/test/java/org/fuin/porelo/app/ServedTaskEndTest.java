@@ -222,7 +222,8 @@ class ServedTaskEndTest {
                         "--pid-file",
                         pid.toString());
 
-        endedOnce(broker, () -> written(pid) && answered(port, token));
+        // Its pid comes before its token, which it publishes once that is recorded.
+        endedOnce(broker, () -> written(token) && answered(port, token));
         assertThat(collector.received())
                 .as("said: %s", said())
                 .contains("porelo-repositories", "task request");

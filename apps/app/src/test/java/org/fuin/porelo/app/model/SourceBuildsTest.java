@@ -130,9 +130,14 @@ class SourceBuildsTest {
         final Path helper =
                 Files.writeString(
                         dir.resolve("recording-porelo"),
-                        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '"
-                                + dir
-                                + "/called-'$$\nexec sleep 60\n");
+                        """
+                        #!/bin/sh
+                        # Moved into place, so whoever finds it finds all of it.
+                        printf '%%s\\n' "$@" > '%1$s/staged-'$$
+                        mv -- '%1$s/staged-'$$ '%1$s/called-'$$
+                        exec sleep 60
+                        """
+                                .formatted(dir));
         helper.toFile().setExecutable(true);
         previous = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(PoreloBinary.NAMED, helper.toString());
@@ -178,13 +183,16 @@ class SourceBuildsTest {
         final Path helper = Path.of(System.getProperty(PoreloBinary.NAMED));
         Files.writeString(
                 helper,
-                Files.readString(helper).replace("exec sleep", "env > '" + told + "'\nexec sleep"));
+                Files.readString(helper)
+                        .replace(
+                                "exec sleep",
+                                "env > '%1$s.staged'\nmv -- '%1$s.staged' '%1$s'\nexec sleep"
+                                        .formatted(told)));
 
         release();
 
         final long until = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
-        while (System.nanoTime() < until
-                && !(Files.exists(told) && Files.readString(told).contains("OTEL_SERVICE_NAME"))) {
+        while (System.nanoTime() < until && !Files.exists(told)) {
             Thread.sleep(20);
         }
         assertThat(Files.readAllLines(told))

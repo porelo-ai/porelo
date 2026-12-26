@@ -163,7 +163,13 @@ class BuildsWiringTest {
         final Path helper =
                 Files.writeString(
                         dir.resolve("recording-porelo"),
-                        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + called + "'\n");
+                        """
+                        #!/bin/sh
+                        # Moved into place, so whoever finds it finds all of it.
+                        printf '%%s\\n' "$@" > '%1$s.staged'
+                        mv -- '%1$s.staged' '%1$s'
+                        """
+                                .formatted(called));
         helper.toFile().setExecutable(true);
         final Path projectFile =
                 Files.writeString(

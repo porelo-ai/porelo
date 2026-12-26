@@ -181,17 +181,24 @@ Feature: Work starts without a project, in the project every machine has
         Given a daemon of this scenario's own
         When a script runs:
             """
-            base=$(mktemp -d); port=$(( 20000 + RANDOM % 20000 ))
+            base=$(mktemp -d)
             repo="dport$(basename "$base" | tr 'A-Z' 'a-z' | tr -dc 'a-z0-9')"
             known="${XDG_STATE_HOME:-$HOME/.local/state}/porelo/known_hosts"
             ssh-keygen -q -t ed25519 -N '' -f "$base/host_key"
-            printf 'Port %s\nListenAddress 127.0.0.1\nHostKey %s/host_key\nPidFile %s/sshd.pid\nUsePAM no\n' \
-                "$port" "$base" "$base" > "$base/sshd_config"
-            # Taken back whatever happens below.
-            trap 'kill "$(cat "$base/sshd.pid" 2>/dev/null)" 2>/dev/null; porelo project default remove "$repo" > /dev/null 2>&1
+            printf 'ListenAddress 127.0.0.1\nHostKey %s/host_key\nPidFile %s/sshd.pid\nUsePAM no\n' \
+                "$base" "$base" > "$base/sshd_config"
+            # Taken back whatever happens below, with what the sshd said, which a red run then keeps.
+            trap 'sed "s/^/its sshd: /" "$base"/sshd.log*; kill "$(cat "$base/sshd.pid" 2>/dev/null)" 2>/dev/null; porelo project default remove "$repo" > /dev/null 2>&1
                 sed -i "/^\[127\.0\.0\.1\]:$port /d" "$known" 2>/dev/null' EXIT
-            /usr/sbin/sshd -f "$base/sshd_config" -E "$base/sshd.log" || cat "$base/sshd.log"
-            for i in $(seq 1 20); do ssh-keyscan -T 2 -p "$port" 127.0.0.1 2>/dev/null | grep -q ed25519 && break; sleep 0.5; done
+            # sshd exits 0 before it binds and writes its pid once it listens, so a port another program holds is told by
+            # its log, and the next is tried. All lie below the ports the system gives out by itself.
+            for try in $(seq 1 10); do
+                port=$(( 20000 + RANDOM % 12000 ))
+                /usr/sbin/sshd -f "$base/sshd_config" -p "$port" -E "$base/sshd.log" || break
+                for i in $(seq 1 100); do [ -s "$base/sshd.pid" ] || grep -q "^Cannot bind" "$base/sshd.log" && break; sleep 0.1; done
+                [ ! -s "$base/sshd.pid" ] || break
+                mv "$base/sshd.log" "$base/sshd.log.$try"
+            done
             its_own=$(ssh-keygen -lf "$base/host_key.pub" | awk '{ print $2 }')
             the_machines=$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | awk '{ print $2 }')
             porelo project default add "ssh://git@127.0.0.1:$port/$repo.git" --name "$repo" > /dev/null
@@ -270,7 +277,7 @@ Feature: Work starts without a project, in the project every machine has
         And a daemon of this scenario's own
         When a script runs:
             """
-            base=$(mktemp -d); port=$(( 20000 + RANDOM % 20000 ))
+            base=$(mktemp -d)
             repo="drefused$(basename "$base" | tr 'A-Z' 'a-z' | tr -dc 'a-z0-9')"
             known="${XDG_STATE_HOME:-$HOME/.local/state}/porelo/known_hosts"
             git init -q --bare --initial-branch=main "$base/$repo.git"
@@ -280,13 +287,20 @@ Feature: Work starts without a project, in the project every machine has
             ssh-keygen -q -t ed25519 -N '' -f "$base/host_key"
             ssh-keygen -q -t ed25519 -N '' -C "porelo-acceptance-$repo" -f "$base/key"
             cp "$base/key.pub" "$base/authorized_keys"
-            printf 'Port %s\nListenAddress 127.0.0.1\nHostKey %s/host_key\nPidFile %s/sshd.pid\nUsePAM no\nStrictModes no\nAuthorizedKeysFile %s/authorized_keys\n' \
-                "$port" "$base" "$base" "$base" > "$base/sshd_config"
-            # Taken back whatever happens below.
-            trap 'kill "$(cat "$base/sshd.pid" 2>/dev/null)" 2>/dev/null; porelo project default remove "$repo" > /dev/null 2>&1
+            printf 'ListenAddress 127.0.0.1\nHostKey %s/host_key\nPidFile %s/sshd.pid\nUsePAM no\nStrictModes no\nAuthorizedKeysFile %s/authorized_keys\n' \
+                "$base" "$base" "$base" > "$base/sshd_config"
+            # Taken back whatever happens below, with what the sshd said, which a red run then keeps.
+            trap 'sed "s/^/its sshd: /" "$base"/sshd.log*; kill "$(cat "$base/sshd.pid" 2>/dev/null)" 2>/dev/null; porelo project default remove "$repo" > /dev/null 2>&1
                 porelo credentials forget acceptance-refused-key > /dev/null 2>&1; sed -i "/^\[127\.0\.0\.1\]:$port /d" "$known" 2>/dev/null' EXIT
-            /usr/sbin/sshd -f "$base/sshd_config" -E "$base/sshd.log" || cat "$base/sshd.log"
-            for i in $(seq 1 20); do ssh-keyscan -T 2 -p "$port" 127.0.0.1 2>/dev/null | grep -q ed25519 && break; sleep 0.5; done
+            # sshd exits 0 before it binds and writes its pid once it listens, so a port another program holds is told by
+            # its log, and the next is tried. All lie below the ports the system gives out by itself.
+            for try in $(seq 1 10); do
+                port=$(( 20000 + RANDOM % 12000 ))
+                /usr/sbin/sshd -f "$base/sshd_config" -p "$port" -E "$base/sshd.log" || break
+                for i in $(seq 1 100); do [ -s "$base/sshd.pid" ] || grep -q "^Cannot bind" "$base/sshd.log" && break; sleep 0.1; done
+                [ ! -s "$base/sshd.pid" ] || break
+                mv "$base/sshd.log" "$base/sshd.log.$try"
+            done
             porelo credentials trust-host "127.0.0.1:$port" \
                 --fingerprint "$(ssh-keygen -lf "$base/host_key.pub" | awk '{ print $2 }')" > /dev/null
             origin="ssh://$USER@127.0.0.1:$port$base/$repo.git"
@@ -307,7 +321,7 @@ Feature: Work starts without a project, in the project every machine has
             grep -c "porelo credentials declare" "$base/check" | sed 's/^/store command named: /'
             porelo credentials declare --id acceptance-refused-key --instance "git@$origin" --holder PERSON --kind ssh-key < "$base/key" > /dev/null 2>&1
             porelo credentials check "$origin" > "$base/check" 2>&1; echo "check after storing exit $?"
-            grep -o "^read " "$base/check"
+            grep -o "^read " "$base/check" | sed 's/^/the check: /'
             can_start | grep -oE '"outcome":"[A-Z_]+"' | sed 's/^/after storing: /'
             """
         Then it exits zero
@@ -321,5 +335,5 @@ Feature: Work starts without a project, in the project every machine has
         And its output does not contain "check said: ready"
         And its output contains "store command named: 1"
         And its output contains "check after storing exit 0"
-        And its output contains "read "
+        And its output contains "the check: read "
         And its output contains 'after storing: "outcome":"READY"'

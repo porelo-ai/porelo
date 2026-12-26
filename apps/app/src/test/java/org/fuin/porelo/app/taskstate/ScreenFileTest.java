@@ -105,11 +105,14 @@ class ScreenFileTest {
                 start(ScreenFile.writerScript(directory.toString(), ScreenFile.LOOK), bin);
         try {
             final Path screen = directory.resolve(ScreenFile.SCREEN);
-            waitFor(() -> Files.isRegularFile(screen));
+            // Said after the screen it goes with.
+            waitFor(() -> Files.isRegularFile(directory.resolve(ScreenFile.ALIVE)));
             assertThat(Files.readString(screen)).isEqualTo("stub: at work, nothing asked\n");
-            assertThat(directory.resolve(ScreenFile.ALIVE)).exists();
 
-            Files.writeString(drawn, "Trust this folder? [y/N]\n");
+            // Moved into place: an empty moment of it takes the screen away.
+            final Path next =
+                    Files.writeString(state.resolve("next.txt"), "Trust this folder? [y/N]\n");
+            Files.move(next, drawn, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             waitFor(() -> Files.readString(screen).startsWith("Trust"));
 
             Files.writeString(drawn, "");

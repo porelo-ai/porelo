@@ -2007,7 +2007,7 @@ class TaskLifecycleCommandsTest {
                                         .findFirst()
                                         .orElseThrow());
         assertThat(podmanStart).isNotNegative();
-        for (int i = 0; i < 50 && !Files.exists(order); i++) {
+        for (int i = 0; i < 50 && (!Files.exists(order) || Files.size(order) == 0); i++) {
             Thread.sleep(100);
         }
         assertThat(Files.readString(order)).contains("vault");
@@ -2303,7 +2303,7 @@ class TaskLifecycleCommandsTest {
         resume(context, "porelo-uc-shell-1");
 
         // The process is started detached, so wait for the file it writes.
-        for (int i = 0; i < 50 && !Files.exists(marker); i++) {
+        for (int i = 0; i < 50 && (!Files.exists(marker) || Files.size(marker) == 0); i++) {
             Thread.sleep(100);
         }
         assertThat(Files.readString(marker)).contains("--reuse-token");

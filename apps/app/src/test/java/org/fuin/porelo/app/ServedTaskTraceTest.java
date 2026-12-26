@@ -268,7 +268,7 @@ class ServedTaskTraceTest {
                         "5"));
         final CompletableFuture<Integer> served =
                 CompletableFuture.supplyAsync(() -> line.execute(arguments.toArray(String[]::new)));
-        while (!served.isDone() && !Files.exists(ready)) {
+        while (!served.isDone() && (!Files.exists(ready) || Files.size(ready) == 0)) {
             Thread.sleep(20);
         }
         assertThat(served.isDone()).as("%s", err).isFalse();
