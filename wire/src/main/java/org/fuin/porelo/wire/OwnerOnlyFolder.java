@@ -19,7 +19,7 @@ import org.jspecify.annotations.Nullable;
 public final class OwnerOnlyFolder {
 
     /** Every right a file has. */
-    private static final int ALL = 0x1F01FF;
+    static final int ALL = 0x1F01FF;
 
     /** The files and the folders in it take the entry over, and it holds for the folder itself. */
     private static final int TAKEN_OVER = 0x3;
@@ -57,16 +57,7 @@ public final class OwnerOnlyFolder {
      * @throws IOException If it cannot be made or is not closed; nothing is left behind.
      */
     public static Path create(final Path parent, final String prefix) throws IOException {
-        if (HostSystem.current() == HostSystem.WINDOWS) {
-            final WindowsCalls windows = WindowsCalls.brought();
-            return create(parent, prefix, folder -> closed(folder, windows));
-        }
-        return create(
-                parent,
-                prefix,
-                HostSystem.current() == HostSystem.MACOS
-                        ? folder -> unlisted(folder, MacAccess::asked)
-                        : OwnerOnlyFolder::moded);
+        return create(parent, prefix, OwnerOnlyFolder::make);
     }
 
     private static void moded(final Path folder) throws IOException {
@@ -79,18 +70,30 @@ public final class OwnerOnlyFolder {
     static void unlisted(final Path folder, final MacAccess.Ask ask) throws IOException {
         moded(folder);
         try {
-            ask.answer(List.of("/bin/chmod", "-N", folder.toString()));
-            final List<String> lines =
-                    ask.answer(List.of("/bin/ls", "-lde", folder.toString())).lines().toList();
-            if (lines.size() != 1) {
-                throw new IOException(
-                        folder
-                                + " is not closed to this account alone: its access list is "
-                                + lines);
-            }
+            unlist(folder, ask);
         } catch (IOException | RuntimeException ex) {
             Files.deleteIfExists(folder);
             throw ex;
+        }
+    }
+
+    /** Takes the access list of macOS off a file or folder and reads back that it has none. */
+    static void unlist(final Path path, final MacAccess.Ask ask) throws IOException {
+        ask.answer(List.of("/bin/chmod", "-N", path.toString()));
+        final List<String> lines =
+                ask.answer(List.of("/bin/ls", "-lde", path.toString())).lines().toList();
+        if (lines.size() != 1) {
+            throw new IOException(
+                    path + " is not closed to this account alone: its access list is " + lines);
+        }
+    }
+
+    /** Makes one new folder of a given name by the way of the system. */
+    static void make(final Path folder) throws IOException {
+        switch (HostSystem.current()) {
+            case WINDOWS -> closed(folder, WindowsCalls.brought());
+            case MACOS -> unlisted(folder, MacAccess::asked);
+            case LINUX -> moded(folder);
         }
     }
 

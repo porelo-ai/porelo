@@ -3,12 +3,14 @@ package org.fuin.porelo.app.account;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.WindowsSsh;
+import org.fuin.porelo.wire.HostSystem;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;
 
 /** One fresh SSH connection trusting only a supplied public host key. */
@@ -30,15 +32,14 @@ public record PinnedHostSsh(Path pin, List<String> connection) implements AutoCl
         final String type = key.substring(0, key.indexOf(' '));
         final String algorithms = type.equals("ssh-rsa") ? "rsa-sha2-512,rsa-sha2-256" : type;
         final Path pin =
-                Files.createTempFile(
+                OwnerOnlyPaths.create(
+                        Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath(),
                         "porelo-host-",
-                        ".known-hosts",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rw-------")));
+                        ".known-hosts");
         try {
             Files.writeString(
                     pin, (port == 22 ? host : "[" + host + "]:" + port) + " " + key + "\n");
-            final var connection = new ArrayList<>(List.of("ssh"));
+            final var connection = new ArrayList<>(List.of(program()));
             connection.addAll(options(pin));
             connection.addAll(
                     List.of(
@@ -55,9 +56,24 @@ public record PinnedHostSsh(Path pin, List<String> connection) implements AutoCl
         }
     }
 
+    /**
+     * The ssh that is started: on Windows its own by its whole path, since Git's does not reach
+     * Windows' agent.
+     */
+    public static String program() {
+        return HostSystem.current() == HostSystem.WINDOWS ? WindowsSsh.program("ssh") : "ssh";
+    }
+
+    /** A file as ssh's options name it: Windows' ssh reads a backslash there as an escape. */
+    public static String path(final Path file) {
+        return HostSystem.current() == HostSystem.WINDOWS
+                ? file.toString().replace('\\', '/')
+                : file.toString();
+    }
+
     /** The same isolated trust policy for a direct SSH call or git's SSH child. */
     public static List<String> options(Path knownHosts) {
-        final String path = knownHosts.toString();
+        final String path = path(knownHosts);
         if (path.contains("\"") || path.contains("\n") || path.contains("\r")) {
             throw new IllegalArgumentException("The known-hosts path contains a quote or newline");
         }
@@ -84,6 +100,13 @@ public record PinnedHostSsh(Path pin, List<String> connection) implements AutoCl
         chosen.put("SSH_ASKPASS_REQUIRE", "never");
         final String agent = source.apply("SSH_AUTH_SOCK");
         if (agent != null && !agent.isBlank()) chosen.put("SSH_AUTH_SOCK", agent);
+        if (HostSystem.current() == HostSystem.WINDOWS) {
+            // Without these two Windows' ssh ends at once and says nothing.
+            for (final String name : List.of("SystemRoot", "ProgramData")) {
+                final String value = source.apply(name);
+                if (value != null) chosen.put(name, value);
+            }
+        }
         return Map.copyOf(chosen);
     }
 

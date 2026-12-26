@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /** Harm: another account reaches the socket a token is sent over. */
@@ -25,6 +27,7 @@ class OwnerOnlyFolderTest {
     @TempDir private Path temp;
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "its calls lie in core-process")
     void aFolderIsMadeForItsOwnerAloneUnderAShortName() throws IOException {
         final Path made = OwnerOnlyFolder.create(temp, "f-");
 
@@ -85,6 +88,7 @@ class OwnerOnlyFolderTest {
 
     // Harm: an access list taken over from the folder above lets another account in past the mode.
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "a Mac's folder has modes of POSIX")
     void aMacsFolderLosesItsAccessListBeforeItIsUsed() throws IOException {
         final Path folder = temp.resolve("closed");
         final List<List<String>> asked = new ArrayList<>();
@@ -105,6 +109,7 @@ class OwnerOnlyFolderTest {
     }
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "a Mac's folder has modes of POSIX")
     void aMacsFolderWithAnEntryLeftOrAnUnreadListIsRefusedAndLeavesNothing() {
         final String line = "drwx------+ 2 a b 64 Jan 1 1:00 open\n";
         for (final String said : List.of(line + " 0: user:other inherited allow search\n", "")) {

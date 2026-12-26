@@ -35,6 +35,8 @@ final class OrgOutput {
                     Map.entry(Refused.UNKNOWN_HOST_KEY, 69),
                     Map.entry(Refused.NO_KEY, 69),
                     Map.entry(Refused.VAULT_SHUT, 77),
+                    Map.entry(Refused.ADDRESS_NEEDS_SSH, 77),
+                    Map.entry(Refused.FORGE_TOKEN_NEEDED, 77),
                     Map.entry(Refused.NO_ORGANIZATION, 78));
 
     /** A reason this table does not know is nobody's expectation. */
@@ -70,6 +72,11 @@ final class OrgOutput {
             several.put("forge_adapters", refused.forgeAdapters());
             answer(spec, several);
         }
+        final Map<String, @Nullable Object> more = new LinkedHashMap<>();
+        if (Refused.ADDRESS_NEEDS_SSH.equals(refused.reason())) {
+            more.put("address", refused.address());
+        }
+        more.putAll(extra);
         return say(
                 spec,
                 json && !Refused.SEVERAL_FORGE_ADAPTERS.equals(refused.reason()),
@@ -80,7 +87,7 @@ final class OrgOutput {
                 refused.getCause() instanceof org.fuin.porelo.build.api.LendingRefused lending
                         ? lending.exitCode()
                         : EXITS.getOrDefault(refused.reason(), FAILED),
-                extra);
+                more);
     }
 
     /**

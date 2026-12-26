@@ -6,6 +6,7 @@ import java.io.PrintWriter;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -46,6 +47,14 @@ class IdentityProposeCommandTest {
     @BeforeEach
     void prepare() throws Exception {
         registry = new RegistryCheckout(dir);
+        vault();
+    }
+
+    /** A vault that is there and shut: a proposal opens none. */
+    private Path vault() throws Exception {
+        final Path vault = registry.paths.vault().vaultFile();
+        Files.createDirectories(vault.getParent());
+        return Files.writeString(vault, "shut");
     }
 
     /** A forge the test serves: its address is never called, its answers are the replies given. */
@@ -163,7 +172,7 @@ class IdentityProposeCommandTest {
                                         value == null ? "" : value,
                                         "");
                             }
-                            if (command.program().equals("timeout")) {
+                            if (command.program().equals("ssh")) {
                                 return new CommandResult(command, sshExit, "", greeting);
                             }
                             return registry.runner.run(command);
@@ -229,6 +238,25 @@ class IdentityProposeCommandTest {
         assertThat(registry.paths.xdg().state().resolve("organization")).doesNotExist();
     }
 
+    // Harm: a person without a vault gets a proposal that lacks what only the forge can say.
+    @Test
+    void withoutAVaultNothingIsAskedAndTheWayOverTheBrowserIsNamed() throws Exception {
+        startForge();
+        Files.delete(vault());
+
+        assertThat(propose()).isEqualTo(77);
+
+        assertThat(commands).as("neither git nor ssh is started").isEmpty();
+        assertThat(asked).as("no forge is asked").isEmpty();
+        assertThat(requests).isEmpty();
+        assertThat(registry.answer().get("reason")).isEqualTo("forge-token-needed");
+        assertThat(registry.answer().get("revision")).isNull();
+        assertThat(String.valueOf(registry.answer().get("words")))
+                .contains("no vault", "in the browser", "porelo identity create --login");
+        assertThat(registry.err.toString())
+                .contains("no vault", "in the browser", "porelo identity create --login");
+    }
+
     @Test
     void no_organization_and_no_forge_named_is_misuse_and_so_are_bad_options() {
         defaultForge = true;
@@ -254,7 +282,7 @@ class IdentityProposeCommandTest {
         assertThat(propose()).as(registry.err.toString()).isZero();
         assertThat(field("login")).isEqualTo(Map.of("value", "alice", "source", "token"));
         assertThat(authorized).isTrue();
-        assertThat(commands.stream().noneMatch(command -> command.program().equals("timeout")))
+        assertThat(commands.stream().noneMatch(command -> command.program().equals("ssh")))
                 .isTrue();
         assertThat(
                         commands.stream()
@@ -271,11 +299,13 @@ class IdentityProposeCommandTest {
             assertThat(propose()).isZero();
             assertThat(field("login")).isEqualTo(Map.of("value", "alice", "source", "ssh"));
         }
-        assertThat(commands.stream().filter(command -> command.program().equals("timeout")))
+        assertThat(commands.stream().filter(command -> command.program().equals("ssh")))
                 .allSatisfy(
-                        command ->
-                                assertThat(command.arguments())
-                                        .contains("BatchMode=yes", "ConnectTimeout=5", "12s"));
+                        command -> {
+                            assertThat(command.arguments())
+                                    .contains("BatchMode=yes", "ConnectTimeout=5");
+                            assertThat(command.timeout()).isEqualTo(Duration.ofSeconds(12));
+                        });
     }
 
     @Test
@@ -373,7 +403,10 @@ class IdentityProposeCommandTest {
                 .as(registry.err.toString())
                 .isZero();
         final var reading =
-                IdentityOrganization.required(registry.context(), organization.opener());
+                IdentityOrganization.required(
+                        registry.context(),
+                        organization.opener(),
+                        new org.fuin.porelo.app.account.GivenToken());
         assertThat(reading.answers().getPersons())
                 .anySatisfy(
                         person -> {

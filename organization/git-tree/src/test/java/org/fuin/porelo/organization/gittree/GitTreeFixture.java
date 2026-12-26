@@ -133,6 +133,11 @@ final class GitTreeFixture implements OrganizationFixture, OfflineFixture {
                 });
     }
 
+    /** The commit the organization stands at. */
+    String tip() {
+        return git("rev-parse", "HEAD");
+    }
+
     private String nameOf(final String login) {
         return current.getOrDefault(login, login);
     }

@@ -38,7 +38,7 @@ abstract class OrgProposing extends OrgReading {
         String repository = organization.repository();
         ForgeAddress address = organization.address();
         final OrganizationAccess.ForgeReach reach = reach(machine, organization);
-        final @Nullable String trusted = OrgWriting.current(machine, OrgAccess::real);
+        final @Nullable String trusted = OrgWriting.current(machine, OrgAccess.REAL);
         String socket = machine.environment().apply(OrganizationAccess.AGENT);
         return OrganizationKeeping.found()
                 .proposals(
@@ -79,7 +79,11 @@ abstract class OrgProposing extends OrgReading {
         if (reach == null)
             throw new Refused(
                     Refused.CANNOT_SAY,
-                    "no forge token can be lent: unlock the vault or declare a token for this forge, then ask again",
+                    machine.hasVault()
+                            ? "no forge token can be lent: unlock the vault or declare a token for this forge, then ask again"
+                            : "a proposed card is made and judged on the forge with your own token there, and this"
+                                    + " computer has no Porelo-Vault to keep one in: ask again where Porelo"
+                                    + " holds a vault, which 'porelo vault init' makes",
                     null);
         return reach;
     }
@@ -90,6 +94,7 @@ abstract class OrgProposing extends OrgReading {
                 card.login(),
                 PersonCard.keyLine(
                         OrgWriting.served(
+                                machine,
                                 machine.environment().apply(OrganizationAccess.AGENT),
                                 card.fingerprint())));
     }

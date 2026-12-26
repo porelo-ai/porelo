@@ -4,6 +4,7 @@ import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
+import org.fuin.porelo.wire.HostSystem;
 
 /**
  * Makes what this process and its children create readable by this account alone, whatever umask
@@ -28,9 +29,14 @@ public final class OwnerOnlyFiles {
      * Sets the process's umask. It cannot fail once called, and it holds for the whole process and
      * every child started after it, so it belongs before the first thing that writes or starts one.
      *
+     * <p>Windows knows no umask: a file there is closed by its access list as it is made.
+     *
      * @throws HardeningException If the C library does not offer it.
      */
     public static void fromNowOn() {
+        if (HostSystem.current() == HostSystem.WINDOWS) {
+            return;
+        }
         umask(GROUP_AND_OTHERS);
     }
 

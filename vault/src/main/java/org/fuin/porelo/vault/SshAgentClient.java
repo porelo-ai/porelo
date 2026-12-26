@@ -1,7 +1,10 @@
 package org.fuin.porelo.vault;
 
 import java.io.ByteArrayOutputStream;
+import java.io.DataInput;
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.nio.ByteBuffer;
@@ -10,22 +13,76 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
+import org.fuin.porelo.wire.HostSystem;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.WindowsCalls;
+import org.jspecify.annotations.Nullable;
 
-/** Requests identities and signatures from an SSH agent. */
+/**
+ * Requests identities and signatures from an SSH agent: over its socket, on Windows over the named
+ * pipe of Windows' own agent.
+ */
 public final class SshAgentClient {
+
+    /** Windows' system and its administrators, one of which owns what its services make. */
+    private static final Set<String> SYSTEM = Set.of("S-1-5-18", "S-1-5-32-544");
+
+    /** How long a pipe without a free place is tried again. */
+    private static final Duration BUSY = Duration.ofSeconds(2);
+
+    /** How often it is. */
+    private static final Duration LOOK = Duration.ofMillis(20);
 
     private final Path socketPath;
 
+    private final @Nullable PipeOwner owner;
+
+    private final Supplier<LimitFactors> limits;
+
+    /** Names the account a pipe belongs to. */
+    @FunctionalInterface
+    interface PipeOwner {
+        String of(Path pipe) throws IOException;
+    }
+
     /**
-     * Uses the given Unix socket.
+     * Uses the given Unix socket, on Windows the given named pipe.
      *
      * @param socketPath The path from {@code SSH_AUTH_SOCK}.
      */
     public SshAgentClient(Path socketPath) {
+        this(socketPath, () -> LimitFactors.DEFAULT);
+    }
+
+    /**
+     * Uses the given Unix socket, on Windows the given named pipe, with the person's time factors.
+     *
+     * @param socketPath The path from {@code SSH_AUTH_SOCK}.
+     * @param limits The factors, asked for only when a pipe has no free place and is tried again.
+     */
+    public SshAgentClient(final Path socketPath, final Supplier<LimitFactors> limits) {
+        this(
+                socketPath,
+                HostSystem.current() == HostSystem.WINDOWS
+                        ? pipe -> WindowsCalls.brought().security(pipe).owner()
+                        : null,
+                limits);
+    }
+
+    /** Takes who names a pipe's owner, for a test; {@code null} for a socket. */
+    SshAgentClient(
+            final Path socketPath,
+            final @Nullable PipeOwner owner,
+            final Supplier<LimitFactors> limits) {
         this.socketPath = socketPath;
+        this.owner = owner;
+        this.limits = limits;
     }
 
     /**
@@ -124,7 +181,99 @@ public final class SshAgentClient {
         }
     }
 
+    /**
+     * Opens the pipe and only then looks whose it is: while it is open, its name cannot go to a
+     * pipe of another account. A pipe without a free place is tried again, the look as well, since
+     * it takes a place of its own; nothing is sent before.
+     */
+    private RandomAccessFile opened(final PipeOwner named) throws IOException {
+        final long since = System.nanoTime();
+        while (true) {
+            final RandomAccessFile pipe;
+            try {
+                pipe = new RandomAccessFile(socketPath.toString(), "rw");
+            } catch (FileNotFoundException ex) {
+                // Java's word for a taken place and for no pipe; the look tells them apart.
+                looked(named, since);
+                waited(since, ex);
+                continue;
+            }
+            try {
+                final String account = looked(named, since);
+                if (!SYSTEM.contains(account)) {
+                    throw new VaultException(
+                            "The SSH agent's pipe belongs to "
+                                    + account
+                                    + " and not to the system");
+                }
+                return pipe;
+            } catch (IOException | RuntimeException ex) {
+                pipe.close();
+                throw ex;
+            }
+        }
+    }
+
+    /** Asks who owns the pipe until it has a free place for the question. */
+    private String looked(final PipeOwner named, final long since) throws IOException {
+        while (true) {
+            try {
+                return named.of(socketPath);
+            } catch (WindowsCalls.Busy ex) {
+                waited(since, ex);
+            }
+        }
+    }
+
+    /** Waits a moment, or gives the pipe up once it was busy for too long. */
+    private void waited(final long since, final IOException busy) throws IOException {
+        final LimitFactors factors = limits.get();
+        if (System.nanoTime() - since > factors.services(BUSY).toNanos()) {
+            throw busy;
+        }
+        try {
+            Thread.sleep(factors.polling(LOOK));
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw busy;
+        }
+    }
+
+    private ByteBuffer exchangeOverPipe(final byte[] request, final PipeOwner named) {
+        try {
+            try (RandomAccessFile pipe = opened(named)) {
+                pipe.write(
+                        ByteBuffer.allocate(4 + request.length)
+                                .putInt(request.length)
+                                .put(request)
+                                .array());
+                return reply(pipe);
+            }
+        } catch (IOException ex) {
+            throw new VaultException("Cannot communicate with the SSH agent", ex);
+        }
+    }
+
+    /** Reads one message; what came of one that is cut short is wiped. */
+    static ByteBuffer reply(final DataInput from) throws IOException {
+        final int length = from.readInt();
+        if (length <= 0 || length > SshAgentServer.MAX_MESSAGE) {
+            throw new SshProtocolException("Implausible agent message length " + length);
+        }
+        final byte[] read = new byte[length];
+        try {
+            from.readFully(read);
+            return ByteBuffer.wrap(read);
+        } catch (IOException ex) {
+            java.util.Arrays.fill(read, (byte) 0);
+            throw ex;
+        }
+    }
+
     private ByteBuffer exchange(byte[] request) {
+        if (owner != null) {
+            return exchangeOverPipe(request, owner);
+        }
         ByteBuffer reply = null;
         boolean received = false;
         try {

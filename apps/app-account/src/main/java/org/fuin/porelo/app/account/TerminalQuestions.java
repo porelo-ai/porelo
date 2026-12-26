@@ -52,6 +52,28 @@ public final class TerminalQuestions {
         return new TerminalQuestions(TerminalQuestions::console)::askPassphrase;
     }
 
+    /**
+     * Tells whether a person can be asked at this process's terminal.
+     *
+     * @return Whether standard input and output are a terminal.
+     */
+    public static boolean there() {
+        return console() != null;
+    }
+
+    /**
+     * Asks the person at this process's terminal for a secret, which is not shown as it is typed.
+     *
+     * @param prompt What to ask.
+     * @return What was typed, or {@code null} without a terminal or at end of input.
+     */
+    public static char @Nullable [] secret(final String prompt) {
+        final Reading reading = console();
+        return reading == null
+                ? null
+                : PersonWait.asked(StepLog.Name.WAIT_SECRET, () -> reading.hidden(prompt));
+    }
+
     @Nullable String ask(final String question) {
         final Reading reading = terminal.get();
         return reading == null

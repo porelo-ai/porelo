@@ -13,6 +13,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.organization.OrganizationQuestions;
+import org.fuin.porelo.wire.HostSystem;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -104,6 +105,35 @@ class TreeRepositoryHistoryTest {
 
     private TreeRepository repository(final Answering runner) throws Exception {
         return TreeRepository.standing(dir.resolve("organization.git"), runner);
+    }
+
+    // Harm: git makes and checks no signature on Windows, or on Linux learns more of the machine.
+    @Test
+    void gitIsToldOfTheMachineWhatItNeedsAndNothingElse(@TempDir Path scratch) {
+        final Map<String, String> machine =
+                Map.of(
+                        "PATH", "/some/bin",
+                        "SystemRoot", "C:\\Windows",
+                        "ProgramData", "C:\\ProgramData",
+                        "HOME", "/home/person");
+
+        final Map<String, String> linux =
+                TreeRepository.environment(HostSystem.LINUX, machine::get, scratch);
+        final Map<String, String> windows =
+                TreeRepository.environment(HostSystem.WINDOWS, machine::get, scratch);
+
+        assertThat(linux)
+                .containsEntry("PATH", "/some/bin")
+                .doesNotContainKeys("HOME", "TMPDIR", "TEMP", "SystemRoot", "ProgramData");
+        assertThat(windows)
+                .containsAllEntriesOf(linux)
+                .containsEntry("TMPDIR", scratch.toString().replace('\\', '/'))
+                .containsEntry("TEMP", scratch.toString().replace('\\', '/'))
+                .containsEntry("SystemRoot", "C:\\Windows")
+                .containsEntry("ProgramData", "C:\\ProgramData")
+                .hasSize(linux.size() + 4);
+        assertThat(TreeRepository.environment(HostSystem.MACOS, machine::get, scratch))
+                .isEqualTo(linux);
     }
 
     @Test

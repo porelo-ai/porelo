@@ -101,6 +101,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
 
     @Override
     Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
+        given.check(false, "a change of the organization itself");
         if (project.isEmpty() != repository.isEmpty()) {
             throw new Refused(Refused.USAGE, "name both PROJECT and REPOSITORY, or neither", null);
         }

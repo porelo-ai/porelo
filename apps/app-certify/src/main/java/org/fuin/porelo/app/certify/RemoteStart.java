@@ -9,7 +9,6 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -18,8 +17,10 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.HostKeys;
+import org.fuin.porelo.app.account.PinnedHostSsh;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.BoundedPrograms;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -81,7 +82,7 @@ public final class RemoteStart {
     /** How an SSH connection to a host is opened for a start: no forwarding, no shared master. */
     public static final List<String> SSH =
             List.of(
-                    "ssh",
+                    PinnedHostSsh.program(),
                     "-T",
                     "-o",
                     "ForwardAgent=no",
@@ -112,7 +113,7 @@ public final class RemoteStart {
         connection.add("-o");
         connection.add(
                 "UserKnownHostsFile=\""
-                        + HostKeys.knownHostsFile(context.paths().xdg())
+                        + PinnedHostSsh.path(HostKeys.knownHostsFile(context.paths().xdg()))
                         + "\" ~/.ssh/known_hosts");
         connection.add(host);
         return connection;
@@ -186,14 +187,13 @@ public final class RemoteStart {
             return new Connection(connection(context, host), null);
         }
         final Path file =
-                Files.createTempFile(
+                OwnerOnlyPaths.create(
+                        Path.of(System.getProperty("java.io.tmpdir")),
                         "porelo-host-",
-                        ".known-hosts",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rw-------")));
+                        ".known-hosts");
         try {
             Files.writeString(file, PINNED_ALIAS + " " + pin.key() + "\n");
-            final String path = file.toString();
+            final String path = PinnedHostSsh.path(file);
             if (path.contains("\"") || path.contains("\n") || path.contains("\r")) {
                 throw new IOException("the temporary directory's path holds a quote or a newline");
             }

@@ -5,8 +5,10 @@ import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ForgeServices;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.core.process.CommandException;
@@ -28,6 +30,7 @@ public final class IdentityOrganization {
     private static final Map<String, Integer> EXITS =
             Map.ofEntries(
                     Map.entry(OrganizationQuestions.Refused.USAGE, 64),
+                    Map.entry(OrganizationQuestions.Refused.FORGE_TOKEN_NEEDED, 77),
                     Map.entry(OrganizationQuestions.Refused.NOT_ALLOWED, 65),
                     Map.entry(OrganizationQuestions.Refused.MOVED_ON, 65),
                     Map.entry(OrganizationQuestions.Refused.LOCKED, 65),
@@ -78,7 +81,37 @@ public final class IdentityOrganization {
     @FunctionalInterface
     public interface Opener {
         Opened open(AccountContext context, OrganizationForge organization);
+
+        /**
+         * Opens it for a change that takes a token a person offered.
+         *
+         * @param given The token, asked for once the forge waits for it.
+         */
+        default Opened open(
+                final AccountContext context,
+                final OrganizationForge organization,
+                final GivenToken given) {
+            return open(context, organization);
+        }
     }
+
+    /** Opens the store as this machine does. */
+    static final Opener REAL =
+            new Opener() {
+                @Override
+                public Opened open(
+                        final AccountContext context, final OrganizationForge organization) {
+                    return real(context, organization);
+                }
+
+                @Override
+                public Opened open(
+                        final AccountContext context,
+                        final OrganizationForge organization,
+                        final GivenToken given) {
+                    return real(context, organization, given);
+                }
+            };
 
     /**
      * What a read answered.
@@ -115,14 +148,26 @@ public final class IdentityOrganization {
      */
     public static @Nullable Reading read(final AccountContext context, final Opener opener)
             throws IdentityChange.Refused, IOException {
+        return read(context, opener, null);
+    }
+
+    /**
+     * As {@link #read(AccountContext, Opener)}, with a token a person offered. Without one the
+     * answer stays what this machine can say.
+     */
+    static @Nullable Reading read(
+            final AccountContext context, final Opener opener, final @Nullable GivenToken given)
+            throws IdentityChange.Refused, IOException {
         final Optional<OrganizationForge> organization = organization(context);
         if (organization.isEmpty()) {
             return null;
         }
         final String repository = organization.get().repository();
-        final Opened opened = opened(context, opener, organization.get());
+        final Opened opened = opened(context, opener, organization.get(), given);
         try {
-            return fetched(repository, opened);
+            return given != null && given.named()
+                    ? changing(context, opener, organization.get(), given)
+                    : fetched(repository, opened);
         } catch (OrganizationUnreachable ex) {
             final Optional<OrganizationQuestions> last = opened.store().last();
             if (last.isEmpty()) {
@@ -137,12 +182,14 @@ public final class IdentityOrganization {
      *
      * @param context The machine.
      * @param opener How the store is opened.
+     * @param given The token a person offered, asked for once the forge waits for it.
      * @return What it answered.
      * @throws IdentityChange.Refused 78 {@code no-organization} when this machine has none, 69
      *     {@code cannot-say} when the store cannot be reached.
      * @throws IOException When something unexpected happened.
      */
-    public static Reading required(final AccountContext context, final Opener opener)
+    public static Reading required(
+            final AccountContext context, final Opener opener, final GivenToken given)
             throws IdentityChange.Refused, IOException {
         final Optional<OrganizationForge> organization = organization(context);
         if (organization.isEmpty()) {
@@ -152,10 +199,8 @@ public final class IdentityOrganization {
                             "this machine has no organization: run porelo setup first",
                             null));
         }
-        final String repository = organization.get().repository();
-        final Opened opened = opened(context, opener, organization.get());
         try {
-            return fetched(repository, opened);
+            return changing(context, opener, organization.get(), given);
         } catch (OrganizationUnreachable ex) {
             throw cannotSay(ex);
         }
@@ -166,13 +211,15 @@ public final class IdentityOrganization {
      *
      * @param context The machine.
      * @param opener How the store is opened.
+     * @param given The token a person offered, asked for once the forge waits for it.
      * @return What it answered, or {@code null} when this machine has none.
      * @throws IdentityChange.Refused 69 {@code cannot-say} when the store cannot be reached.
      * @throws IOException When something unexpected happened.
      */
-    public static @Nullable Reading requiredIfAny(final AccountContext context, final Opener opener)
+    public static @Nullable Reading requiredIfAny(
+            final AccountContext context, final Opener opener, final GivenToken given)
             throws IdentityChange.Refused, IOException {
-        return repository(context).isEmpty() ? null : required(context, opener);
+        return repository(context).isEmpty() ? null : required(context, opener, given);
     }
 
     /**
@@ -181,24 +228,23 @@ public final class IdentityOrganization {
      *
      * @param context The machine.
      * @param opener How the store is opened.
+     * @param given The token a person offered, asked for once the forge waits for it.
      * @return What it answered, or {@code null} when there is nothing to file in.
      * @throws IdentityChange.Refused 69 {@code cannot-say} when the store cannot be reached, or
      *     holds nothing although this machine read a state of it.
      * @throws IOException When something unexpected happened.
      */
     public static @Nullable Reading requiredUnlessEmpty(
-            final AccountContext context, final Opener opener)
+            final AccountContext context, final Opener opener, final GivenToken given)
             throws IdentityChange.Refused, IOException {
         final Optional<OrganizationForge> organization = organization(context);
         if (organization.isEmpty()) {
             return null;
         }
-        final String repository = organization.get().repository();
-        final Opened opened = opened(context, opener, organization.get());
         try {
-            return fetched(repository, opened);
+            return changing(context, opener, organization.get(), given);
         } catch (OrganizationUnreachable.Empty ex) {
-            if (opened.store().last().isPresent()) {
+            if (opened(context, opener, organization.get(), null).store().last().isPresent()) {
                 throw cannotSay(ex);
             }
             return null;
@@ -207,12 +253,40 @@ public final class IdentityOrganization {
         }
     }
 
+    /** Reads for a change, with the token a person offered once the forge waits for one. */
+    private static Reading changing(
+            final AccountContext context,
+            final Opener opener,
+            final OrganizationForge organization,
+            final GivenToken given)
+            throws IdentityChange.Refused, IOException {
+        final String repository = organization.repository();
+        try {
+            given.check(true, "a change");
+            final Reading reading =
+                    fetched(repository, opened(context, opener, organization, given));
+            if (!given.wanted(context, reading.answers())) {
+                return reading;
+            }
+            // Asked here, with nothing held: the read itself holds this machine's record.
+            given.read(context, organization);
+        } catch (OrganizationQuestions.Refused ex) {
+            throw refused(ex);
+        }
+        return fetched(repository, opened(context, opener, organization, given));
+    }
+
     /** Opens the store, a refusal of the forge's adapter answered as the verbs answer theirs. */
     private static Opened opened(
-            final AccountContext context, final Opener opener, final OrganizationForge organization)
+            final AccountContext context,
+            final Opener opener,
+            final OrganizationForge organization,
+            final @Nullable GivenToken given)
             throws IdentityChange.Refused {
         try {
-            return opener.open(context, organization);
+            return given == null
+                    ? opener.open(context, organization)
+                    : opener.open(context, organization, given);
         } catch (OrganizationQuestions.Refused ex) {
             throw refused(ex);
         }
@@ -357,6 +431,13 @@ public final class IdentityOrganization {
      * @return The store and who it asks.
      */
     public static Opened real(final AccountContext context, final OrganizationForge organization) {
+        return real(context, organization, null);
+    }
+
+    private static Opened real(
+            final AccountContext context,
+            final OrganizationForge organization,
+            final @Nullable GivenToken given) {
         final String repository = organization.repository();
         final ForgeAddress origin;
         try {
@@ -372,12 +453,16 @@ public final class IdentityOrganization {
                         context,
                         context.environment().apply(OrganizationAccess.AGENT),
                         organization);
+        final Function<@Nullable String, IdentitySource> asking =
+                token -> ForgeServices.directory(context, organization, origin, token);
+        final String taken = given == null ? null : given.taken(organization);
+        final IdentitySource held =
+                asking.apply(
+                        taken == null
+                                ? OrganizationAccess.forgeToken(context, organization)
+                                : taken);
         final IdentitySource identities =
-                ForgeServices.directory(
-                        context,
-                        organization,
-                        origin,
-                        OrganizationAccess.forgeToken(context, organization));
+                given == null ? held : given.over(context, organization, held, asking::apply);
         return new Opened(
                 OrganizationKeeping.found()
                         .open(

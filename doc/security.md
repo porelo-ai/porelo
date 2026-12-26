@@ -244,8 +244,12 @@ ends alone, and the daemon, the other tasks and the next command go on.
   forge's comment and a file given to a start are not taken, each with the filter's bound as the reason.
 - **Only the process that took too much ends.** A helper's scope and `porelod.service` have
   `OOMPolicy=continue`; by default systemd ends the whole scope or service with it.
-- **`prlimit` is required.** Without `/usr/bin/prlimit`, from util-linux, none of these programs starts.
+- **`prlimit` is required on Linux.** Without `/usr/bin/prlimit`, from util-linux, none of these programs starts.
 - **What `prlimit` sets counts for one process.** Several at once can take more together.
+- **On macOS and Windows** `porelo-client` holds `git`, `ssh` and the adapters it starts to their time limits and to the
+  limits on their output, as on Linux. On Windows a job object holds each to its bound of memory, too; on macOS none
+  does, since no way is known that holds one program there. A program is put into its job right after it starts: the
+  bound keeps Porelo's own tools from running wild and is no boundary against an attacker.
 - **Without a systemd user manager** a task's helpers run without a scope, and so without its bounds.
 - **`podman` is not held**, since a container would inherit the bound: the project's `limits.memory` holds a
   task and an image build.

@@ -176,7 +176,7 @@ public class OrgHostCommand {
 
     private static Organization.@Nullable Card heldCard(
             final AccountContext machine, final String host) throws IOException {
-        final OrganizationQuestions state = OrgAccess.read(machine, OrgAccess::real).answers();
+        final OrganizationQuestions state = OrgAccess.read(machine, OrgAccess.REAL).answers();
         for (final OrganizationQuestions.Host each : state.getHosts()) {
             if (each.host().equals(host)) {
                 return each.card();

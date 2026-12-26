@@ -2,6 +2,7 @@ package org.fuin.porelo.core.process;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -70,7 +71,12 @@ public class BoundedCommandRunner extends ProcessCommandRunner {
     /** Set only here, so that a failure and a span name the program itself. */
     @Override
     protected Process start(final ProcessBuilder builder) throws IOException {
-        builder.command(BoundedPrograms.heldIfNamed(builder.command(), git.getAsLong()));
-        return super.start(builder);
+        final long most = git.getAsLong();
+        final List<String> command = builder.command();
+        final long bound =
+                BoundedCommand.isBounded(command) ? 0 : BoundedPrograms.bound(command, most);
+        builder.command(BoundedPrograms.heldIfNamed(command, most));
+        final Process started = super.start(builder);
+        return bound == 0 ? started : BoundedCommand.held(bound, started);
     }
 }

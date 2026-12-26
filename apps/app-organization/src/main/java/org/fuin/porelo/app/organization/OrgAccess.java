@@ -19,6 +19,7 @@ import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.account.ForgeServices;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
@@ -118,10 +119,146 @@ public final class OrgAccess {
                 : new Refused(Refused.CANNOT_SAY, otherwise, null);
     }
 
+    /**
+     * Says why an organization nothing is known of yet was not read: as {@link #unreached}, and for
+     * an https address that wants a credential, on a machine without a vault to keep one in, that
+     * it takes the address for ssh.
+     *
+     * @param context The machine.
+     * @param unreached What was thrown.
+     * @param otherwise What to say for any other cause.
+     * @param address The organization's address.
+     * @return The refusal, {@code address-needs-ssh} or one of {@link #unreached}'s.
+     */
+    static Refused unread(
+            final AccountContext context,
+            final OrganizationUnreachable unreached,
+            final String otherwise,
+            final String address) {
+        if (unreached.cause() != OrganizationUnreachable.Cause.KEY_REFUSED
+                || !address.startsWith("https://")
+                || context.hasVault()) {
+            return unreached(unreached, otherwise, address);
+        }
+        final String ssh = forSsh(address);
+        return Refused.needingSsh(
+                "the forge shows this repository to nobody without a login, and this machine has no"
+                        + " vault to keep one in: use the repository's address for ssh"
+                        + (ssh == null ? "" : ", " + ssh),
+                ssh);
+    }
+
+    /**
+     * Refuses an https address that wants a credential on a machine without a vault, asking only
+     * for its branches: nothing this machine knows of its organization is touched. Whatever else
+     * stands in the way is the caller's to say.
+     *
+     * @param context The machine.
+     * @param address The address.
+     * @throws Refused {@code address-needs-ssh}.
+     */
+    static void requireReadable(final AccountContext context, final String address)
+            throws IOException {
+        if (!address.startsWith("https://") || context.hasVault()) {
+            return;
+        }
+        try {
+            OrganizationKeeping.found()
+                    .repositoryState(address, context.runner(), OrganizationAccess.lent(context));
+        } catch (OrganizationUnreachable ex) {
+            final Refused refused = unread(context, ex, "", address);
+            if (Refused.ADDRESS_NEEDS_SSH.equals(refused.reason())) {
+                throw refused;
+            }
+        } catch (Refused | CommandException ex) {
+            // Not there, or no answer in time: said once the person puts it in the other's place.
+        }
+    }
+
+    /** An https port says nothing of the port ssh listens on. */
+    private static @Nullable String forSsh(final String address) {
+        try {
+            final ForgeAddress https = ForgeAddress.of(address);
+            return https.port() == -1
+                    ? "git@"
+                            + https.forge().getHost()
+                            + ":"
+                            + https.organization()
+                            + "/"
+                            + https.repository()
+                            + ".git"
+                    : null;
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
     /** Opens the store of an address; replaced by a test, which has no forge to ask. */
     @FunctionalInterface
     interface Opener {
         Opened open(AccountContext context, OrganizationForge organization);
+
+        /**
+         * Opens it with a token given for this one read, which is kept nowhere.
+         *
+         * @param token The token the forge is asked with.
+         */
+        default Opened open(
+                final AccountContext context,
+                final OrganizationForge organization,
+                final String token) {
+            throw new IllegalStateException("this opener takes no token");
+        }
+
+        /** Returns the opener that lends the token taken, to the organization it was asked for. */
+        default Opener lending(final GivenToken given) {
+            return (context, organization) -> {
+                final String token = given.taken(organization);
+                return token == null
+                        ? open(context, organization)
+                        : open(context, organization, token);
+            };
+        }
+    }
+
+    /** Opens the store as this machine does. */
+    static final Opener REAL =
+            new Opener() {
+                @Override
+                public Opened open(
+                        final AccountContext context, final OrganizationForge organization) {
+                    return real(context, organization);
+                }
+
+                @Override
+                public Opened open(
+                        final AccountContext context,
+                        final OrganizationForge organization,
+                        final String token) {
+                    return real(context, organization, token);
+                }
+            };
+
+    /**
+     * Refuses a first read the forge was asked nothing in, since it had no token: the settings are
+     * written once the organization is known to be its founder's.
+     *
+     * @param answers What was read.
+     * @throws Refused {@code forge-token-needed} when the read waits for a token.
+     */
+    static void requireVouched(final OrganizationQuestions answers) {
+        if (GivenToken.waitedFor(answers)) {
+            throw new Refused(Refused.FORGE_TOKEN_NEEDED, GivenToken.NEEDED, null);
+        }
+    }
+
+    /** The refusal of what takes a forge's token on a computer that has no vault to hold one. */
+    static Refused withoutVault() {
+        return new Refused(
+                Refused.VAULT_SHUT,
+                "this computer has no Porelo-Vault, and the forge token this needs is kept in one:"
+                        + " run it where Porelo holds a vault, which 'porelo vault init' makes",
+                null);
     }
 
     /**
@@ -168,8 +305,8 @@ public final class OrgAccess {
      * Why an answer is the last state trusted rather than one checked now: a named cause, git's own
      * words where it wrote any, and when it was tried.
      *
-     * @param cause {@code kept}, {@code incomplete}, {@code failed}, or a {@link
-     *     OrganizationUnreachable.Cause}'s word.
+     * @param cause {@code kept}, {@code incomplete}, {@code forge-token-needed}, {@code failed}, or
+     *     a {@link OrganizationUnreachable.Cause}'s word.
      * @param said Git's own lines, never the forge's, or {@code null}.
      * @param at When the check was tried, or {@code null}.
      */
@@ -183,7 +320,7 @@ public final class OrgAccess {
          */
         static StaleWhy incomplete(final OrganizationQuestions answers) {
             return new StaleWhy(
-                    "incomplete",
+                    GivenToken.waitedFor(answers) ? Refused.FORGE_TOKEN_NEEDED : "incomplete",
                     answers.waiting().map(OrganizationQuestions.Waiting::said).orElse(null),
                     Instant.now().toString());
         }
@@ -328,7 +465,8 @@ public final class OrgAccess {
                             .lastChecked()
                             .orElseThrow(
                                     () ->
-                                            unreached(
+                                            unread(
+                                                    context,
                                                     ex,
                                                     "the organization cannot be reached, and nothing is known of it yet",
                                                     repository));
@@ -338,6 +476,11 @@ public final class OrgAccess {
         }
     }
 
+    /** Opens the store as this machine does, with the token it holds. */
+    static Opened real(final AccountContext context, final OrganizationForge organization) {
+        return real(context, organization, null);
+    }
+
     /**
      * Opens the store as this machine does: the person's own credentials for the fetch, and the
      * forge its address names for who holds which key.
@@ -345,9 +488,14 @@ public final class OrgAccess {
      * @param context The machine.
      * @param organization The address and the forge's adapter, which the token is found for and the
      *     directory opened with: the settings are not read again.
+     * @param given The token a person gave for this read, or {@code null} for the one this machine
+     *     holds.
      * @return The store and who it asks.
      */
-    static Opened real(final AccountContext context, final OrganizationForge organization) {
+    private static Opened real(
+            final AccountContext context,
+            final OrganizationForge organization,
+            final @Nullable String given) {
         final String repository = organization.repository();
         final ForgeAddress origin;
         try {
@@ -369,7 +517,10 @@ public final class OrgAccess {
                 lazy(
                         () -> {
                             final OrganizationAccess.ForgeToken token =
-                                    OrganizationAccess.forgeTokenNamed(context, organization);
+                                    given == null
+                                            ? OrganizationAccess.forgeTokenNamed(
+                                                    context, organization)
+                                            : new OrganizationAccess.ForgeToken("given", given);
                             forge.set(
                                     Optional.of(
                                             token == null

@@ -186,7 +186,7 @@ class OrgCreateCheckTest {
             final String socket = machine.environment().apply("SSH_AUTH_SOCK");
             final org.fuin.porelo.vault.PersonCard card = OrgWriting.ownCard(machine);
             final org.fuin.porelo.vault.AgentKey key =
-                    OrgWriting.served(socket, card.fingerprint());
+                    OrgWriting.served(machine, socket, card.fingerprint());
             final org.fuin.porelo.organization.access.CommitSigning signing =
                     org.fuin.porelo.organization.access.CommitSigning.agent(socket);
             return new OrgWriting.Session(

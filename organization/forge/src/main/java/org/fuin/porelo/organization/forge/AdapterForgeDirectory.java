@@ -38,8 +38,6 @@ public final class AdapterForgeDirectory implements ForgeDirectory {
 
     private static final String ANOTHER_STATUS = "another status";
 
-    private static final String NO_TOKEN = "no token for the organisation's members";
-
     private static final String BLIND_TOKEN = "the token cannot see the organisation's members";
 
     private final ForgeAdapter adapter;

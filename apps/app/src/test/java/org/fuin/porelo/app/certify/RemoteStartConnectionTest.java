@@ -7,10 +7,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.account.HostKeys;
+import org.fuin.porelo.app.account.PinnedHostSsh;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -52,6 +54,29 @@ class RemoteStartConnectionTest {
                 .asString()
                 .contains(HostKeys.knownHostsFile(machine.paths().xdg()).toString())
                 .contains(".ssh/known_hosts");
+    }
+
+    // Harm: another account reads or changes the key a start trusts, or Windows makes no pin at
+    // all.
+    @Test
+    void thePinsFileIsClosedToEveryOtherAccount() throws Exception {
+        try (RemoteStart.Connection connection =
+                RemoteStart.connection(
+                        context(dir),
+                        "person@build",
+                        new OrganizationHostPin.Pin(
+                                "build",
+                                "build.example.org",
+                                22,
+                                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostKeyPinnedByTheCard",
+                                List.of("ada")))) {
+            final Path pin = java.util.Objects.requireNonNull(connection.pin());
+            assertThat(OwnerOnlyPaths.holds(pin)).isTrue();
+            assertThat(connection.command())
+                    .as("the system's own ssh, and a path it reads as written")
+                    .startsWith(PinnedHostSsh.program())
+                    .contains("UserKnownHostsFile=\"" + pin.toString().replace('\\', '/') + "\"");
+        }
     }
 
     @Test

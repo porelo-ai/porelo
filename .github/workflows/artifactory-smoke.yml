@@ -22,6 +22,7 @@ jobs:
             DEB_REPO: porelo-dist-deb
             RPM_REPO: porelo-dist-rpm
             TEST_REPO: porelo-dist-test
+            FILES_REPO: porelo-files
 
         steps:
             # For .github/scripts/artifactory.sh, the file Publish speaks to Artifactory through.
@@ -147,5 +148,32 @@ jobs:
                   fi
                   art_api DELETE "/$path" >/dev/null
                   echo "  OK    $TEST_REPO allows delete, so the probe left nothing behind"
+                  rm -f smoke.txt
+                  exit "$FAILED"
+
+            # The place of porelo-client's archives: a folder that is not there yet is made by the upload itself.
+            - name: The token can write a new folder of the client's place, and anybody can read it
+              run: |
+                  set -eu
+                  . .github/scripts/artifactory.sh
+                  art_login
+                  got="$(art_api GET "/api/repositories/$FILES_REPO" | jq -r '.packageType // "MISSING"' | tr 'A-Z' 'a-z')"
+                  [ "$got" = generic ] || { echo "::error::$FILES_REPO has packageType '$got', expected generic"; exit 1; }
+                  echo "  OK    $FILES_REPO is a generic repository"
+                  echo "porelo smoke ${GITHUB_RUN_ID}" > smoke.txt
+                  folder="$FILES_REPO/porelo-client/.smoke-${GITHUB_RUN_ID}"
+                  art_put smoke.txt "$folder/" >/dev/null
+                  echo "  OK    $FILES_REPO accepts an upload into a new folder"
+                  FAILED=0
+                  # No token here, on purpose: this is how the desktop app's Build reads it.
+                  code=$(art_read "${JF_URL%/}/artifactory/$folder/smoke.txt" "$RUNNER_TEMP/smoke")
+                  if [ "$code" = 200 ] && [ "$(cat "$RUNNER_TEMP/smoke")" = "porelo smoke ${GITHUB_RUN_ID}" ]; then
+                      echo "  OK    $FILES_REPO is read without a token"
+                  else
+                      echo "::error::$FILES_REPO cannot be read without a token"
+                      FAILED=1
+                  fi
+                  art_api DELETE "/$folder" >/dev/null
+                  echo "  OK    $FILES_REPO allows delete, so the probe left nothing behind"
                   rm -f smoke.txt
                   exit "$FAILED"

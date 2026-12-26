@@ -6,10 +6,10 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Optional;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.vault.PersonCard;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 
 /**
  * Where this machine keeps the person's own card: {@code $XDG_CONFIG_HOME/porelo/identity/card},
@@ -146,13 +146,7 @@ public final class IdentityStore {
     }
 
     private void write(final Path file, final String text) throws IOException {
-        final Path staged =
-                Files.createTempFile(
-                        directory,
-                        ".",
-                        ".staged",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rw-------")));
+        final Path staged = OwnerOnlyPaths.create(directory, ".", ".staged");
         try {
             Files.writeString(staged, text, StandardCharsets.UTF_8);
             Files.move(

@@ -870,7 +870,8 @@ class ModuleRelationsTest {
                                     "porelo-vault",
                                     "porelo-core",
                                     "porelo-core-file",
-                                    "porelo-core-process")),
+                                    "porelo-core-process",
+                                    "porelo-wire")),
                     Map.entry(
                             "org.fuin.porelo.runtime..",
                             module(

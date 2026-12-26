@@ -14,11 +14,17 @@ import java.util.Set;
 import org.fuin.porelo.wire.ProgramWriters.Place;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /** Harm: a program somebody else could have changed is started and given a token. */
+@DisabledOnOs(
+        value = OS.WINDOWS,
+        disabledReason =
+                "its programs have modes of POSIX; the trial of a real adapter asks Windows")
 class ProgramWritersTest {
 
     private static final String OWN = "S-1-5-21-1-2-3-1001";

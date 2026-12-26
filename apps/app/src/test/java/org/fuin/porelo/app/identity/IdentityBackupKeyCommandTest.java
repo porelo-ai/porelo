@@ -14,9 +14,11 @@ import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.TestOrganization;
+import org.fuin.porelo.app.TokenForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.vault.PersonCard;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +41,9 @@ class IdentityBackupKeyCommandTest {
     private final List<List<String>> ran = new ArrayList<>();
 
     private boolean terminal = true;
+
+    /** The organization as one whose forge says who owns it only to a token, when a test asks. */
+    private @Nullable ClosedOrganization closed;
 
     @BeforeEach
     void founded() throws Exception {
@@ -72,15 +77,20 @@ class IdentityBackupKeyCommandTest {
                                 registry.environment()));
         cli.setOut(new PrintWriter(registry.out));
         cli.setErr(new PrintWriter(registry.err));
-        IdentityRun.wire(cli, organization.opener(), null);
-        ((IdentityBackupKeyCommand)
-                                cli.getSubcommands()
-                                        .get("identity")
-                                        .getSubcommands()
-                                        .get("backup-key")
-                                        .getCommand())
-                        .terminal =
-                () -> terminal;
+        final ClosedOrganization asks = closed;
+        IdentityRun.wire(
+                cli, asks == null ? organization.opener() : asks.opener(organization), null);
+        final IdentityBackupKeyCommand command =
+                (IdentityBackupKeyCommand)
+                        cli.getSubcommands()
+                                .get("identity")
+                                .getSubcommands()
+                                .get("backup-key")
+                                .getCommand();
+        command.terminal = () -> terminal;
+        if (asks != null) {
+            command.given.at(asks.forge());
+        }
         final List<String> all = new ArrayList<>(List.of("identity", "backup-key"));
         all.addAll(List.of(args));
         return cli.execute(all.toArray(String[]::new));
@@ -146,6 +156,74 @@ class IdentityBackupKeyCommandTest {
         registry.close();
         registry.agent("alice-new");
         return Files.writeString(dir.resolve("next.card"), registry.card("michael", "alice-new"));
+    }
+
+    // Harm: an owner on a computer without a vault has no backup key, or a file of one nobody
+    // filed.
+    @Test
+    void a_backup_key_of_a_private_organization_is_made_and_used_with_a_token_typed_once()
+            throws Exception {
+        owner();
+        final TokenForge forge = new TokenForge(registry.forge);
+        closed = new ClosedOrganization(forge);
+        final Path file = dir.resolve("backup");
+        final String[] make = {"--organization", "--out", file.toString(), "--json"};
+        final String before = organization.tip();
+
+        refusesWithoutAToken(make);
+        // Once the organization is known here, the change alone waits for the token.
+        organization.identities(registry.forge);
+        assertThat(IdentityRun.identity(organization, "show", "--json")).isZero();
+        refusesWithoutAToken(make);
+        assertThat(organization.tip()).as("nothing was pushed").isEqualTo(before);
+        assertThat(file).as("a key nobody filed").doesNotExist();
+        assertThat(dir.resolve("backup.pub")).doesNotExist();
+
+        ran.clear();
+        forge.before = () -> assertThat(ran).as("the passphrase first").hasSize(1);
+        assertThat(backupKey(with(make))).as(err()).isZero();
+        assertThat(file).isRegularFile();
+        assertThat(forge.asked).isEqualTo(1);
+
+        forge.before = () -> {};
+        final String[] use = {
+            "--organization", "--use", file.toString(), "--card", nextCard().toString(), "--json"
+        };
+        refusesWithoutAToken(use);
+        assertThat(backupKey(with(use))).as(err()).isZero();
+        assertThat(forge.asked).isEqualTo(2);
+        assertThat(organization.owners()).contains(registry.key("alice-new"));
+        assertThat(TokenForge.holdingTheToken(dir)).isEmpty();
+    }
+
+    // Harm: a backup key is filed in one organization while this computer follows another by now.
+    @Test
+    void a_backup_key_is_not_filed_once_the_settings_name_another_organization() throws Exception {
+        owner();
+        final TokenForge forge = new TokenForge(registry.forge);
+        closed = new ClosedOrganization(forge);
+        final Path file = dir.resolve("backup");
+        final String before = organization.tip();
+        forge.before = organization::nameTheOther;
+
+        assertThat(backupKey("--organization", "--out", file.toString(), "--ask-token", "--json"))
+                .as(err())
+                .isEqualTo(65);
+
+        assertThat(answer().get("reason")).isEqualTo("moved-on");
+        assertThat(organization.tip()).as("nothing was pushed").isEqualTo(before);
+        assertThat(file).as("a key nobody filed").doesNotExist();
+    }
+
+    private void refusesWithoutAToken(final String... arguments) {
+        assertThat(backupKey(arguments)).as(err()).isEqualTo(77);
+        assertThat(answer().get("reason")).isEqualTo("forge-token-needed");
+    }
+
+    private static String[] with(final String... arguments) {
+        final List<String> all = new ArrayList<>(List.of(arguments));
+        all.add("--ask-token");
+        return all.toArray(String[]::new);
     }
 
     /** Why the verb is here: the owner's place with a second key that no daily agent holds. */

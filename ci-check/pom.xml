@@ -18,4 +18,15 @@
     <!-- Tests only, built only under the tools profile: the product's own modules read no CI file, so a change to a
          workflow or a helper script meets its check here and not in core. Not published. -->
 
+    <dependencies>
+
+        <!-- The jobs of a workflow and their order are read from the file itself. -->
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
 </project>

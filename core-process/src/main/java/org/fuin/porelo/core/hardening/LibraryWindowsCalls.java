@@ -12,6 +12,8 @@ import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,6 +44,9 @@ public final class LibraryWindowsCalls implements WindowsCalls {
     private static final int FILE = 1;
 
     private static final int OWNER_AND_LIST = 0x1 | 0x4;
+
+    /** The owner and an access list that takes nothing over from above. */
+    private static final int OWNER_AND_LIST_ALONE = OWNER_AND_LIST | 0x80000000;
 
     private static final int ALREADY_EXISTS = 183;
 
@@ -130,6 +135,9 @@ public final class LibraryWindowsCalls implements WindowsCalls {
                         POINTER,
                         POINTER);
 
+        static final MethodHandle SET_SECURITY =
+                yes(ACCOUNTS, "SetFileSecurityW", POINTER, WORD, POINTER);
+
         static final MethodHandle CREATE_DIRECTORY =
                 yes(KERNEL, "CreateDirectoryW", POINTER, POINTER);
 
@@ -192,8 +200,18 @@ public final class LibraryWindowsCalls implements WindowsCalls {
         }
     }
 
+    /** {@code ERROR_PIPE_BUSY}. */
+    private static final int PIPE_BUSY = 231;
+
+    /** {@code ERROR_INVALID_PARAMETER}. */
+    private static final int INVALID_PARAMETER = 87;
+
+    /** Where Windows keeps its named pipes. */
+    private static final String PIPES = "\\\\.\\pipe\\";
+
     private static IOException refused(final String function, final int code) {
-        return new IOException("Windows refused " + function + " (error " + code + ")");
+        final String said = "Windows refused " + function + " (error " + code + ")";
+        return code == PIPE_BUSY ? new Busy(said) : new IOException(said);
     }
 
     @Override
@@ -250,7 +268,12 @@ public final class LibraryWindowsCalls implements WindowsCalls {
                                             MemorySegment.NULL,
                                             descriptor);
                     if (code != 0) {
-                        throw refused("GetNamedSecurityInfoW for " + file, code);
+                        final IOException refused =
+                                refused("GetNamedSecurityInfoW for " + file, code);
+                        // So Windows answers here for a pipe whose places are all taken.
+                        throw code == INVALID_PARAMETER && file.toString().startsWith(PIPES)
+                                ? new Busy(String.valueOf(refused.getMessage()))
+                                : refused;
                     }
                     try {
                         final MemorySegment named = owner.get(POINTER, 0);
@@ -351,6 +374,47 @@ public final class LibraryWindowsCalls implements WindowsCalls {
 
     @Override
     public void createClosed(final Path folder) throws IOException {
+        closedBy(
+                "OICI",
+                (arena, error, descriptor) -> {
+                    final MemorySegment attributes =
+                            arena.allocate(ATTRIBUTES_SIZE, POINTER.byteAlignment());
+                    attributes.set(WORD, 0, ATTRIBUTES_SIZE);
+                    attributes.set(POINTER, DESCRIPTOR_AT, descriptor);
+                    final int created =
+                            (int)
+                                    Functions.CREATE_DIRECTORY.invokeExact(
+                                            error, wide(arena, folder.toString()), attributes);
+                    if (created == 0 && error.get(WORD, Functions.ERROR_AT) == ALREADY_EXISTS) {
+                        throw new FileAlreadyExistsException(folder.toString());
+                    }
+                    require(created != 0, "CreateDirectoryW for " + folder, error);
+                });
+    }
+
+    @Override
+    public void close(final Path path) throws IOException {
+        closedBy(
+                Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) ? "OICI" : "",
+                (arena, error, descriptor) -> {
+                    final int set =
+                            (int)
+                                    Functions.SET_SECURITY.invokeExact(
+                                            error,
+                                            wide(arena, path.toString()),
+                                            OWNER_AND_LIST_ALONE,
+                                            descriptor);
+                    require(set != 0, "SetFileSecurityW for " + path, error);
+                });
+    }
+
+    /** Uses what says that something belongs to this account and is open to it alone. */
+    @FunctionalInterface
+    private interface Closing {
+        void with(Arena arena, MemorySegment error, MemorySegment descriptor) throws Throwable;
+    }
+
+    private void closedBy(final String flags, final Closing closing) throws IOException {
         final String own = account();
         asked(
                 (arena, error) -> {
@@ -361,7 +425,8 @@ public final class LibraryWindowsCalls implements WindowsCalls {
                                             error,
                                             wide(
                                                     arena,
-                                                    "O:" + own + "D:P(A;OICI;FA;;;" + own + ")"),
+                                                    "O:%1$sD:P(A;%2$s;FA;;;%1$s)"
+                                                            .formatted(own, flags)),
                                             1,
                                             made,
                                             MemorySegment.NULL);
@@ -371,18 +436,7 @@ public final class LibraryWindowsCalls implements WindowsCalls {
                             error);
                     final MemorySegment descriptor = made.get(POINTER, 0);
                     try {
-                        final MemorySegment attributes =
-                                arena.allocate(ATTRIBUTES_SIZE, POINTER.byteAlignment());
-                        attributes.set(WORD, 0, ATTRIBUTES_SIZE);
-                        attributes.set(POINTER, DESCRIPTOR_AT, descriptor);
-                        final int created =
-                                (int)
-                                        Functions.CREATE_DIRECTORY.invokeExact(
-                                                error, wide(arena, folder.toString()), attributes);
-                        if (created == 0 && error.get(WORD, Functions.ERROR_AT) == ALREADY_EXISTS) {
-                            throw new FileAlreadyExistsException(folder.toString());
-                        }
-                        require(created != 0, "CreateDirectoryW for " + folder, error);
+                        closing.with(arena, error, descriptor);
                     } finally {
                         freed(error, descriptor);
                     }

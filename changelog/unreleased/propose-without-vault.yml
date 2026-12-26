@@ -1,0 +1,2 @@
+title: identity propose on a machine without a vault exits 77 before it asks Git or the forge, and says to read the login at the forge in the browser and name it with identity create
+type: changed

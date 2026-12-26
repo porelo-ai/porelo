@@ -5,12 +5,12 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFileAttributes;
-import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 
 /**
  * A directory under one of Porelo's XDG homes that only this account reads and writes: each
@@ -43,7 +43,7 @@ public final class PrivateDirectory {
                         // group's and others' write, whatever the umask.
                         Directories.create(each);
                     } else {
-                        Files.createDirectory(each);
+                        OwnerOnlyPaths.createFolder(each);
                     }
                 } catch (FileAlreadyExistsException ex) {
                     // Made by a run at once; it is judged below as any found.
@@ -52,7 +52,7 @@ public final class PrivateDirectory {
             judge(each);
             if (!each.equals(home)) {
                 // Set, not asked of the umask, which may leave the directory readable to others.
-                Files.setPosixFilePermissions(each, PosixFilePermissions.fromString("rwx------"));
+                OwnerOnlyPaths.close(each);
             }
         }
         return directory;
@@ -93,12 +93,12 @@ public final class PrivateDirectory {
 
     /** Refuses a step that is a link, no directory, or another account's. */
     private static void judge(final Path each) throws IOException {
-        final PosixFileAttributes seen =
-                Files.readAttributes(each, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        final BasicFileAttributes seen =
+                Files.readAttributes(each, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         if (!seen.isDirectory()) {
             throw new IOException(each + " is not a directory (a link is not followed)");
         }
-        if (!seen.owner().equals(Files.getOwner(Path.of("/proc/self")))) {
+        if (!OwnerOnlyPaths.owned(each)) {
             throw new IOException(each + " is not owned by this account");
         }
     }

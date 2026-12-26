@@ -3,19 +3,23 @@ package org.fuin.porelo.organization.gittree;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.DosFileAttributeView;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.WindowsSsh;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
@@ -25,6 +29,8 @@ import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.RegistryText;
 import org.fuin.porelo.vault.SshSignature;
+import org.fuin.porelo.wire.HostSystem;
+import org.fuin.porelo.wire.OwnerOnlyFolder;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -78,6 +84,9 @@ final class TreeRepository implements AutoCloseable {
 
     private String branch = BRANCH;
 
+    /** The program Windows' git checks signatures with, once it is found. */
+    private @Nullable String keygen;
+
     /** The git directory of the checkout a borrowing reads, or {@code null} for an own clone. */
     private @Nullable Path borrowed;
 
@@ -103,7 +112,7 @@ final class TreeRepository implements AutoCloseable {
     static TreeRepository standing(final Path repository, final CommandRunner runner)
             throws IOException {
         return new TreeRepository(
-                Files.createTempDirectory("porelo-organization-"), repository, runner);
+                OwnerOnlyFolder.create("porelo-organization-"), repository, runner);
     }
 
     /**
@@ -202,7 +211,7 @@ final class TreeRepository implements AutoCloseable {
     static TreeRepository borrowing(final Path checkout, final CommandRunner runner)
             throws IOException {
         final TreeRepository clone =
-                new TreeRepository(Files.createTempDirectory("porelo-organization-"), runner);
+                new TreeRepository(OwnerOnlyFolder.create("porelo-organization-"), runner);
         try {
             final Path template = Files.createDirectory(clone.scratch.resolve("empty-template"));
             if (!clone.git(
@@ -356,7 +365,7 @@ final class TreeRepository implements AutoCloseable {
             final String address, final CommandRunner runner, final FetchAccess access)
             throws IOException {
         final TreeRepository clone =
-                new TreeRepository(Files.createTempDirectory("porelo-organization-"), runner);
+                new TreeRepository(OwnerOnlyFolder.create("porelo-organization-"), runner);
         try {
             clone.fill(address, access);
             return clone;
@@ -371,7 +380,7 @@ final class TreeRepository implements AutoCloseable {
             final String address, final CommandRunner runner, final FetchAccess access)
             throws IOException {
         final TreeRepository clone =
-                new TreeRepository(Files.createTempDirectory("porelo-organization-"), runner);
+                new TreeRepository(OwnerOnlyFolder.create("porelo-organization-"), runner);
         try {
             try (FetchAccess.Lease lease = access.lend(address)) {
                 final List<String> arguments = new ArrayList<>(lease.arguments());
@@ -417,7 +426,7 @@ final class TreeRepository implements AutoCloseable {
             final String address, final CommandRunner runner, final FetchAccess access)
             throws IOException {
         final TreeRepository clone =
-                new TreeRepository(Files.createTempDirectory("porelo-organization-"), runner);
+                new TreeRepository(OwnerOnlyFolder.create("porelo-organization-"), runner);
         try {
             final Path template = Files.createDirectory(clone.scratch.resolve("empty-template"));
             if (!clone.git(
@@ -921,12 +930,12 @@ final class TreeRepository implements AutoCloseable {
         identity.put("GIT_COMMITTER_NAME", login);
         identity.put("GIT_COMMITTER_EMAIL", email);
         final List<String> arguments =
-                new ArrayList<>(
-                        List.of(
-                                "-c",
-                                "user.signingkey=" + signingKey(signing, key),
-                                "commit-tree",
-                                "-S"));
+                new ArrayList<>(List.of("-c", "user.signingkey=" + signingKey(signing, key)));
+        if (HostSystem.current() == HostSystem.WINDOWS) {
+            // Git's own does not reach Windows' agent, and this one checks no signature for git.
+            arguments.addAll(List.of("-c", "gpg.ssh.program=" + WindowsSsh.program("ssh-keygen")));
+        }
+        arguments.addAll(List.of("commit-tree", "-S"));
         if (!parent.isEmpty()) {
             arguments.addAll(List.of("-p", parent));
         }
@@ -1203,7 +1212,7 @@ final class TreeRepository implements AutoCloseable {
                                 "-c",
                                 "gpg.format=ssh",
                                 "-c",
-                                "gpg.ssh.program=ssh-keygen",
+                                "gpg.ssh.program=" + verifier(),
                                 "-c",
                                 "gpg.ssh.revocationFile=/dev/null"));
         if (Files.isDirectory(repository)) {
@@ -1213,32 +1222,87 @@ final class TreeRepository implements AutoCloseable {
         return Command.of(all)
                 .in(scratch)
                 .withEnvironment(variables)
-                .withChosenEnvironment(
-                        Map.of(
-                                "PATH",
-                                System.getenv().getOrDefault("PATH", "/usr/bin:/bin"),
-                                "LC_ALL",
-                                "C",
-                                "GIT_CONFIG_NOSYSTEM",
-                                "1",
-                                "GIT_CONFIG_GLOBAL",
-                                "/dev/null",
-                                "GIT_ATTR_NOSYSTEM",
-                                "1",
-                                "GIT_NO_REPLACE_OBJECTS",
-                                "1",
-                                "GIT_NO_LAZY_FETCH",
-                                "1",
-                                "GIT_ALLOW_PROTOCOL",
-                                PROTOCOLS,
-                                "GIT_TERMINAL_PROMPT",
-                                "0"));
+                .withChosenEnvironment(environment(HostSystem.current(), System::getenv, scratch));
+    }
+
+    /** The program git checks a signature with: on Windows git's own, by its whole path. */
+    private String verifier() {
+        if (HostSystem.current() != HostSystem.WINDOWS) {
+            return "ssh-keygen";
+        }
+        String found = keygen;
+        if (found == null) {
+            found =
+                    WindowsSsh.ofGit(
+                            "ssh-keygen",
+                            runner.runOrFail(
+                                            Command.of("git", "--exec-path")
+                                                    .in(scratch)
+                                                    .withChosenEnvironment(
+                                                            environment(
+                                                                    HostSystem.current(),
+                                                                    System::getenv,
+                                                                    scratch)))
+                                    .trimmedOutput());
+            keygen = found;
+        }
+        return found;
+    }
+
+    /**
+     * Everything git is told of the machine. Asked by name, since Windows calls the path {@code
+     * Path} and finds it by any spelling only so.
+     */
+    static Map<String, String> environment(
+            final HostSystem system,
+            final Function<String, @Nullable String> machine,
+            final Path scratch) {
+        final Map<String, String> chosen = new java.util.HashMap<>();
+        final String path = machine.apply("PATH");
+        chosen.put("PATH", path == null ? "/usr/bin:/bin" : path);
+        chosen.put("LC_ALL", "C");
+        chosen.put("GIT_CONFIG_NOSYSTEM", "1");
+        chosen.put("GIT_CONFIG_GLOBAL", "/dev/null");
+        chosen.put("GIT_ATTR_NOSYSTEM", "1");
+        chosen.put("GIT_NO_REPLACE_OBJECTS", "1");
+        chosen.put("GIT_NO_LAZY_FETCH", "1");
+        chosen.put("GIT_ALLOW_PROTOCOL", PROTOCOLS);
+        chosen.put("GIT_TERMINAL_PROMPT", "0");
+        if (system == HostSystem.WINDOWS) {
+            // Git keeps a signature in a file while it is made or checked, and Windows has no
+            // /tmp to fall back to.
+            final String temporary = scratch.toString().replace('\\', '/');
+            chosen.put("TMPDIR", temporary);
+            chosen.put("TEMP", temporary);
+            // Without these two Windows' own ssh programs end at once and say nothing.
+            for (final String name : List.of("SystemRoot", "ProgramData")) {
+                final String value = machine.apply(name);
+                if (value != null) {
+                    chosen.put(name, value);
+                }
+            }
+        }
+        return Map.copyOf(chosen);
+    }
+
+    /** Git writes its objects read-only, and Windows deletes no read-only file. */
+    private static void writable(final Path path) throws IOException {
+        if (HostSystem.current() != HostSystem.WINDOWS) {
+            return;
+        }
+        final DosFileAttributeView view =
+                Files.getFileAttributeView(
+                        path, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (view != null && view.readAttributes().isReadOnly()) {
+            view.setReadOnly(false);
+        }
     }
 
     @Override
     public void close() throws IOException {
         try (Stream<Path> paths = Files.walk(scratch)) {
             for (final Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                writable(path);
                 Files.deleteIfExists(path);
             }
         }

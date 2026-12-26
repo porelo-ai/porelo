@@ -60,7 +60,7 @@ final class IdentityFacts {
             return Optional.empty();
         }
         try {
-            return Optional.of(new SshAgentClient(Path.of(socket)).identities());
+            return Optional.of(new SshAgentClient(Path.of(socket), context::limits).identities());
         } catch (VaultException | java.nio.file.InvalidPathException ex) {
             return Optional.empty();
         }

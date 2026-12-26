@@ -89,6 +89,16 @@ public interface OrganizationQuestions {
         /** The vault is shut, and a token it holds is needed. */
         public static final String VAULT_SHUT = "vault-shut";
 
+        /**
+         * The address is https and private, and this machine has no vault to hold a token for it.
+         */
+        public static final String ADDRESS_NEEDS_SSH = "address-needs-ssh";
+
+        /**
+         * The forge says who owns the organization only to a token, and this first read had none.
+         */
+        public static final String FORGE_TOKEN_NEEDED = "forge-token-needed";
+
         /** Several installed forge adapters fit the organization's forge, and none is named. */
         public static final String SEVERAL_FORGE_ADAPTERS = "several-forge-adapters";
 
@@ -99,6 +109,8 @@ public interface OrganizationQuestions {
         private final @Nullable String entry;
 
         private final java.util.List<String> forgeAdapters;
+
+        private final @Nullable String address;
 
         /**
          * Makes the refusal.
@@ -129,6 +141,28 @@ public interface OrganizationQuestions {
             this.revision = revision;
             this.entry = entry;
             this.forgeAdapters = java.util.List.of();
+            this.address = null;
+        }
+
+        private Refused(final String words, final @Nullable String address) {
+            super(words);
+            this.reason = ADDRESS_NEEDS_SSH;
+            this.revision = null;
+            this.entry = null;
+            this.forgeAdapters = java.util.List.of();
+            this.address = address;
+        }
+
+        /**
+         * Makes the refusal of an https address only a credential reads, where none can be kept.
+         *
+         * @param words What to say to a person.
+         * @param address The same repository's address for ssh, or {@code null} when it cannot be
+         *     told.
+         * @return It.
+         */
+        public static Refused needingSsh(final String words, final @Nullable String address) {
+            return new Refused(words, address);
         }
 
         /**
@@ -143,6 +177,16 @@ public interface OrganizationQuestions {
             this.revision = null;
             this.entry = null;
             this.forgeAdapters = java.util.List.copyOf(forgeAdapters);
+            this.address = null;
+        }
+
+        /**
+         * Returns the repository's address for ssh, for a program.
+         *
+         * @return It, or {@code null} when it cannot be told, and for every other reason.
+         */
+        public @Nullable String address() {
+            return address;
         }
 
         /**

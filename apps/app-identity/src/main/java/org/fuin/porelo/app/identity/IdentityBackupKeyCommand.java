@@ -13,6 +13,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
@@ -25,6 +26,7 @@ import org.fuin.porelo.vault.VaultException;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
@@ -109,7 +111,9 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, AccountConte
     private boolean kept;
 
     /** Replaced by a test, which has no forge to ask. */
-    IdentityOrganization.Opener opener = IdentityOrganization::real;
+    IdentityOrganization.Opener opener = IdentityOrganization.REAL;
+
+    @Mixin final GivenToken given = new GivenToken();
 
     /** Whether a terminal is there to ask the passphrase on; replaced by a test. */
     BooleanSupplier terminal = () -> System.console() != null;
@@ -140,7 +144,7 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, AccountConte
             }
             final PersonCard own = new IdentityChange(machine).card();
             final IdentityOrganization.Reading organization =
-                    IdentityOrganization.required(machine, opener);
+                    IdentityOrganization.required(machine, opener, given);
             return use == null
                     ? make(machine, organization, own, change)
                     : replace(machine, organization, own, change);
@@ -216,7 +220,7 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, AccountConte
         final String socket = new IdentityChange(machine).socket();
         if (!existing) {
             refuseBeforeMaking(machine, organization, own, login);
-            IdentityChange.servedKey(own.fingerprint(), socket);
+            IdentityChange.servedKey(machine, own.fingerprint(), socket);
         }
         final String key = existing ? publicHalf(outFile()) : keygen(machine, login);
         final OrganizationWrites writes =

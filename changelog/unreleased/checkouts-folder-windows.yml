@@ -1,0 +1,2 @@
+title: checkouts.dir takes an absolute path of the system it runs on, so on Windows a folder with its drive is accepted
+type: fixed

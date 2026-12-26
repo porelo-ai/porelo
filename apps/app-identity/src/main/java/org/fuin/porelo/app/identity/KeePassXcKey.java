@@ -220,7 +220,7 @@ record KeePassXcKey(
                     "--entry is GROUP/NAME: groups and a name, none empty, without a leading '-'");
         }
         ready(context);
-        if (!answers(socket)) {
+        if (!answers(context, socket)) {
             throw new IdentityChange.Refused(
                     65,
                     "key-not-in-agent",
@@ -245,7 +245,7 @@ record KeePassXcKey(
         final Duration graced = context.limits().machines(GRACE);
         final Duration grace = waited.compareTo(graced) < 0 ? waited : graced;
         final Duration poll = context.limits().polling(POLL);
-        if (served(socket, fingerprint, grace, poll)) {
+        if (served(context, socket, fingerprint, grace, poll)) {
             forget(context, change);
             return new Made(path, fingerprint);
         }
@@ -260,7 +260,7 @@ record KeePassXcKey(
                 context,
                 file.toString(),
                 waited,
-                () -> served(socket, fingerprint, waited, poll))) {
+                () -> served(context, socket, fingerprint, waited, poll))) {
             forget(context, change);
             return new Made(path, fingerprint);
         }
@@ -569,13 +569,14 @@ record KeePassXcKey(
 
     /** Asks the agent until it serves the key, at most {@code within}, every {@code poll}. */
     private static boolean served(
+            final AccountContext context,
             final String socket,
             final String fingerprint,
             final Duration within,
             final Duration poll) {
         final long deadline = System.nanoTime() + within.toNanos();
         while (true) {
-            for (final AgentKey each : served(socket)) {
+            for (final AgentKey each : served(context, socket)) {
                 if (IdentityFacts.fingerprint(each.keyBlob()).equals(fingerprint)) {
                     return true;
                 }
@@ -669,9 +670,9 @@ record KeePassXcKey(
     }
 
     /** Whether an agent answers at the socket, whatever it serves. */
-    static boolean answers(final String socket) {
+    static boolean answers(final AccountContext context, final String socket) {
         try {
-            new SshAgentClient(Path.of(socket)).identities();
+            new SshAgentClient(Path.of(socket), context::limits).identities();
             return true;
         } catch (RuntimeException ex) {
             return false;
@@ -679,9 +680,9 @@ record KeePassXcKey(
     }
 
     /** The keys the agent serves, none when it does not answer. */
-    private static List<AgentKey> served(final String socket) {
+    private static List<AgentKey> served(final AccountContext context, final String socket) {
         try {
-            return new SshAgentClient(Path.of(socket)).identities();
+            return new SshAgentClient(Path.of(socket), context::limits).identities();
         } catch (RuntimeException ex) {
             return List.of();
         }

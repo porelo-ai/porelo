@@ -5,14 +5,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.FileLocks;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.organization.Organization;
@@ -25,7 +26,9 @@ import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.SshAgentClient;
 import org.fuin.porelo.vault.VaultException;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 
@@ -68,8 +71,16 @@ public final class OrgSetup {
     @Option(names = "--json", description = "Answers an organization's set-up as JSON.")
     private boolean json;
 
+    @Mixin final GivenToken given = new GivenToken();
+
+    /** What {@link #configure} answers for a read that waits for a token a person offered. */
+    private static final int TOKEN_MISSING = -1;
+
+    /** The organization this set-up reads, whose forge may wait for a token. */
+    private @Nullable OrganizationForge reading;
+
     /** Replaced by a test, which has no forge to ask. */
-    OrgAccess.Opener opener = OrgAccess::real;
+    OrgAccess.Opener opener = OrgAccess.REAL;
 
     /**
      * Returns whether this set-up is the organization's, and not the account's.
@@ -79,6 +90,7 @@ public final class OrgSetup {
     public boolean named() {
         return address != null
                 || forgeAdapter != null
+                || given.named()
                 || organizationCheckout != null
                 || !projectCheckouts.isEmpty();
     }
@@ -92,6 +104,19 @@ public final class OrgSetup {
      * @throws IOException When something unexpected happened.
      */
     public int run(final AccountContext machine, final CommandSpec spec) throws IOException {
+        try {
+            given.check(address != null, "--organization");
+            final int code =
+                    FileLocks.holding(
+                            OrgAccess.settingsLock(machine), () -> configure(machine, spec));
+            if (code != TOKEN_MISSING) {
+                return code;
+            }
+            // Asked only now, with nothing held: most reads need no token.
+            given.read(machine, java.util.Objects.requireNonNull(reading, "a read waited"));
+        } catch (Refused refused) {
+            return OrgOutput.refuse(spec, json, refused);
+        }
         return FileLocks.holding(OrgAccess.settingsLock(machine), () -> configure(machine, spec));
     }
 
@@ -138,6 +163,12 @@ public final class OrgSetup {
             }
             return 0;
         } catch (Refused refused) {
+            if (Refused.FORGE_TOKEN_NEEDED.equals(refused.reason())
+                    && given.named()
+                    && reading != null
+                    && given.taken(reading) == null) {
+                return TOKEN_MISSING;
+            }
             return OrgOutput.refuse(spec, json, refused);
         } catch (IOException | RuntimeException ex) {
             OrgOutput.failed(spec, json, "the organization could not be set up");
@@ -152,6 +183,8 @@ public final class OrgSetup {
         final String replaced =
                 held == null || held.repository().equals(named) ? null : held.repository();
         if (replaced != null && !replace) {
+            // Said first: with --replace the same address would only be refused for this next.
+            OrgAccess.requireReadable(machine, named);
             throw new Refused(
                     Refused.EXISTS,
                     "this machine has an organization already: --replace puts this one in its"
@@ -171,6 +204,7 @@ public final class OrgSetup {
                 organization,
                 replaced,
                 state -> {
+                    OrgAccess.requireVouched(state);
                     answer.put("name", state.describe().name());
                     answer.put("revision", state.revision());
                     answer.put(
@@ -227,7 +261,7 @@ public final class OrgSetup {
      */
     private static @Nullable String keepOwnCard(
             final AccountContext machine, final OrganizationQuestions state) throws IOException {
-        final Set<String> held = listed(machine.environment().apply(OrgWriting.AGENT));
+        final Set<String> held = listed(machine, machine.environment().apply(OrgWriting.AGENT));
         final List<OrganizationQuestions.Person> own =
                 state.getPersons().stream()
                         .filter(
@@ -252,13 +286,14 @@ public final class OrgSetup {
         return login;
     }
 
-    private static Set<String> listed(final @Nullable String socket) {
+    private static Set<String> listed(final AccountContext machine, final @Nullable String socket) {
         if (socket == null || socket.isBlank()) {
             return Set.of();
         }
         final Set<String> fingerprints = new HashSet<>();
         try {
-            for (final AgentKey key : new SshAgentClient(Path.of(socket)).identities()) {
+            for (final AgentKey key :
+                    new SshAgentClient(Path.of(socket), machine::limits).identities()) {
                 final String fingerprint = OrgWriting.fingerprintOf(key);
                 if (fingerprint != null) {
                     fingerprints.add(fingerprint);
@@ -274,12 +309,10 @@ public final class OrgSetup {
     /** Written whole and owner-only, as the identity's own commands keep these files. */
     private static void written(final Path file, final String text) throws IOException {
         final Path staged =
-                Files.createTempFile(
-                        file.getParent(),
+                OwnerOnlyPaths.create(
+                        Objects.requireNonNull(file.getParent(), "a card lies in a folder"),
                         ".",
-                        ".staged",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rw-------")));
+                        ".staged");
         try {
             Files.writeString(staged, text, StandardCharsets.UTF_8);
             Files.move(
@@ -304,7 +337,8 @@ public final class OrgSetup {
             final @Nullable String replaced,
             final KeptStore.Settling settling)
             throws IOException {
-        final OrgAccess.Opened opened = opener.open(machine, organization);
+        reading = organization;
+        final OrgAccess.Opened opened = opener.lending(given).open(machine, organization);
         try {
             if (replaced == null) {
                 settling.settle(opened.store().read(opened.identities()));
@@ -317,8 +351,8 @@ public final class OrgSetup {
                     "that repository is empty: its first owner fills it with porelo org create",
                     null);
         } catch (OrganizationUnreachable ex) {
-            throw OrgAccess.unreached(
-                    ex, "the organization cannot be reached", organization.repository());
+            throw OrgAccess.unread(
+                    machine, ex, "the organization cannot be reached", organization.repository());
         } catch (CommandException ex) {
             throw new Refused(Refused.CANNOT_SAY, "the organization did not answer in time", null);
         } catch (OrganizationException ex) {

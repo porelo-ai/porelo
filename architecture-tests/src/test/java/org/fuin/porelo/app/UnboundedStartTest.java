@@ -94,6 +94,9 @@ class UnboundedStartTest {
     private static final Map<String, String> HANDED =
             Map.ofEntries(
                     Map.entry(file("apps/app-agents", "app/agents/AgentStaging"), STAGED),
+                    Map.entry(file("apps/app-account", "app/account/ForgeIdentity"), GIT),
+                    Map.entry(file("apps/app-account", "app/account/KeePassXcPrograms"), TERMINAL),
+                    Map.entry(file("apps/app-account", "app/account/TerminalPrograms"), TERMINAL),
                     Map.entry(file("apps/app-base", "app/base/EventLog"), SYSTEM),
                     Map.entry(file("apps/app-base", "app/base/PoreloContext"), SYSTEM),
                     Map.entry(file("apps/app-base", "app/base/PastaFloor"), VERSION),
@@ -176,6 +179,7 @@ class UnboundedStartTest {
                             "a runner that is not used: the git it is handed to reads in bytes,"
                                     + " behind its own limit"),
                     Map.entry(file("apps/app-account", "app/account/TerminalPrograms"), TERMINAL),
+                    Map.entry(file("apps/app-account", "app/account/KeePassXcPrograms"), TERMINAL),
                     Map.entry(file("vault", "vault/Asterisks"), TERMINAL),
                     Map.entry(file("apps/app-vault", "app/vault/VaultAgentCommand"), PASSPHRASE),
                     Map.entry(file("apps/app-vault", "app/vault/VaultInitCommand"), PASSPHRASE),
@@ -256,11 +260,16 @@ class UnboundedStartTest {
         final String process = file("builds/api", "build/api/AdapterProcess");
         assertThat(made)
                 .as("the files that make a command to be held")
-                .containsExactlyInAnyOrder(process, file("wire-adapter", "wire/adapter/Describe"));
+                .containsExactlyInAnyOrder(
+                        process,
+                        file("wire-adapter", "wire/adapter/Describe"),
+                        file("core-process", "core/process/BoundedPrograms"));
         assertThat(held)
                 .as("the files that hold the process; the describe's output starts its own")
                 .containsExactlyInAnyOrder(
-                        process, file("wire-adapter", "wire/adapter/DescribeOutput"));
+                        process,
+                        file("wire-adapter", "wire/adapter/DescribeOutput"),
+                        file("core-process", "core/process/BoundedCommandRunner"));
     }
 
     // Harm: every verb of a transport runs without a bound, while the list says that it has one.

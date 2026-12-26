@@ -25,6 +25,7 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.ForgeDirectory;
+import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
@@ -39,6 +40,12 @@ import picocli.CommandLine.Spec;
         exitCodeOnInvalidInput = 64,
         description = "Proposes your card from Git, your agent and the forge.")
 public class IdentityProposeCommand implements Callable<Integer>, AccountContext.Aware {
+    private static final String NO_VAULT =
+            "there is no vault on this machine to hold a token for your forge, so no card is"
+                    + " proposed. Sign in to your forge in the browser, read your login there, and"
+                    + " name it with 'porelo identity create --login LOGIN --name NAME --key"
+                    + " FINGERPRINT|PUBFILE'";
+
     @Option(
             names = "--forge",
             description = "The forge to ask; defaults to your organization's forge.")
@@ -69,9 +76,17 @@ public class IdentityProposeCommand implements Callable<Integer>, AccountContext
     }
 
     @Override
-    public Integer call() {
+    public Integer call() throws IOException {
         final AccountContext machine =
                 Objects.requireNonNull(context, "the factory sets the context");
+        if (!machine.hasVault()) {
+            // Asked before anything else: neither git, the agent nor a forge is.
+            return IdentityChange.refuse(
+                    spec,
+                    json,
+                    new IdentityChange.Refused(
+                            77, OrganizationQuestions.Refused.FORGE_TOKEN_NEEDED, NO_VAULT));
+        }
         try {
             final Map<String, @Nullable Object> answer = propose(machine);
             final var out = spec.commandLine().getOut();
@@ -87,7 +102,7 @@ public class IdentityProposeCommand implements Callable<Integer>, AccountContext
             return 0;
         } catch (IdentityChange.Refused ex) {
             return ex.code() == 64 ? unnamed() : refused(ex.code(), ex.words());
-        } catch (org.fuin.porelo.organization.OrganizationQuestions.Refused ex) {
+        } catch (OrganizationQuestions.Refused ex) {
             return refused(69, String.valueOf(ex.getMessage()));
         } catch (IllegalArgumentException ex) {
             return unnamed();
@@ -335,12 +350,7 @@ public class IdentityProposeCommand implements Callable<Integer>, AccountContext
             final AccountContext machine,
             final HostKeys.Address address,
             final List<String> notes) {
-        final var arguments =
-                new ArrayList<>(
-                        List.of(
-                                "timeout",
-                                ShellSeconds.decimal(machine.limits().machines(SSH_PROBE)) + "s",
-                                "ssh"));
+        final var arguments = new ArrayList<>(List.of(PinnedHostSsh.program()));
         arguments.addAll(PinnedHostSsh.options(HostKeys.knownHostsFile(machine.paths().xdg())));
         arguments.addAll(
                 List.of(
@@ -354,7 +364,8 @@ public class IdentityProposeCommand implements Callable<Integer>, AccountContext
         arguments.add("git@" + address.host());
         final Command command =
                 Command.of(arguments)
-                        .withChosenEnvironment(PinnedHostSsh.environment(machine.environment()));
+                        .withChosenEnvironment(PinnedHostSsh.environment(machine.environment()))
+                        .withTimeout(machine.limits().machines(SSH_PROBE));
         try {
             final CommandResult result = machine.runner().run(command);
             final String said = result.standardOutput() + result.standardError();

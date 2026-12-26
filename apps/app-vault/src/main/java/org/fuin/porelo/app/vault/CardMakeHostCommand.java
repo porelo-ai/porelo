@@ -215,7 +215,7 @@ public class CardMakeHostCommand implements Callable<Integer>, PoreloFactory.Con
         }
         final List<AgentKey> keys;
         try {
-            keys = new SshAgentClient(Path.of(socket)).identities();
+            keys = new SshAgentClient(Path.of(socket), context::limits).identities();
         } catch (final VaultException | InvalidPathException ex) {
             throw new Refusal(
                     65,

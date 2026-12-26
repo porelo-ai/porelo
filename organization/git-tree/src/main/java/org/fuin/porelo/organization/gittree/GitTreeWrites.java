@@ -672,6 +672,7 @@ public final class GitTreeWrites implements OrganizationWrites {
             final TreeRecord record = walk(clone);
             final Optional<String> made = clone.changeNamed(change.id(), fingerprint);
             if (made.isEmpty() || refused(record, made.orElseThrow())) {
+                readToTip(record, clone.tip());
                 return Optional.empty();
             }
             final String filing = TreeRepository.asked("File a project's address", project) + " ";
@@ -1258,14 +1259,7 @@ public final class GitTreeWrites implements OrganizationWrites {
                 return new Written(made.orElseThrow(), change.id(), true);
             }
             final String tip = clone.tip();
-            if (!tip.equals(before.commit())) {
-                throw new Refused(
-                        Refused.CANNOT_SAY,
-                        COULD_NOT_JUDGE
-                                + "read the organization to its tip: see whether this person's forge"
-                                + " token is set",
-                        before.commit());
-            }
+            readToTip(before, tip);
             final String base = change.base();
             if (base != null && !base.equals(tip)) {
                 throw new Refused(Refused.MOVED_ON, "the organization has moved on", tip);
@@ -1374,6 +1368,18 @@ public final class GitTreeWrites implements OrganizationWrites {
         final TreeWalk walk = new TreeWalk(clone, identities, organisation);
         walk.readChains();
         return walk.read(null, null);
+    }
+
+    /** Refuses to go on where the forge did not say enough to judge the organization whole. */
+    private static void readToTip(final TreeRecord record, final String tip) {
+        if (!tip.equals(record.commit())) {
+            throw new Refused(
+                    Refused.CANNOT_SAY,
+                    COULD_NOT_JUDGE
+                            + "read the organization to its tip: see whether this person's forge"
+                            + " token is set",
+                    record.commit());
+        }
     }
 
     private static boolean refused(final TreeRecord record, final String commit) {

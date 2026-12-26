@@ -26,10 +26,14 @@ import org.fuin.porelo.vault.HostCard;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SigningKey;
+import org.fuin.porelo.wire.HostSystem;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -2347,11 +2351,10 @@ class GitTreeStoreTest {
 
         keeping().read(forge);
 
-        assertThat(Files.getPosixFilePermissions(trustRecord()))
+        assertThat(OwnerOnlyPaths.holds(trustRecord()))
                 .as("the record is the person's alone")
-                .isEqualTo(PosixFilePermissions.fromString("rw-------"));
-        assertThat(Files.getPosixFilePermissions(state()))
-                .isEqualTo(PosixFilePermissions.fromString("rwx------"));
+                .isTrue();
+        assertThat(OwnerOnlyPaths.holds(state())).isTrue();
         try (var left = Files.list(state())) {
             assertThat(left)
                     .as("nothing staged stays")
@@ -2584,13 +2587,22 @@ class GitTreeStoreTest {
         assertThat(answers.isProjectMember("demo", "alice")).as("read afresh").contains("admin");
     }
 
+    /** Lets one more account in: the group, on Windows every account that signs in. */
+    private void openToOthers(final Path file) throws IOException {
+        if (HostSystem.current() == HostSystem.WINDOWS) {
+            runner.runOrFail(Command.of("icacls.exe", file.toString(), "/grant", "*S-1-5-11:(R)"));
+        } else {
+            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r-----"));
+        }
+    }
+
     @Test
-    void aRecordOthersCanWriteOrALinkIsDiscarded() throws Exception {
+    void aRecordOpenToOthersOrALinkIsDiscarded() throws Exception {
         founded();
         keeping().read(forge);
-        Files.setPosixFilePermissions(trustRecord(), PosixFilePermissions.fromString("rw-rw----"));
+        openToOthers(trustRecord());
 
-        assertThat(keeping().read(forge).getWarnings()).as("group may write it").hasSize(1);
+        assertThat(keeping().read(forge).getWarnings()).as("others may read it").hasSize(1);
 
         final Path elsewhere = dir.resolve("elsewhere");
         Files.move(trustRecord(), elsewhere);
@@ -3912,10 +3924,43 @@ class GitTreeStoreTest {
     }
 
     @Test
-    void aPathDifferingInCaseOrNotInUtf8IsNoFileOfTheOrganization() throws Exception {
+    void aPathDifferingInCaseIsNoFileOfTheOrganization() throws Exception {
+        final String founding = founded();
+        put("OWNERS.YML", owners("mia", "mallory"));
+        put("People/mallory.card", card("mallory", "mallory"));
+        git(
+                "-c",
+                "user.signingkey=" + keyFiles.get("mallory"),
+                "commit",
+                "-q",
+                "-S",
+                "-m",
+                "other case");
+        assertThat(git("rev-parse", "HEAD")).isNotEqualTo(founding);
+
+        final OrganizationQuestions read = store(repo.toString()).read(forge);
+
+        assertThat(read.isOrganizationOwner("mallory")).isFalse();
+        assertThat(read.getPersons()).isEmpty();
+    }
+
+    /** Commits a file by the index alone, since a disk may take two cases for one name. */
+    private void put(final String path, final String text) throws Exception {
+        final Path file = Files.writeString(Files.createTempFile("porelo-blob", null), text);
+        git(
+                "-c",
+                "core.ignorecase=false",
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                "100644," + git("hash-object", "-w", file.toString()) + "," + path);
+        Files.delete(file);
+    }
+
+    @Test
+    @EnabledOnOs(value = OS.LINUX, disabledReason = "the disk takes no name that is not in UTF-8")
+    void aPathNotInUtf8IsNoFileOfTheOrganization() throws Exception {
         founded();
-        write("OWNERS.YML", owners("mia", "mallory"));
-        write("People/mallory.card", card("mallory", "mallory"));
         Files.createDirectories(repo.resolve("people"));
         runner.runOrFail(
                 Command.of("sh", "-c", "printf x > \"$(printf 'people/caf\\351.card')\"")

@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateEncodingException;
 import java.util.ArrayList;
@@ -15,6 +14,7 @@ import java.util.Map;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.net.GitTrustRefused.Reason;
 import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 
 /**
  * Additional host git trust without replacing the system's authorities.
@@ -119,21 +119,16 @@ public record GitCertificates(XdgPaths paths, List<Path> systemBundles) {
 
     private static void write(final Path bundle, final String content) {
         try {
-            if (Files.isRegularFile(bundle) && Files.readString(bundle).equals(content)) {
-                Files.setPosixFilePermissions(bundle, PosixFilePermissions.fromString("rw-------"));
+            if (Files.isRegularFile(bundle)
+                    && Files.readString(bundle).equals(content)
+                    && OwnerOnlyPaths.holds(bundle)) {
                 return;
             }
             final Path directory =
                     java.util.Objects.requireNonNull(
                             bundle.getParent(), "the git CA bundle has a state directory");
             Directories.create(directory);
-            final Path temporary =
-                    Files.createTempFile(
-                            directory,
-                            "git-ca-",
-                            ".pem",
-                            PosixFilePermissions.asFileAttribute(
-                                    PosixFilePermissions.fromString("rw-------")));
+            final Path temporary = OwnerOnlyPaths.create(directory, "git-ca-", ".pem");
             try {
                 Files.writeString(temporary, content, StandardCharsets.US_ASCII);
                 // Git must see one complete trust snapshot even when two processes refresh it.

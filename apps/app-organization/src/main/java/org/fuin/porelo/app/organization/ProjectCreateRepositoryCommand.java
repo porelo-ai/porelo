@@ -162,6 +162,11 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
         final @Nullable String chosen =
                 review == null ? null : ProjectRepositoryCommand.review(review);
         final String first = firstFile(project, chosen);
+        if (state.getProjectRepository(project).isEmpty()) {
+            // The change's own check of the organization, which may wait for a token: nothing is
+            // made or pushed for a filing it would refuse.
+            opened.writes().addressFiled(change, project);
+        }
         try {
             try {
                 opened.files().found(change, OrgAccess.reached(organization, at), first);
@@ -267,6 +272,9 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
                         Refused.VAULT_SHUT,
                         "the vault is shut, and the token to make the repository may be in it",
                         null);
+            }
+            if (!machine.hasVault()) {
+                throw OrgAccess.withoutVault();
             }
             throw new Refused(Refused.CANNOT_SAY, OrganizationAccess.adminMissing(origin), null);
         }

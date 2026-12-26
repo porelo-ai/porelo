@@ -46,7 +46,7 @@ public final class ProjectHosts {
      * @return Them.
      */
     public static ProjectHosts read(final AccountContext context) {
-        return read(context, OrgAccess::real, OrganizationProjects.HOST_FILES);
+        return read(context, OrgAccess.REAL, OrganizationProjects.HOST_FILES);
     }
 
     /**

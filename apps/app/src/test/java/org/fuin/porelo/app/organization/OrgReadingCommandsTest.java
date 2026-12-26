@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -21,6 +22,7 @@ import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TestCredentials;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.ProjectRegistry;
@@ -31,6 +33,7 @@ import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.organization.ForgeDirectory;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.access.FetchAccess;
@@ -44,6 +47,9 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import picocli.CommandLine;
 
 /**
@@ -85,6 +91,9 @@ class OrgReadingCommandsTest {
 
     private final ProcessCommandRunner runner = new ProcessCommandRunner();
 
+    /** Runs git for the organization's store; a test puts a forge that refuses there. */
+    private org.fuin.porelo.core.process.CommandRunner reader = runner;
+
     private final Map<String, Path> keyFiles = new HashMap<>();
 
     private final Map<String, SigningKey> keys = new HashMap<>();
@@ -99,6 +108,20 @@ class OrgReadingCommandsTest {
     private static final class Forge implements IdentitySource {
         final Map<String, List<String>> keys = new HashMap<>();
 
+        /** Whether it says who owns the organization only to a token, as a real one does. */
+        boolean asksForAToken;
+
+        @Nullable String token;
+
+        private boolean silent() {
+            return asksForAToken && token == null;
+        }
+
+        @Override
+        public Optional<String> cannotSay() {
+            return silent() ? Optional.of(ForgeDirectory.NO_TOKEN) : Optional.empty();
+        }
+
         @Override
         public Optional<Keys> keys(final String login) {
             return Optional.ofNullable(keys.get(login)).map(listed -> new Keys(listed, true));
@@ -106,7 +129,7 @@ class OrgReadingCommandsTest {
 
         @Override
         public Optional<Boolean> owns(final String organisation, final String login) {
-            return Optional.of("mia".equals(login));
+            return silent() ? Optional.empty() : Optional.of("mia".equals(login));
         }
     }
 
@@ -249,7 +272,7 @@ class OrgReadingCommandsTest {
                                 },
                         dir);
         return new PoreloContext(
-                runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0, environment::get);
+                reader, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0, environment::get);
     }
 
     private Map<String, String> environment = Map.of();
@@ -257,9 +280,60 @@ class OrgReadingCommandsTest {
     private ProjectFile.Read projectFile =
             new ProjectFile.Read(ProjectFile.CANNOT_SAY, null, null, null);
 
+    /** Hands the forge the token a command was given, for that one read. */
+    private OrgAccess.Opener takingAToken(final OrgAccess.Opener plain) {
+        return new OrgAccess.Opener() {
+            @Override
+            public OrgAccess.Opened open(
+                    final AccountContext machine, final OrganizationForge asked) {
+                forge.token = null;
+                return plain.open(machine, asked);
+            }
+
+            @Override
+            public OrgAccess.Opened open(
+                    final AccountContext machine,
+                    final OrganizationForge asked,
+                    final String token) {
+                forge.token = token;
+                return plain.open(machine, asked);
+            }
+        };
+    }
+
+    private static final String TYPED = "typed-test-token";
+
+    private boolean atATerminal = true;
+
+    private final GivenToken.Terminal terminal =
+            new GivenToken.Terminal() {
+                @Override
+                public boolean there() {
+                    return atATerminal;
+                }
+
+                @Override
+                public char[] secret(final String prompt) {
+                    return TYPED.toCharArray();
+                }
+
+                @Override
+                public org.fuin.porelo.app.account.KeePassXcPrograms programs() {
+                    throw new AssertionError("no KeePassXC was named");
+                }
+
+                @Override
+                public byte[] answer(final ProcessBuilder program) {
+                    throw new AssertionError("no KeePassXC was named");
+                }
+            };
+
     private void wire(final CommandLine line) {
         if (line.getCommand() instanceof OrgReading reading) {
-            reading.opener = this::opened;
+            reading.opener = takingAToken(this::opened);
+        }
+        if (line.getCommand() instanceof OrgCommand org) {
+            org.given.at(terminal);
         }
         if (line.getCommand() instanceof ProjectShowCommand show) {
             show.files = (machine, at, keys) -> projectFile;
@@ -1079,22 +1153,14 @@ class OrgReadingCommandsTest {
         line.setOut(new PrintWriter(out));
         line.setErr(new PrintWriter(err));
         final CommandLine setup = line.getSubcommands().get("setup");
-        ((OrgSetup) setup.getMixins().get("organization")).opener =
-                (machine, asked) -> {
-                    setupAsked.add(asked);
-                    if (served.containsKey(asked.repository())) {
-                        return reached(machine, asked);
-                    }
-                    return new OrgAccess.Opened(
-                            GitTreeStore.at(
-                                    runner,
-                                    address,
-                                    "acme",
-                                    "forge.example",
-                                    FetchAccess.NONE,
-                                    machine.paths().xdg().state().resolve("organization")),
-                            forge);
-                };
+        final OrgSetup organization = (OrgSetup) setup.getMixins().get("organization");
+        organization.given.at(terminal);
+        organization.opener =
+                takingAToken(
+                        (machine, asked) -> {
+                            setupAsked.add(asked);
+                            return opened(machine, asked);
+                        });
         return line.execute(args);
     }
 
@@ -1130,6 +1196,158 @@ class OrgReadingCommandsTest {
 
         assertThat(answer().get("reason")).isEqualTo("cannot-say");
         assertThat(settings()).doesNotExist();
+    }
+
+    // Harm: a person who follows an organization on a computer without a vault hears that the check
+    // waits, and no word of what it waits for or how to give it.
+    @Test
+    void aFirstReadWithoutATokenSaysThatItTakesOne() throws Exception {
+        forge.asksForAToken = true;
+
+        assertThat(setup("setup", "--organization", NAMED, "--json")).isEqualTo(77);
+        assertThat(answer().get("reason")).isEqualTo("forge-token-needed");
+        assertThat(settings()).doesNotExist();
+
+        organizationYml(ORGANIZATION_YML);
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+        assertThat(answer().get("stale")).isEqualTo(true);
+        assertThat(field(answer().get("stale_why"), "cause")).isEqualTo("forge-token-needed");
+        assertThat(run("org")).isZero();
+        assertThat(out.toString()).contains("--ask-token").contains("--token-from-keepassxc");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aTokenTypedOnceServesTheFirstReadAndIsKeptNowhere(final boolean atSetup) throws Exception {
+        forge.asksForAToken = true;
+
+        if (atSetup) {
+            assertThat(setup("setup", "--organization", NAMED, "--ask-token", "--json"))
+                    .as("what it said: %s", err)
+                    .isZero();
+        } else {
+            organizationYml(ORGANIZATION_YML);
+            assertThat(run("org", "--ask-token", "--json")).as("what it said: %s", err).isZero();
+            assertThat(answer().get("stale")).isEqualTo(false);
+        }
+        assertThat(out.toString() + err).doesNotContain(TYPED);
+
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+        assertThat(forge.token).as("the next read was given none").isNull();
+        assertThat(answer().get("stale")).as("and needs none").isEqualTo(false);
+        try (java.util.stream.Stream<Path> files = Files.walk(dir)) {
+            for (final Path file : files.filter(Files::isRegularFile).toList()) {
+                assertThat(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1))
+                        .as(file.toString())
+                        .doesNotContain(TYPED);
+            }
+        }
+    }
+
+    @Test
+    void aTokenIsTakenOnlyAtATerminalAndForAReadThatAsksTheForge() throws Exception {
+        assertThat(setup("setup", "--ask-token", "--json")).isEqualTo(64);
+        assertThat(setup("org", "--ask-token", "--json")).as("without --refresh").isEqualTo(64);
+
+        atATerminal = false;
+        forge.asksForAToken = true;
+        assertThat(setup("setup", "--organization", NAMED, "--ask-token", "--json")).isEqualTo(64);
+        assertThat(settings()).doesNotExist();
+        organizationYml(ORGANIZATION_YML);
+        assertThat(run("org", "--ask-token", "--json")).isEqualTo(64);
+        assertThat(answer().get("reason")).isEqualTo("usage");
+
+        forge.asksForAToken = false;
+        assertThat(run("org", "--ask-token", "--json"))
+                .as("nothing is asked where the read needs no token: %s", err)
+                .isZero();
+    }
+
+    // Harm: a computer without a vault is told to declare a token it has no place to keep.
+    @Test
+    void aRepositoryIsNotMadeWithoutAVaultToHoldTheToken() {
+        assertThatThrownBy(
+                        () ->
+                                ProjectCreateRepositoryCommand.made(
+                                        context(), new OrganizationForge(NAMED, null), "demo"))
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        ex -> {
+                            assertThat(ex.reason()).isEqualTo(Refused.VAULT_SHUT);
+                            assertThat(ex.getMessage()).contains("no Porelo-Vault");
+                        });
+    }
+
+    // Harm: a window that hears "cannot be reached" sends its person to look at the network, where
+    // the address is what has to change; one that is told a wrong address sends them there.
+    @ParameterizedTest
+    @CsvSource({
+        "https://forge.example/acme/organization, git@forge.example:acme/organization.git",
+        "https://forge.example/acme/organization.git/, git@forge.example:acme/organization.git",
+        "https://forge.example:3000/acme/organization.git,",
+    })
+    void aPrivateHttpsAddressWithoutAVaultNamesTheOneForSsh(
+            final String https, final @Nullable String ssh) throws Exception {
+        wantsALogin();
+
+        assertThat(setup("setup", "--organization", https, "--json")).isEqualTo(77);
+        assertThat(answer().get("reason")).isEqualTo("address-needs-ssh");
+        assertThat(answer().containsKey("address")).isTrue();
+        assertThat(answer().get("address")).isEqualTo(ssh);
+        assertThat(settings()).doesNotExist();
+
+        organizationYml("adapter: git\nsettings:\n  repository: " + https + "\n");
+        assertThat(run("org", "--json")).isEqualTo(77);
+        assertThat(answer().get("reason")).isEqualTo("address-needs-ssh");
+        assertThat(answer().get("address")).isEqualTo(ssh);
+
+        organizationYml(ORGANIZATION_YML);
+        assertThat(setup("setup", "--organization", https, "--json"))
+                .as("before the organization this machine has already")
+                .isEqualTo(77);
+        assertThat(answer().get("reason")).isEqualTo("address-needs-ssh");
+        assertThat(settings()).hasContent(ORGANIZATION_YML);
+    }
+
+    @Test
+    void anAddressForSshAVaultOrAKeptStateLeavesTheAnswerAsItWas() throws Exception {
+        final String https = "https://forge.example/acme/organization.git";
+        wantsALogin();
+
+        assertThat(setup("setup", "--organization", NAMED, "--json")).isEqualTo(69);
+        assertThat(answer().get("reason")).isEqualTo("cannot-say");
+        assertThat(answer().containsKey("address")).isFalse();
+
+        organizationYml("adapter: git\nsettings:\n  repository: " + https + "\n");
+        reader = runner;
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+        wantsALogin();
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+        assertThat(answer().get("stale")).isEqualTo(true);
+        Files.delete(settings());
+
+        context()
+                .vault()
+                .write(
+                        Map.of("a", org.fuin.porelo.vault.VaultEntry.of("one")),
+                        "correct horse".toCharArray());
+        assertThat(setup("setup", "--organization", https, "--json")).isEqualTo(69);
+        assertThat(answer().get("reason")).isEqualTo("cannot-say");
+    }
+
+    private void wantsALogin() {
+        reader =
+                command ->
+                        command.arguments().contains("fetch")
+                                        || command.arguments().contains("ls-remote")
+                                ? new org.fuin.porelo.core.process.CommandResult(
+                                        command,
+                                        128,
+                                        "",
+                                        "fatal: could not read Username for"
+                                                + " 'https://forge.example': terminal prompts"
+                                                + " disabled\n")
+                                : runner.run(command);
     }
 
     @Test
@@ -1936,7 +2154,7 @@ class OrgReadingCommandsTest {
         }
         return new OrgAccess.Opened(
                 GitTreeStore.at(
-                        runner,
+                        reader,
                         address,
                         "acme",
                         "forge.example",

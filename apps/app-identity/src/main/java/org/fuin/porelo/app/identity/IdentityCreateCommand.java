@@ -14,6 +14,7 @@ import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ForgeFactsView;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.vault.AgentKey;
@@ -21,6 +22,7 @@ import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
@@ -102,7 +104,9 @@ public class IdentityCreateCommand implements Callable<Integer>, AccountContext.
     KeePassXcKey store = KeePassXcKey.real();
 
     /** Replaced by a test, which has no forge to ask. */
-    IdentityOrganization.Opener opener = IdentityOrganization::real;
+    IdentityOrganization.Opener opener = IdentityOrganization.REAL;
+
+    @Mixin final GivenToken given = new GivenToken();
 
     @Override
     public void setContext(final AccountContext context) {
@@ -176,8 +180,8 @@ public class IdentityCreateCommand implements Callable<Integer>, AccountContext.
         // in.
         final IdentityOrganization.Reading organization =
                 again != null
-                        ? IdentityOrganization.requiredIfAny(machine, opener)
-                        : IdentityOrganization.requiredUnlessEmpty(machine, opener);
+                        ? IdentityOrganization.requiredIfAny(machine, opener, this.given)
+                        : IdentityOrganization.requiredUnlessEmpty(machine, opener, this.given);
         final IdentityChange change = new IdentityChange(machine);
         if (again != null) {
             final IdentityChange.Filed filed =

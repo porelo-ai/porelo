@@ -3,11 +3,13 @@
 # resolved to that day. The pin lives in porelo-buildtools, in the published porelo-machines, and is moved
 # by that repository's Machines workflow once a release is three days old.
 #
-# Bootstrapped from the runner's own Java 25 (JAVA_HOME_25_ARM64 where an arm64 runner sets it, else JAVA_HOME_25_X64),
-# which runs porelo-machines once to install the pinned one; nothing that JDK compiles is published. Needs the
+# On Linux on x86-64 and arm64, on Windows on x86-64 and on macOS on Apple silicon, on the last two with 'shfmt' false.
+#
+# Bootstrapped from the runner's own Java 25 (JAVA_HOME_25_X64, on arm64 JAVA_HOME_25_ARM64 or, on a Mac,
+# JAVA_HOME_25_arm64), which runs porelo-machines once to install the pinned one; nothing that JDK compiles is published. Needs the
 # repository checked out.
 #
-# On an arm64 runner every cache key starts with 'arm64-', so neither architecture restores what the other saved.
+# On an arm64 runner every cache key starts with 'arm64-', on a Mac with 'macos-', so none restores what another saved.
 #
 # Also the shfmt porelo-parent pins (shfmt.version), which Spotless checks every *.sh against in validate and does not
 # download: first, since even the GraalVM's installation runs 'validate' on the root, which holds shell scripts.
@@ -21,6 +23,10 @@ inputs:
         description: A job that fetches what the others never do names its own cache (such as 'native-'), restored first and saved apart.
         required: false
         default: ''
+    shfmt:
+        description: "'true' installs the pinned shfmt; 'false' installs none, for a runner that is no Linux: a job there checks the same files."
+        required: false
+        default: 'true'
 outputs:
     maven-cache-key:
         description: The key the job saves ~/.m2/repository under with the maven-cache-save action.
@@ -34,11 +40,11 @@ runs:
           id: maven-cache
           with:
               path: ~/.m2/repository
-              key: ${{ runner.arch == 'ARM64' && 'arm64-' || '' }}maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ inputs.maven-cache-name }}${{ github.run_id }}-${{ github.run_attempt }}
+              key: ${{ runner.os == 'macOS' && 'macos-' || runner.arch == 'ARM64' && 'arm64-' || '' }}maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ inputs.maven-cache-name }}${{ github.run_id }}-${{ github.run_attempt }}
               restore-keys: |
-                  ${{ runner.arch == 'ARM64' && 'arm64-' || '' }}maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ inputs.maven-cache-name }}
-                  ${{ runner.arch == 'ARM64' && 'arm64-' || '' }}maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-
-                  ${{ runner.arch == 'ARM64' && 'arm64-' || '' }}maven-${{ runner.os }}-
+                  ${{ runner.os == 'macOS' && 'macos-' || runner.arch == 'ARM64' && 'arm64-' || '' }}maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-${{ inputs.maven-cache-name }}
+                  ${{ runner.os == 'macOS' && 'macos-' || runner.arch == 'ARM64' && 'arm64-' || '' }}maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}-
+                  ${{ runner.os == 'macOS' && 'macos-' || runner.arch == 'ARM64' && 'arm64-' || '' }}maven-${{ runner.os }}-
 
         # What changes status after this marker the job fetched itself, so maven-cache-save saves only a cache that grew.
         - shell: bash
@@ -49,18 +55,20 @@ runs:
         - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
               path: ~/.m2/wrapper
-              key: ${{ runner.arch == 'ARM64' && 'arm64-' || '' }}maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+              key: ${{ runner.os == 'macOS' && 'macos-' || runner.arch == 'ARM64' && 'arm64-' || '' }}maven-wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
 
         # Every pinned download is kept by its digest and checked again after a cache hit; porelo-fetch/pinned.sh
         # holds the one rule by which a download is tried again (about 15 minutes of pauses before red).
         - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           id: shfmt-cache
+          if: inputs.shfmt == 'true'
           with:
               path: ~/.cache/porelo-pinned/shfmt
-              key: ${{ runner.arch == 'ARM64' && 'arm64-' || '' }}pinned-shfmt-${{ hashFiles(runner.arch == 'ARM64' && 'pins/shfmt-arm64' || 'pins/shfmt') }}
+              key: ${{ runner.os == 'macOS' && 'macos-' || runner.arch == 'ARM64' && 'arm64-' || '' }}pinned-shfmt-${{ hashFiles(runner.arch == 'ARM64' && 'pins/shfmt-arm64' || 'pins/shfmt') }}
 
         # Spotless refuses an shfmt of another version than the parent pins, so a moved pin fails here loudly.
         - name: Install the pinned shfmt
+          if: inputs.shfmt == 'true'
           shell: bash
           env:
               # The job's token, for a download from https://github.com alone; none on a host's forge.
@@ -75,11 +83,11 @@ runs:
               install -m 0755 "$HOME/.cache/porelo-pinned/shfmt/shfmt" "$RUNNER_TEMP/bin/shfmt"
               echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-        - if: steps.shfmt-cache.outputs.cache-hit != 'true'
+        - if: inputs.shfmt == 'true' && steps.shfmt-cache.outputs.cache-hit != 'true'
           uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
               path: ~/.cache/porelo-pinned/shfmt
-              key: ${{ runner.arch == 'ARM64' && 'arm64-' || '' }}pinned-shfmt-${{ hashFiles(runner.arch == 'ARM64' && 'pins/shfmt-arm64' || 'pins/shfmt') }}
+              key: ${{ runner.os == 'macOS' && 'macos-' || runner.arch == 'ARM64' && 'arm64-' || '' }}pinned-shfmt-${{ hashFiles(runner.arch == 'ARM64' && 'pins/shfmt-arm64' || 'pins/shfmt') }}
 
         # porelo-machines from Central at the root pom's porelo.buildtools.version, run by the runner's Java 25: this
         # repository has no build/pom.xml, so it asks through exec@machines where porelo-buildtools' template reads a
@@ -89,14 +97,15 @@ runs:
           shell: bash
           run: |
               set -eu
-              if [ -n "${JAVA_HOME_25_ARM64:-}" ]; then
-                  java=JAVA_HOME_25_ARM64
-              else
-                  java=JAVA_HOME_25_X64
-              fi
+              java=JAVA_HOME_25_X64
+              for each in JAVA_HOME_25_ARM64 JAVA_HOME_25_arm64; do
+                  [ -z "${!each:-}" ] || java=$each
+              done
               [ -n "${!java:-}" ] || { echo "::error::this runner has no Java 25"; exit 1; }
               echo "the runner's Java 25 is ${!java}, from $java"
               export JAVA_HOME="${!java}"
+              # The style check runs shfmt, which is pinned for Linux alone.
+              [ "$RUNNER_OS" = Linux ] || export MAVEN_ARGS="${MAVEN_ARGS:-} -Dspotless.check.skip=true"
               bash "$GITHUB_ACTION_PATH/../porelo-fetch/wrapper-dist.sh" maven
               # A failure says so: set -e alone would end the step at this assignment without a word. With -q,
               # Maven's [ERROR] lines go to stdout, into $sha256, so they are printed with it.
@@ -109,7 +118,7 @@ runs:
           id: graalvm-cache
           with:
               path: ~/.cache/porelo-pinned/graalvm
-              key: ${{ runner.arch == 'ARM64' && 'arm64-' || '' }}pinned-graalvm-${{ steps.graalvm-pin.outputs.sha256 }}
+              key: ${{ runner.os == 'macOS' && 'macos-' || runner.arch == 'ARM64' && 'arm64-' || '' }}pinned-graalvm-${{ steps.graalvm-pin.outputs.sha256 }}
 
         - name: Install the pinned GraalVM
           shell: bash
@@ -118,7 +127,8 @@ runs:
               PORELO_PINNED_GITHUB_TOKEN: ${{ github.server_url == 'https://github.com' && github.token || '' }}
           run: |
               set -eu
-              export JAVA_HOME="${JAVA_HOME_25_ARM64:-$JAVA_HOME_25_X64}"
+              export JAVA_HOME="${JAVA_HOME_25_ARM64:-${JAVA_HOME_25_arm64:-$JAVA_HOME_25_X64}}"
+              [ "$RUNNER_OS" = Linux ] || export MAVEN_ARGS="${MAVEN_ARGS:-} -Dspotless.check.skip=true"
               ./mvnw -B -q -s settings.xml -N exec:exec@machines \
                   -Dmachines.args="jdk --github --cache $HOME/.cache/porelo-pinned/graalvm"
 
@@ -126,4 +136,4 @@ runs:
           uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
               path: ~/.cache/porelo-pinned/graalvm
-              key: ${{ runner.arch == 'ARM64' && 'arm64-' || '' }}pinned-graalvm-${{ steps.graalvm-pin.outputs.sha256 }}
+              key: ${{ runner.os == 'macOS' && 'macos-' || runner.arch == 'ARM64' && 'arm64-' || '' }}pinned-graalvm-${{ steps.graalvm-pin.outputs.sha256 }}

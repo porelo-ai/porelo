@@ -35,6 +35,21 @@ public interface WindowsCalls {
      */
     record Security(String owner, @Nullable List<Entry> entries) {}
 
+    /** Every place of a named pipe is taken at the moment, so a later try may be answered. */
+    final class Busy extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        /**
+         * Constructor with what was refused.
+         *
+         * @param message What Windows refused.
+         */
+        public Busy(final String message) {
+            super(message);
+        }
+    }
+
     /**
      * Returns the account this process runs as.
      *
@@ -48,6 +63,7 @@ public interface WindowsCalls {
      *
      * @param file The file or folder.
      * @return What Windows says.
+     * @throws Busy If the file is a named pipe without a free place.
      * @throws IOException If Windows does not let this account read it.
      */
     Security security(Path file) throws IOException;
@@ -71,6 +87,17 @@ public interface WindowsCalls {
      * @throws IOException If Windows refuses.
      */
     void createClosed(Path folder) throws IOException;
+
+    /**
+     * Makes a file or folder that is there this account's and names it alone in its access list,
+     * which takes nothing over from above; what is made in a folder takes the entry over.
+     *
+     * @param path The file or folder.
+     * @throws IOException If Windows refuses, or the running program does not bring this call.
+     */
+    default void close(final Path path) throws IOException {
+        throw new IOException("This program cannot close " + path + " to other accounts");
+    }
 
     /**
      * Holds a running process, and each one it starts from then on, to a bound of memory. What it

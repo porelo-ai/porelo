@@ -4,7 +4,8 @@ Technical specification for `$XDG_CONFIG_HOME/porelo/config.yml` and `/etc/porel
 
 ## Reading and reload behavior
 
-- **Missing file**: if `$XDG_CONFIG_HOME/porelo/config.yml` does not exist, every setting takes its default.
+- **Place**: `$XDG_CONFIG_HOME/porelo/config.yml` on Linux and macOS, `%APPDATA%\porelo\config.yml` on Windows.
+- **Missing file**: every setting takes its default.
 - **`porelod`**: reads the file once at startup so every limit it keeps stays fixed while it runs. A change
   takes effect for the daemon and the tasks and helpers it starts after `systemctl --user restart porelod`.
 - **`porelo` CLI**: reads the file anew each time a command runs.

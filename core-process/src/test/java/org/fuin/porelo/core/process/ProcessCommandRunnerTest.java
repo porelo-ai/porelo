@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 /** Tests for {@link ProcessCommandRunner}. */
 class ProcessCommandRunnerTest {
@@ -124,9 +126,14 @@ class ProcessCommandRunnerTest {
                 .isEqualTo(path.equals("interrupt"));
     }
 
+    /** Git's shell counts its processes by itself there, and says Windows' number beside. */
+    private static final boolean WINDOWS =
+            org.fuin.porelo.wire.HostSystem.current() == org.fuin.porelo.wire.HostSystem.WINDOWS;
+
     private final CommandRunner runner = new ProcessCommandRunner(Duration.ofSeconds(20));
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "it has no env, and adds variables itself")
     void aChosenEnvironmentIsAllTheProgramIsGiven() {
         // A root helper refuses any variable it does not know, so nothing of this process may pass.
         final CommandResult shown =
@@ -321,8 +328,15 @@ class ProcessCommandRunnerTest {
                                                 Command.of(
                                                         "sh",
                                                         "-c",
-                                                        "sleep 30 & echo $! > \"$1\";"
-                                                                + " echo $$ > \"$2\"; wait",
+                                                        WINDOWS
+                                                                ? "sleep 30 & sleep 1;"
+                                                                        + " cat /proc/$!/winpid >"
+                                                                        + " \"$1\"; cat"
+                                                                        + " /proc/$$/winpid >"
+                                                                        + " \"$2\"; wait"
+                                                                : "sleep 30 & echo $! > \"$1\";"
+                                                                        + " echo $$ > \"$2\";"
+                                                                        + " wait",
                                                         "sh",
                                                         child.toString(),
                                                         started.toString()));
@@ -378,6 +392,9 @@ class ProcessCommandRunnerTest {
     }
 
     @org.junit.jupiter.api.Test
+    @DisabledOnOs(
+            value = OS.WINDOWS,
+            disabledReason = "its shell starts programs that are not its children")
     void aChildThatLeavesAGrandchildHoldingItsOutputDoesNotHoldTheCallerToo() {
 
         // Only the child was ended, and the output was then waited for without a limit: a
@@ -649,7 +666,11 @@ class ProcessCommandRunnerTest {
         final CommandResult result =
                 new ProcessCommandRunner(Duration.ofSeconds(60))
                         .streamOutput(
-                                Command.of("sh", "-c", "seq 1 3000000; echo said >&2"), lines::add);
+                                Command.of(
+                                        "sh",
+                                        "-c",
+                                        "awk 'BEGIN { for (n = 1; n <= 3000000; n++) print n }'; echo said >&2"),
+                                lines::add);
 
         assertThat(result.exitCode()).isZero();
         assertThat(result.standardOutput()).as("none of it is kept").isEmpty();
@@ -712,6 +733,7 @@ class ProcessCommandRunnerTest {
     }
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "its shell counts processes for itself")
     void aStreamedOutputAGrandchildStillHoldsIsRefusedAsUnended() {
         final java.time.Instant started = java.time.Instant.now();
 
@@ -723,6 +745,7 @@ class ProcessCommandRunnerTest {
     }
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "its shell counts processes for itself")
     void aStreamedOutputIsNotTakenAsEndedWhenTheProgramExitsBetweenTwoReadsOfIt() {
         final long grandchild =
                 streamWithGrandchild("echo one; sleep 8 & echo $!", Duration.ofMillis(500));

@@ -129,6 +129,9 @@ class IdentityProposeSshTest {
                         state,
                         dir.resolve("run/porelo"),
                         dir);
+        final PoreloPaths paths = new PoreloPaths(xdg, dir.resolve("bin"));
+        Files.createDirectories(paths.vault().vaultFile().getParent());
+        Files.writeString(paths.vault().vaultFile(), "shut");
         if (configured) {
             Files.createDirectories(xdg.config());
             Files.writeString(
@@ -142,7 +145,7 @@ class IdentityProposeSshTest {
         final PoreloContext context =
                 new PoreloContext(
                         command -> {
-                            if (command.program().equals("timeout")) {
+                            if (command.program().equals("ssh")) {
                                 commands.add(command);
                                 return new CommandResult(
                                         command,
@@ -164,7 +167,7 @@ class IdentityProposeSshTest {
                                     };
                             return new CommandResult(command, value.isEmpty() ? 1 : 0, value, "");
                         },
-                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        paths,
                         arguments -> 0,
                         name ->
                                 switch (name) {

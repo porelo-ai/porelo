@@ -14,6 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -40,6 +43,7 @@ class BoundedCommandRunnerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"git", "ssh", "ssh-add", "ssh-keygen", "ssh-keyscan"})
+    @EnabledOnOs(value = OS.LINUX, disabledReason = "prlimit sets the bound on Linux alone")
     void gitAndEachShortHelperStartBehindTheirBound(final String program) {
         runner.run(Command.of(program, "marker"));
 
@@ -79,6 +83,7 @@ class BoundedCommandRunnerTest {
 
     // Harm: the gate's own refusal is lost, or its smaller bound is raised.
     @Test
+    @EnabledOnOs(value = OS.LINUX, disabledReason = "prlimit sets the bound on Linux alone")
     void aCommandThatBringsItsBoundKeepsItAndIsNotJudged() throws Exception {
         final Path git = Files.createFile(dir.resolve("git"));
         Files.writeString(
@@ -104,6 +109,7 @@ class BoundedCommandRunnerTest {
 
     // Harm: a refusal nobody understands, or a runner that is of no use after one.
     @Test
+    @DisabledOnOs(value = OS.MAC, disabledReason = "macOS has no such bound for a program")
     void aFetchPastTheBoundIsRefusedInWordsAndTheNextCommandRuns() throws Exception {
         final Path source = dir.resolve("source");
         final Path target = dir.resolve("target.git");
@@ -196,6 +202,7 @@ class BoundedCommandRunnerTest {
 
     // Harm: an ssh behind the program that limits its time takes the machine's memory.
     @Test
+    @EnabledOnOs(value = OS.LINUX, disabledReason = "prlimit sets the bound on Linux alone")
     void anSshBehindATimeLimitStartsBehindItsBound() {
         runner.run(Command.of("timeout", "12s", "ssh", "marker"));
 
@@ -214,6 +221,7 @@ class BoundedCommandRunnerTest {
 
     // Harm: an error names the program that sets the bound and not the one that failed.
     @Test
+    @EnabledOnOs(value = OS.LINUX, disabledReason = "prlimit sets the bound on Linux alone")
     void anErrorOfAHeldCommandNamesTheProgramItself() throws Exception {
         final Command held = Command.of(BoundedPrograms.held(List.of("git", "status")));
 

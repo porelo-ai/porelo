@@ -29,7 +29,12 @@ class DoctorJsonTest {
                 new PoreloContext(
                                 new FakeCommandRunner(),
                                 new PoreloPaths(
-                                        XdgPaths.of(name -> null, dir),
+                                        XdgPaths.of(
+                                                name ->
+                                                        "XDG_RUNTIME_DIR".equals(name)
+                                                                ? dir.toString()
+                                                                : null,
+                                                dir),
                                         dir.resolve("bin"),
                                         dir.resolve("libexec-hooks"),
                                         dir.resolve("agents")),

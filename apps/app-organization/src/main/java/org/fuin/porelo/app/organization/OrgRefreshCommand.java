@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -25,6 +24,7 @@ import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.access.KeptStore;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -276,12 +276,11 @@ public class OrgRefreshCommand extends OrgReading {
     private void receipt(Path file, String result, OrgAccess.@Nullable StaleWhy why)
             throws IOException {
         final Path staged =
-                Files.createTempFile(
-                        file.getParent(),
+                OwnerOnlyPaths.create(
+                        java.util.Objects.requireNonNull(
+                                file.getParent(), "a receipt lies in a folder"),
                         ".refresh-",
-                        ".json",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rw-------")));
+                        ".json");
         try {
             final Map<String, @Nullable Object> written = new java.util.LinkedHashMap<>();
             written.put("repository", repository);

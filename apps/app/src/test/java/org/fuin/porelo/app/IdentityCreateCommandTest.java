@@ -364,7 +364,11 @@ class IdentityCreateCommandTest {
         assertThat(card.key()).isEqualTo(registry.key("alice"));
         assertThat(card.key()).isNotEqualTo(registry.key("bob"));
         assertThat(dir.resolve("authenticated-push")).hasContent("authenticated\n");
-        final var read = IdentityOrganization.required(registry.context(), organization.opener());
+        final var read =
+                IdentityOrganization.required(
+                        registry.context(),
+                        organization.opener(),
+                        new org.fuin.porelo.app.account.GivenToken());
         assertThat(read.answers().getPersons())
                 .anySatisfy(
                         person -> {

@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.core.config.RealAccount;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.wire.BoundedCommand;
+import org.fuin.porelo.wire.HostSystem;
 
 /**
  * Which programs Porelo holds to a bound of memory, to how much, and what git says when it meets
@@ -95,7 +96,8 @@ public final class BoundedPrograms {
 
     /** What the person may use on this machine, in bytes; empty where no bound is known. */
     private static OptionalLong person() {
-        return RealAccount.refused()
+        // Only Linux keeps such a bound where it is read.
+        return HostSystem.current() != HostSystem.LINUX || RealAccount.refused()
                 ? OptionalLong.empty()
                 : PersonMemory.ofAccount(XdgPaths.current()).bound();
     }
@@ -135,7 +137,7 @@ public final class BoundedPrograms {
         if (bound == 0 || BoundedCommand.isBounded(command)) {
             return command;
         }
-        return BoundedCommand.of(
+        return BoundedCommand.toHold(
                 bound, isGit(name(command.getFirst())) ? frugal(command) : command);
     }
 
@@ -176,7 +178,18 @@ public final class BoundedPrograms {
     }
 
     private static String name(final String path) {
-        return path.substring(path.lastIndexOf('/') + 1);
+        return name(path, HostSystem.current());
+    }
+
+    /** Takes the system, for a test: Windows parts a path otherwise and ends a program's name. */
+    static String name(final String path, final HostSystem system) {
+        if (system != HostSystem.WINDOWS) {
+            return path.substring(path.lastIndexOf('/') + 1);
+        }
+        final String file =
+                path.substring(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+                        .toLowerCase(Locale.ROOT);
+        return file.endsWith(".exe") ? file.substring(0, file.length() - 4) : file;
     }
 
     private static boolean isGit(final String program) {

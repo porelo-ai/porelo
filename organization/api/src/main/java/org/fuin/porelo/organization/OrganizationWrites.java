@@ -243,7 +243,8 @@ public interface OrganizationWrites {
      * @param change Who acts, under which id.
      * @param project Its name.
      * @return What the id filed, or empty when it filed nothing.
-     * @throws OrganizationQuestions.Refused {@code usage} when the id named another change.
+     * @throws OrganizationQuestions.Refused {@code usage} when the id named another change, {@code
+     *     cannot-say} when it filed nothing and the organization cannot be judged whole.
      * @throws IOException When the organization cannot be read.
      */
     java.util.Optional<Written> addressFiled(Change change, String project) throws IOException;

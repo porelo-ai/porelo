@@ -162,6 +162,13 @@
             <type>test-jar</type>
             <scope>test</scope>
         </dependency>
+        <!-- The git server over ssh of the tests. -->
+        <dependency>
+            <groupId>org.apache.sshd</groupId>
+            <artifactId>sshd-core</artifactId>
+            <version>2.12.1</version>
+            <scope>test</scope>
+        </dependency>
         <!-- test: the network enforcement that records its calls. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>

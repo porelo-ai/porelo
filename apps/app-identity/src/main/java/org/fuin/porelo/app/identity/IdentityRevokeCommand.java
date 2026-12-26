@@ -10,12 +10,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
@@ -84,7 +86,9 @@ public class IdentityRevokeCommand implements Callable<Integer>, AccountContext.
     KeePassXcKey store = KeePassXcKey.real();
 
     /** Replaced by a test, which has no forge to ask. */
-    IdentityOrganization.Opener opener = IdentityOrganization::real;
+    IdentityOrganization.Opener opener = IdentityOrganization.REAL;
+
+    @Mixin final GivenToken given = new GivenToken();
 
     @Override
     public void setContext(AccountContext context) {
@@ -107,7 +111,7 @@ public class IdentityRevokeCommand implements Callable<Integer>, AccountContext.
             }
             final @Nullable String named = IdentityChange.keyChosen(key, keepassxc, entry);
             final IdentityOrganization.Reading organization =
-                    IdentityOrganization.read(machine, opener);
+                    IdentityOrganization.read(machine, opener, given);
             final IdentityOperation again =
                     IdentityChange.kept(machine, id, IdentityOperation.REVOKE_LOST);
             if (again != null) {

@@ -483,6 +483,42 @@ class AdapterDirectoryTest {
                 .isEqualTo(AdapterDirectory.PACKAGED);
     }
 
+    // Harm: a downloaded app, which macOS starts through a link above it, has no adapter at all.
+    @Test
+    void aProgramStartedThroughALinkAboveItFindsItsAdaptersAndNoLinkedOne() throws IOException {
+        final Path app = Files.createDirectories(temp.toRealPath().resolve("real").resolve("app"));
+        Files.writeString(app.resolve("porelo-client"), "");
+        final Path adapters = app.resolve("adapters");
+        final Path adapter = install(adapters, "acme", describing("acme", service(REVIEW)));
+        final Path elsewhere = temp.toRealPath().resolve("elsewhere");
+        install(elsewhere, "linked", describing("linked", service(REVIEW)));
+        Files.createSymbolicLink(adapters.resolve("linked"), elsewhere.resolve("linked"));
+        final Path above =
+                Files.createSymbolicLink(temp.resolve("above"), app.getParent())
+                        .resolve("app")
+                        .resolve("porelo-client");
+        // The rule of these systems takes a program by its own path alone.
+        final AdapterDirectory directory =
+                new AdapterDirectory(
+                        List.of(
+                                AdapterDirectory.packaged(
+                                        HostSystem.MACOS, () -> Optional.of(above.toString()))),
+                        HostSystem.MACOS,
+                        file -> {
+                            try {
+                                return file.toRealPath().equals(file) ? null : file + " is a link";
+                            } catch (IOException ex) {
+                                throw new java.io.UncheckedIOException(ex);
+                            }
+                        });
+
+        assertThat(directory.executable("acme")).contains(adapter);
+        assertThat(directory.executable("linked")).isEmpty();
+        assertThat(directory.all(WAIT))
+                .extracting(AdapterDirectory.Found::usable)
+                .containsExactly(true, false);
+    }
+
     @Test
     void theAccountsOwnPlaceFollowsItsSystem() {
         final Path home = Path.of("/home/person");

@@ -256,8 +256,8 @@ public record AccountConfig(
             return null;
         }
         if (!(given.get("dir") instanceof String named)
-                || !named.startsWith("/")
-                || named.chars().anyMatch(Character::isISOControl)) {
+                || named.chars().anyMatch(Character::isISOControl)
+                || !Path.of(named).isAbsolute()) {
             throw new IllegalArgumentException(
                     "checkouts.dir is a folder's absolute path, written out in full");
         }

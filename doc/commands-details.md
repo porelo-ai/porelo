@@ -1945,13 +1945,13 @@ Exit 0; 65 `no-identity` when no card is kept here; 66 for a card or revocation 
 
 Lists the keys the agent serves, in its order, as `{"revision", "stale", "keys": [{fingerprint, key, comment, usable, reason, key_listed}]}`: `key` without its comment, `usable` when `identity create --key` would take it, else `reason` `key-not-ed25519`, `revoked` or `key-on-another-card` (with `login`: the organization holds an accepted card of that login with the key, any login but the kept card's). `key_listed` is asked of the forge for the kept card's login; `null` without a card, an organization, or on a stale state.
 
-Exit 0; 69 `agent-absent` when no agent answers; 66 for the kept card or the revocation list that cannot be read, a linked or foreign directory on the way to one included.
+Exit 0; 69 `agent-absent` when no agent answers, on Windows also when the agent's service is stopped or missing; 66 for the kept card or the revocation list that cannot be read, a linked or foreign directory on the way to one included.
 
 ### identity propose
 
 `porelo identity propose [--forge URL] [--json]`
 
-Proposes login, name, optional email and an Ed25519 signing key from Git, the agent and the forge, with each source, missing fields, ambiguities, notes and an `ssh_add` line when needed. Writes nothing and asks no question. SSH discovery checks only Porelo’s confirmed host keys, with strict checking and batch mode, on the organization’s configured SSH port (otherwise 22).
+Proposes login, name, optional email and an Ed25519 signing key from Git, the agent and the forge, with each source, missing fields, ambiguities, notes and an `ssh_add` line when needed. Writes nothing and asks no question. Without a vault on the machine it asks neither Git nor the forge and exits 77, with `--json` as `forge-token-needed`: it says to sign in to the forge in the browser, read the login there and name it with `porelo identity create`. With a vault that is locked it proposes what it finds without the vault's token. SSH discovery checks only Porelo’s confirmed host keys, with strict checking and batch mode, on the organization’s configured SSH port (otherwise 22).
 
 An unknown or changed host key leaves the login missing and is explained in `notes`; only an unknown key gets a `credentials trust-host` instruction. `ready` means login, name and a unique key in the agent are found. The forge is the one `--forge` names, else the organization’s; with neither, or with a bad option, the exit is 64. A noreply address that Git holds is replaced by the forge profile’s email when it has one. Exit 0 even when the forge cannot answer.
 
@@ -2062,12 +2062,12 @@ can render the first answer and then replace it with the `--refresh` answer, usi
 `stale_why` says why an answer is stale, `null` when it is not: `{"cause", "said", "at"}`, `cause` one of `kept` (the
 state kept here, a check runs after the answer), `host-key` (the forge's ssh host key is not trusted here), `key-refused`
 (the forge refused the key or credential offered), `no-network`, `timeout`, `unreachable`, `incomplete` (the check
-could not judge everything new) or `failed`;
+could not judge everything new), `forge-token-needed` (the first check on this machine has no token, below) or `failed`;
 
 `said` is git's own lines, never what the forge said through it, or
 `null`.
 
-For `incomplete`, `said` is where the check waits and what for, in Porelo's own words, as
+For `incomplete` and `forge-token-needed`, `said` is where the check waits and what for, in Porelo's own words, as
 `waits at <short commit>: <what> (<why the forge could not say>)`: the founder's ownership or key, whose card it is,
 or a signer's card not vouched for yet; the part in brackets is one of `no answer`, `rate limited`, `another status`,
 `an answer that does not read`, `no token for the organisation's members` or `the token cannot see the organisation's
@@ -2089,6 +2089,37 @@ Other reads that cannot reach the store answer the last state trusted, with
 object in `snake_case`, with `revision`, except for the card proposal shapes below; a refusal is one line `{"reason", "words", "revision"}` and `words` on standard error too,
 and a `by-hand` refusal adds `entry`, the YAML a person writes into the file, when there is one.
 
+An `https` address the forge shows to nobody without a login exits 77 `address-needs-ssh` on a machine without a vault,
+as long as nothing is known of the organization yet; `setup --organization` answers the same, before `exists`, and writes
+nothing. The
+refusal adds `address`, the same repository's address for ssh, or `null` where the `https` address names a port, which
+says nothing of the port ssh listens on.
+
+The first read of an organization on a machine takes a token: the forge says who owns the organization to nobody
+without one. Without a token `org` answers with exit 0 and `stale_why.cause` `forge-token-needed`, and `setup
+--organization` exits 77 `forge-token-needed` and writes nothing. Both take the token for that one read, in a terminal,
+ask for it only once the read waits for it, and keep it nowhere: `--ask-token` asks for it, `--token-from-keepassxc FILE` reads the password of the entry
+`forge-central-token` at the top of that KeePassXC database. `keepassxc-cli` asks for the database's master password
+itself, and Porelo never holds it. It is taken from one place on each system: `/usr/bin/keepassxc-cli`, on macOS
+`/Applications/KeePassXC.app`, on Windows the folder `KeePassXC` in the program folder; one that another account may
+change is refused. With `org` both options go with `--refresh`. Without a terminal on standard input and output, with
+both options, or with what is no token, the exit is 64 `usage`; where KeePassXC gives none, 69 `cannot-say`. Later reads
+need no token for this.
+
+A change judges the organization from its founding on, so on a machine without a vault every change of a private
+organization takes the token, not the first alone: each change `org` and `project` file in the organization, and
+`identity create`, `renew`, `rotate` and `backup-key`; so does `org create`. All of them take the same two options, ask at
+most once, and only where the forge waits for a token; a public organization's change asks for nothing. Without the
+token they exit 77 `forge-token-needed` and push nothing. A token goes to the forge of the one organization it was asked
+for: where the settings name another by the time it is given, the command exits 65 `moved-on` and does not send it there.
+`identity revoke` takes the options for what it reads. `project sign` and `project sign-repository-file` change a
+project's own repository and refuse them as `usage`.
+
+What needs a forge token that only a vault holds is refused on a machine without a vault: `project create-repository`
+and `org project add --create-repository` with 77 `vault-shut` where the repository has to be made,
+and `org join`, `org person proposals`, `accept` and `decline`, which use the forge with your own token, with 69
+`cannot-say`.
+
 A cached refusal also
 carries `stale`, `checked_at` and `age_seconds`; an unknown check time is explicit in text too. It
 exits 64 `usage`, 65 `not-allowed`, `refused-state` or `by-hand`, 66 `not-found`, 69 `cannot-say`, 70 `failed` and 78 `no-organization`.
@@ -2099,7 +2130,7 @@ Admin's work. A person holding more than one role may exercise each of them.
 
 | Command | What it does |
 |---|---|
-| `porelo org [--json] [--refresh]` | Answers the organization: `name`, `kept_in`, `vouched_by`, `revision`, `stale`, `checked_at`, `age_seconds`, `me` (`null` for a person with no card), `owners`, `organization_admins` (a list of logins, or `null` before the list exists), `people`, `projects`, `hosts`, `warnings`, `refusals`, `sole_without_backup`, `forge` (the host its repository lies at), `forge_name` (the name to show for that forge, such as `GitHub`, or `null` where no installed adapter names that very host). `me.organization_admin` is a boolean saying whether you do the Organization Admin's work. `vouched` is what the identity source says on a fresh check, and `cannot-say` on a kept answer; `cannot-say` is never read as yes. |
+| `porelo org [--json] [--refresh [--ask-token\|--token-from-keepassxc FILE]]` | Answers the organization: `name`, `kept_in`, `vouched_by`, `revision`, `stale`, `checked_at`, `age_seconds`, `me` (`null` for a person with no card), `owners`, `organization_admins` (a list of logins, or `null` before the list exists), `people`, `projects`, `hosts`, `warnings`, `refusals`, `sole_without_backup`, `forge` (the host its repository lies at), `forge_name` (the name to show for that forge, such as `GitHub`, or `null` where no installed adapter names that very host). `me.organization_admin` is a boolean saying whether you do the Organization Admin's work. `vouched` is what the identity source says on a fresh check, and `cannot-say` on a kept answer; `cannot-say` is never read as yes. |
 | `porelo org card LOGIN [--json]` | Answers a person's card as filed, whole, with `state`. |
 | `porelo org host-card HOST [--json]` | Answers a host's card as filed, whole. |
 | `porelo org signers --state FILE --project PROJECT --json` | Builds from the state `org fetch` answered a project's `signers` and `certifiers`, in allowed signers format: only the keys in force, each until its card ends, and a locked member's not at all. |
@@ -2683,7 +2714,7 @@ for it. Omitting `agent` asks only the provider.
 
 ```
 porelo setup [--hooks-only] [--uninstall]
-porelo setup --organization ADDRESS [--forge-adapter NAME] [--replace] [--json]
+porelo setup --organization ADDRESS [--forge-adapter NAME] [--replace] [--ask-token|--token-from-keepassxc FILE] [--json]
 porelo setup [--organization-checkout PATH] [--project-checkout PROJECT=PATH]... [--json]
 ```
 
@@ -2709,6 +2740,9 @@ With `--organization`, it points this machine at an organization once that answe
 ssh-agent lists the key of one person the forge vouches for, it keeps that person's card here, so
 this machine can change things too; it only asks the agent to list, and signs nothing. Without such
 a key the machine only reads. Run it again after your key changed on another machine.
+
+The first read of an organization takes the forge's token: `--ask-token` and `--token-from-keepassxc FILE` give it, as
+[for `org`](#org).
 
 `--replace` puts this organization in the place of the one configured here, once it was read. If it cannot be read or
 the settings cannot be written, the configured one and what this machine trusts of it stay.

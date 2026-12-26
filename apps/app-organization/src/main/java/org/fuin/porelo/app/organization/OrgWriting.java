@@ -10,9 +10,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.organization.ForgeAddress;
+import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
@@ -27,6 +29,7 @@ import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SshAgentClient;
 import org.fuin.porelo.vault.VaultException;
 import org.jspecify.annotations.Nullable;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 
 /**
@@ -63,7 +66,9 @@ public abstract class OrgWriting extends OrgReading {
     @Option(names = "--id", description = "Names the change: asked again, the same answer.")
     private @Nullable String id;
 
-    Opener session = OrgWriting::real;
+    @Mixin final GivenToken given = new GivenToken();
+
+    Opener session = machine -> at(machine, OrgAccess.required(machine), opener, given);
 
     /** Reads what a change stands on; replaced by a test, which has no organization. */
     @FunctionalInterface
@@ -71,7 +76,7 @@ public abstract class OrgWriting extends OrgReading {
         @Nullable String of(AccountContext machine, OrgAccess.Opener opener) throws IOException;
     }
 
-    Ground ground = OrgWriting::current;
+    Ground ground = (machine, opener) -> current(machine, opener, given);
 
     /**
      * Makes the change.
@@ -88,11 +93,12 @@ public abstract class OrgWriting extends OrgReading {
 
     @Override
     Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
+        final boolean reads = "organization".equals(of());
+        given.check(reads, "a change of the organization itself");
         final Session opened = session.open(machine);
         final String named = id == null ? "org-" + UUID.randomUUID() : id;
         // A project's own file has its own revisions, and its command reads the organization.
-        final @Nullable String standing =
-                "organization".equals(of()) ? ground.of(machine, opener) : null;
+        final @Nullable String standing = reads ? ground.of(machine, opener) : null;
         final OrganizationWrites.Change change;
         try {
             change =
@@ -200,14 +206,32 @@ public abstract class OrgWriting extends OrgReading {
      *
      * @param machine The machine.
      * @param opener How the store is opened.
+     * @param given The token a person offered, asked for once the read waits for it.
      * @return The revision, or {@code null} when nothing is accepted yet.
      * @throws IOException When something unexpected happened.
      * @throws Refused {@code refused-state} when the organization went back, {@code cannot-say}
      *     when it cannot be reached.
      */
+    static @Nullable String current(
+            final AccountContext machine, final OrgAccess.Opener opener, final GivenToken given)
+            throws IOException {
+        final OrganizationForge organization = OrgAccess.required(machine);
+        final OrgAccess.Reading reading = OrgAccess.read(machine, opener);
+        if (reading.stale() || !given.wanted(machine, reading.answers())) {
+            return standing(reading);
+        }
+        // Asked here, with nothing held: the read itself holds this machine's record.
+        given.read(machine, organization);
+        return current(machine, opener.lending(given));
+    }
+
+    /** As {@link #current(AccountContext, OrgAccess.Opener, GivenToken)}, taking no token. */
     static @Nullable String current(final AccountContext machine, final OrgAccess.Opener opener)
             throws IOException {
-        final OrgAccess.Reading reading = OrgAccess.read(machine, opener);
+        return standing(OrgAccess.read(machine, opener));
+    }
+
+    private static @Nullable String standing(final OrgAccess.Reading reading) {
         if (reading.stale()) {
             throw new Refused(
                     Refused.CANNOT_SAY,
@@ -248,25 +272,50 @@ public abstract class OrgWriting extends OrgReading {
         }
     }
 
-    private static Session real(final AccountContext machine) throws IOException {
-        return at(machine, OrgAccess.required(machine));
-    }
-
     /**
      * Opens the changes of the organization at an address, for this machine's person.
      *
      * @param machine The machine.
      * @param organization The address and its forge's adapter.
+     * @param opener How the forge is asked.
+     * @param given The token a person offered, asked for once the change waits for it.
      * @return Who acts, and what they act on.
      * @throws IOException When the person's card cannot be read.
      */
+    static Session at(
+            final AccountContext machine,
+            final OrganizationForge organization,
+            final OrgAccess.Opener opener,
+            final GivenToken given)
+            throws IOException {
+        return at(
+                machine,
+                organization,
+                given.over(
+                        machine,
+                        organization,
+                        opener.open(machine, organization).identities(),
+                        token -> opener.open(machine, organization, token).identities()));
+    }
+
+    /**
+     * As {@link #at(AccountContext, OrganizationForge, OrgAccess.Opener, GivenToken)}, taking no
+     * token.
+     */
     static Session at(final AccountContext machine, final OrganizationForge organization)
+            throws IOException {
+        return at(machine, organization, OrgAccess.REAL.open(machine, organization).identities());
+    }
+
+    private static Session at(
+            final AccountContext machine,
+            final OrganizationForge organization,
+            final IdentitySource identities)
             throws IOException {
         final PersonCard card = ownCard(machine);
         final String socket = machine.environment().apply(AGENT);
-        final AgentKey key = served(socket, card.fingerprint());
+        final AgentKey key = served(machine, socket, card.fingerprint());
         final String own = PersonCard.keyLine(key);
-        final OrgAccess.Opened opened = OrgAccess.real(machine, organization);
         final FetchAccess pushing =
                 OrganizationAccess.lent(machine, String.valueOf(socket), organization);
         final CommitSigning signing = CommitSigning.agent(String.valueOf(socket));
@@ -277,7 +326,7 @@ public abstract class OrgWriting extends OrgReading {
                                 organization.repository(),
                                 organization.address().organization(),
                                 pushing,
-                                opened.identities(),
+                                identities,
                                 signing),
                 new OrganizationWrites.Acting(card.login(), own),
                 key,
@@ -312,13 +361,14 @@ public abstract class OrgWriting extends OrgReading {
         }
     }
 
-    static AgentKey served(final @Nullable String socket, final String fingerprint) {
+    static AgentKey served(
+            final AccountContext machine, final @Nullable String socket, final String fingerprint) {
         if (socket == null || socket.isBlank()) {
             throw noKey(fingerprint);
         }
         final List<AgentKey> keys;
         try {
-            keys = new SshAgentClient(Path.of(socket)).identities();
+            keys = new SshAgentClient(Path.of(socket), machine::limits).identities();
         } catch (VaultException | java.nio.file.InvalidPathException ex) {
             throw noKey(fingerprint);
         }

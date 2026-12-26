@@ -20,6 +20,7 @@ import org.fuin.porelo.core.process.BoundedCommandRunner;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.wire.HostSystem;
 import org.fuin.porelo.wire.LimitFactors;
 
 /**
@@ -48,6 +49,23 @@ record ClientContext(
         VaultMemory memory)
         implements AccountContext {
 
+    private static final String AGENT = "SSH_AUTH_SOCK";
+
+    /** Where Windows' own agent listens; its ssh asks there when no variable names another. */
+    private static final String WINDOWS_AGENT = "\\\\.\\pipe\\openssh-ssh-agent";
+
+    /** Names Windows' own agent where the environment names none. */
+    static UnaryOperator<String> withAgent(
+            final HostSystem system, final UnaryOperator<String> environment) {
+        if (system != HostSystem.WINDOWS) {
+            return environment;
+        }
+        return name -> {
+            final String value = environment.apply(name);
+            return AGENT.equals(name) && (value == null || value.isBlank()) ? WINDOWS_AGENT : value;
+        };
+    }
+
     /** Returns the context of the account this program runs under. */
     static ClientContext current() {
         final ClientPaths paths = ClientPaths.current();
@@ -57,7 +75,7 @@ record ClientContext(
                 new BoundedCommandRunner(),
                 paths,
                 TerminalPrograms::run,
-                System::getenv,
+                withAgent(HostSystem.current(), System::getenv),
                 StandardInput.real(),
                 VaultPrompt.terminal(),
                 new HostVaultConnection(paths.daemonSocket(), paths.vault().vaultFile())

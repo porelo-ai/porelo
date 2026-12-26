@@ -63,7 +63,7 @@ public class OrgHostRefreshCommand implements Callable<Integer>, AccountContext.
 
     private static List<OrganizationQuestions.Host> hosts(AccountContext machine)
             throws IOException {
-        final OrgAccess.Reading reading = OrgAccess.read(machine, OrgAccess::real);
+        final OrgAccess.Reading reading = OrgAccess.read(machine, OrgAccess.REAL);
         if (reading.stale()) {
             throw new Refused(
                     Refused.CANNOT_SAY,

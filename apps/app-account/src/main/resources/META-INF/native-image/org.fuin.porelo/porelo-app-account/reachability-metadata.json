@@ -1,0 +1,15 @@
+{
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.account.GivenToken",
+      "fields": [
+        {
+          "name": "ask"
+        },
+        {
+          "name": "database"
+        }
+      ]
+    }
+  ]
+}

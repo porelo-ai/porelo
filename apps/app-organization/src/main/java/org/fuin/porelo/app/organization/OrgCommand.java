@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ForgeFactsView;
+import org.fuin.porelo.app.account.GivenToken;
+import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.Organization;
@@ -16,6 +18,7 @@ import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 
 /** Answers this machine's organization, as it stands. */
@@ -48,11 +51,21 @@ public class OrgCommand extends OrgReading {
             description = "Waits for a fresh organization check and answers its replacement value.")
     private boolean refresh;
 
+    @Mixin final GivenToken given = new GivenToken();
+
     private static final String REVOKED = "revoked";
 
     @Override
     Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
-        final OrgAccess.Reading reading = display(machine, refresh);
+        given.check(refresh, "--refresh");
+        // Known before the read, so that the token asked for after it is for what was read.
+        final OrganizationForge organization = given.named() ? OrgAccess.required(machine) : null;
+        OrgAccess.Reading reading = display(machine, refresh);
+        if (organization != null && GivenToken.waitedFor(reading.answers())) {
+            // Asked only now, with nothing held: most reads need no token.
+            given.read(machine, organization);
+            reading = display(machine, refresh, given);
+        }
         final Map<String, @Nullable Object> answer =
                 answer(reading, OrgAccess.ownLogin(machine).orElse(null));
         final String address = OrgAccess.repository(machine).orElseThrow();

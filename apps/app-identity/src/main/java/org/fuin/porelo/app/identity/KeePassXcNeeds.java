@@ -117,7 +117,7 @@ public final class KeePassXcNeeds {
                                     "cannot tell whether KeePassXC runs",
                                     "see that it does");
                 });
-        needs.add(agent(context.environment().apply("SSH_AUTH_SOCK")));
+        needs.add(agent(context, context.environment().apply("SSH_AUTH_SOCK")));
         return List.copyOf(needs);
     }
 
@@ -256,12 +256,12 @@ public final class KeePassXcNeeds {
         return false;
     }
 
-    private static Need agent(final @Nullable String socket) {
+    private static Need agent(final AccountContext context, final @Nullable String socket) {
         final String start = "start an ssh-agent, and name it in SSH_AUTH_SOCK";
         if (socket == null || socket.isEmpty()) {
             return new Need(AGENT, State.MISSING, "SSH_AUTH_SOCK names no agent", start);
         }
-        return KeePassXcKey.answers(socket)
+        return KeePassXcKey.answers(context, socket)
                 ? new Need(AGENT, State.READY, "an agent answers at SSH_AUTH_SOCK", "")
                 : new Need(AGENT, State.MISSING, "no agent answers at SSH_AUTH_SOCK", start);
     }

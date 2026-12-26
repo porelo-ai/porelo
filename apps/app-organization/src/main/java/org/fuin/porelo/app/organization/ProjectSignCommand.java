@@ -59,6 +59,7 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
 
     @Override
     Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
+        given.check(false, "a change of the organization itself");
         if (yes && base() == null) {
             throw new Refused(Refused.USAGE, "--yes needs --base, the revision you read", null);
         }

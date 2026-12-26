@@ -752,7 +752,12 @@ class OrgDisplayTest {
     void identityChangesStillFetch() throws Exception {
         keep();
         unreachable = true;
-        assertThatThrownBy(() -> IdentityOrganization.required(context, this::identity))
+        assertThatThrownBy(
+                        () ->
+                                IdentityOrganization.required(
+                                        context,
+                                        this::identity,
+                                        new org.fuin.porelo.app.account.GivenToken()))
                 .as("no stale identity authority")
                 .isInstanceOf(IdentityChange.Refused.class);
         assertThat(fetches.get()).as("identity change checks now").isEqualTo(1);
@@ -763,7 +768,12 @@ class OrgDisplayTest {
     void firstCardDecisionsStillFetch() throws Exception {
         keep();
         unreachable = true;
-        assertThatThrownBy(() -> IdentityOrganization.requiredUnlessEmpty(context, this::identity))
+        assertThatThrownBy(
+                        () ->
+                                IdentityOrganization.requiredUnlessEmpty(
+                                        context,
+                                        this::identity,
+                                        new org.fuin.porelo.app.account.GivenToken()))
                 .as("no stale first-card decision")
                 .isInstanceOf(IdentityChange.Refused.class);
         assertThat(fetches.get()).as("first-card checks now").isEqualTo(1);
@@ -953,7 +963,12 @@ class OrgDisplayTest {
     void optionalIdentityChangesStillFetch() throws Exception {
         keep();
         unreachable = true;
-        assertThatThrownBy(() -> IdentityOrganization.requiredIfAny(context, this::identity))
+        assertThatThrownBy(
+                        () ->
+                                IdentityOrganization.requiredIfAny(
+                                        context,
+                                        this::identity,
+                                        new org.fuin.porelo.app.account.GivenToken()))
                 .as("no stale optional identity authority")
                 .isInstanceOf(IdentityChange.Refused.class);
         assertThat(fetches.get()).as("optional identity checks now").isEqualTo(1);

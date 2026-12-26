@@ -5,12 +5,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationWrites;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
@@ -54,13 +56,21 @@ public class OrgCreateCommand extends OrgReading {
                     "Says what founding here needs and how each need stands, changing nothing.")
     private boolean check;
 
-    Founder founder = OrgWriting::at;
+    @Mixin final GivenToken given = new GivenToken();
+
+    /** Without a token offered, a computer that has no vault to keep one in is told so. */
+    Founder founder =
+            (machine, organization) ->
+                    given.named()
+                            ? OrgWriting.at(machine, organization, opener, given)
+                            : OrgWriting.at(machine, organization);
 
     OrgCreateCheck.Asker asker = OrgCreateCheck::real;
 
     @Override
     Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         final String settable = OrgAccess.settable(address);
+        given.check(!check, "founding, not with --check");
         // Whoever owns the organization is asked with a token, read once as the forge is opened.
         machine.openIfShut(
                 true,
@@ -73,7 +83,7 @@ public class OrgCreateCommand extends OrgReading {
             return OrgCreateCheck.answer(machine, settable, replace, forgeAdapter, asker);
         }
         final OrganizationWrites.Written written =
-                OrgCreating.of(machine, founder)
+                OrgCreating.of(machine, founder, given)
                         .create(new OrgCreating.Request(settable, id, replace, forgeAdapter));
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
         answer.put("revision", written.revision());

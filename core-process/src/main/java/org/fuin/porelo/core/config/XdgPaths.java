@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.function.Supplier;
+import org.fuin.porelo.wire.HostSystem;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -13,10 +15,12 @@ import org.jspecify.annotations.Nullable;
  * process cannot see the layout change underneath it. Nothing here creates directories: a command
  * that needs one creates it, and a command that only reads must not have the side effect.
  *
- * @param config Where {@code config.yml} lives, {@code $XDG_CONFIG_HOME/porelo}.
+ * @param config Where {@code config.yml} lives, {@code $XDG_CONFIG_HOME/porelo}; on Windows {@code
+ *     %APPDATA%\porelo}.
  * @param data Installed hooks, images and other durable files, {@code $XDG_DATA_HOME/porelo}.
  * @param state Logs and audit trails, {@code $XDG_STATE_HOME/porelo}.
- * @param runtime Sockets, {@code $XDG_RUNTIME_DIR/porelo}.
+ * @param runtime Sockets, {@code $XDG_RUNTIME_DIR/porelo}; without that variable a folder below the
+ *     state on macOS and Windows, which have no such place.
  */
 public record XdgPaths(Path config, Path data, Path state, Path runtime, Path home) {
 
@@ -72,25 +76,38 @@ public record XdgPaths(Path config, Path data, Path state, Path runtime, Path ho
      * @return Resolved paths.
      */
     public static XdgPaths of(EnvironmentLookup env, Path home) {
+        return of(env, home, HostSystem.current());
+    }
+
+    /** Takes the system, for a test. */
+    static XdgPaths of(final EnvironmentLookup env, final Path home, final HostSystem system) {
         return new XdgPaths(
-                base(env, "XDG_CONFIG_HOME", home.resolve(".config")),
-                base(env, "XDG_DATA_HOME", home.resolve(".local/share")),
-                base(env, "XDG_STATE_HOME", home.resolve(".local/state")),
-                base(env, "XDG_RUNTIME_DIR", Path.of("/run/user").resolve(String.valueOf(uid()))),
+                system == HostSystem.WINDOWS
+                        ? base(env, "APPDATA", () -> home.resolve("AppData/Roaming"))
+                        : base(env, "XDG_CONFIG_HOME", () -> home.resolve(".config")),
+                base(env, "XDG_DATA_HOME", () -> home.resolve(".local/share")),
+                base(env, "XDG_STATE_HOME", () -> home.resolve(".local/state")),
+                base(
+                        env,
+                        "XDG_RUNTIME_DIR",
+                        () ->
+                                system == HostSystem.LINUX
+                                        ? Path.of("/run/user").resolve(String.valueOf(uid()))
+                                        : home.resolve(".local/state/porelo/run")),
                 // Kept rather than only consulted. One thing Porelo makes is for a person to open
                 // in their own editor, and none of the four directories above is somewhere a person
                 // or a file dialog looks.
                 home);
     }
 
-    private static Path base(EnvironmentLookup env, String variable, Path fallback) {
+    private static Path base(EnvironmentLookup env, String variable, Supplier<Path> fallback) {
         // The specification says a relative value must be ignored, not resolved against the current
         // directory - a container runtime is the last place to want that ambiguity.
         return Optional.ofNullable(env.get(variable))
                 .filter(value -> !value.isBlank())
                 .map(Path::of)
                 .filter(Path::isAbsolute)
-                .orElse(fallback)
+                .orElseGet(fallback)
                 .resolve(APPLICATION);
     }
 

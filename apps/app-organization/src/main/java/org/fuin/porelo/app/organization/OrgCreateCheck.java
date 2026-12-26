@@ -341,7 +341,8 @@ final class OrgCreateCheck {
                                 "your card here is not signed as it must be",
                                 "see what porelo identity show says of it"));
         try {
-            OrgWriting.served(machine.environment().apply("SSH_AUTH_SOCK"), card.fingerprint());
+            OrgWriting.served(
+                    machine, machine.environment().apply("SSH_AUTH_SOCK"), card.fingerprint());
             needs.add(need("key", READY, "your agent serves " + card.fingerprint(), ""));
         } catch (Refused ex) {
             needs.add(

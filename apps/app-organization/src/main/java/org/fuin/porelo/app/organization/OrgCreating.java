@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.Optional;
 import java.util.UUID;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -97,6 +98,13 @@ final class OrgCreating {
         boolean hasToken(OrganizationForge organization);
 
         /**
+         * Says whether this machine has a vault, which holds the token {@link #hasToken} looks for.
+         *
+         * @return Whether it has.
+         */
+        boolean hasVault();
+
+        /**
          * Names the command that stores the token {@link #hasToken} looks for.
          *
          * @param organization The organization at the forge.
@@ -127,9 +135,13 @@ final class OrgCreating {
      *
      * @param machine The machine.
      * @param founder Opens the changes at an address.
+     * @param given The token a person offered.
      * @return The service.
      */
-    static OrgCreating of(final AccountContext machine, final OrgCreateCommand.Founder founder) {
+    static OrgCreating of(
+            final AccountContext machine,
+            final OrgCreateCommand.Founder founder,
+            final GivenToken given) {
         return new OrgCreating(
                 new Parts() {
                     @Override
@@ -169,13 +181,19 @@ final class OrgCreating {
                     }
 
                     @Override
+                    public boolean hasVault() {
+                        return machine.hasVault();
+                    }
+
+                    @Override
                     public void settle(final OrganizationForge organization) throws IOException {
                         OrgAccess.settle(machine, organization);
                     }
 
                     @Override
                     public boolean hasToken(final OrganizationForge organization) {
-                        return OrganizationAccess.forgeToken(machine, organization) != null;
+                        return given.taken(organization) != null
+                                || OrganizationAccess.forgeToken(machine, organization) != null;
                     }
 
                     @Override
@@ -239,6 +257,9 @@ final class OrgCreating {
         final String standing = revision == null || revision.isEmpty() ? null : revision;
         if (!Refused.CANNOT_SAY.equals(refused.reason()) || parts.hasToken(organization)) {
             return new Refused(refused.reason(), String.valueOf(refused.getMessage()), standing);
+        }
+        if (!parts.hasVault()) {
+            return new Refused(Refused.FORGE_TOKEN_NEEDED, GivenToken.NEEDED, standing);
         }
         final OrganizationAccess.TokenStep step = parts.tokenStep(organization);
         return new Refused(

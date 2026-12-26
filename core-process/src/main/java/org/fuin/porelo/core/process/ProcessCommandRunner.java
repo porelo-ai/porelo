@@ -6,6 +6,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.wire.HostSystem;
 
 /**
  * Runs external programs with {@link ProcessBuilder}.
@@ -101,7 +102,7 @@ public class ProcessCommandRunner implements CommandRunner {
             // A streamed output is read from a FIFO the runner owns: the JDK's own pipe is replaced
             // by an empty stream when the program exits between two reads of it, which ended an
             // output a grandchild still held.
-            final Fifo fifo = output == null ? null : Fifo.create(builder);
+            final Fifo fifo = output == null || !Fifo.NAMED ? null : Fifo.create(builder);
             final Process process;
             try {
                 process = start(builder);
@@ -214,6 +215,12 @@ public class ProcessCommandRunner implements CommandRunner {
      * names are removed then; what is open stays open.
      */
     private static final class Fifo {
+
+        /**
+         * Whether the system has named pipes among its files. Windows has none, and the JDK reads a
+         * program's own pipe to its end there.
+         */
+        private static final boolean NAMED = HostSystem.current() != HostSystem.WINDOWS;
 
         private final java.nio.file.Path directory;
 

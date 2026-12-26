@@ -16,6 +16,9 @@ import org.jspecify.annotations.Nullable;
  */
 public interface ForgeDirectory extends IdentitySource {
 
+    /** The kind of a forge that says who owns an organization only to a token, and got none. */
+    String NO_TOKEN = "no token for the organisation's members";
+
     /** Every kind {@link #cannotSay()} answers: Porelo's own words, never the forge's. */
     Set<String> KINDS =
             Set.of(
@@ -23,7 +26,7 @@ public interface ForgeDirectory extends IdentitySource {
                     "rate limited",
                     "another status",
                     "an answer that does not read",
-                    "no token for the organisation's members",
+                    NO_TOKEN,
                     "the token cannot see the organisation's members");
 
     /**

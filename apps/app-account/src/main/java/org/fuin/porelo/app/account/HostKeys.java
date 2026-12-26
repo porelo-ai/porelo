@@ -385,7 +385,8 @@ public final class HostKeys {
                                                 ? word(option)
                                                 : option)
                         .collect(java.util.stream.Collectors.joining(" "));
-        return "ssh "
+        return PinnedHostSsh.program()
+                + " "
                 + policy
                 + (identityFile == null
                         ? ""

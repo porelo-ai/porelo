@@ -99,6 +99,15 @@ public interface AccountContext {
     }
 
     /**
+     * Says whether this account has a vault, open or shut.
+     *
+     * @return Whether it has.
+     */
+    default boolean hasVault() {
+        return vault().exists();
+    }
+
+    /**
      * Returns the credentials the vault holds, or nothing when they cannot be read.
      *
      * <p>The distinction an empty map cannot make. One means "there is no vault", "it is locked"

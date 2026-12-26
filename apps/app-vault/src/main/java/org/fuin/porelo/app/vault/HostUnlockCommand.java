@@ -85,7 +85,7 @@ public class HostUnlockCommand implements Callable<Integer>, PoreloFactory.Conte
     private PoreloContext context = PoreloContext.UNSET;
 
     java.util.function.Function<Path, List<AgentKey>> identities =
-            path -> new SshAgentClient(path).identities();
+            path -> new SshAgentClient(path, () -> context.limits()).identities();
 
     @Override
     public void setContext(PoreloContext context) {

@@ -7,12 +7,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,6 +23,7 @@ import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.access.KeptStore;
 import org.fuin.porelo.vault.CardException;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -37,13 +34,6 @@ import org.jspecify.annotations.Nullable;
 public final class GitTreeStore implements KeptStore {
 
     private static final String RECORD = "trust-record.json";
-
-    private static final Set<PosixFilePermission> NOT_OWNERS =
-            EnumSet.complementOf(
-                    EnumSet.of(
-                            PosixFilePermission.OWNER_READ,
-                            PosixFilePermission.OWNER_WRITE,
-                            PosixFilePermission.OWNER_EXECUTE));
 
     private final CommandRunner runner;
 
@@ -543,29 +533,33 @@ public final class GitTreeStore implements KeptStore {
     }
 
     private static TreeRecord record(final Path file, final String address) throws IOException {
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
-                || !Collections.disjoint(
-                        Files.getPosixFilePermissions(file, LinkOption.NOFOLLOW_LINKS),
-                        NOT_OWNERS)) {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || !OwnerOnlyPaths.holds(file)) {
             throw new CardException("the trust record is no owner-only regular file");
         }
         return TreeRecord.read(Files.readString(file, StandardCharsets.UTF_8), address);
+    }
+
+    /** Makes a folder that is closed from its first moment, and each above it as needed. */
+    static void closed(final Path directory) throws IOException {
+        final Path above = directory.toAbsolutePath().getParent();
+        if (above != null) {
+            Files.createDirectories(above);
+        }
+        try {
+            OwnerOnlyPaths.createFolder(directory);
+        } catch (java.nio.file.FileAlreadyExistsException ex) {
+            // There already, or made by a run at once; the caller closes it.
+        }
     }
 
     /** Writes the record owner-only and whole: a reader never finds half of one. */
     private void keep(final TreeRecord record, final boolean whole) throws IOException {
         final Path directory = java.util.Objects.requireNonNull(state, "a store that keeps");
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
-            Files.createDirectories(directory);
+            closed(directory);
         }
-        Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"));
-        final Path staged =
-                Files.createTempFile(
-                        directory,
-                        ".",
-                        ".json.staged",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rw-------")));
+        OwnerOnlyPaths.close(directory);
+        final Path staged = OwnerOnlyPaths.create(directory, ".", ".json.staged");
         try {
             Files.writeString(
                     staged,

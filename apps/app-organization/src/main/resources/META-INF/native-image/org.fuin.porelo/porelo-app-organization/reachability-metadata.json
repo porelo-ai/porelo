@@ -93,6 +93,9 @@
       "type": "org.fuin.porelo.app.organization.OrgCommand",
       "fields": [
         {
+          "name": "given"
+        },
+        {
           "name": "refresh"
         }
       ],
@@ -114,6 +117,9 @@
         },
         {
           "name": "forgeAdapter"
+        },
+        {
+          "name": "given"
         },
         {
           "name": "id"
@@ -603,6 +609,9 @@
           "name": "forgeAdapter"
         },
         {
+          "name": "given"
+        },
+        {
           "name": "json"
         },
         {
@@ -638,6 +647,9 @@
       "fields": [
         {
           "name": "base"
+        },
+        {
+          "name": "given"
         },
         {
           "name": "id"

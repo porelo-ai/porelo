@@ -121,6 +121,20 @@ public final class TestOrganization {
                 "adapter: git\nsettings:\n  repository: " + ADDRESS + "\n");
     }
 
+    /** Another organization, named in this machine's settings while a command runs. */
+    public static final String OTHER = "https://other.example.org/acme/organization.git";
+
+    /** Does what a setup at another terminal does: the settings name the other organization. */
+    public void nameTheOther() {
+        try {
+            Files.writeString(
+                    machine.paths.xdg().config().resolve("organization.yml"),
+                    "adapter: git\nsettings:\n  repository: " + OTHER + "\n");
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
     /** Runs git in the organization's repository, whatever this account's configuration says. */
     public String git(final String... args) {
         final List<String> all = new ArrayList<>(List.of("git"));

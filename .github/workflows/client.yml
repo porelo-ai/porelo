@@ -1,0 +1,127 @@
+# porelo-client for one system, macOS or Windows: its tests, the native program and its archive, and a snapshot's archive
+# published as soon as it is built and checked. The Build calls this once for each system, so neither waits for the other.
+name: porelo-client
+
+on:
+    workflow_call:
+        inputs:
+            system:
+                description: The system's name, macOS or Windows.
+                type: string
+                required: true
+            runner:
+                description: The runner that builds and tests it.
+                type: string
+                required: true
+            program:
+                description: The native program's file name.
+                type: string
+                required: true
+            archive:
+                description: The system as its archive and its pointer name it.
+                type: string
+                required: true
+        secrets:
+            JF_ACCESS_TOKEN:
+                required: false
+
+permissions:
+    contents: read
+
+jobs:
+
+    # It holds no token and publishes nothing.
+    build:
+        name: ${{ inputs.system }}
+        runs-on: ${{ inputs.runner }}
+        timeout-minutes: 90
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - name: No line ends changed at the checkout
+              run: git config --global core.autocrlf false
+
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: The pinned GraalVM
+              id: pinned-jdk
+              uses: ./.github/actions/pinned-jdk
+              with:
+                  maven-cache-name: client-
+                  shfmt: 'false'
+
+            - name: The tests of files, locks, git, ssh and the ssh agent
+              if: github.event.inputs.publish_only != 'true'
+              run: bash ci/client-tests.sh
+
+            # The check of the image reads the files of Linux alone.
+            - name: Build the native program and its notices
+              run: |
+                  set -eu
+                  maven=./mvnw
+                  [ "$RUNNER_OS" != Windows ] || maven=./mvnw.cmd
+                  "$maven" -B -s settings.xml -Pnative -DskipTests -Dspotless.check.skip=true \
+                      -Dporelo.shared.skip=true -Djapicmp.skip=true package \
+                      -Dporelo.snapshot.run=${{ github.run_number }} -Dporelo.cpu.skip=true -pl client -am
+
+            - name: Pack it and start what was packed
+              run: |
+                  set -eu
+                  . .github/scripts/publish-client.sh
+                  version=$(client_version ${{ github.run_number }})
+                  bash ci/client-archive.sh "$version" client/target/${{ inputs.program }} \
+                      client/target/THIRD-PARTY-NOTICES client-archive
+
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: client-${{ inputs.system }}
+                  path: client-archive/
+                  overwrite: true
+                  # As long as GitHub lets the job that publishes them be repeated.
+                  retention-days: 30
+                  if-no-files-found: error
+
+            - if: always()
+              uses: ./.github/actions/maven-cache-save
+              with:
+                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
+
+    # The desktop app's Build takes the archives by their version. No other test is waited for, so a red Build may have
+    # published one; the next build has a version of its own. A release never comes this way: its archives go out with its
+    # packages.
+    snapshot:
+        name: Publish the snapshot for ${{ inputs.system }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        needs: [build]
+        if: >-
+            github.ref == 'refs/heads/main' && vars.PORELO_PUBLISH != 'false'
+            && (github.event_name == 'push'
+                || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true'))
+        # Two runs of main never write a pointer at once.
+        concurrency:
+            group: porelo-client-snapshots-${{ inputs.archive }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: client-${{ inputs.system }}
+                  path: client-archives
+
+            - name: Publish the archive, then its pointer
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+                  JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
+              run: |
+                  set -eu
+                  . .github/scripts/publish-client.sh
+                  version=$(client_version ${{ github.run_number }})
+                  client_may snapshots "$version" "$GITHUB_REF"
+                  art_login
+                  client_publish snapshots "$version" "$GITHUB_SHA" client-archives ${{ inputs.archive }}

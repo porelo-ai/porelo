@@ -5,9 +5,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.app.account.HelperEnvironment;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.wire.HostSystem;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
@@ -43,7 +46,7 @@ public abstract class OrgReading implements Callable<Integer>, AccountContext.Aw
     private @Nullable AccountContext context;
 
     /** Replaced by a test, which has no forge to ask. */
-    OrgAccess.Opener opener = OrgAccess::real;
+    OrgAccess.Opener opener = OrgAccess.REAL;
 
     OrgAccess.@Nullable Reading displayed;
     private boolean refreshAfter;
@@ -58,8 +61,15 @@ public abstract class OrgReading implements Callable<Integer>, AccountContext.Aw
 
     /** Selects the display path without changing the fresh path shared by decisions. */
     final OrgAccess.Reading display(AccountContext machine, boolean refresh) throws IOException {
+        return display(machine, refresh, new GivenToken());
+    }
+
+    /** As {@link #display(AccountContext, boolean)}, the forge asked with the token taken. */
+    final OrgAccess.Reading display(AccountContext machine, boolean refresh, GivenToken given)
+            throws IOException {
+        final OrgAccess.Opener lent = opener.lending(given);
         OrgAccess.Reading reading =
-                refresh ? OrgAccess.refresh(machine, opener) : OrgAccess.show(machine, opener);
+                refresh ? OrgAccess.refresh(machine, lent) : OrgAccess.show(machine, lent);
         if (!reading.answers().whole()) {
             reading =
                     new OrgAccess.Reading(
@@ -83,11 +93,7 @@ public abstract class OrgReading implements Callable<Integer>, AccountContext.Aw
         org.fuin.porelo.wire.Directories.create(log.getParent());
         if (!java.nio.file.Files.exists(log, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             try {
-                java.nio.file.Files.createFile(
-                        log,
-                        java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                                java.nio.file.attribute.PosixFilePermissions.fromString(
-                                        "rw-------")));
+                OwnerOnlyPaths.create(log);
             } catch (java.nio.file.FileAlreadyExistsException createdMeanwhile) {
                 // Another display scheduled a refresh at the same time.
             }
@@ -95,8 +101,13 @@ public abstract class OrgReading implements Callable<Integer>, AccountContext.Aw
         if (!java.nio.file.Files.isRegularFile(log, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("the organization refresh log is no regular file");
         }
-        java.nio.file.Files.setPosixFilePermissions(
-                log, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        if (HostSystem.current() != HostSystem.WINDOWS) {
+            java.nio.file.Files.setPosixFilePermissions(
+                    log, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        }
+        if (!OwnerOnlyPaths.holds(log)) {
+            throw new IOException("the organization refresh log is open to other accounts");
+        }
         final ProcessBuilder process =
                 new ProcessBuilder(
                         PoreloBinary.itself(),
@@ -108,7 +119,7 @@ public abstract class OrgReading implements Callable<Integer>, AccountContext.Aw
                         reading.checkedAt() == null ? "" : reading.checkedAt().toString());
         HelperEnvironment.trace(process.environment(), "porelo");
         process.directory(java.nio.file.Path.of("/").toFile());
-        process.redirectInput(java.nio.file.Path.of("/dev/null").toFile());
+        process.redirectInput(HostSystem.current().nullDevice());
         process.redirectOutput(ProcessBuilder.Redirect.DISCARD);
         process.redirectError(ProcessBuilder.Redirect.appendTo(log.toFile()));
         process.start();
@@ -215,6 +226,7 @@ public abstract class OrgReading implements Callable<Integer>, AccountContext.Aw
                                     + " holding the key the forge lists?";
                     case "no-network" -> "the forge could not be reached over the network";
                     case "timeout" -> "the forge did not answer in time";
+                    case Refused.FORGE_TOKEN_NEEDED -> GivenToken.NEEDED;
                     case "incomplete" -> "the check could not judge everything new";
                     case "failed" -> "the check failed";
                     default -> "the forge could not be reached";

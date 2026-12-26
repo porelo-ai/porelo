@@ -310,9 +310,10 @@ public final class IdentityChange {
     }
 
     /** The keys the agent serves. */
-    private static List<AgentKey> served(final String socket) throws Refused {
+    private static List<AgentKey> served(final AccountContext context, final String socket)
+            throws Refused {
         try {
-            return new SshAgentClient(Path.of(socket)).identities();
+            return new SshAgentClient(Path.of(socket), context::limits).identities();
         } catch (RuntimeException ex) {
             throw new Refused(69, NO_KEY, "the ssh-agent does not answer");
         }
@@ -336,7 +337,7 @@ public final class IdentityChange {
             final IdentityOrganization.@Nullable Reading organization)
             throws Refused {
         final String fingerprint = fingerprintNamed(named);
-        final AgentKey key = servedKey(fingerprint, socket);
+        final AgentKey key = servedKey(context, fingerprint, socket);
         if (!key.authorizedKeysLine().startsWith("ssh-ed25519 ")) {
             throw new Refused(
                     65, "key-not-ed25519", "the key " + fingerprint + " is not an Ed25519 key");
@@ -366,13 +367,16 @@ public final class IdentityChange {
     /**
      * The key of that fingerprint, as the agent serves it.
      *
+     * @param context The machine, for its time factors.
      * @param fingerprint {@code SHA256:...}.
      * @param socket The agent.
      * @return The key.
      * @throws Refused 69 {@code no-key} naming the fingerprint.
      */
-    static AgentKey servedKey(final String fingerprint, final String socket) throws Refused {
-        for (final AgentKey key : served(socket)) {
+    static AgentKey servedKey(
+            final AccountContext context, final String fingerprint, final String socket)
+            throws Refused {
+        for (final AgentKey key : served(context, socket)) {
             if (fingerprint(key.keyBlob()).equals(fingerprint)) {
                 return key;
             }

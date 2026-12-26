@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.wire.HelperPid;
+import org.fuin.porelo.wire.HostSystem;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -104,8 +105,10 @@ public final class NetworkServicesStandIn implements BeforeEachCallback, AfterEa
                                 "#!/bin/sh\n"
                                         + serves()
                                         + "echo \"no stand-in for: $1 $2\" >&2\nexit 127\n");
-                Files.setPosixFilePermissions(
-                        program, PosixFilePermissions.fromString("rwx------"));
+                if (HostSystem.current() != HostSystem.WINDOWS) {
+                    Files.setPosixFilePermissions(
+                            program, PosixFilePermissions.fromString("rwx------"));
+                }
                 // In the reverse order: the directory last.
                 made.toFile().deleteOnExit();
                 made.resolve("started").toFile().deleteOnExit();

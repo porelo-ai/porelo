@@ -5,11 +5,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
@@ -46,7 +48,9 @@ public class IdentityRenewCommand implements Callable<Integer>, AccountContext.A
     private @Nullable AccountContext context;
 
     /** Replaced by a test, which has no forge to ask. */
-    IdentityOrganization.Opener opener = IdentityOrganization::real;
+    IdentityOrganization.Opener opener = IdentityOrganization.REAL;
+
+    @Mixin final GivenToken given = new GivenToken();
 
     @Override
     public void setContext(final AccountContext context) {
@@ -68,7 +72,7 @@ public class IdentityRenewCommand implements Callable<Integer>, AccountContext.A
             final IdentityChange change = new IdentityChange(machine);
             final PersonCard card = change.card();
             final IdentityOrganization.Reading organization =
-                    IdentityOrganization.required(machine, opener);
+                    IdentityOrganization.required(machine, opener, given);
             if (again != null) {
                 final IdentityChange.Filed filed =
                         change.file(organization, again, base, change.socket());
@@ -83,7 +87,7 @@ public class IdentityRenewCommand implements Callable<Integer>, AccountContext.A
                         organization);
             }
             final String socket = change.socket();
-            final AgentKey own = IdentityChange.servedKey(card.fingerprint(), socket);
+            final AgentKey own = IdentityChange.servedKey(machine, card.fingerprint(), socket);
             change.refuseWhatReached(organization, card.login(), id);
             final String text =
                     IdentityChange.signed(

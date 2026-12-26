@@ -11,11 +11,37 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import org.fuin.porelo.wire.HostSystem;
+import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /** Prevents simultaneous writers after a waiting process's lock file is unlinked. */
 class FileLocksTest {
+
+    private static final boolean LINUX = HostSystem.current() == HostSystem.LINUX;
+
+    // Harm: on Windows, which tells no identity of a file, two processes hold one lock at once.
+    @Test
+    void aFilePutInTheLocksPlaceIsToldApartOnWindows(@TempDir Path dir) throws Exception {
+        final Path lock = Files.createFile(dir.resolve("windows.lock"));
+        try (java.nio.channels.FileChannel channel =
+                java.nio.channels.FileChannel.open(lock, StandardOpenOption.WRITE)) {
+            final Object before = FileLocks.fileKey(lock, HostSystem.WINDOWS);
+            assertThat(FileLocks.lockedKey(lock, channel, HostSystem.WINDOWS))
+                    .as("the file that was locked")
+                    .isEqualTo(before);
+
+            Files.delete(lock);
+            Files.createFile(lock);
+
+            assertThat(FileLocks.lockedKey(lock, channel, HostSystem.WINDOWS))
+                    .as("another file of the same name")
+                    .isNotEqualTo(before);
+        }
+    }
 
     @Test
     void aLockFileThatIsNotThereIsFree(@TempDir Path dir) {
@@ -26,6 +52,7 @@ class FileLocksTest {
     }
 
     @Test
+    @EnabledOnOs(value = OS.LINUX, disabledReason = "reads the list of locks of Linux' kernel")
     void aProbeNeverDropsTheLockAnotherThreadOfThisProcessHolds(@TempDir Path dir)
             throws Exception {
         // A probe's channel closing drops every lock this process holds on the file: a sign-in
@@ -181,11 +208,11 @@ class FileLocksTest {
                     FileLocks.holding(
                             lock,
                             () -> {
-                                final long oldInode = (long) Files.getAttribute(lock, "unix:ino");
+                                final long oldInode = inode(lock);
                                 final Process queued = start(dir, "waiter");
                                 children.add(queued);
                                 await(
-                                        () -> blocked(queued, oldInode),
+                                        () -> waits(queued, "waiter", dir, oldInode),
                                         "the second process is waiting on the original inode");
                                 // Unlink while held, as cleanup must: a queued opener must recheck
                                 // its identity.
@@ -197,11 +224,14 @@ class FileLocksTest {
                                         "the third process holds the replacement inode");
                                 return queued;
                             });
-            final long replacementInode = (long) Files.getAttribute(lock, "unix:ino");
+            assertThat(FileLocks.holdingIfFree(lock, LimitFactors.DEFAULT, () -> true))
+                    .as("refused while another process holds it")
+                    .isEmpty();
+            final long replacementInode = inode(lock);
             await(
                     () ->
                             Files.exists(dir.resolve("waiter.begin"))
-                                    || blocked(waiter, replacementInode),
+                                    || waits(waiter, "waiter", dir, replacementInode),
                     "the waiter enters or retries on the replacement inode");
             Files.createFile(dir.resolve("release"));
             for (final Process child : children) {
@@ -209,7 +239,11 @@ class FileLocksTest {
                 assertThat(child.exitValue())
                         .as(
                                 "the child succeeds: "
-                                        + Files.readString(dir.resolve(child.pid() + ".log")))
+                                        + Files.readString(
+                                                dir.resolve(
+                                                        child == waiter
+                                                                ? "waiter.log"
+                                                                : "third.log")))
                         .isZero();
             }
             assertThat(Files.readAllLines(events))
@@ -224,21 +258,41 @@ class FileLocksTest {
     }
 
     private static Process start(Path dir, String role) throws IOException {
-        final Process process =
-                new ProcessBuilder(
-                                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                                "-cp",
-                                System.getProperty(
-                                        "surefire.test.class.path",
-                                        System.getProperty("java.class.path")),
-                                Locker.class.getName(),
-                                dir.toString(),
-                                role)
-                        .redirectErrorStream(true)
-                        .redirectOutput(dir.resolve(role + ".log").toFile())
-                        .start();
-        Files.createSymbolicLink(dir.resolve(process.pid() + ".log"), Path.of(role + ".log"));
-        return process;
+        return new ProcessBuilder(
+                        Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                        "-cp",
+                        System.getProperty(
+                                "surefire.test.class.path", System.getProperty("java.class.path")),
+                        Locker.class.getName(),
+                        dir.toString(),
+                        role)
+                .redirectErrorStream(true)
+                .redirectOutput(dir.resolve(role + ".log").toFile())
+                .start();
+    }
+
+    /** The number of a file where the kernel lists who waits for it, else none. */
+    private static long inode(final Path lock) throws IOException {
+        return LINUX ? (long) Files.getAttribute(lock, "unix:ino") : 0;
+    }
+
+    /**
+     * Says whether a process waits for the lock. Where no kernel tells, it is given a second from
+     * its last word before the lock.
+     */
+    private static boolean waits(
+            final Process process, final String role, final Path dir, final long inode) {
+        if (LINUX) {
+            return blocked(process, inode);
+        }
+        try {
+            final Path asking = dir.resolve(role + ".asking");
+            return Files.exists(asking)
+                    && System.currentTimeMillis() - Files.getLastModifiedTime(asking).toMillis()
+                            > 1000;
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
     }
 
     private static boolean blocked(Process process, long inode) {
@@ -283,6 +337,7 @@ class FileLocksTest {
         public static void main(String[] args) throws IOException {
             final Path dir = Path.of(args[0]);
             final String role = args[1];
+            Files.createFile(dir.resolve(role + ".asking"));
             FileLocks.holding(
                     dir.resolve("clone.lock"),
                     () -> {

@@ -447,7 +447,6 @@ class ClientChangesTest {
                 "identity keys --json",
                 "identity renew --json",
                 "identity rotate --key {dir}/bob.pub --json",
-                "identity propose --json",
                 "identity revoke --lost --key {dir}/bob.pub --dry-run --json",
                 "project open demo --json",
                 "project init {dir}/registry --json"
@@ -483,6 +482,7 @@ class ClientChangesTest {
                 "project repository add demo app --upstream"
                         + " https://forge.example.org/up/app.git --json",
                 "project review demo required --json",
+                "identity propose --json",
                 "identity create --login michael --name Michael --key {dir}/bob.pub --json",
                 "identity backup-key --organization --out {dir}/backup --json"
             })
@@ -492,6 +492,21 @@ class ClientChangesTest {
         final List<String> porelo = after(PoreloCli.class, calls);
 
         assertThat(porelo.get(3 * (calls.size() - 1))).as("%s", porelo).doesNotEndWith(" = 0");
+        assertThat(after(PoreloClient.class, calls)).isEqualTo(porelo);
+    }
+
+    @Test
+    void aProposalIsTheSameWithAVault() throws Exception {
+        final Path vault = machine.paths.vault().vaultFile();
+        Files.createDirectories(vault.getParent());
+        Files.writeString(vault, "shut");
+        Files.move(dir.resolve("kept"), dir.resolve("kept-before"));
+        programs.keep();
+        final List<String> calls = calls("identity propose --json");
+
+        final List<String> porelo = after(PoreloCli.class, calls);
+
+        assertThat(porelo.getFirst()).as("%s", porelo).endsWith(" = 0");
         assertThat(after(PoreloClient.class, calls)).isEqualTo(porelo);
     }
 

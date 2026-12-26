@@ -50,7 +50,7 @@ public class ProjectAddressCommand extends OrgWriting {
 
     private static boolean filedNow(final AccountContext machine, final String project)
             throws IOException {
-        return mayBeFiled(OrgAccess.read(machine, OrgAccess::real).answers(), project);
+        return mayBeFiled(OrgAccess.read(machine, OrgAccess.REAL).answers(), project);
     }
 
     /**

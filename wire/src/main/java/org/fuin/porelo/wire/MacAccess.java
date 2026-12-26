@@ -109,6 +109,16 @@ final class MacAccess implements ProgramWriters.Access {
         return null;
     }
 
+    /** Whether the access list of a file or folder lets nobody in past its mode. */
+    static boolean letsNobodyIn(final Path path, final Ask ask) throws IOException {
+        final List<String> lines =
+                ask.answer(List.of("/bin/ls", "-lde", path.toString())).lines().toList();
+        if (lines.isEmpty()) {
+            throw new IOException("ls says nothing of " + path);
+        }
+        return lines.stream().skip(1).noneMatch(line -> ENTRY.matcher(line).matches());
+    }
+
     private static int value(final Map<String, Object> read, final String name) throws IOException {
         if (read.get(name) instanceof Integer number) {
             return number;

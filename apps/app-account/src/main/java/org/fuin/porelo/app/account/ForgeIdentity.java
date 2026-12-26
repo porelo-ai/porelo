@@ -97,7 +97,7 @@ public final class ForgeIdentity {
                         ? FollowCredential.fromEntry(context, offered, url, label, value)
                         : FollowCredential.open(context, url, label, "git", offered))) {
             final java.util.List<String> command =
-                    new java.util.ArrayList<>(java.util.List.of("ssh"));
+                    new java.util.ArrayList<>(java.util.List.of(PinnedHostSsh.program()));
             command.addAll(PinnedHostSsh.options(HostKeys.knownHostsFile(context.paths().xdg())));
             command.addAll(java.util.List.of("-o", "ConnectTimeout=10"));
             command.addAll(credential.identityArguments());

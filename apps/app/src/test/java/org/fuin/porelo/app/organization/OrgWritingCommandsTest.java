@@ -386,6 +386,23 @@ class OrgWritingCommandsTest {
     }
 
     @Test
+    void aFoundingWithoutATokenOnAComputerWithoutAVaultNamesTheTwoOptions() throws Exception {
+        ownCard();
+        refusing =
+                new Refused(
+                        Refused.CANNOT_SAY,
+                        org.fuin.porelo.organization.access.Refusals.COULD_NOT_JUDGE
+                                + "say who owns the organization",
+                        null);
+
+        assertThat(run("org", "create", ADDRESS, "--json")).isEqualTo(77);
+
+        assertThat(answer().get("reason")).isEqualTo("forge-token-needed");
+        assertThat(String.valueOf(answer().get("words")))
+                .contains("--ask-token", "--token-from-keepassxc");
+    }
+
+    @Test
     @org.junit.jupiter.api.Timeout(5)
     void aChangeThatCouldNotBeJudgedWithTheVaultShutNamesTheVault() throws Exception {
         // A person told to check a token that sits in a shut vault cannot act; opening it is the
@@ -939,6 +956,7 @@ class OrgWritingCommandsTest {
     @Test
     void creatingWithNoTokenSaysToDeclareOneAndHow() throws Exception {
         ownCard();
+        shutVault();
         refusing = new Refused(Refused.CANNOT_SAY, "could not say enough", "");
 
         assertThat(run("org", "create", ADDRESS, "--json")).isEqualTo(69);

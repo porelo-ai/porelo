@@ -1,0 +1,2 @@
+title: An organization at a private https address, on a machine without a vault, is refused with the address to use for ssh instead of "cannot be reached"
+type: changed

@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -16,6 +15,7 @@ import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.PrivateDirectory;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;
 
 /** Keeps the original leave across a lost push reply or interrupted local cleanup. */
@@ -65,13 +65,7 @@ record OrgDeparture(
         record.put("base", base);
         record.put("id", id);
         record.put("pushed", pushed);
-        final Path temporary =
-                Files.createTempFile(
-                        directory,
-                        "leave",
-                        ".json",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rw-------")));
+        final Path temporary = OwnerOnlyPaths.create(directory, "leave", ".json");
         try {
             Files.writeString(temporary, Json.write(record));
             Files.move(

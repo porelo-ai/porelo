@@ -55,6 +55,15 @@ class PoreloClientTest {
         assertThat(run("identity", "show", "--json")).isEqualTo(65);
     }
 
+    // Harm: a person without a vault is not told how to get their card.
+    @Test
+    void anAccountWithoutAVaultIsSentToTheBrowserForItsCard() {
+        assertThat(run("identity", "propose", "--forge", "https://127.0.0.1:1", "--json"))
+                .isEqualTo(77);
+        assertThat(out.toString()).contains("\"reason\":\"forge-token-needed\"");
+        assertThat(err.toString()).contains("in the browser");
+    }
+
     // Harm: on Windows a checkout is proposed under its whole path, as C:-work-shop.
     @Test
     void aFolderWithoutAnAddressIsProposedUnderItsOwnNameOnEverySystem() throws Exception {

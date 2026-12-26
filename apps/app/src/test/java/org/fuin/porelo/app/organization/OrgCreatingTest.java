@@ -102,6 +102,11 @@ class OrgCreatingTest {
                         }
 
                         @Override
+                        public boolean hasVault() {
+                            return true;
+                        }
+
+                        @Override
                         public OrganizationAccess.TokenStep tokenStep(
                                 final OrganizationForge organization) {
                             return new OrganizationAccess.TokenStep(true, "store-a-token");

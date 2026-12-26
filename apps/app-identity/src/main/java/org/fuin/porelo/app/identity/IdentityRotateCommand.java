@@ -5,11 +5,13 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
@@ -71,7 +73,9 @@ public class IdentityRotateCommand implements Callable<Integer>, AccountContext.
     KeePassXcKey store = KeePassXcKey.real();
 
     /** Replaced by a test, which has no forge to ask. */
-    IdentityOrganization.Opener opener = IdentityOrganization::real;
+    IdentityOrganization.Opener opener = IdentityOrganization.REAL;
+
+    @Mixin final GivenToken given = new GivenToken();
 
     @Override
     public void setContext(AccountContext context) {
@@ -94,7 +98,7 @@ public class IdentityRotateCommand implements Callable<Integer>, AccountContext.
             final IdentityChange change = new IdentityChange(machine);
             final PersonCard card = change.card();
             final IdentityOrganization.Reading organization =
-                    IdentityOrganization.required(machine, opener);
+                    IdentityOrganization.required(machine, opener, given);
             if (again != null) {
                 final IdentityChange.Filed filed =
                         change.file(organization, again, base, change.socket());
@@ -118,7 +122,7 @@ public class IdentityRotateCommand implements Callable<Integer>, AccountContext.
             final String socket = change.socket();
             // Asked before a key is made, so a KeePassXC entry is never made for a rotation that
             // cannot be signed by the old key, or that another stands in the way of.
-            final AgentKey old = IdentityChange.servedKey(card.fingerprint(), socket);
+            final AgentKey old = IdentityChange.servedKey(machine, card.fingerprint(), socket);
             change.refuseWhatReached(organization, card.login(), id);
             final KeePassXcKey.Made made =
                     named != null

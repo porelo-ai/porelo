@@ -406,6 +406,7 @@ The result says whether the card is accepted.
 You want to see your card and whether your signing key is available.
 Run `porelo identity show`. It shows the card and where it stands.
 Run `porelo identity keys` to list the keys your SSH agent serves.
+`create`, `renew`, `rotate`, `revoke` and `backup-key` also take the forge's token as [`org`](#org) does.
 
 | Command | What you get |
 |---|---|
@@ -429,11 +430,13 @@ See [who may do what](roles.md) before changing membership.
 
 For changes, `--base REVISION` names the state you read, `--id ID` names the change,
 and `--json` prints its result for a program.
+On a computer without a Porelo-Vault, a change of a private organization takes the forge's token once:
+`--ask-token` asks for it, `--token-from-keepassxc FILE` reads it from your KeePassXC database.
 The `fetch` and `signers` commands are host helpers.
 
 | Command | What you get |
 |---|---|
-| `porelo org [--json] [--refresh]` | Shows the organization’s people, projects, hosts and roles. |
+| `porelo org [--json] [--refresh [--ask-token\|--token-from-keepassxc FILE]]` | Shows the organization’s people, projects, hosts and roles. |
 | `porelo org card LOGIN [--json]` | Shows a person’s filed card. |
 | `porelo org leave [--base REVISION] [--id ID] [--json]` | Withdraws your card and leaves the organization on this machine. |
 | `porelo org host-card HOST [--json]` | Shows a host’s filed card. |
@@ -548,6 +551,7 @@ porelo project secret-known PROJECT PATH:LINE [--repository NAME] [--from BRANCH
 
 For changes, `--base REVISION` names the state you read, `--id ID` names the change,
 and `--json` prints its result for a program.
+`member`, `create-repository` and `address` also take the forge's token as [`org`](#org) does.
 
 | Command | What you get |
 |---|---|
@@ -584,7 +588,7 @@ Prepare the machine itself as described in [running Porelo](running.md#preparing
 
 ```
 porelo setup [--hooks-only] [--uninstall]
-porelo setup --organization ADDRESS [--forge-adapter NAME] [--replace] [--json]
+porelo setup --organization ADDRESS [--forge-adapter NAME] [--replace] [--ask-token|--token-from-keepassxc FILE] [--json]
 porelo setup [--organization-checkout PATH] [--project-checkout PROJECT=PATH]... [--json]
 ```
 
@@ -592,6 +596,8 @@ porelo setup [--organization-checkout PATH] [--project-checkout PROJECT=PATH]...
 - `--uninstall`: remove the hooks.
 - `--organization ADDRESS`: use an organization; `--replace` replaces the one configured here.
 - `--forge-adapter NAME`: name the adapter of the organization’s forge, where several installed ones fit its address.
+- `--ask-token`: type the forge's token for the first read of the organization; it is kept nowhere.
+- `--token-from-keepassxc FILE`: read that token from the entry `forge-central-token` of your KeePassXC database.
 - `--organization-checkout PATH` and `--project-checkout PROJECT=PATH`: record your checkouts for signing repository settings.
 - `--json`: print the result for a program.
 

@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -17,6 +16,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -336,13 +336,7 @@ public record IdentityOperation(
     private Path staged(final AccountContext context) throws IOException {
         final Path directory =
                 IdentityStore.privateDirectory(context.paths().xdg().state(), directory(context));
-        final Path staged =
-                Files.createTempFile(
-                        directory,
-                        ".",
-                        ".json.staged",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rw-------")));
+        final Path staged = OwnerOnlyPaths.create(directory, ".", ".json.staged");
         Files.writeString(staged, toJson(), StandardCharsets.UTF_8);
         return staged;
     }

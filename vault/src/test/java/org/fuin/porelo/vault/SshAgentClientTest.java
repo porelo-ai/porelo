@@ -13,13 +13,20 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.WindowsCalls;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -27,6 +34,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** Tests that agent input cannot choose another key or turn a frame length into an allocation. */
 @Timeout(15)
 class SshAgentClientTest {
+
+    private static final String SERVER =
+            "the agent that answers is Porelo's own for a task, a socket with modes of POSIX";
 
     private final SigningKey key = SigningKey.generate("porelo-test");
 
@@ -53,7 +63,175 @@ class SshAgentClientTest {
                 .containsOnly((byte) 0);
     }
 
+    // Harm: a program that took the free name of Windows' agent learns what is signed.
     @Test
+    void aPipeOfAnotherAccountIsSentNothing(@TempDir Path dir) throws Exception {
+        final Path pipe = Files.writeString(dir.resolve("pipe"), "");
+        final SshAgentClient client =
+                new SshAgentClient(
+                        pipe, asked -> "S-1-5-21-1-2-3-1002", () -> LimitFactors.DEFAULT);
+
+        assertThatThrownBy(client::identities)
+                .isInstanceOf(VaultException.class)
+                .hasMessageContaining("belongs to S-1-5-21-1-2-3-1002 and not to the system");
+        assertThat(pipe).as("nothing was sent").isEmptyFile();
+    }
+
+    // Harm: signing fails whenever Windows' agent has no free place at that moment.
+    @Test
+    void aBusyPipeIsTriedAgainAndTheOwnerIsAskedOnceItIsOpen(@TempDir Path dir) throws Exception {
+        final Path pipe = dir.resolve("later").resolve("pipe");
+        final AtomicInteger asked = new AtomicInteger();
+        final SshAgentClient client =
+                new SshAgentClient(
+                        pipe,
+                        named -> {
+                            switch (asked.incrementAndGet()) {
+                                case 1 -> throw new WindowsCalls.Busy("busy");
+                                case 3 -> Files.createDirectory(named.getParent());
+                                case 4 -> throw new WindowsCalls.Busy("busy for the question");
+                                case 5 ->
+                                        assertThat(named)
+                                                .as("open, and nothing sent yet")
+                                                .isEmptyFile();
+                                default -> {
+                                    // Taken by another program before it is opened.
+                                }
+                            }
+                            return "S-1-5-18";
+                        },
+                        () -> LimitFactors.DEFAULT);
+
+        assertThatThrownBy(client::identities)
+                .as("the stand-in takes the request and says nothing")
+                .hasCauseInstanceOf(java.io.EOFException.class);
+        assertThat(asked).hasValue(5);
+        assertThat(pipe)
+                .as("one request, never a second")
+                .hasBinaryContent(new byte[] {0, 0, 0, 1, 11});
+    }
+
+    @Test
+    void aPipeThatStaysBusyIsGivenUpAndAnyOtherErrorIsToldAtOnce(@TempDir Path dir) {
+        final AtomicInteger asked = new AtomicInteger();
+        final long from = System.nanoTime();
+
+        assertThatThrownBy(
+                        new SshAgentClient(
+                                        dir.resolve("pipe"),
+                                        named -> {
+                                            asked.incrementAndGet();
+                                            throw new WindowsCalls.Busy("busy");
+                                        },
+                                        () -> LimitFactors.parse("services=0.1"))
+                                ::identities)
+                .isInstanceOf(VaultException.class);
+        assertThat(asked).hasValueGreaterThan(1);
+        assertThat(Duration.ofNanos(System.nanoTime() - from)).isLessThan(Duration.ofSeconds(2));
+
+        asked.set(0);
+        assertThatThrownBy(
+                        new SshAgentClient(
+                                        dir.resolve("pipe"),
+                                        named -> {
+                                            asked.incrementAndGet();
+                                            throw new java.io.IOException("not there");
+                                        },
+                                        () -> LimitFactors.DEFAULT)
+                                ::identities)
+                .isInstanceOf(VaultException.class);
+        assertThat(asked).hasValue(1);
+    }
+
+    // Harm: the same on Windows itself, whose question for the owner takes a place of its own.
+    @Test
+    @EnabledOnOs(value = OS.WINDOWS, disabledReason = "asks Windows itself")
+    void aPipeWhoseFreePlaceIsTakenForAMomentAnswers(@TempDir Path dir) throws Exception {
+        final String name = "porelo-test-" + java.util.UUID.randomUUID();
+        final Path script =
+                Files.writeString(
+                        dir.resolve("pipe.ps1"),
+                        """
+                        $pipe = New-Object System.IO.Pipes.NamedPipeServerStream("%s", "InOut", 2)
+                        [Console]::Out.WriteLine("ready")
+                        while ($true) {
+                            $pipe.WaitForConnection()
+                            $asked = New-Object byte[] 5
+                            if ($pipe.Read($asked, 0, 5) -eq 5) { break }
+                            $pipe.Disconnect()
+                        }
+                        $pipe.Write([byte[]](0, 0, 0, 5, 12, 0, 0, 0, 0), 0, 9)
+                        $pipe.WaitForPipeDrain()
+                        """
+                                .formatted(name));
+        // One place for the call and one for the question, each served by a program.
+        final Process server = serving(script);
+        final Process other = serving(script);
+        try {
+            assertThat(server.inputReader().readLine()).isEqualTo("ready");
+            assertThat(other.inputReader().readLine()).isEqualTo("ready");
+            final String path = "\\\\.\\pipe\\" + name;
+            final java.io.RandomAccessFile first = new java.io.RandomAccessFile(path, "rw");
+            Thread.ofVirtual()
+                    .start(
+                            () -> {
+                                try (first) {
+                                    Thread.sleep(500);
+                                } catch (java.io.IOException | InterruptedException ex) {
+                                    throw new IllegalStateException(ex);
+                                }
+                            });
+
+            assertThat(
+                            new SshAgentClient(
+                                            Path.of(path),
+                                            pipe -> {
+                                                WindowsCalls.brought().security(pipe);
+                                                return "S-1-5-18";
+                                            },
+                                            () -> LimitFactors.DEFAULT)
+                                    .identities())
+                    .isEmpty();
+        } finally {
+            server.destroyForcibly();
+            other.destroyForcibly();
+        }
+    }
+
+    private static Process serving(final Path script) throws java.io.IOException {
+        return new ProcessBuilder(
+                        "powershell",
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-File",
+                        script.toString())
+                .redirectErrorStream(true)
+                .start();
+    }
+
+    @Test
+    void whatCameOfAReplyCutShortIsWiped() {
+        final java.util.concurrent.atomic.AtomicReference<byte[]> taken =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final java.io.InputStream cut =
+                new java.io.ByteArrayInputStream(new byte[] {0, 0, 0, 9, 7, 7, 7}) {
+                    @Override
+                    public synchronized int read(final byte[] into, final int at, final int most) {
+                        if (into.length == 9) {
+                            taken.set(into);
+                        }
+                        return super.read(into, at, most);
+                    }
+                };
+
+        assertThatThrownBy(() -> SshAgentClient.reply(new DataInputStream(cut)))
+                .isInstanceOf(java.io.EOFException.class);
+        assertThat(taken.get()).hasSize(9).containsOnly((byte) 0);
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = SERVER)
     void selects_the_requested_key_among_several_identities(@TempDir Path dir) throws Exception {
         final SigningKey other = SigningKey.generate("other");
         try (SshAgentServer server =
@@ -74,6 +252,7 @@ class SshAgentClientTest {
     }
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = SERVER)
     void refuses_an_agent_without_the_requested_key(@TempDir Path dir) throws Exception {
         try (SshAgentServer server = new SshAgentServer(dir.resolve("agent.sock"), List.of())) {
             Thread.ofVirtual().start(server);
@@ -85,6 +264,7 @@ class SshAgentClientTest {
     }
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = SERVER)
     void reports_a_refused_signature(@TempDir Path dir) throws Exception {
         try (SshAgentServer server =
                 new SshAgentServer(dir.resolve("agent.sock"), List.of(key)) {
@@ -105,6 +285,7 @@ class SshAgentClientTest {
     }
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = SERVER)
     void produces_the_same_sshsig_as_openssh_and_verifies_there(@TempDir Path dir)
             throws Exception {
         try (SshAgentServer server = new SshAgentServer(dir.resolve("agent.sock"), List.of(key))) {
@@ -235,7 +416,8 @@ class SshAgentClientTest {
                                 }
                                 return null;
                             });
-            assertion.accept(new SshAgentClient(socket));
+            // Over the socket on every system: the replies are read alike.
+            assertion.accept(new SshAgentClient(socket, null, () -> LimitFactors.DEFAULT));
             peer.get(5, TimeUnit.SECONDS);
         }
     }

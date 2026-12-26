@@ -13,6 +13,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.HostSystem;
 import org.fuin.porelo.wire.LimitFactors;
 
 /**
@@ -109,10 +110,10 @@ public final class FileLocks {
                     continue;
                 }
                 try (channel;
-                        FileLock held = channel.lock()) {
+                        FileLock held = channel.lock(from(), Long.MAX_VALUE - from(), false)) {
                     final Object after;
                     try {
-                        after = fileKey(lock);
+                        after = lockedKey(lock, channel);
                     } catch (NoSuchFileException ex) {
                         continue;
                     }
@@ -217,7 +218,7 @@ public final class FileLocks {
                     try (held) {
                         final Object after;
                         try {
-                            after = fileKey(lock);
+                            after = lockedKey(lock, channel);
                         } catch (NoSuchFileException ex) {
                             continue;
                         }
@@ -246,7 +247,7 @@ public final class FileLocks {
             final FileChannel channel, final long until, final java.time.Duration look)
             throws IOException {
         while (true) {
-            final FileLock taken = channel.tryLock();
+            final FileLock taken = channel.tryLock(from(), Long.MAX_VALUE - from(), false);
             if (taken != null || System.nanoTime() - until > 0) {
                 return taken;
             }
@@ -271,6 +272,53 @@ public final class FileLocks {
     }
 
     private static Object fileKey(final Path lock) throws IOException {
+        return fileKey(lock, HostSystem.current());
+    }
+
+    /** What the file at a path is, once it is locked through a channel. */
+    private static Object lockedKey(final Path lock, final FileChannel channel) throws IOException {
+        return lockedKey(lock, channel, HostSystem.current());
+    }
+
+    /**
+     * Windows tells no identity of a file, so there the holder writes a word of its own through the
+     * locked channel and reads it back at the path: a file put in the lock's place holds another.
+     */
+    static Object lockedKey(final Path lock, final FileChannel channel, final HostSystem system)
+            throws IOException {
+        if (system != HostSystem.WINDOWS) {
+            return fileKey(lock, system);
+        }
+        final byte[] word =
+                java.util
+                        .UUID
+                        .randomUUID()
+                        .toString()
+                        .getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        channel.truncate(0);
+        channel.write(java.nio.ByteBuffer.wrap(word), 0);
+        return java.util.Arrays.equals(word, Files.readAllBytes(lock)) ? THERE : "another file";
+    }
+
+    /** What stands for a file's identity on Windows before it is locked: that it is there. */
+    private static final Object THERE = "there";
+
+    /**
+     * What is locked: the whole file, on Windows its last byte alone, since nobody could read a
+     * locked part there, not even its holder by the path.
+     */
+    private static long from() {
+        return HostSystem.current() == HostSystem.WINDOWS ? Long.MAX_VALUE - 1 : 0;
+    }
+
+    static Object fileKey(final Path lock, final HostSystem system) throws IOException {
+        if (system == HostSystem.WINDOWS) {
+            if (!Files.readAttributes(lock, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
+                    .isRegularFile()) {
+                throw new IOException(lock + " is no regular file");
+            }
+            return THERE;
+        }
         return java.util.Objects.requireNonNull(
                 Files.readAttributes(lock, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
                         .fileKey(),
@@ -326,7 +374,7 @@ public final class FileLocks {
             return false;
         }
         try (FileChannel channel = FileChannel.open(lock, StandardOpenOption.WRITE);
-                FileLock taken = channel.tryLock()) {
+                FileLock taken = channel.tryLock(from(), Long.MAX_VALUE - from(), false)) {
             return taken != null;
         } catch (final java.nio.channels.OverlappingFileLockException ex) {
             return false;
