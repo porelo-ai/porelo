@@ -262,7 +262,7 @@ public final class Keyslots {
             } else {
                 if (minutes != null) {
                     throw new VaultException(
-                            "A host share is held until lock or daemon exit; omit minutes");
+                            "A host share is held until lock, clear or reboot; omit minutes");
                 }
                 context.hostVault().keep(bytes);
             }

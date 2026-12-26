@@ -25,6 +25,10 @@ class VaultForgettingTest {
                             return KernelKeyring.Forgotten.CLEARED;
                         },
                         () -> {
+                            effects.add("kept");
+                            return KernelKeyring.Forgotten.NOTHING_CACHED;
+                        },
+                        () -> {
                             effects.add("host");
                             return true;
                         },
@@ -34,7 +38,8 @@ class VaultForgettingTest {
                 .isEqualTo(KernelKeyring.Forgotten.UNKNOWN);
         assertThat(effects)
                 .as("all paths are tried with bounded retries")
-                .containsExactly("passphrase", "passphrase", "passphrase", "device", "host");
+                .containsExactly(
+                        "passphrase", "passphrase", "passphrase", "device", "kept", "host");
     }
 
     @Test
@@ -43,6 +48,7 @@ class VaultForgettingTest {
         final var service =
                 new VaultForgetting(
                         () -> KernelKeyring.Forgotten.CLEARED,
+                        () -> KernelKeyring.Forgotten.NOTHING_CACHED,
                         () -> KernelKeyring.Forgotten.NOTHING_CACHED,
                         () -> {
                             throw cause;
@@ -54,5 +60,23 @@ class VaultForgettingTest {
                 .hasCause(cause)
                 .hasMessageContaining("CLEARED")
                 .hasMessageContaining("NOTHING_CACHED");
+    }
+
+    /** Harm: lock says shut while the next daemon would open the vault from the keyring. */
+    @Test
+    void aHostShareTheKeyringCannotAnswerForIsAskedAgainAndNeverReportedLocked() {
+        final List<String> asked = new ArrayList<>();
+        final var service =
+                new VaultForgetting(
+                        () -> KernelKeyring.Forgotten.NOTHING_CACHED,
+                        () -> KernelKeyring.Forgotten.NOTHING_CACHED,
+                        () -> {
+                            asked.add("kept");
+                            return KernelKeyring.Forgotten.UNKNOWN;
+                        },
+                        () -> true,
+                        LimitFactors.DEFAULT);
+        assertThat(service.forget()).isEqualTo(KernelKeyring.Forgotten.UNKNOWN);
+        assertThat(asked).as("three tries").hasSize(3);
     }
 }

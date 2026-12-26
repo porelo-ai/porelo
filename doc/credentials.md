@@ -257,6 +257,9 @@ porelo vault put provider-a     # asks at the terminal, and does not echo
 
 The terminal does not echo the key. Porelo stores it in that host's vault.
 
+A vault you opened with `porelo host unlock` stays open when Porelo is updated or its daemon restarts there. It shuts
+when you run `porelo vault lock` or `porelo vault clear` on the host, or when the host reboots.
+
 See [remote access and safe review](credentials-details.md#working-from-another-machine).
 
 ### A login from a laptop

@@ -313,9 +313,10 @@ public final class Reach {
                 new Row(
                         Part.HOLD,
                         "The host vault share",
-                        "Kept by the daemon in locked native memory until lock, daemon exit or"
-                                + " reboot; never mounted into a task. Host helpers request"
-                                + " temporary copies over the account's owner-only socket",
+                        "Kept by the daemon in locked native memory and in the account's kernel"
+                                + " keyring until lock, clear or reboot; never mounted into a task."
+                                + " Host helpers request temporary copies over the account's"
+                                + " owner-only socket",
                         Kind.CONTROL),
                 new Row(
                         Part.HOLD,

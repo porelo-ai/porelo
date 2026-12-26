@@ -86,6 +86,34 @@ class KernelKeyringTest {
                 .isEqualTo(KernelKeyring.Forgotten.NOTHING_CACHED);
     }
 
+    /** Harm: a secret whose store was refused stays readable, and nobody knows to remove it. */
+    @Test
+    void anEntryThatCannotBeRestrictedIsRemovedAgain() {
+        assumeTrue(
+                KernelKeyring.available(),
+                "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
+
+        // Bits no permission has: the kernel makes the key and refuses only this second step.
+        assertThatThrownBy(() -> keyring.store("secret".toCharArray(), null, 0x40404040))
+                .isInstanceOf(VaultException.class)
+                .hasMessageContaining("Cannot restrict the keyring entry");
+
+        assertThat(keyring.forget())
+                .as("the refused store left no entry")
+                .isEqualTo(KernelKeyring.Forgotten.NOTHING_CACHED);
+    }
+
+    @Test
+    void anEntryThatStaysAfterARefusedStoreIsNamed() {
+        final VaultException cause = new VaultException("Cannot restrict the keyring entry");
+
+        assertThat(KernelKeyring.withdrawn(cause, true)).as("nothing is left").isSameAs(cause);
+        assertThat(KernelKeyring.withdrawn(cause, false))
+                .as("something is left")
+                .hasMessageContaining("could not be removed again")
+                .hasCause(cause);
+    }
+
     @Test
     void tellsAbsenceApartFromNotBeingAbleToTell() {
         // The search returns -1 for any reason at all, and treating that as "nothing was cached"

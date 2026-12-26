@@ -226,6 +226,15 @@ public class VaultFile {
         return exists() && isHostVault(header());
     }
 
+    /**
+     * Names the command that opens this vault, for a refusal to say.
+     *
+     * @return The command, as a person types it.
+     */
+    public String unlockCommand() {
+        return isHostVault() ? "porelo host unlock <host>" : "porelo vault unlock";
+    }
+
     private static boolean isHostVault(VaultHeader header) {
         return header.slots().stream()
                 .allMatch(slot -> VaultHeader.SSH_AGENT_SLOT.equals(slot.kind()));

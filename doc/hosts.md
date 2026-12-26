@@ -1004,3 +1004,6 @@ all their tasks have stopped.
 opened from outside: on their own machine a person runs `porelo host unlock HOST --host-key SHA256:... --login ACCOUNT`,
 which derives the share with their key and sends it over ssh, and makes the vault when there is none, as
 [Credentials](credentials.md) says. A host vault has no passphrase and never asks for one.
+
+Once opened, it stays open while Porelo is updated or `porelod` restarts. `porelo vault lock`, `porelo vault clear`
+and a reboot of the host shut it; after a reboot the person runs `porelo host unlock` again.

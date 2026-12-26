@@ -3,8 +3,10 @@ package org.fuin.porelo.app.vault;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.KernelHostShare;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.NotAHostVaultException;
 import org.fuin.porelo.vault.OtherVaultKeyException;
 import org.fuin.porelo.vault.VaultException;
@@ -54,7 +56,17 @@ public final class VaultRekeyCommand implements Callable<Integer>, PoreloFactory
             if (!context.vault().exists()) return answer("absent", 66);
             if (!context.vault().isHostVault()) throw new NotAHostVaultException();
             context.vault().rekey(old, fresh);
+            // The old share goes even when porelod does not answer: a copy of the old vault file
+            // still takes it.
+            if (VaultForgetting.forgetRetried(
+                            new KernelHostShare(context.paths())::forget, context.limits())
+                    == KernelKeyring.Forgotten.UNKNOWN) {
+                throw new VaultException(
+                        "the vault has its new key, but the keyring did not say whether it still"
+                                + " holds the old share; run 'porelo vault lock' and unlock again");
+            }
             context.hostVault().keep(fresh);
+            HostVaultSharing.warnWhenARestartShuts(context, err);
             return answer("open", 0);
         } catch (NotAHostVaultException ex) {
             err.println("porelo: " + ex.getMessage());

@@ -1,6 +1,7 @@
 package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.PrintWriter;
@@ -11,12 +12,14 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Map;
 import org.fuin.porelo.app.base.HostVaultOwner;
+import org.fuin.porelo.app.base.KernelHostShare;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -278,6 +281,70 @@ class VaultShareStdinTest {
                     .matches(slot -> !slot.recovery());
         } finally {
             context.hostVault().forget();
+        }
+    }
+
+    /** Harm: the person relies on a vault staying open that the next update shuts. */
+    @ParameterizedTest
+    @ValueSource(strings = {"unlock", "init", "rekey"})
+    void everyOpeningSaysWhenARestartWillShutTheVault(String command, @TempDir final Path dir) {
+        for (final boolean kept : new boolean[] {false, true}) {
+            if (kept && !KernelKeyring.available()) continue;
+            final Path place = dir.resolve(String.valueOf(kept));
+            final byte[] old = share();
+            final byte[] fresh = share();
+            final byte[] both = Arrays.copyOf(old, 64);
+            System.arraycopy(fresh, 0, both, 32, 32);
+            final PoreloContext plain = context(place, command.equals("rekey") ? both : old, false);
+            final var keeper = new KernelHostShare(plain.paths());
+            final PoreloContext context =
+                    kept ? plain.withHostVault(new HostVaultOwner(() -> {}, keeper)) : plain;
+            out.getBuffer().setLength(0);
+            err.getBuffer().setLength(0);
+            if (!command.equals("init")) context.vault().write(Map.of(), old);
+            try {
+                assertThat(execute(context, "vault", command, "--share-stdin", "--json"))
+                        .as("said: %s", err)
+                        .isZero();
+                assertThat(out.toString())
+                        .as("the answer a program reads is the same")
+                        .isEqualTo("{\"vault\":\"open\"}" + System.lineSeparator());
+                if (kept) assertThat(err.toString()).as("kept past a restart").isEmpty();
+                else
+                    assertThat(err.toString())
+                            .as("held by porelod alone")
+                            .contains("a restart of porelod will shut the vault");
+            } finally {
+                context.hostVault().forget();
+            }
+        }
+    }
+
+    /** Harm: the old share still opens a copy of the old vault file. */
+    @Test
+    void aRekeyErasesTheKeptOldShareEvenWhenPorelodDoesNotAnswer(@TempDir final Path dir) {
+        assumeTrue(
+                KernelKeyring.available(),
+                "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
+        final byte[] old = share();
+        final byte[] both = Arrays.copyOf(old, 64);
+        System.arraycopy(share(), 0, both, 32, 32);
+        final PoreloContext context = context(dir, both, false);
+        context.vault().write(Map.of(), old);
+        final var keeper = new KernelHostShare(context.paths());
+        try {
+            final var owner = new HostVaultOwner(() -> {}, keeper);
+            final PoreloContext daemon = context.withHostVault(owner);
+            daemon.hostVault().keep(old);
+            owner.close();
+            assertThat(keeper.holds()).as("the old share outlived its daemon").isTrue();
+
+            // The closed owner refuses, as a daemon that ended does.
+            assertThat(execute(daemon, "vault", "rekey", "--share-stdin", "--json")).isEqualTo(70);
+
+            assertThat(keeper.holds()).as("the old share is gone").isFalse();
+        } finally {
+            keeper.forget();
         }
     }
 }

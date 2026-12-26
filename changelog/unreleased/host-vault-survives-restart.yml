@@ -1,0 +1,2 @@
+title: A host's vault that a person opened stays open when porelod restarts, is updated or crashes, until it is locked or cleared or the host reboots; where the kernel keyring cannot keep it, the unlock says that a restart will shut it
+type: changed

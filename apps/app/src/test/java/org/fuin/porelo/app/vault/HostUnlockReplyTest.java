@@ -80,6 +80,22 @@ class HostUnlockReplyTest {
                 .doesNotContain("\u001b", "\u0007", "\r");
     }
 
+    @Test
+    void theHostsWarningReachesThePersonBesideTheAnswer(@TempDir Path dir) throws Exception {
+        final var scenario = new Scenario(dir);
+        scenario.remote =
+                command ->
+                        new CommandResult(
+                                command,
+                                0,
+                                "{\"vault\":\"open\"}\n",
+                                "porelo: a restart of porelod will shut the vault\n");
+        assertThat(scenario.execute("--json")).isZero();
+        assertThat(org.fuin.porelo.contracts.base.Json.parse(scenario.output.toString()))
+                .isEqualTo(Map.of("vault", "open"));
+        assertThat(scenario.errors.toString()).contains("a restart of porelod will shut the vault");
+    }
+
     @ParameterizedTest
     @CsvSource({"66,absent", "77,other-key", "65,not-a-host-vault"})
     void anInitAnswersOnlyThatTheVaultIsOpen(int code, String status, @TempDir Path dir)

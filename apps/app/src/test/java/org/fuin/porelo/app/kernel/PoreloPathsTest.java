@@ -161,6 +161,43 @@ class PoreloPathsTest {
                 .isEqualTo(one.vault().vaultKeyringKey());
     }
 
+    /** Harm: a lock with no daemon running misses the share a daemon left by another spelling. */
+    @Test
+    void aHostsShareHasOneNameHoweverItsDirectoryIsSpelled(@TempDir Path dir) throws Exception {
+        final Path home = Files.createDirectories(dir.resolve("home"));
+        final Path link = Files.createSymbolicLink(dir.resolve("link"), home);
+        final VaultPaths real =
+                new PoreloPaths(XdgPaths.of(name -> null, home), dir.resolve("bin")).vault();
+        final VaultPaths linked =
+                new PoreloPaths(XdgPaths.of(name -> null, link), dir.resolve("bin")).vault();
+        Files.createDirectories(real.ownVaultFile().getParent());
+
+        assertThat(linked.hostShareKeyringKey()).isEqualTo(real.hostShareKeyringKey());
+        assertThat(real.hostShareKeyringKey())
+                .as("never the name of the passphrase or a device's share")
+                .isNotEqualTo(real.vaultKeyringKey())
+                .isNotEqualTo(real.vaultShareKeyringKey());
+    }
+
+    /** Harm: a lock through a link in the vault's place leaves the share of the vault behind it. */
+    @Test
+    void aHostsShareHasOneNameWhenTheVaultItselfIsALink(@TempDir Path dir) throws Exception {
+        final VaultPaths real =
+                new PoreloPaths(XdgPaths.of(name -> null, dir.resolve("a")), dir.resolve("bin"))
+                        .vault();
+        final VaultPaths linked =
+                new PoreloPaths(XdgPaths.of(name -> null, dir.resolve("b")), dir.resolve("bin"))
+                        .vault();
+        Files.createDirectories(real.ownVaultFile().getParent());
+        Files.createDirectories(linked.ownVaultFile().getParent());
+        Files.writeString(real.ownVaultFile(), "a vault");
+        Files.createSymbolicLink(linked.ownVaultFile(), real.ownVaultFile());
+
+        assertThat(linked.hostShareKeyringKey())
+                .as("the name behind the link")
+                .isEqualTo(real.hostShareKeyringKey());
+    }
+
     @Test
     void anUnsetKeyringPrefixKeepsTheAccountsExistingCacheNames(@TempDir Path dir) {
         final String before = System.clearProperty("porelo.keyring.prefix");

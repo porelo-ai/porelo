@@ -108,6 +108,7 @@ would change the answer.
 | A vault `PORELO_VAULT` names clears only itself | its clear leaves the account's transport state and own homeserver, and lists nothing for them | [entry](#a-vault-porelo_vault-names-clears-only-itself) |
 | A cached passphrase is reported gone only when it is gone | `vault lock` answers cleared, nothing cached or unknown, and exits non-zero on unknown | [entry](#a-cached-passphrase-is-reported-gone-only-when-it-is-gone) |
 | The passphrase cache does not outlive a login, and a foreign keyring reads as empty | one mechanism, the kernel keyring; another user namespace would read it as empty | [entry](#the-passphrase-cache-does-not-outlive-a-login-and-a-foreign-keyring-reads-as-empty) |
+| A host vault's share outlives the daemon | kept in the account's kernel keyring until lock, clear or reboot, so an update does not shut the vault of a person who is away | [entry](#a-host-vaults-share-outlives-the-daemon) |
 | Secrets in the daemon's memory stay strings | accepted: whoever reads that memory reads the vault file and the keyring too | [entry](#secrets-in-the-daemons-memory-stay-strings) |
 | Doctor reports the daemon's hardening, not its own | read from the owner of the running daemon's `/proc/<pid>/environ` | [entry](#doctor-reports-the-daemons-hardening-not-its-own) |
 | A task's spending is capped in tokens, and in money where a price is known | tokens for every provider, the streamed count asked for; money from the reported cost, else the dated list price; no price refuses the money ceiling, never $0; under a subscription it caps list-price value (not yet built) | [entry](#a-tasks-spending-is-capped-in-tokens-and-in-money-where-a-price-is-known) |
@@ -1006,6 +1007,17 @@ running as the operator, in the operator's namespace; the hooks do not touch the
 `PrivateUsers=yes`, or a reader under a container runtime, which would need the passphrase carried by a path rather
 than the keyring; or a deployment that needs the cache across logins, which would make a chain of stores worth its
 explanation.
+
+## A host vault's share outlives the daemon
+
+Only the person's key on their own computer opens a host's vault, and sign-ins are renewed while the person is away.
+So the opening share is kept in the account's kernel keyring as well as in `porelod`'s locked memory: an update, a
+restart or a crash of `porelod` would otherwise shut the vault until the person comes back. The keyring keeps what
+the locked memory was chosen for, since a key is in kernel memory, never in a file and in no process's core file.
+**The exposure:** the share outlives a stopped `porelod`, and a process of the account can read it without asking the
+daemon, which answers every process of the account anyway. Another account cannot read it. **What shuts the vault:**
+`porelo vault lock`, `porelo vault clear`, a rekey or a replaced vault, a refused unlock and a reboot, never the stop
+of `porelod`. **What would change the answer:** a daemon that gives the share to fewer processes than the account's.
 
 ## Secrets in the daemon's memory stay strings
 

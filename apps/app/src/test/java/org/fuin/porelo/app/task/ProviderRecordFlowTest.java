@@ -215,6 +215,37 @@ class ProviderRecordFlowTest {
         assertThat(err.toString()).contains("is not the credential of provider 'example'");
     }
 
+    /** Harm: the person stores a key again that was there all along. */
+    @Test
+    void aBrokerOfAShutHostVaultNamesTheCommandThatOpensIt() throws IOException {
+        Files.delete(context.vault().path());
+        try (var owner = new org.fuin.porelo.app.base.HostVaultOwner()) {
+            context = context.withHostVault(owner);
+            context.vault().write(Map.of(), new byte[32]);
+            owner.keep(new byte[32]);
+            assertThat(run("key-marker\n", "vault", "put", "example", "--type", "api-key"))
+                    .as("said: %s", err)
+                    .isZero();
+            final String name =
+                    "credential/"
+                            + CredentialRegistry.read(context.paths().vault().credentialRegistry())
+                                    .all()
+                                    .getFirst()
+                                    .id();
+            owner.forget();
+
+            assertThat(serve(name)).isEqualTo(2);
+
+            assertThat(err.toString())
+                    .contains(
+                            "credential '"
+                                    + name
+                                    + "' cannot be read: the vault is locked; run 'porelo host unlock"
+                                    + " <host>'")
+                    .doesNotContain("holds no secret", "store it again");
+        }
+    }
+
     @Test
     void twoKindsAreSaidWithBothIdsAndNotCalledMissing() {
         final String reason =

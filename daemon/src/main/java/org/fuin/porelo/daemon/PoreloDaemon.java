@@ -563,8 +563,18 @@ public final class PoreloDaemon {
     }
 
     static PoreloContext ownedContext(PoreloContext context) {
-        return context.withHostVault(
-                new org.fuin.porelo.app.base.HostVaultOwner(context.vaultEntries()::drop));
+        final var owner =
+                new org.fuin.porelo.app.base.HostVaultOwner(
+                        context.vaultEntries()::drop,
+                        new org.fuin.porelo.app.base.KernelHostShare(context.paths()));
+        final PoreloContext owned = context.withHostVault(owner);
+        try {
+            owner.restore();
+        } catch (org.fuin.porelo.vault.VaultException ex) {
+            // The vault stays shut, and the daemon serves everything else.
+            said(String.valueOf(ex.getMessage()));
+        }
+        return owned;
     }
 
     record Watches(

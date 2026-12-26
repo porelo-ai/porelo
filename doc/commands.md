@@ -247,6 +247,8 @@ You want to sign in and make the credential available to a task.
 3. Run `porelo vault list`. It shows each stored entry as a section of its own, never a value.
 
 Use `porelo vault unlock` to open the vault and `porelo vault lock` to close it.
+A host's vault, opened with `porelo host unlock`, stays open when Porelo is updated or its daemon restarts. It shuts
+when you lock or clear it, or when the host reboots.
 `porelo vault status` shows its state.
 
 Additional choices:

@@ -65,6 +65,26 @@ class TaskReservationsTest {
                 .hasMessageStartingWith("the vault is locked; run 'porelo vault unlock'");
     }
 
+    /** Harm: the person is sent to a command that cannot open a host's vault. */
+    @Test
+    void aShutHostVaultNamesTheCommandThatOpensIt() throws Exception {
+        final PoreloContext context = context();
+        context.vault().write(java.util.Map.of(), new byte[32]);
+        for (final boolean reserve : new boolean[] {false, true}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> {
+                                if (reserve)
+                                    new TaskReservations(context)
+                                            .reserve("web", "x", "porelo-web-x", "first")
+                                            .close();
+                                else
+                                    new TaskReservations(context).start("web", "x", "porelo-web-x");
+                            })
+                    .hasMessage(
+                            "the vault is locked; run 'porelo host unlock <host>' and start again");
+        }
+    }
+
     @Test
     void aReservationWithoutAContainerRefusesBeforeCredentialPreflight() throws Exception {
         final PoreloContext context = context();

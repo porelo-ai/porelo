@@ -563,6 +563,22 @@ class VaultClearingTest {
                 .doesNotExist();
     }
 
+    /** Harm: the vault is gone and a copy of it opens with a share nobody could erase. */
+    @Test
+    void aClearThatCannotTellWhetherAHostsShareIsGoneLeavesTheVault() throws IOException {
+        final PoreloContext context = context();
+        final Path vault = context.vault().path();
+        Files.createDirectories(vault.getParent());
+        context.vault().write(Map.of(), new byte[32]);
+
+        final Clearing.Result cleared =
+                new VaultClearing(context, vault, () -> KernelKeyring.Forgotten.UNKNOWN)
+                        .clear(false, true);
+
+        assertThat(cleared.refused()).as("the answer").isTrue();
+        assertThat(vault).as("the vault").exists();
+    }
+
     @Test
     void anAccountWithNoVaultHasNothingToClear() {
         assertThat(new VaultClearing(context()).clear(false, false).items()).isEmpty();

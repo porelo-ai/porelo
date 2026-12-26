@@ -302,6 +302,20 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                 return null;
             }
         }
+        if (record != null
+                && lent.isEmpty()
+                && record.source() == org.fuin.porelo.core.credential.Credential.Source.VAULT
+                && context.vault().exists()
+                && context.opener().isEmpty()) {
+            err.println(
+                    "porelo: credential '"
+                            + name
+                            + "' cannot be read: the vault is locked; run '"
+                            + context.vault().unlockCommand()
+                            + "'");
+            err.flush();
+            return null;
+        }
         if (record == null || lent.isEmpty()) {
             err.println(
                     "porelo: credential '"

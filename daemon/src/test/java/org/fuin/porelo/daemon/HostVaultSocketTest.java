@@ -57,6 +57,7 @@ class HostVaultSocketTest {
             } finally {
                 server.close();
                 serving.join();
+                forgetKept(dir);
             }
         }
     }
@@ -91,6 +92,7 @@ class HostVaultSocketTest {
             } finally {
                 server.close();
                 serving.join();
+                forgetKept(dir);
             }
         }
     }
@@ -173,6 +175,7 @@ class HostVaultSocketTest {
                 } finally {
                     server.close();
                     serving.join();
+                    forgetKept(dir);
                 }
             }
         } finally {
@@ -224,6 +227,7 @@ class HostVaultSocketTest {
             } finally {
                 server.close();
                 serving.join();
+                forgetKept(dir);
             }
         }
     }
@@ -278,6 +282,7 @@ class HostVaultSocketTest {
             } finally {
                 server.close();
                 serving.join();
+                forgetKept(dir);
             }
         }
     }
@@ -356,6 +361,7 @@ class HostVaultSocketTest {
             } finally {
                 server.close();
                 serving.join();
+                forgetKept(dir);
             }
         }
     }
@@ -416,6 +422,7 @@ class HostVaultSocketTest {
             } finally {
                 server.close();
                 serving.join();
+                forgetKept(dir);
             }
         }
     }
@@ -471,6 +478,7 @@ class HostVaultSocketTest {
             } finally {
                 server.close();
                 serving.join();
+                forgetKept(dir);
             }
         }
     }
@@ -511,6 +519,7 @@ class HostVaultSocketTest {
             } finally {
                 server.close();
                 serving.join();
+                forgetKept(dir);
             }
         }
     }
@@ -580,6 +589,7 @@ class HostVaultSocketTest {
             } finally {
                 server.close();
                 serving.join();
+                forgetKept(dir);
             }
         }
     }
@@ -606,8 +616,45 @@ class HostVaultSocketTest {
             } finally {
                 server.close();
                 serving.join();
+                forgetKept(dir);
             }
         }
+    }
+
+    /** Harm: every update of the package shuts the vault of a person who is away. */
+    @Test
+    void aDaemonStartedAgainFindsTheVaultOpenUntilItIsLocked(@TempDir Path dir) {
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                org.fuin.porelo.vault.KernelKeyring.available(),
+                "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
+        final PoreloContext machine = context(dir);
+        machine.vault().write(Map.of(), new byte[32]);
+        try {
+            try (var watches = startedWatches(machine)) {
+                watches.context().hostVault().keep(new byte[32]);
+            }
+            try (var watches = startedWatches(machine)) {
+                assertThat(watches.context().hostVault().isOpen())
+                        .as("open after the daemon ended and started")
+                        .isTrue();
+                watches.context().hostVault().forget();
+            }
+            try (var watches = startedWatches(machine)) {
+                assertThat(watches.context().hostVault().isOpen())
+                        .as("a lock is not undone by a start")
+                        .isFalse();
+            }
+        } finally {
+            forgetKept(dir);
+        }
+    }
+
+    private static PoreloDaemon.Watches startedWatches(PoreloContext machine) {
+        return PoreloDaemon.watches(machine, java.time.Duration.ZERO, java.time.Duration.ZERO);
+    }
+
+    private void forgetKept(Path dir) {
+        new org.fuin.porelo.app.base.KernelHostShare(context(dir).paths()).forget();
     }
 
     @Test

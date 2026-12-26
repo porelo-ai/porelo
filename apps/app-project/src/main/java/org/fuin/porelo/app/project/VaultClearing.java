@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Supplier;
+import org.fuin.porelo.app.base.KernelHostShare;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.kernel.VaultNames;
@@ -53,13 +55,18 @@ public final class VaultClearing {
 
     private final Path own;
 
+    private final Supplier<KernelKeyring.Forgotten> keptShare;
+
     /**
      * Constructor.
      *
      * @param context The machine.
      */
     public VaultClearing(final PoreloContext context) {
-        this(context, context.paths().vault().ownVaultFile());
+        this(
+                context,
+                context.paths().vault().ownVaultFile(),
+                () -> new KernelHostShare(context.paths()).forget());
     }
 
     /**
@@ -69,8 +76,23 @@ public final class VaultClearing {
      * @param own Where the account's own vault is.
      */
     VaultClearing(final PoreloContext context, final Path own) {
+        this(context, own, () -> new KernelHostShare(context.paths()).forget());
+    }
+
+    /**
+     * Constructor for a test, which cannot make the kernel leave a question open.
+     *
+     * @param context The machine.
+     * @param own Where the account's own vault is.
+     * @param keptShare Erases the host vault's share the keyring keeps.
+     */
+    VaultClearing(
+            final PoreloContext context,
+            final Path own,
+            final Supplier<KernelKeyring.Forgotten> keptShare) {
         this.context = context;
         this.own = own;
+        this.keptShare = keptShare;
     }
 
     /**
@@ -419,6 +441,16 @@ public final class VaultClearing {
     /** Releases the host share even when the encrypted file cannot be read or removed. */
     private boolean hostShare(final boolean dryRun, final List<Clearing.Item> items) {
         boolean forgotten = true;
+        // Without the daemon, and before it: one that starts now finds no share to take back.
+        final String share = "the host vault share kept in the kernel keyring";
+        if (!dryRun) {
+            final KernelKeyring.Forgotten kept = keptShare.get();
+            forgotten(share, kept, items);
+            // The files stay while a share that opens them may still be cached.
+            forgotten = kept != KernelKeyring.Forgotten.UNKNOWN;
+        } else if (new KernelHostShare(context.paths()).holds()) {
+            items.add(new Clearing.Item("keyring", share, Clearing.Status.WOULD_REMOVE, ""));
+        }
         try {
             final boolean held = dryRun ? context.hostVault().isOpen() : context.forgetHostVault();
             if (held) {

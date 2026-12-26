@@ -2,6 +2,7 @@ package org.fuin.porelo.app.vault;
 
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.base.KernelHostShare;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.vault.KernelKeyring;
@@ -17,6 +18,7 @@ public final class VaultForgetting {
 
     private final Supplier<KernelKeyring.Forgotten> passphraseForget;
     private final Supplier<KernelKeyring.Forgotten> shareForget;
+    private final Supplier<KernelKeyring.Forgotten> hostShareForget;
     private final BooleanSupplier hostForget;
     private final LimitFactors limits;
 
@@ -36,6 +38,7 @@ public final class VaultForgetting {
                         available
                                 ? VaultShare.forget(context.paths())
                                 : KernelKeyring.Forgotten.NOTHING_CACHED,
+                new KernelHostShare(context.paths())::forget,
                 context::forgetHostVault,
                 context.limits());
     }
@@ -44,10 +47,12 @@ public final class VaultForgetting {
     public VaultForgetting(
             Supplier<KernelKeyring.Forgotten> passphraseForget,
             Supplier<KernelKeyring.Forgotten> shareForget,
+            Supplier<KernelKeyring.Forgotten> hostShareForget,
             BooleanSupplier hostForget,
             LimitFactors limits) {
         this.passphraseForget = passphraseForget;
         this.shareForget = shareForget;
+        this.hostShareForget = hostShareForget;
         this.hostForget = hostForget;
         this.limits = limits;
     }
@@ -58,6 +63,8 @@ public final class VaultForgetting {
         org.fuin.porelo.vault.VaultException unavailable = null;
         final KernelKeyring.Forgotten passphrase = forgetRetried(passphraseForget, limits);
         final KernelKeyring.Forgotten share = forgetRetried(shareForget, limits);
+        // Before the daemon is asked, which may not run: a daemon starting now finds no share.
+        final KernelKeyring.Forgotten kept = forgetRetried(hostShareForget, limits);
         try {
             hostShare = hostForget.getAsBoolean();
         } catch (org.fuin.porelo.vault.VaultException ex) {
@@ -70,16 +77,20 @@ public final class VaultForgetting {
                             + passphrase
                             + ", device share: "
                             + share
+                            + ", host share: "
+                            + kept
                             + "; retry 'porelo vault lock'",
                     unavailable);
         }
         if (passphrase == KernelKeyring.Forgotten.UNKNOWN
-                || share == KernelKeyring.Forgotten.UNKNOWN) {
+                || share == KernelKeyring.Forgotten.UNKNOWN
+                || kept == KernelKeyring.Forgotten.UNKNOWN) {
             return KernelKeyring.Forgotten.UNKNOWN;
         }
         return hostShare
                         || passphrase == KernelKeyring.Forgotten.CLEARED
                         || share == KernelKeyring.Forgotten.CLEARED
+                        || kept == KernelKeyring.Forgotten.CLEARED
                 ? KernelKeyring.Forgotten.CLEARED
                 : KernelKeyring.Forgotten.NOTHING_CACHED;
     }

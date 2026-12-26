@@ -42,6 +42,9 @@ import org.jspecify.annotations.Nullable;
  */
 public class KernelKeyring {
 
+    /** The most bytes an entry may have to be read back. */
+    public static final int MOST = 4096;
+
     /** Special serial for the calling user's keyring. */
     static final int KEY_SPEC_USER_KEYRING = -4;
 
@@ -180,6 +183,13 @@ public class KernelKeyring {
      */
     public void store(
             char[] passphrase, java.time.@org.jspecify.annotations.Nullable Duration timeout) {
+        store(passphrase, timeout, KEY_PERMISSIONS);
+    }
+
+    /**
+     * Stores with these permissions; a mask the kernel refuses is how a test fails the second step.
+     */
+    void store(char[] passphrase, java.time.@Nullable Duration timeout, int permissions) {
 
         requireAvailable();
         final byte[] bytes = utf8(passphrase);
@@ -203,12 +213,6 @@ public class KernelKeyring {
                                 ValueLayout.ADDRESS,
                                 ValueLayout.ADDRESS,
                                 ValueLayout.JAVA_LONG,
-                                ValueLayout.JAVA_INT);
-                final MethodHandle setPermissions =
-                        handle(
-                                "keyctl_setperm",
-                                ValueLayout.JAVA_LONG,
-                                ValueLayout.JAVA_INT,
                                 ValueLayout.JAVA_INT);
 
                 // Link the user keyring into the session keyring first, or a key added to the user
@@ -245,41 +249,11 @@ public class KernelKeyring {
                                     + ")");
                 }
 
-                final long permissions =
-                        (long) setPermissions.invokeExact(errno, serial, KEY_PERMISSIONS);
-                if (permissions == -1L) {
-                    throw new VaultException(
-                            "Cannot restrict the keyring entry"
-                                    + " (errno="
-                                    + errorNumber(errno)
-                                    + ")");
-                }
-
-                if (timeout != null) {
-                    // Set last, on a key that is already stored and already restricted: a bound on
-                    // a
-                    // key that failed to be locked down would be the wrong thing to get right. The
-                    // kernel keeps the expiry in whole seconds of the clock, so a bound of n
-                    // seconds
-                    // lasts from n-1 to n: one second short at most, which no bound a person sets
-                    // notices.
-                    final MethodHandle setTimeout =
-                            handle(
-                                    "keyctl_set_timeout",
-                                    ValueLayout.JAVA_LONG,
-                                    ValueLayout.JAVA_INT,
-                                    ValueLayout.JAVA_INT);
-                    final long bounded =
-                            (long)
-                                    setTimeout.invokeExact(
-                                            errno, serial, (int) Math.max(1L, timeout.toSeconds()));
-                    if (bounded == -1L) {
-                        throw new VaultException(
-                                "Cannot bound how long the passphrase is kept"
-                                        + " (errno="
-                                        + errorNumber(errno)
-                                        + ")");
-                    }
+                try {
+                    restrict(errno, serial, permissions, timeout);
+                } catch (Throwable ex) {
+                    // Unrestricted or unbounded, it must not stay behind a refused store.
+                    throw withdrawn(ex, unlinked(errno, serial));
                 }
             } finally {
                 // The arena frees its memory but does not clear it; the next allocation could be
@@ -294,6 +268,74 @@ public class KernelKeyring {
         } finally {
             Arrays.fill(bytes, (byte) 0);
         }
+    }
+
+    private static void restrict(
+            MemorySegment errno, int serial, int permissions, java.time.@Nullable Duration timeout)
+            throws Throwable {
+        final MethodHandle setPermissions =
+                handle(
+                        "keyctl_setperm",
+                        ValueLayout.JAVA_LONG,
+                        ValueLayout.JAVA_INT,
+                        ValueLayout.JAVA_INT);
+        if ((long) setPermissions.invokeExact(errno, serial, permissions) == -1L) {
+            throw new VaultException(
+                    "Cannot restrict the keyring entry (errno=" + errorNumber(errno) + ")");
+        }
+        if (timeout != null) {
+            // Set last, on a key that is already stored and already restricted: a bound on a key
+            // that failed to be locked down would be the wrong thing to get right. The kernel keeps
+            // the expiry in whole seconds of the clock, so a bound of n seconds lasts from n-1 to
+            // n: one second short at most, which no bound a person sets notices.
+            final MethodHandle setTimeout =
+                    handle(
+                            "keyctl_set_timeout",
+                            ValueLayout.JAVA_LONG,
+                            ValueLayout.JAVA_INT,
+                            ValueLayout.JAVA_INT);
+            final int seconds = (int) Math.max(1L, timeout.toSeconds());
+            if ((long) setTimeout.invokeExact(errno, serial, seconds) == -1L) {
+                throw new VaultException(
+                        "Cannot bound how long the passphrase is kept (errno="
+                                + errorNumber(errno)
+                                + ")");
+            }
+        }
+    }
+
+    /** Removes an entry from the user keyring, telling whether the kernel did. */
+    private static boolean unlinked(MemorySegment errno, int serial) {
+        try {
+            final MethodHandle unlink =
+                    handle(
+                            "keyctl_unlink",
+                            ValueLayout.JAVA_LONG,
+                            ValueLayout.JAVA_INT,
+                            ValueLayout.JAVA_INT);
+            return (long) unlink.invokeExact(errno, serial, KEY_SPEC_USER_KEYRING) != -1L;
+        } catch (Throwable ex) {
+            return false;
+        }
+    }
+
+    /**
+     * Says what a store refused after its entry was made leaves behind.
+     *
+     * @param cause Why it was refused.
+     * @param removed Whether the entry was removed again.
+     * @return The refusal, naming an entry that stayed.
+     */
+    static VaultException withdrawn(Throwable cause, boolean removed) {
+        if (!removed) {
+            return new VaultException(
+                    cause.getMessage()
+                            + "; the entry could not be removed again, so treat it as still cached",
+                    cause);
+        }
+        return cause instanceof VaultException refused
+                ? refused
+                : new VaultException("The kernel keyring call failed", cause);
     }
 
     /**
@@ -346,17 +388,19 @@ public class KernelKeyring {
                 return Optional.empty();
             }
 
-            final MemorySegment buffer = arena.allocate(4096);
-            final long length = (long) read.invokeExact(errno, (int) serial, buffer, 4096L);
-            if (length <= 0L || length > 4096L) {
-                return Optional.empty();
-            }
-
-            final byte[] bytes = buffer.asSlice(0, length).toArray(ValueLayout.JAVA_BYTE);
-            buffer.fill((byte) 0);
+            final MemorySegment buffer = arena.allocate(MOST);
+            byte[] bytes = new byte[0];
             try {
+                final long length =
+                        (long) read.invokeExact(errno, (int) serial, buffer, (long) MOST);
+                if (length <= 0L || length > MOST) {
+                    return Optional.empty();
+                }
+                bytes = buffer.asSlice(0, length).toArray(ValueLayout.JAVA_BYTE);
                 return Optional.of(chars(bytes));
             } finally {
+                // The kernel fills it with the beginning of an entry too long to be read as well.
+                buffer.fill((byte) 0);
                 Arrays.fill(bytes, (byte) 0);
             }
 

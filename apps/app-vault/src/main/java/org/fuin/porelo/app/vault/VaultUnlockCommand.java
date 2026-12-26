@@ -310,9 +310,10 @@ public class VaultUnlockCommand implements Callable<Integer>, PoreloFactory.Cont
             }
             if (bound != null) {
                 throw new IllegalArgumentException(
-                        "A host share is held until lock or daemon exit; omit --for");
+                        "A host share is held until lock, clear or reboot; omit --for");
             }
             context.hostVault().keep(share);
+            HostVaultSharing.warnWhenARestartShuts(context, err);
             out.println(
                     json
                             ? org.fuin.porelo.contracts.base.Json.write(

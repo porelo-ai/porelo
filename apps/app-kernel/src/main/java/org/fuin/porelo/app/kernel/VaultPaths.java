@@ -1,5 +1,6 @@
 package org.fuin.porelo.app.kernel;
 
+import java.io.IOException;
 import java.nio.file.Path;
 
 /**
@@ -47,7 +48,10 @@ public record VaultPaths(PoreloPaths paths) {
      * @return Keyring description.
      */
     public String vaultKeyringKey() {
-        final Path file = vaultFile();
+        return keyringKey(vaultFile());
+    }
+
+    private static String keyringKey(final Path file) {
         final String prefix = System.getProperty("porelo.keyring.prefix", "porelo");
         return (prefix.matches("[a-z0-9-]{1,64}") ? prefix : "porelo")
                 + ":vault:"
@@ -66,6 +70,31 @@ public record VaultPaths(PoreloPaths paths) {
      */
     public String vaultShareKeyringKey() {
         return vaultKeyringKey() + ":share";
+    }
+
+    /**
+     * Returns the keyring description under which a host vault's share is kept.
+     *
+     * <p>Its own entry: it is bound to a keyslot and outlives the daemon, while a device's share
+     * has a timeout. Its path is resolved, a link in the vault's own place too, so that a lock with
+     * no daemon running finds what a daemon given the vault by another spelling left.
+     *
+     * @return Keyring description.
+     */
+    public String hostShareKeyringKey() {
+        final Path file = vaultFile().toAbsolutePath().normalize();
+        final Path parent = file.getParent();
+        Path resolved = file;
+        try {
+            resolved = file.toRealPath();
+        } catch (final IOException missing) {
+            try {
+                if (parent != null) resolved = parent.toRealPath().resolve(file.getFileName());
+            } catch (final IOException ex) {
+                // A directory that is not there holds no vault, so its spelling names no share.
+            }
+        }
+        return keyringKey(resolved) + ":host";
     }
 
     /**

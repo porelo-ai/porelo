@@ -30,7 +30,7 @@ public interface HostVaultAccess {
         return this;
     }
 
-    /** Keeps a verified share until lock or daemon exit. */
+    /** Keeps a verified share until lock, clear or reboot. */
     void keep(byte[] share);
 
     /** Reports whether a share is held, without copying it. */

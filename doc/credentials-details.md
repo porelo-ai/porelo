@@ -258,10 +258,19 @@ line of at most 1024 bytes, and is refused at a terminal, where the passphrase w
   the share. The share is supplied from outside Porelo; these two commands neither contact an SSH agent nor
   derive it.
 - The daemon verifies the entire vault before retaining the share. It keeps it in native memory protected by
-  `mlock` and, on Linux, `MADV_DONTDUMP`. A lock, clear, daemon exit or reboot erases that allocation before
-  releasing it. There is no lifetime option for a host share: omit `--for`.
+  `mlock` and, on Linux, `MADV_DONTDUMP`, and erases that allocation before releasing it. There is no lifetime
+  option for a host share: omit `--for`.
+- The daemon also keeps the share in the account's kernel keyring, under a name of its own, with the vault's
+  resolved path and the opening slot's digest. At its start it takes the share back through the checks of an
+  unlock; one that no longer fits the vault is erased. So a restart, an update or a crash of `porelod` leaves the
+  vault open, until lock, clear or reboot, or until the account's last session ends where lingering is off.
+  Stopping `porelod` does not shut the vault; `porelo vault lock` does.
+- An orderly end of the daemon erases its own copy alone. A lock, a clear, a replaced vault, a rekey and a refused
+  unlock erase both copies. When the keyring does not say whether the share is gone, the command fails.
+- Where the kernel refuses the keyring, the share is in the daemon's memory alone, and the unlock says that a
+  restart of `porelod` will shut the vault.
 - The daemon must be running; failure to reach it or to protect the allocation is an error, and nothing falls
-  back to the kernel keyring or a file. The daemon owns the vault it was configured with; a command naming
+  back to a file. The daemon owns the vault it was configured with; a command naming
   another `PORELO_VAULT` cannot open or release that owner's share. Requests compare resolved vault paths.
 - The held share also records the opening slot's wrapped-key digest, so a replacement vault at the same path
   is locked, releases the old share and invalidates cached entries as soon as it is noticed. Moving the
@@ -283,8 +292,8 @@ line of at most 1024 bytes, and is refused at a terminal, where the passphrase w
 
 - The daemon's background watches use its owner directly. Lock, forget and clear drop its decrypted
   conversation cache immediately. Clearing asks the owner to forget before deleting the encrypted vault, and
-  refuses if that request fails. Lock still attempts to erase the local keyring's passphrase and device share
-  when the daemon does not answer, then reports the failure with a nonzero exit status.
+  refuses if that request fails. Lock still attempts to erase the local keyring's passphrase, device share and
+  host share when the daemon does not answer, then reports the failure with a nonzero exit status.
 - Local keyring erasure precedes the owner request; that request times out after five seconds. Lock and clear
   forget by vault location even when the file is missing, moved or replaced. Replacing a held share closes
   the previous locked allocation before allocating the next one. An absent socket is reported explicitly.
@@ -1422,8 +1431,8 @@ unnoticed. A file of another version is refused; create it again with `porelo va
   the share through the vault API keeps the entries and replaces the old share's way in.
 - **A device slot holds a 32-byte share** in its own keystore. The host cannot
   open a device slot by itself, so a copy of the machine is not a copy of the vault.
-- **A host share lives in the daemon's locked native memory.** Passphrases and device shares for passphrase vaults
-  use the kernel keyring. Neither cache keeps the master key, so a revoked slot stops working at once. The daemon
+- **A host share lives in the daemon's locked native memory and in the kernel keyring.** Passphrases and device shares
+  for passphrase vaults use the kernel keyring alone. Neither cache keeps the master key, so a revoked slot stops working at once. The daemon
   and later commands use what the account keeps.
 - **A slot's name, enrollment time and last use are readable while the vault is locked.** None of it
   is secret, and a device unused for months is easy to spot.

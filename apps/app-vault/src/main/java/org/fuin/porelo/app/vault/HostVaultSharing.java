@@ -8,7 +8,9 @@ import java.util.Base64;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.base.KernelHostShare;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.NotAHostVaultException;
 import org.fuin.porelo.vault.VaultException;
 
@@ -79,6 +81,23 @@ public final class HostVaultSharing {
         } finally {
             Arrays.fill(share, (byte) 0);
         }
+    }
+
+    /**
+     * Says when a restart of porelod will shut the vault just opened, because the keyring holds no
+     * share for it.
+     *
+     * @param context The machine.
+     * @param err Where it is said, never where a command's answer goes.
+     */
+    static void warnWhenARestartShuts(PoreloContext context, java.io.PrintWriter err) {
+        if (new KernelHostShare(context.paths()).holds()) return;
+        final String reason = KernelKeyring.unavailable();
+        err.println(
+                "porelo: the kernel keyring does not hold the host vault's share"
+                        + (reason.isEmpty() ? "" : ": " + reason)
+                        + "; a restart of porelod will shut the vault");
+        err.flush();
     }
 
     /** Compares existing vaults and their resolved parents without opening a vault. */

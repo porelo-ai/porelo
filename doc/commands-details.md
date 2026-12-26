@@ -74,8 +74,10 @@ over, `porelo vault clear --yes` removes it, and `porelo vault init` makes a new
 A share-only vault never prompts for a passphrase: commands name `porelo host unlock <host>`.
 `porelo vault init --share-stdin` creates one with only an `ssh-agent` slot, and
 `porelo vault unlock --share-stdin [--json]` opens it. Both take exactly 32 binary bytes then end of input,
-refuse a terminal and exclude passphrase sources. The daemon holds a host share in locked native memory until lock,
-daemon exit or reboot; omit `--for`.
+refuse a terminal and exclude passphrase sources. The daemon holds a host share in locked native memory and keeps it in the
+account's kernel keyring, so the vault stays open over a restart or an update of `porelod`, until lock, clear or
+reboot; omit `--for`. Where the keyring does not take it, `vault init`, `vault unlock` and `vault rekey` say on
+standard error that a restart of `porelod` will shut the vault; exit code and standard output stay the same.
 
 From the person's machine, use
 `porelo host unlock example.org --host-key SHA256:... --login alice` with the verified host fingerprint.
@@ -1365,7 +1367,7 @@ Credentials, and the broker that lets a task use one without holding it. See
 | `porelo vault authorize NAME` | Grants an OAuth authorization once in any browser and keeps it. |
 | `porelo vault list [--json]` | Lists what the vault keeps and what lies outside it, as `porelo credentials list` does: [one section per entry](credentials-details.md#the-listing-of-credentials). Never a value or its length. It asks for the passphrase; when none can be had it lists nothing and exits 70. `--json` prints the plain entries and the providers' records as [one JSON array](credentials-details.md#the-listing-as-json); a shut vault gives nothing on standard output, a line naming `porelo vault unlock` on standard error and exit 70. |
 | `porelo vault remove NAME [--without-revoking]` | Removes an entry, or every credential record of a provider with the secrets they bind, revoking a granted authorization first. If revoking fails, the entry is kept unless `--without-revoking`. |
-| `porelo vault unlock` | Caches a passphrase in the kernel's user keyring, with `--for` optional; `--passphrase-stdin` takes a line. `--share-stdin` takes 32 binary bytes; a share-only vault's share goes into the daemon's locked memory until lock or exit. |
+| `porelo vault unlock` | Caches a passphrase in the kernel's user keyring, with `--for` optional; `--passphrase-stdin` takes a line. `--share-stdin` takes 32 binary bytes; a share-only vault's share goes into the daemon's locked memory and the kernel keyring until lock, clear or reboot. |
 | `porelo vault lock` | Drops the cached passphrase and share. |
 | `porelo vault status [--json]` | Says whether the vault is open, shut or not there, by its exit code: 0, 3 or 4. |
 | `porelo vault passphrase` | Changes an existing passphrase slot; refuses a share-only vault. |
@@ -1405,7 +1407,8 @@ are kept.
 
 ### Locking the vault
 
-**`vault lock`** releases the daemon-owned host share as well as the kernel's cached passphrase and device shares.
+**`vault lock`** releases the daemon-owned host share as well as the kernel's cached passphrase, device shares and
+host share, the last also when no porelod is running.
 It never reads the vault file to forget, even when it has been replaced by malformed content. An unreachable
 socket counts as nothing held only after establishing that no porelod is running for this uid; otherwise lock and
 clear refuse and name the expected socket path.
@@ -1424,7 +1427,8 @@ one after the change.
 lists what would go and removes nothing, and each line says `removed`, `would go`, `not removed` with
 why, or `for you`. It names what the vault holds - credentials, grants, the accounts a transport keeps,
 stopped tasks' tokens - and removes the vault file with every device's keyslot, its `.old` backup and
-its `.lock`, the daemon-owned host share, and the passphrase and device shares cached in the kernel keyring.
+its `.lock`, the daemon-owned host share, and the passphrase, device shares and host share cached in the kernel
+keyring.
 
 A deploy key made by
 an earlier version is still forgotten here and named `for you` to remove at the forge.
