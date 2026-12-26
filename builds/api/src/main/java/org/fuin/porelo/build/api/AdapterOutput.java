@@ -64,6 +64,15 @@ final class AdapterOutput {
     }
 
     /**
+     * Logs what went wrong with an adapter's process.
+     *
+     * @param text What, without a token.
+     */
+    static void warn(final String text) {
+        LOG.log(System.Logger.Level.WARNING, text);
+    }
+
+    /**
      * Starts reading and logging an adapter's output.
      *
      * @param name The adapter's file name, which each logged line starts with.

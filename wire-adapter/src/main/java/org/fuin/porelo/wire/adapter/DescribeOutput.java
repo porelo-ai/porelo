@@ -10,9 +10,9 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -21,6 +21,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.wire.BoundedCommand;
+import org.fuin.porelo.wire.HostSystem;
+import org.fuin.porelo.wire.ProcessGroup;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -32,6 +35,9 @@ import org.jspecify.annotations.Nullable;
  * that writes after its parent ended is missed. The named pipe lies in a directory only this user
  * can enter; it is opened for reading on a thread of its own before the process starts, and never
  * for reading and writing, so its end is the end of every writer.
+ *
+ * <p>Windows has no such pipe, so the output is read there through the one the JDK makes: what a
+ * child writes after the adapter ended is missed, and the adapter is refused.
  *
  * <p>{@link #close()} ends what the run left, the process's session included unless {@link
  * #succeeded()} was said, frees the reader and removes the pipe and its directory.
@@ -45,9 +51,10 @@ public final class DescribeOutput implements AutoCloseable {
 
     private static final String MKFIFO = "mkfifo";
 
-    private final Path directory;
+    /** Where the named pipe lies; {@code null} when the JDK's own is read. */
+    private final @Nullable Path directory;
 
-    private final Path fifo;
+    private final @Nullable Path fifo;
 
     private final Thread reader;
 
@@ -61,9 +68,9 @@ public final class DescribeOutput implements AutoCloseable {
 
     private boolean succeeded;
 
-    private DescribeOutput(final Path directory, final int mostBytes) {
+    private DescribeOutput(final @Nullable Path directory, final int mostBytes) {
         this.directory = directory;
-        this.fifo = directory.resolve("output");
+        this.fifo = directory == null ? null : directory.resolve("output");
         this.reader =
                 Thread.ofPlatform()
                         .daemon()
@@ -85,7 +92,21 @@ public final class DescribeOutput implements AutoCloseable {
      */
     public static DescribeOutput start(final ProcessBuilder builder, final int mostBytes)
             throws IOException {
-        return start(builder, mostBytes, Path.of(System.getProperty("java.io.tmpdir")), MKFIFO);
+        return HostSystem.current() == HostSystem.WINDOWS
+                ? startPlain(builder, mostBytes)
+                : start(builder, mostBytes, Path.of(System.getProperty("java.io.tmpdir")), MKFIFO);
+    }
+
+    /** Starts a process with its output read through the pipe the JDK makes. */
+    static DescribeOutput startPlain(final ProcessBuilder builder, final int mostBytes)
+            throws IOException {
+        final DescribeOutput output = new DescribeOutput(null, mostBytes);
+        output.process =
+                BoundedCommand.held(
+                        BoundedCommand.ADAPTER,
+                        builder.redirectOutput(ProcessBuilder.Redirect.PIPE).start());
+        output.reader.start();
+        return output;
     }
 
     /**
@@ -115,11 +136,14 @@ public final class DescribeOutput implements AutoCloseable {
         }
         final DescribeOutput output = new DescribeOutput(directory, mostBytes);
         try {
-            output.makeFifo(mkfifo);
+            final Path fifo = output.pipe();
+            output.makeFifo(mkfifo, fifo);
             output.reader.start();
             output.process =
-                    builder.redirectOutput(ProcessBuilder.Redirect.to(output.fifo.toFile()))
-                            .start();
+                    BoundedCommand.held(
+                            BoundedCommand.ADAPTER,
+                            builder.redirectOutput(ProcessBuilder.Redirect.to(fifo.toFile()))
+                                    .start());
             return output;
         } catch (IOException | RuntimeException ex) {
             output.close();
@@ -127,15 +151,9 @@ public final class DescribeOutput implements AutoCloseable {
         }
     }
 
-    /** Runs a program as the leader of a session of its own where there is a {@code setsid}. */
+    /** Runs a program as the leader of a group of its own, as {@link ProcessGroup} does it. */
     public static List<String> inOwnSession(final String... command) {
-        final Path setsid = Path.of("/usr/bin/setsid");
-        final List<String> all = new ArrayList<>();
-        if (Files.isExecutable(setsid)) {
-            all.add(setsid.toString());
-        }
-        all.addAll(List.of(command));
-        return all;
+        return ProcessGroup.leading(List.of(command));
     }
 
     /**
@@ -207,8 +225,9 @@ public final class DescribeOutput implements AutoCloseable {
             running.descendants().forEach(started::add);
             started.forEach(ProcessHandle::destroyForcibly);
             running.destroyForcibly();
-            if (!succeeded) {
-                endSession(running.pid());
+            // macOS says of no process that its parent ended who had started it.
+            if (fifo != null && (!succeeded || HostSystem.current() == HostSystem.MACOS)) {
+                ProcessGroup.end(running.pid());
             }
         }
         final FileChannel open = channel.get();
@@ -232,6 +251,9 @@ public final class DescribeOutput implements AutoCloseable {
         if (interrupted) {
             Thread.currentThread().interrupt();
         }
+        if (fifo == null || directory == null) {
+            return;
+        }
         try {
             Files.deleteIfExists(fifo);
             Files.deleteIfExists(directory);
@@ -249,7 +271,11 @@ public final class DescribeOutput implements AutoCloseable {
         return running;
     }
 
-    private void makeFifo(final String mkfifo) {
+    private Path pipe() {
+        return Objects.requireNonNull(fifo, "the named pipe of this output");
+    }
+
+    private void makeFifo(final String mkfifo, final Path fifo) {
         final Process making;
         try {
             making =
@@ -293,8 +319,16 @@ public final class DescribeOutput implements AutoCloseable {
      * The reader: opens the pipe for reading only and reads it to its end or one past the bound.
      */
     private void read(final int bytes) {
+        if (fifo == null) {
+            try {
+                reading.complete(running().getInputStream().readNBytes(bytes));
+            } catch (IOException | RuntimeException ex) {
+                reading.completeExceptionally(ex);
+            }
+            return;
+        }
         try (FileChannel open =
-                FileChannel.open(fifo, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+                FileChannel.open(pipe(), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
             channel.set(open);
             final InputStream in = Channels.newInputStream(open);
             reading.complete(in.readNBytes(bytes));
@@ -308,7 +342,9 @@ public final class DescribeOutput implements AutoCloseable {
      * counts as a writer and never waits itself; once closed again, the reader sees the end.
      */
     private void release() {
-        if (channel.get() != null || !Files.exists(fifo, LinkOption.NOFOLLOW_LINKS)) {
+        if (fifo == null
+                || channel.get() != null
+                || !Files.exists(fifo, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
         try (FileChannel ignored =
@@ -320,20 +356,6 @@ public final class DescribeOutput implements AutoCloseable {
             // Opened and closed: a waiting reader sees its end.
         } catch (IOException ex) {
             // The pipe is gone or the reader is past its open; the next look tells.
-        }
-    }
-
-    private static void endSession(final long leader) {
-        try {
-            new ProcessBuilder("kill", "-KILL", "--", "-" + leader)
-                    .redirectErrorStream(true)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .start()
-                    .waitFor(2, TimeUnit.SECONDS);
-        } catch (IOException ex) {
-            // Nothing more can be done; the process itself was ended.
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
         }
     }
 }

@@ -37,6 +37,22 @@ under the `adapters` directory it lies in. An `adapter` that is none of this is 
 and still hides a packaged adapter of the same name, so a broken copy of the account's is never replaced silently;
 `porelo doctor` names it.
 
+On macOS and Windows the places and the check differ:
+
+| | macOS | Windows |
+|---|---|---|
+| The account's own place | `$XDG_DATA_HOME/porelo/adapters`, using its usual default when unset | `%LOCALAPPDATA%\porelo\adapters` |
+| The second place | `adapters` beside the running program | `adapters` beside the running program |
+| The file | `adapter` | `adapter.exe` |
+| Who may write to it and to each folder above it | root, the account, an administrator of the Mac; on `/Applications` also the group `admin` | the account, the system, the administrators, Windows' installer |
+
+No link may be among the file and the folders above it, and what cannot be read is refused. The refusal names the
+folder and what to do: a folder unpacked right below `C:\`, for one, can be changed by every account that signs in, so
+the program belongs into the account's own folder or among the installed programs.
+An adapter that runs as a service is checked again before each start, also when Porelo starts it again.
+For a program installed as an MSIX package, the check of an adapter in that same package ends at the folder Windows
+itself names as the package's place, and in it takes an entry with a condition as long as it gives no right to write.
+Such a package must turn off Windows' redirection of files below `AppData`, or its adapters' sockets cannot be reached.
 
 ### Discovery and `describe`
 

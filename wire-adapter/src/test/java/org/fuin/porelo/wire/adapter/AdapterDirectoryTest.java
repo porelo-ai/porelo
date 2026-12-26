@@ -8,9 +8,11 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import org.fuin.porelo.contracts.base.Contract;
 import org.fuin.porelo.contracts.base.Function;
 import org.fuin.porelo.wire.ChosenEnvironment;
+import org.fuin.porelo.wire.HostSystem;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -395,5 +397,103 @@ class AdapterDirectoryTest {
         assertThat(new AdapterDirectory(List.of(root)).serving("review", List.of(REVIEW), WAIT))
                 .hasSize(1)
                 .allMatch(AdapterDirectory.Found::usable);
+    }
+
+    // Harm: an adapter the account broke is replaced by a packaged one, and nothing says so.
+    @Test
+    void anAdapterWhoseDirectoryCannotBeReadIsRefusedAndShadowsThePackagedOne() throws IOException {
+        final Path mine = temp.resolve("mine");
+        final Path packaged = temp.resolve("packaged");
+        final Path ours = install(mine, "acme", describing("acme", service(REVIEW)));
+        install(packaged, "acme", describing("acme", service(REVIEW)));
+        final AdapterDirectory directory = new AdapterDirectory(List.of(mine, packaged));
+        Files.setPosixFilePermissions(
+                ours.getParent(), PosixFilePermissions.fromString("rw-------"));
+
+        final List<AdapterDirectory.Found> found;
+        try {
+            found = directory.all(WAIT);
+            assertThat(directory.executable("acme")).isEmpty();
+        } finally {
+            Files.setPosixFilePermissions(
+                    ours.getParent(), PosixFilePermissions.fromString("rwx------"));
+        }
+
+        assertThat(found).hasSize(1);
+        assertThat(found.get(0).executable()).isEqualTo(ours);
+        assertThat(found.get(0).refusal()).contains("cannot be read");
+    }
+
+    // Harm: an adapter others could have changed is replaced by a packaged one, and nothing says
+    // so.
+    @Test
+    void anAdapterOthersMayWriteIsRefusedAndShadowsThePackagedOne() throws IOException {
+        final Path mine = temp.resolve("mine");
+        final Path packaged = temp.resolve("packaged");
+        final Path ours = install(mine, "acme", describing("acme", service(REVIEW)));
+        install(packaged, "acme", describing("acme", service(REVIEW)));
+        Files.setPosixFilePermissions(ours, PosixFilePermissions.fromString("rwx---rwx"));
+
+        final List<AdapterDirectory.Found> found =
+                new AdapterDirectory(List.of(mine, packaged)).all(WAIT);
+
+        assertThat(found).hasSize(1);
+        assertThat(found.get(0).executable()).isEqualTo(ours);
+        assertThat(found.get(0).refusal()).contains("writable by others");
+    }
+
+    // Harm: a program that somebody else could have changed is run and given a token.
+    @Test
+    void anAdapterTheRuleOfItsSystemRefusesIsNotRun() throws IOException {
+        final Path root = temp.resolve("adapters");
+        final Path ran = temp.resolve("ran");
+        script(root, "acme", "touch '" + ran + "'\n");
+
+        final List<AdapterDirectory.Found> found =
+                new AdapterDirectory(
+                                List.of(root), HostSystem.MACOS, file -> "others may write " + file)
+                        .all(WAIT);
+
+        assertThat(found.get(0).refusal()).contains("others may write");
+        assertThat(ran).doesNotExist();
+    }
+
+    @Test
+    void windowsRunsTheFileWithItsEndingAlone() throws IOException {
+        final Path root = temp.resolve("adapters");
+        final Path file = install(root, "acme", describing("acme", service(REVIEW)));
+        final AdapterDirectory directory =
+                new AdapterDirectory(List.of(root), HostSystem.WINDOWS, each -> null);
+        assertThat(directory.executable("acme")).as("without the ending").isEmpty();
+
+        final Path program = Files.move(file, file.resolveSibling("adapter.exe"));
+
+        assertThat(directory.executable("acme")).contains(program);
+    }
+
+    @Test
+    void theSecondPlaceIsBesideTheRunningProgramThatALinkLeadsTo() throws IOException {
+        final Path program = Files.createDirectories(temp.resolve("app")).resolve("porelo-client");
+        Files.writeString(program, "");
+        final Path link = Files.createSymbolicLink(temp.resolve("link"), program);
+
+        assertThat(AdapterDirectory.packaged(HostSystem.MACOS, () -> Optional.of(link.toString())))
+                .isEqualTo(program.toRealPath().resolveSibling("adapters"));
+        assertThat(AdapterDirectory.packaged(HostSystem.LINUX, Optional::empty))
+                .isEqualTo(AdapterDirectory.PACKAGED);
+    }
+
+    @Test
+    void theAccountsOwnPlaceFollowsItsSystem() {
+        final Path home = Path.of("/home/person");
+        final java.util.Map<String, String> set =
+                java.util.Map.of("LOCALAPPDATA", "/local", "XDG_DATA_HOME", "/data");
+
+        assertThat(AdapterDirectory.dataHome(HostSystem.WINDOWS, set::get, home))
+                .isEqualTo(Path.of("/local/porelo"));
+        assertThat(AdapterDirectory.dataHome(HostSystem.WINDOWS, name -> null, home))
+                .isEqualTo(home.resolve("AppData/Local/porelo"));
+        assertThat(AdapterDirectory.dataHome(HostSystem.MACOS, name -> null, home))
+                .isEqualTo(home.resolve(".local/share/porelo"));
     }
 }

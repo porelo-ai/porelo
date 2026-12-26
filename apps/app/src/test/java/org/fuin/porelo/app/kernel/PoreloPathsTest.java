@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
@@ -51,6 +52,26 @@ class PoreloPathsTest {
         assertThat(paths.hostDirectory())
                 .as("a real context keeps the packaged host configuration directory")
                 .isEqualTo(Path.of("/etc/porelo-host"));
+    }
+
+    // Harm: the app finds no adapter on Windows, while the rule itself knows where they lie.
+    @Test
+    void onWindowsTheAppLooksInTheAccountsLocalFolderAndBesideItsProgram(@TempDir Path dir) {
+        final XdgPaths xdg = XdgPaths.of(name -> null, dir);
+        final String system = System.setProperty("os.name", "Windows 11");
+        final java.util.List<Path> roots;
+        try {
+            roots = new PoreloPaths(xdg, dir, dir, AdapterDirectory.packaged()).adapterRoots();
+        } finally {
+            System.setProperty("os.name", system);
+        }
+
+        assertThat(roots.get(0)).endsWithRaw(Path.of("AppData", "Local", "porelo", "adapters"));
+        assertThat(roots.get(1))
+                .as("beside this test's own program")
+                .isEqualTo(
+                        Path.of(ProcessHandle.current().info().command().orElseThrow())
+                                .resolveSibling("adapters"));
     }
 
     @Test

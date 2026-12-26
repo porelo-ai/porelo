@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +18,7 @@ import org.fuin.porelo.contracts.http.ContractOperation;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.OwnerOnlyFolder;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.AdapterHttp;
@@ -100,6 +100,8 @@ public abstract class InstalledService implements AutoCloseable {
     private final @Nullable Path ownDirectory;
 
     private final Limits callLimits;
+
+    private final Duration endWait;
 
     /** What holds an address while a token is lent to it; {@code null} when nothing does. */
     private final @Nullable Lending lending;
@@ -291,7 +293,7 @@ public abstract class InstalledService implements AutoCloseable {
                 service,
                 implementation,
                 catalog,
-                directory.resolve("adapter.sock"),
+                directory.resolve("a.sock"),
                 limits,
                 directory,
                 ForgeContracts.HELD,
@@ -312,8 +314,10 @@ public abstract class InstalledService implements AutoCloseable {
         this.lending = lending;
         this.service = Objects.requireNonNull(service, "service");
         this.ownDirectory = ownDirectory;
+        this.endWait = InstalledBuildReader.endWait(limits);
         this.callLimits = AdapterHttp.within(InstalledBuildReader.callLimit(limits));
         try {
+            SocketLength.require(socket);
             final AdapterDirectory.Found taken =
                     lookup(
                             service,
@@ -340,7 +344,7 @@ public abstract class InstalledService implements AutoCloseable {
                                                     ready,
                                                     known));
         } catch (RuntimeException ex) {
-            remove(ownDirectory);
+            remove(ownDirectory, endWait);
             throw ex;
         }
     }
@@ -410,7 +414,7 @@ public abstract class InstalledService implements AutoCloseable {
     @Override
     public final void close() {
         process.close();
-        remove(ownDirectory);
+        remove(ownDirectory, endWait);
     }
 
     /**
@@ -754,26 +758,23 @@ public abstract class InstalledService implements AutoCloseable {
 
     private static Path privateDirectory() {
         try {
-            return Files.createTempDirectory(
-                    "porelo-service-",
-                    java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                            PosixFilePermissions.fromString("rwx------")));
+            return OwnerOnlyFolder.create("porelo-service-");
         } catch (IOException ex) {
             throw new UncheckedIOException("Cannot create a private directory", ex);
         }
     }
 
-    private static void remove(final @Nullable Path directory) {
+    private static void remove(final @Nullable Path directory, final Duration within) {
         if (directory == null) {
             return;
         }
         try (java.util.stream.Stream<Path> entries = Files.list(directory)) {
-            for (final Path each : (Iterable<Path>) entries::iterator) {
-                Files.deleteIfExists(each);
+            for (final Path each : entries.toList()) {
+                AdapterProcess.removed(each, within);
             }
-            Files.deleteIfExists(directory);
         } catch (IOException ex) {
-            // The directory is this adapter's alone and holds nothing but its socket.
+            // The directory itself is tried next, and what keeps it is logged.
         }
+        AdapterProcess.removed(directory, within);
     }
 }

@@ -8,11 +8,17 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.io.TempDirFactory;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Prevents root from executing an adapter another account can replace. */
 class HostForgeAdaptersTest {
+    /** Among the system's temporary files: a socket's whole path is bounded. */
+    @TempDir(factory = TempDirFactory.Standard.class)
+    Path shortFolder;
+
     Path directory;
     Path executable;
     final AtomicReference<Path> untrusted = new AtomicReference<>();
@@ -27,11 +33,11 @@ class HostForgeAdaptersTest {
         adapters =
                 new HostForgeAdapters(
                         directory,
-                        directory.resolve("sockets"),
+                        shortFolder.resolve("sockets"),
                         path ->
                                 new HostForgeAdapters.FileOwner(
                                         path.equals(untrusted.get()) ? 1000 : 0,
-                                        path.startsWith(directory)
+                                        path.startsWith(directory) || path.startsWith(shortFolder)
                                                 ? (int) Files.getAttribute(path, "unix:mode")
                                                 : 0700),
                         LimitFactors.DEFAULT,
@@ -176,7 +182,7 @@ class HostForgeAdaptersTest {
 
     @Test
     void the_adapter_socket_directory_is_private_below_a_trusted_parent() throws Exception {
-        final Path sockets = directory.resolve("sockets");
+        final Path sockets = shortFolder.resolve("sockets");
         adapters.socketDirectory();
         assertThat((int) Files.getAttribute(sockets, "unix:mode") & 0777)
                 .as("other accounts cannot reach the credential-carrying socket")

@@ -58,7 +58,7 @@ public record PoreloPaths(
      * @param binaryDirectory Directory the hook binaries are installed in.
      */
     public PoreloPaths(XdgPaths xdg, Path binaryDirectory) {
-        this(xdg, binaryDirectory, packaged(PACKAGED_HOOKS), packaged(AdapterDirectory.PACKAGED));
+        this(xdg, binaryDirectory, packaged(PACKAGED_HOOKS), packaged(AdapterDirectory.packaged()));
     }
 
     /**
@@ -180,7 +180,7 @@ public record PoreloPaths(
      * @return The roots, over {@code adapters/<name>/adapter} in both places.
      */
     public List<Path> adapterRoots() {
-        return List.of(xdg.data().resolve(AdapterDirectory.DIRECTORY), packagedAdapters);
+        return List.of(AdapterDirectory.own(xdg.data()), packagedAdapters);
     }
 
     /** Environment variable naming a vault other than this user's own. */

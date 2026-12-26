@@ -1,0 +1,2 @@
+title: An adapter whose socket path is longer than the system takes is refused before it starts, with the path, its length and the variable to change
+type: fixed

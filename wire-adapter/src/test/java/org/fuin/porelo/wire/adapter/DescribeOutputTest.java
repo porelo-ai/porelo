@@ -109,6 +109,35 @@ class DescribeOutputTest {
         assertThat(readers()).as("reader threads left").isZero();
     }
 
+    // Harm: Windows has no named pipe in a folder, so no adapter could be asked there.
+    @Test
+    void aDescribeIsReadThroughThePipeOfTheJdkAndLeavesNoReader() throws IOException {
+        final Path adapter = script("cat <<'EOF'\n" + ANSWER + "\nEOF\n");
+
+        final AdapterDescription described =
+                Describe.run(adapter, WAIT, DescribeOutput::startPlain);
+
+        assertThat(described.adapter()).isEqualTo("acme");
+        assertThat(readers()).as("reader threads left").isZero();
+    }
+
+    @Test
+    void aDescribeThroughThePipeOfTheJdkEndsAtItsBound() throws IOException {
+        final Path adapter = script("exec sleep 30\n");
+
+        final long from = System.nanoTime();
+
+        assertThatThrownBy(
+                        () ->
+                                Describe.run(
+                                        adapter, Duration.ofSeconds(1), DescribeOutput::startPlain))
+                .hasMessageContaining("did not describe itself within 1 seconds");
+        assertThat(Duration.ofNanos(System.nanoTime() - from))
+                .as("the adapter would have gone on for 30 seconds")
+                .isLessThan(Duration.ofSeconds(20));
+        assertThat(readers()).as("reader threads left").isZero();
+    }
+
     private Path script(final String body) throws IOException {
         final Path file = temp.resolve("adapter-" + System.nanoTime());
         Files.writeString(file, "#!/bin/sh\n" + body);

@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.kernel;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
@@ -18,6 +19,39 @@ public final class PlantedKernelAdapterAccesses {
         /** Returns the packaged adapters' location. */
         public static Path path() {
             return AdapterDirectory.PACKAGED;
+        }
+    }
+
+    /** Asks where the packaged adapters lie. */
+    public static final class PackagedCall {
+
+        private PackagedCall() {}
+
+        /** Returns the packaged adapters' location. */
+        public static Path path() {
+            return AdapterDirectory.packaged();
+        }
+    }
+
+    /** Asks where the account's own adapters lie. */
+    public static final class OwnCall {
+
+        private OwnCall() {}
+
+        /** Returns their location. */
+        public static Path path(final Path dataHome) {
+            return AdapterDirectory.own(dataHome);
+        }
+    }
+
+    /** Looks for adapters, which starts what it finds. */
+    public static final class Discovery {
+
+        private Discovery() {}
+
+        /** Returns what it found. */
+        public static List<?> found(final Path dataHome) {
+            return AdapterDirectory.standard(dataHome).all(Duration.ofSeconds(1));
         }
     }
 

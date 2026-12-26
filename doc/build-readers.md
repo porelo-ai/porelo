@@ -48,7 +48,8 @@ public static void main(String[] arguments) {
   account, which wins over the packaged one; anything else in that directory is never read, and a directory named
   otherwise than its describe's adapter is listed as refused by name. The file `adapter` must be a regular file its
   owner may execute, writable by others (nor its directory), and a link must not leave the `adapters`
-  directory; the details are in [ecosystem adapters](ecosystem-adapters.md#installing-an-adapter). The same directory serves every service the
+  directory; the details are in [ecosystem adapters](ecosystem-adapters.md#installing-an-adapter), the places on macOS and
+  Windows included. The same directory serves every service the
   adapter offers), the services it offers with every function it serves
   of each and the credential kinds each takes, and the address forms under which its instances host git (each
   ending in `/`, `https://<host>/` standing for an instance's own host, and `http://127.0.0.1:<port>/` for any

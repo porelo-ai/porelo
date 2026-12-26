@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -21,6 +22,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
+import java.util.function.LongConsumer;
 import java.util.function.Supplier;
 import org.fuin.porelo.contracts.http.CallFailedException;
 import org.fuin.porelo.contracts.http.ClientTracer;
@@ -28,7 +31,10 @@ import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.ChosenEnvironment;
+import org.fuin.porelo.wire.HostSystem;
 import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.ProcessGroup;
+import org.fuin.porelo.wire.ProgramWriters;
 import org.fuin.porelo.wire.adapter.AdapterHttp;
 import org.jspecify.annotations.Nullable;
 
@@ -84,6 +90,8 @@ final class AdapterProcess implements AutoCloseable {
     private final @Nullable ClientTracer tracer;
 
     private final Handshake handshake;
+
+    private final Guard guard;
 
     /** Held while the process is started or replaced, never while a question is out. */
     private final ReentrantLock starting = new ReentrantLock();
@@ -150,6 +158,25 @@ final class AdapterProcess implements AutoCloseable {
         }
     }
 
+    /**
+     * What guards each start, which differs between the systems.
+     *
+     * @param writers Says before every start why the adapter may not be started, since others could
+     *     have changed it since the last one, or {@code null}.
+     * @param group Ends the group a process leads, by its id; {@code null} where it leads none.
+     */
+    record Guard(Function<Path, @Nullable String> writers, @Nullable LongConsumer group) {
+
+        /** Linux checks an adapter where it is found; a job of Windows ends what a process left. */
+        static Guard here() {
+            return switch (HostSystem.current()) {
+                case LINUX -> new Guard(executable -> null, null);
+                case MACOS -> new Guard(ProgramWriters::refusal, ProcessGroup::end);
+                case WINDOWS -> new Guard(ProgramWriters::refusal, null);
+            };
+        }
+    }
+
     /** One start of the adapter's process. */
     private static final class Running {
 
@@ -158,8 +185,18 @@ final class AdapterProcess implements AutoCloseable {
         /** Set before it is killed, so that it never reads as alive again. */
         private volatile boolean given;
 
-        Running(final Process process) {
+        /**
+         * Done once the group the process led is ended. That happens when the process ends and
+         * never again: later its id may lead another program's group.
+         */
+        private final CompletableFuture<Void> groupEnded;
+
+        Running(final Process process, final @Nullable LongConsumer group) {
             this.process = process;
+            this.groupEnded =
+                    group == null
+                            ? CompletableFuture.completedFuture(null)
+                            : process.onExit().thenRun(() -> group.accept(process.pid()));
         }
 
         boolean alive() {
@@ -186,6 +223,18 @@ final class AdapterProcess implements AutoCloseable {
             final LimitFactors limits,
             final @Nullable ClientTracer tracer,
             final Handshake handshake) {
+        this(executable, socket, limits, tracer, handshake, Guard.here());
+    }
+
+    /** Takes what guards a start, for a test. */
+    AdapterProcess(
+            final Path executable,
+            final Path socket,
+            final LimitFactors limits,
+            final @Nullable ClientTracer tracer,
+            final Handshake handshake,
+            final Guard guard) {
+        this.guard = guard;
         this.tracer = tracer;
         this.executable = executable;
         this.socket = socket;
@@ -575,34 +624,60 @@ final class AdapterProcess implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
-        final Process process = running.process;
+        final Running last = running;
+        final Process process = last.process;
         for (final Line each : lines) {
             each.close();
         }
         process.destroy();
         try {
-            if (!process.waitFor(endWait.toMillis(), TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly();
-            }
+            process.waitFor(endWait.toMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            process.destroyForcibly();
         }
+        ended(last);
         deleteSocket();
     }
 
     private void deleteSocket() {
-        try {
-            Files.deleteIfExists(socket);
-        } catch (IOException ex) {
-            // The socket is this adapter's alone, in a directory that goes with the task.
+        removed(socket, endWait);
+    }
+
+    /**
+     * Removes a file or an empty directory of an adapter that was ended, trying again for a moment,
+     * since Windows holds a file until its last process is gone. One that stays is logged.
+     *
+     * @param file What to remove.
+     * @param within How long to try.
+     */
+    static void removed(final Path file, final Duration within) {
+        final long deadline = System.nanoTime() + within.toNanos();
+        while (true) {
+            try {
+                Files.deleteIfExists(file);
+                return;
+            } catch (IOException ex) {
+                if (System.nanoTime() >= deadline || !paused()) {
+                    AdapterOutput.warn("An adapter left " + file + ": " + ex);
+                    return;
+                }
+            }
         }
     }
 
-    /** Ends one start of the process for good. */
-    private void ended(final Running ending) {
-        ending.given = true;
-        ended(ending.process);
+    private static boolean paused() {
+        try {
+            Thread.sleep(50);
+            return true;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /** On macOS the adapter leads a group of its own, which is ended with it. */
+    private List<String> command(final List<String> adapter) {
+        return guard.group() != null ? ProcessGroup.leading(adapter) : adapter;
     }
 
     /**
@@ -620,22 +695,30 @@ final class AdapterProcess implements AutoCloseable {
 
     /** Starts the adapter, waits for it to listen, and completes the handshake. */
     private Connected start() {
+        final String refusal = guard.writers().apply(executable);
+        if (refusal != null) {
+            throw new BuildReaderException(refusal);
+        }
         final Process process;
         try {
             Files.deleteIfExists(socket);
             final ProcessBuilder builder =
                     new ProcessBuilder(
-                            BoundedCommand.of(
+                            BoundedCommand.toHold(
                                     BoundedCommand.ADAPTER,
-                                    InstalledBuildReader.command(executable, socket, limits)));
+                                    command(
+                                            InstalledBuildReader.command(
+                                                    executable, socket, limits))));
             builder.environment().clear();
             builder.environment().putAll(ChosenEnvironment.base(System.getenv()));
-            process = builder.redirectErrorStream(true).start();
+            process =
+                    BoundedCommand.held(
+                            BoundedCommand.ADAPTER, builder.redirectErrorStream(true).start());
         } catch (IOException ex) {
             throw new BuildReaderException(
                     "Cannot start " + executable + ": " + ex.getMessage(), ex);
         }
-        final Running started = new Running(process);
+        final Running started = new Running(process, guard.group());
         HttpClient opened = null;
         try {
             awaitReady(process);
@@ -647,11 +730,7 @@ final class AdapterProcess implements AutoCloseable {
             if (opened != null) {
                 opened.close();
             }
-            try {
-                Files.deleteIfExists(socket);
-            } catch (IOException cleanup) {
-                ex.addSuppressed(cleanup);
-            }
+            deleteSocket();
             throw ex instanceof BuildReaderException reader
                     ? reader
                     : new BuildReaderException(
@@ -730,11 +809,21 @@ final class AdapterProcess implements AutoCloseable {
         }
     }
 
-    /** Ends an adapter's process and waits for it, so that it reads as ended at once. */
-    private void ended(final Process process) {
-        process.destroyForcibly();
+    /**
+     * Ends one start of the process for good and waits for it and the end of its group, so that it
+     * reads as ended at once.
+     */
+    private void ended(final Running ending) {
+        ending.given = true;
+        ending.process.destroyForcibly();
         try {
-            process.waitFor(endWait.toMillis(), TimeUnit.MILLISECONDS);
+            if (!ending.process.waitFor(endWait.toMillis(), TimeUnit.MILLISECONDS)) {
+                AdapterOutput.warn(executable + " did not end within " + seconds(endWait));
+                return;
+            }
+            ending.groupEnded.get(endWait.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException | ExecutionException ex) {
+            AdapterOutput.warn("What " + executable + " started may still run: " + ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         }

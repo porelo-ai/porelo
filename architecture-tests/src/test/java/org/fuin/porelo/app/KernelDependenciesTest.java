@@ -12,6 +12,7 @@ import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaFieldAccess;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
@@ -23,6 +24,7 @@ import org.fuin.porelo.app.kernel.PlantedKernelAdapterAccesses;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Keeps the kernel's bytecode dependencies to locations, reads and values. A library can hide a
@@ -34,6 +36,8 @@ class KernelDependenciesTest {
     private static final String KERNEL = "org.fuin.porelo.app.kernel";
 
     private static final String ADAPTER_DIRECTORY = "org.fuin.porelo.wire.adapter.AdapterDirectory";
+
+    private static final Set<String> PATH_METHODS = Set.of("packaged", "own");
 
     /**
      * General language, collections, numbers, character encodings and durations. File methods in
@@ -58,8 +62,9 @@ class KernelDependenciesTest {
     /**
      * No whole I/O, network, security or library root package: each also exposes writers or
      * starters. No wire.adapter type use or AgentDirectory is admitted: discovery runs each
-     * adapter's description. Only a read of AdapterDirectory.PACKAGED is exempted below, so the
-     * packaged path keeps one source. The reasons for individual classes are kept beside them.
+     * adapter's description. Only a read of AdapterDirectory.PACKAGED and a call of its packaged()
+     * or own() are exempted below, so the adapters' places keep one source. The reasons for
+     * individual classes are kept beside them.
      */
     private static final Set<String> VALUE_AND_READER_CLASSES =
             Set.of(
@@ -148,6 +153,30 @@ class KernelDependenciesTest {
         dependencies().check(kernelWith(PlantedKernelAdapterAccesses.PackagedRead.class));
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            classes = {
+                PlantedKernelAdapterAccesses.PackagedCall.class,
+                PlantedKernelAdapterAccesses.OwnCall.class
+            })
+    void aKernelClassMayAskWhereAdaptersLie(final Class<?> planted) {
+        dependencies().check(kernelWith(planted));
+    }
+
+    @Test
+    void aKernelClassThatLooksForAdaptersIsStillRefused() {
+        assertThatThrownBy(
+                        () ->
+                                dependencies()
+                                        .check(
+                                                kernelWith(
+                                                        PlantedKernelAdapterAccesses.Discovery
+                                                                .class)))
+                .as("looking for adapters reads directories and starts what it finds")
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(ADAPTER_DIRECTORY + ".all(");
+    }
+
     @Test
     void everyAllowedAgentApiClassIsUsedByTheKernel() {
         final String api = "org.fuin.porelo.agent.api.";
@@ -198,9 +227,23 @@ class KernelDependenciesTest {
                         onlyHaveDependenciesWhere(dependencyTarget(allowed))
                                 .ignoreDependency(
                                         DescribedPredicate.describe(
-                                                "read AdapterDirectory.PACKAGED",
-                                                KernelDependenciesTest::readsPackagedAdapters)))
+                                                "ask AdapterDirectory where adapters lie",
+                                                KernelDependenciesTest::asksWhereAdaptersLie)))
                 .because("a kernel dependency must not hide a file write or a process start");
+    }
+
+    /**
+     * The field, and the two methods that only work out a path: neither lists a directory or starts
+     * anything.
+     */
+    private static boolean asksWhereAdaptersLie(final Dependency dependency) {
+        return readsPackagedAdapters(dependency)
+                || dependency.convertTo(JavaMethodCall.class).stream()
+                        .anyMatch(
+                                call ->
+                                        call.getTargetOwner().getName().equals(ADAPTER_DIRECTORY)
+                                                && PATH_METHODS.contains(
+                                                        call.getTarget().getName()));
     }
 
     /** A field access alone; a declaration, class literal, construction or call cannot match. */

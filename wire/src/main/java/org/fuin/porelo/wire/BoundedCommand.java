@@ -17,6 +17,9 @@ import org.jspecify.annotations.Nullable;
  * program starts in turn has the same bound for itself. The program keeps the started process's id,
  * since {@code prlimit} is replaced by it in place.
  *
+ * <p>macOS has no such bound, so a program runs without one there. Windows sets it on the running
+ * process: a command made by {@link #toHold} is started and handed to {@link #held} at once.
+ *
  * <p>What the daemon's service starts is also ended before the daemon where the whole machine runs
  * out of memory.
  */
@@ -95,10 +98,22 @@ public final class BoundedCommand {
      * @param command The program and its arguments.
      * @return The command behind the bound, or the same one where it is bounded already.
      * @throws IOException If the program that sets the bound is missing: nothing runs without it.
+     *     On Windows always, where no command carries a bound.
      */
     public static List<String> of(final long bytes, final List<String> command) throws IOException {
-        if (isBounded(command)) {
+        return of(bytes, command, HostSystem.current());
+    }
+
+    /** Takes the system, for a test. */
+    static List<String> of(final long bytes, final List<String> command, final HostSystem system)
+            throws IOException {
+        if (system == HostSystem.MACOS || isBounded(command)) {
             return command;
+        }
+        if (system == HostSystem.WINDOWS) {
+            throw new IOException(
+                    "no program runs without a bound of memory, and on Windows a command carries"
+                            + " none");
         }
         final String program = found(command.getFirst());
         if (program == null) {
@@ -111,6 +126,52 @@ public final class BoundedCommand {
         bounded.add(program);
         bounded.addAll(command.subList(1, command.size()));
         return List.copyOf(bounded);
+    }
+
+    /**
+     * Returns a command whose started process is handed to {@link #held} at once: bounded as {@link
+     * #of(long, List)} does it, and on Windows unchanged, since the bound is set there.
+     *
+     * @param bytes The most bytes of memory one process may take.
+     * @param command The program and its arguments.
+     * @return The command to start.
+     * @throws IOException If the program that sets the bound is missing.
+     */
+    public static List<String> toHold(final long bytes, final List<String> command)
+            throws IOException {
+        return HostSystem.current() == HostSystem.WINDOWS ? command : of(bytes, command);
+    }
+
+    /**
+     * Holds a process just started to its bound of memory where its command carries none.
+     *
+     * @param bytes The most bytes of memory one process may take.
+     * @param process The process of a command made by {@link #toHold}.
+     * @return The same process.
+     * @throws IOException If the bound cannot be set; the process is ended.
+     */
+    public static Process held(final long bytes, final Process process) throws IOException {
+        return HostSystem.current() == HostSystem.WINDOWS
+                ? held(bytes, process, WindowsCalls::brought)
+                : process;
+    }
+
+    /** Gives the calls of Windows. */
+    @FunctionalInterface
+    interface Calls {
+        WindowsCalls get() throws IOException;
+    }
+
+    /** Takes the calls, for a test. */
+    static Process held(final long bytes, final Process process, final Calls calls)
+            throws IOException {
+        try {
+            calls.get().hold(process, bytes);
+            return process;
+        } catch (IOException | RuntimeException ex) {
+            process.destroyForcibly();
+            throw ex;
+        }
     }
 
     private static @Nullable String found(final String program) {

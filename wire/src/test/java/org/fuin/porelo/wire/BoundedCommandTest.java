@@ -1,7 +1,9 @@
 package org.fuin.porelo.wire;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -136,5 +138,39 @@ class BoundedCommandTest {
         final List<String> absent = List.of("porelo-no-such-program");
 
         assertThat(BoundedCommand.of(BYTES, absent)).as("an absent program").isEqualTo(absent);
+    }
+
+    /** Harm: on a Mac no adapter starts at all, since the program that sets the bound is Linux'. */
+    @Test
+    void aMacRunsAProgramWithoutABound() throws Exception {
+        final List<String> git = List.of("git", "gc");
+
+        assertThat(BoundedCommand.of(BYTES, git, HostSystem.MACOS)).isEqualTo(git);
+    }
+
+    /** Harm: a program runs without a bound on Windows and nothing says so. */
+    @Test
+    void windowsRefusesACommandThatWouldCarryNoBound() {
+        assertThatThrownBy(() -> BoundedCommand.of(BYTES, List.of("git"), HostSystem.WINDOWS))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("without a bound of memory");
+    }
+
+    /** Harm: a program Windows would not bound goes on running. */
+    @Test
+    void aProcessThatCannotBeHeldIsEnded() throws Exception {
+        final Process process = new ProcessBuilder("sleep", "30").start();
+
+        assertThatThrownBy(
+                        () ->
+                                BoundedCommand.held(
+                                        BYTES,
+                                        process,
+                                        () -> {
+                                            throw new IOException("no bound here");
+                                        }))
+                .hasMessageContaining("no bound here");
+
+        assertThat(process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
     }
 }

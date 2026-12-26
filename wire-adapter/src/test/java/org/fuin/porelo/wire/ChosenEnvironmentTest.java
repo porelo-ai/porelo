@@ -52,4 +52,32 @@ class ChosenEnvironmentTest {
                 .as("the lines said over two starts")
                 .containsExactly(ChosenEnvironment.NO_RULE);
     }
+
+    // Harm: an adapter on Windows finds neither its programs nor the account's own files.
+    @Test
+    void windowsNamesPassWhateverTheirCaseAndNothingElseDoes() {
+        final Map<String, String> passed =
+                ChosenEnvironment.base(
+                        Map.of(
+                                "Path", "C:\\Windows",
+                                "AppData", "C:\\a",
+                                "LOCALAPPDATA", "C:\\l",
+                                "Temp", "C:\\t",
+                                "Porelo_Switch", "off"),
+                        HostSystem.WINDOWS);
+
+        assertThat(passed)
+                .containsEntry("PATH", "C:\\Windows")
+                .containsEntry("APPDATA", "C:\\a")
+                .containsEntry("LOCALAPPDATA", "C:\\l")
+                .containsEntry("TEMP", "C:\\t")
+                .hasSize(5)
+                .containsKey("LANG");
+    }
+
+    @Test
+    void linuxPassesNoneOfTheNamesOfWindows() {
+        assertThat(ChosenEnvironment.base(Map.of("TEMP", "/t", "Path", "/b"), HostSystem.LINUX))
+                .containsOnlyKeys("LANG");
+    }
 }

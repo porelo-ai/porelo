@@ -8,6 +8,7 @@ import java.util.Map;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.BoundedCommand;
 import org.fuin.porelo.wire.ChosenEnvironment;
+import org.fuin.porelo.wire.HostSystem;
 
 /**
  * Runs an adapter's {@code describe} mode and reads its answer: the chosen environment, its own
@@ -65,7 +66,7 @@ final class Describe {
         try {
             builder =
                     new ProcessBuilder(
-                            BoundedCommand.of(
+                            BoundedCommand.toHold(
                                     BoundedCommand.ADAPTER,
                                     DescribeOutput.inOwnSession(
                                             executable.toString(), "describe")));
@@ -75,7 +76,7 @@ final class Describe {
         builder.environment().clear();
         builder.environment().putAll(ChosenEnvironment.base(System.getenv()));
         builder.redirectError(ProcessBuilder.Redirect.DISCARD)
-                .redirectInput(ProcessBuilder.Redirect.from(Path.of("/dev/null").toFile()));
+                .redirectInput(HostSystem.current().nullDevice());
         final long deadline = System.nanoTime() + wait.toNanos();
         final DescribeOutput output;
         try {

@@ -49,6 +49,10 @@ public final class ChosenEnvironment {
                     "XDG_RUNTIME_DIR",
                     "DBUS_SESSION_BUS_ADDRESS");
 
+    /** What passes on Windows beside {@link #PASSED}: where the account's own files lie. */
+    private static final List<String> PASSED_ON_WINDOWS =
+            List.of("APPDATA", "LOCALAPPDATA", "TEMP");
+
     /**
      * The telemetry settings that pass too: where the collector is, and whether telemetry is off.
      * Never a header setting, which may hold a key.
@@ -86,11 +90,24 @@ public final class ChosenEnvironment {
      * @return Only the variables that pass, and {@code LANG} where no locale did.
      */
     public static Map<String, String> base(final Map<String, String> caller) {
+        return base(caller, HostSystem.current());
+    }
+
+    /** Takes the system, for a test. */
+    static Map<String, String> base(final Map<String, String> caller, final HostSystem system) {
         final Map<String, String> base = new LinkedHashMap<>();
         for (final String name : PASSED) {
-            final String value = caller.get(name);
+            final String value = passed(caller, name, system);
             if (value != null) {
                 base.put(name, value);
+            }
+        }
+        if (system == HostSystem.WINDOWS) {
+            for (final String name : PASSED_ON_WINDOWS) {
+                final String value = passed(caller, name, system);
+                if (value != null) {
+                    base.put(name, value);
+                }
             }
         }
         if (Stream.of("LANG", "LC_ALL", "LC_CTYPE")
@@ -100,6 +117,22 @@ public final class ChosenEnvironment {
         }
         base.putAll(telemetry(caller));
         return base;
+    }
+
+    /**
+     * Reads a variable, on Windows whatever the case of its name: the path is {@code Path} there.
+     */
+    private static @Nullable String passed(
+            final Map<String, String> caller, final String name, final HostSystem system) {
+        if (system != HostSystem.WINDOWS) {
+            return caller.get(name);
+        }
+        for (final Map.Entry<String, String> each : caller.entrySet()) {
+            if (each.getKey().equalsIgnoreCase(name)) {
+                return each.getValue();
+            }
+        }
+        return null;
     }
 
     /**

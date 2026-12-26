@@ -28,7 +28,7 @@ class UnboundedStartTest {
     /** What wraps a command in its bound. */
     private static final Pattern BOUNDED =
             Pattern.compile(
-                    "\\s*(?:[\\w.]+\\.)?(?:BoundedPrograms\\s*\\.held|BoundedCommand\\s*\\.of"
+                    "\\s*(?:[\\w.]+\\.)?(?:BoundedPrograms\\s*\\.held|BoundedCommand\\s*\\.(?:of|toHold)"
                             + "|HelperScope\\s*\\.command|Scope\\s*\\.required)\\(");
 
     private static final String LIST = "(?:(?:java\\.util\\.)?List\\s*\\.\\s*of\\s*\\(\\s*)?";
@@ -211,7 +211,14 @@ class UnboundedStartTest {
                     Map.entry(file("runtime", "runtime/PodmanSettings"), PODMAN),
                     Map.entry(
                             file("wire-adapter", "wire/adapter/DescribeOutput"),
-                            "mkfifo and kill, which read nobody's content"));
+                            "mkfifo, which reads nobody's content, and the describe, bounded by"
+                                    + " its caller"),
+                    Map.entry(
+                            file("wire", "wire/MacAccess"),
+                            "id and ls of macOS, which has no bound"),
+                    Map.entry(
+                            file("wire", "wire/ProcessGroup"),
+                            "kill, which reads nobody's content"));
 
     @Test
     void everyStartIsBoundedOrListedWithItsReason() throws IOException {
@@ -226,6 +233,32 @@ class UnboundedStartTest {
         assertThat(handed(RepositoryFiles.root()))
                 .as("the files that hand a runner a program the bounds do not name")
                 .isEqualTo(new TreeSet<>(HANDED.keySet()));
+    }
+
+    // Harm: on Windows a program runs without a bound, since only its running process takes one.
+    @Test
+    void aProgramMadeToBeHeldIsHandedOverOnceItRuns() throws IOException {
+        final Path root = RepositoryFiles.root();
+        final Set<String> made = new TreeSet<>();
+        final Set<String> held = new TreeSet<>();
+        for (final Path file : MainSources.of(root)) {
+            final String code = MainSources.code(file);
+            if (code.contains("BoundedCommand.toHold(")) {
+                made.add(MainSources.name(root, file));
+            }
+            if (code.contains("BoundedCommand.held(")) {
+                held.add(MainSources.name(root, file));
+            }
+        }
+
+        final String process = file("builds/api", "build/api/AdapterProcess");
+        assertThat(made)
+                .as("the files that make a command to be held")
+                .containsExactlyInAnyOrder(process, file("wire-adapter", "wire/adapter/Describe"));
+        assertThat(held)
+                .as("the files that hold the process; the describe's output starts its own")
+                .containsExactlyInAnyOrder(
+                        process, file("wire-adapter", "wire/adapter/DescribeOutput"));
     }
 
     // Harm: every verb of a transport runs without a bound, while the list says that it has one.

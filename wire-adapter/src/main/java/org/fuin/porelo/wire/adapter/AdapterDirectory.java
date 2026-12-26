@@ -3,7 +3,9 @@ package org.fuin.porelo.wire.adapter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -11,16 +13,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.contracts.base.Contract;
 import org.fuin.porelo.wire.AdapterWords;
+import org.fuin.porelo.wire.HostSystem;
+import org.fuin.porelo.wire.ProgramWriters;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Where adapters are found: one directory per adapter, {@code adapters/<name>/adapter}, under the
  * account's data directory or the packaged {@code /usr/libexec/porelo}, whatever services the
- * adapter offers.
+ * adapter offers. On macOS and Windows nothing is packaged there, and the second place is the
+ * directory {@code adapters} beside the running program; the file is {@code adapter.exe} on
+ * Windows.
  *
  * <p>Porelo runs only the file {@value #EXECUTABLE} of a directory and reads nothing else there: a
  * directory may hold a tree or a bill of materials beside it. The account's adapter shadows a
@@ -30,12 +38,11 @@ import org.jspecify.annotations.Nullable;
  * its directory does, is listed with its refusal.
  *
  * <p><strong>What a file must be.</strong> The file {@value #EXECUTABLE} must be a regular file its
- * owner may execute, and neither it nor its directory may be writable by others (one writable by
- * its group is taken: an account is not guarded from its own group): what another account can
- * rewrite is not run. A symbolic link is followed only while its target stays under the root it
- * lies in. An {@value #EXECUTABLE} that is none of this is listed refused, and still hides a
- * packaged adapter of the same name, so that a broken copy of the account's is never replaced
- * silently by another. A directory without an {@value #EXECUTABLE} is not an adapter.
+ * owner may execute, and nobody else may be able to rewrite it, as {@link ProgramWriters} says for
+ * each system. A symbolic link is followed only while its target stays under the root it lies in.
+ * An {@value #EXECUTABLE} that is none of this is listed refused, and still hides a packaged
+ * adapter of the same name, so that a broken copy of the account's is never replaced silently by
+ * another. A directory without an {@value #EXECUTABLE} is not an adapter.
  */
 public final class AdapterDirectory {
 
@@ -53,6 +60,16 @@ public final class AdapterDirectory {
     private static final Map<Key, Outcome> CACHE = new ConcurrentHashMap<>();
 
     private final List<Path> roots;
+
+    private final HostSystem system;
+
+    private final Writers writers;
+
+    /** Says why a file may not be started since others could change it, or {@code null}. */
+    @FunctionalInterface
+    interface Writers {
+        @Nullable String refusal(Path executable);
+    }
 
     /**
      * An adapter found, or refused.
@@ -91,7 +108,14 @@ public final class AdapterDirectory {
      * @param roots The {@code adapters} directories, the account's own first; they need not exist.
      */
     public AdapterDirectory(final List<Path> roots) {
+        this(roots, HostSystem.current(), ProgramWriters::refusal);
+    }
+
+    /** Takes the system and its rule, for a test. */
+    AdapterDirectory(final List<Path> roots, final HostSystem system, final Writers writers) {
         this.roots = List.copyOf(roots);
+        this.system = system;
+        this.writers = writers;
     }
 
     /**
@@ -101,22 +125,79 @@ public final class AdapterDirectory {
      * @return The finder.
      */
     public static AdapterDirectory standard(final Path dataHome) {
-        return new AdapterDirectory(List.of(dataHome.resolve(DIRECTORY), PACKAGED));
+        return new AdapterDirectory(List.of(own(dataHome), packaged()));
+    }
+
+    /**
+     * Returns where the account's own adapters lie.
+     *
+     * @param dataHome The account's Porelo data directory.
+     * @return The directory in it; on Windows the one below {@code LOCALAPPDATA}, whatever is
+     *     given.
+     */
+    public static Path own(final Path dataHome) {
+        final Path data = HostSystem.current() == HostSystem.WINDOWS ? accountDataHome() : dataHome;
+        return data.resolve(DIRECTORY);
+    }
+
+    /**
+     * Returns where adapters are installed for every account: {@link #PACKAGED}, and on macOS and
+     * Windows the directory beside the running program, found by the program's own path.
+     *
+     * @return The directory, which need not exist.
+     */
+    public static Path packaged() {
+        return packaged(HostSystem.current(), () -> ProcessHandle.current().info().command());
+    }
+
+    /** Takes the system and the running program, for a test. */
+    static Path packaged(final HostSystem system, final Supplier<Optional<String>> running) {
+        if (system == HostSystem.LINUX) {
+            return PACKAGED;
+        }
+        final String program =
+                running.get()
+                        .orElseThrow(
+                                () ->
+                                        new IllegalStateException(
+                                                "The system does not say where this program lies"));
+        try {
+            return Path.of(program).toRealPath().resolveSibling(DIRECTORY);
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException("Cannot find this program at " + program, ex);
+        }
     }
 
     /**
      * Returns the running account's catalog: its own adapters under the Porelo data directory
-     * ({@code $XDG_DATA_HOME/porelo}, else {@code ~/.local/share/porelo}), then the packaged ones.
+     * ({@code $XDG_DATA_HOME/porelo}, else {@code ~/.local/share/porelo}; on Windows {@code porelo}
+     * below {@code LOCALAPPDATA}), then the packaged ones.
      *
      * @return The finder.
      */
     public static AdapterDirectory account() {
-        final String data = System.getenv("XDG_DATA_HOME");
+        return standard(accountDataHome());
+    }
+
+    private static Path accountDataHome() {
+        return dataHome(
+                HostSystem.current(), System::getenv, Path.of(System.getProperty("user.home")));
+    }
+
+    /** Takes the system, its environment and the account's home, for a test. */
+    static Path dataHome(
+            final HostSystem system,
+            final Function<String, @Nullable String> environment,
+            final Path home) {
+        final boolean windows = system == HostSystem.WINDOWS;
+        final String data = environment.apply(windows ? "LOCALAPPDATA" : "XDG_DATA_HOME");
         final Path base =
                 data != null && !data.isBlank() && Path.of(data).isAbsolute()
                         ? Path.of(data)
-                        : Path.of(System.getProperty("user.home"), ".local", "share");
-        return standard(base.resolve("porelo"));
+                        : windows
+                                ? home.resolve("AppData").resolve("Local")
+                                : home.resolve(".local").resolve("share");
+        return base.resolve("porelo");
     }
 
     /**
@@ -259,7 +340,7 @@ public final class AdapterDirectory {
      * The adapters of one root: the file {@value #EXECUTABLE} of each directory by name, each with
      * the refusal its shape earns.
      */
-    private static Map<String, Candidate> in(final Path root) {
+    private Map<String, Candidate> in(final Path root) {
         final Map<String, Candidate> found = new java.util.TreeMap<>();
         if (Files.notExists(root)) {
             return found;
@@ -267,11 +348,23 @@ public final class AdapterDirectory {
         try (Stream<Path> entries = Files.list(root)) {
             for (final Path directory : (Iterable<Path>) entries::iterator) {
                 final String name = String.valueOf(directory.getFileName());
-                final Path executable = directory.resolve(EXECUTABLE);
-                if (NAME.matcher(name).matches()
-                        && Files.isDirectory(directory)
-                        && Files.exists(executable, LinkOption.NOFOLLOW_LINKS)) {
-                    found.put(name, new Candidate(executable, shape(root, directory, executable)));
+                final Path executable = directory.resolve(file());
+                if (!NAME.matcher(name).matches()) {
+                    continue;
+                }
+                try {
+                    if (holds(directory, executable)) {
+                        found.put(
+                                name,
+                                new Candidate(executable, shape(root, directory, executable)));
+                    }
+                } catch (IOException ex) {
+                    // Not taken for missing, or a packaged one would stand in for it.
+                    found.put(
+                            name,
+                            new Candidate(
+                                    executable,
+                                    AdapterWords.shown(executable + " cannot be read: " + ex)));
                 }
             }
         } catch (IOException ex) {
@@ -280,9 +373,25 @@ public final class AdapterDirectory {
         return found;
     }
 
+    /** Tells whether a directory holds an adapter's file; what cannot be looked at is thrown. */
+    private static boolean holds(final Path directory, final Path executable) throws IOException {
+        try {
+            if (!Files.readAttributes(directory, BasicFileAttributes.class).isDirectory()) {
+                return false;
+            }
+            Files.readAttributes(executable, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return true;
+        } catch (NoSuchFileException ex) {
+            return false;
+        }
+    }
+
+    private String file() {
+        return system == HostSystem.WINDOWS ? EXECUTABLE + ".exe" : EXECUTABLE;
+    }
+
     /** Why a file may not be run, or {@code null} when it may. */
-    private static @Nullable String shape(
-            final Path root, final Path directory, final Path executable) {
+    private @Nullable String shape(final Path root, final Path directory, final Path executable) {
         try {
             final Path inside = root.toRealPath();
             if (!directory.toRealPath().startsWith(inside)
@@ -298,20 +407,8 @@ public final class AdapterDirectory {
         if (!Files.isExecutable(executable)) {
             return AdapterWords.shown(executable + " is not executable");
         }
-        if (othersMayWrite(executable) || othersMayWrite(directory)) {
-            return AdapterWords.shown(executable + " or its directory is writable by others");
-        }
-        return null;
-    }
-
-    private static boolean othersMayWrite(final Path file) {
-        try {
-            final java.util.Set<java.nio.file.attribute.PosixFilePermission> mode =
-                    Files.getPosixFilePermissions(file);
-            return mode.contains(java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE);
-        } catch (UnsupportedOperationException | IOException ex) {
-            return false;
-        }
+        final String others = writers.refusal(executable);
+        return others == null ? null : AdapterWords.shown(others);
     }
 
     private static Found ask(final String name, final Candidate candidate, final Duration wait) {

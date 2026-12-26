@@ -1,0 +1,2 @@
+title: An installed adapter whose folder cannot be read is listed as refused, instead of being passed over for the packaged one of the same name
+type: fixed
