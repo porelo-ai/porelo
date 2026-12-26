@@ -1,0 +1,75 @@
+# Checks the packages this job built against each other and installs them in clean containers, whose architecture is the
+# runner's: podman takes it from each pinned index. Needs the packages, the pinned JDK and the repository checked out.
+name: Package check
+description: Loads the images dist/package-check pins, and checks and installs the packages this job built in them.
+runs:
+    using: composite
+    steps:
+        # The package lists of each image's last update that worked, and the packages its last install fetched:
+        # an update a mirror fails installs from them.
+        # One entry a day. An older one is no longer read once a newer one exists, and GitHub drops it seven
+        # days after its last read, so the cache never grows past a week of entries.
+        - name: The day the package check's cache is kept for
+          id: packages-day
+          shell: bash
+          run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+        - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          id: packages-cache
+          with:
+              path: ${{ runner.temp }}/package-check-cache
+              key: ${{ runner.arch == 'ARM64' && 'arm64-' || '' }}package-check-${{ runner.os }}-${{ steps.packages-day.outputs.day }}
+              restore-keys: ${{ runner.arch == 'ARM64' && 'arm64-' || '' }}package-check-${{ runner.os }}-
+
+        # The check's images, by the digests its pom pins; podman then pulls none.
+        - name: The package check's images
+          id: check-images
+          shell: bash
+          run: |
+              set -eu
+              pin() { sed -n "s|^ *<check\\.image\\.$1>\\(.*\\)</check\\.image\\.$1>\$|\\1|p" dist/package-check/pom.xml; }
+              {
+                  echo 'references<<END'
+                  for image in ubuntu debian fedora fedora.oldest; do
+                      name=$(pin "$image") digest=$(pin "$image.digest")
+                      case "$name@$digest" in
+                          *.*/*@sha256:*) echo "$name@$digest" ;;
+                          *) echo "::error::dist/package-check/pom.xml pins no image $image" >&2; exit 1 ;;
+                      esac
+                  done
+                  echo END
+              } > "$RUNNER_TEMP/references"
+              cat "$RUNNER_TEMP/references" >> "$GITHUB_OUTPUT"
+
+        - uses: ./.github/actions/porelo-fetch/image
+          with:
+              references: ${{ steps.check-images.outputs.references }}
+              # Installed only where the runner's image has none.
+              skopeo-version: 1.13.3+ds1-2ubuntu0.24.04.3
+
+        - name: The package check's images loaded
+          env:
+              REFERENCES: ${{ steps.check-images.outputs.references }}
+          shell: bash
+          run: |
+              set -eu
+              while read -r reference; do
+                  [ -n "$reference" ] || continue
+                  bash .github/actions/porelo-fetch/porelo-image.sh load "$reference" "$RUNNER_TEMP/porelo-images"
+              done <<< "$REFERENCES"
+
+        # Checks the two packages against each other and installs both in a clean Debian and a clean Fedora.
+        # The check is a module of this tree, so the places it reads move with the modules that write them.
+        - name: Check the packages
+          env:
+              PORELO_PACKAGE_CHECK_CACHE: ${{ runner.temp }}/package-check-cache
+          shell: bash
+          run: ./mvnw -B -q -s settings.xml -Ptools -pl dist/package-check compile exec:java@package-check
+
+        # Saved whatever the check found: what it keeps is only what worked. Once a day; a later run of the day
+        # starts from it and updates against the live mirror as before.
+        - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          if: ${{ !cancelled() && steps.packages-cache.outputs.cache-hit != 'true' }}
+          with:
+              path: ${{ runner.temp }}/package-check-cache
+              key: ${{ runner.arch == 'ARM64' && 'arm64-' || '' }}package-check-${{ runner.os }}-${{ steps.packages-day.outputs.day }}

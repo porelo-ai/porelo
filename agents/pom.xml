@@ -142,7 +142,7 @@
                                 </goals>
                                 <configuration>
                                     <name>${project.artifactId}</name>
-                                    <deb>${project.build.directory}/${project.artifactId}_${agent.package.version}_amd64.deb</deb>
+                                    <deb>${project.build.directory}/${project.artifactId}_${agent.package.version}_${porelo.arch.deb}.deb</deb>
                                     <!-- One control file for every agent, in the parent directory.
                                          jdeb substitutes [[name]] and friends from the POM. -->
                                     <controlDir>${project.basedir}/../src/deb/control</controlDir>
@@ -213,7 +213,7 @@
                                  snapshot build, and the rpm and the deb then disagree about what
                                  version they are - which is worse than either scheme alone. -->
                             <forceRelease>true</forceRelease>
-                            <architecture>x86_64</architecture>
+                            <architecture>${porelo.arch.rpm}</architecture>
                             <group>Applications/System</group>
                             <license>GPL-3.0-or-later AND Apache-2.0</license>
                             <packager>Michael Schnell &lt;michael@fuin.org&gt;</packager>

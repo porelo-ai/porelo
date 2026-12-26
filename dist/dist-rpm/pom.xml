@@ -89,7 +89,7 @@ Where SELinux is enforcing, a socket forward with ssh -L to the daemon's socket 
                                  snapshot build, and the rpm and the deb then disagree about what
                                  version they are. -->
                             <forceRelease>true</forceRelease>
-                            <architecture>x86_64</architecture>
+                            <architecture>${porelo.arch.rpm}</architecture>
                             <group>Applications/System</group>
                             <license>GPL-3.0-or-later AND Apache-2.0</license>
                             <packager>Michael Schnell &lt;michael@fuin.org&gt;</packager>

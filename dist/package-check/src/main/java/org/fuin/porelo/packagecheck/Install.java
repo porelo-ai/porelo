@@ -195,12 +195,33 @@ record Install(
             failed() { echo "FAILED: $1"; tail -n 6 /tmp/step.log | sed 's/^/FAILED:   /'; }
             """;
 
+    /**
+     * Starts porelod and each hook. A hook gets no container's state, which each of them names on
+     * its standard error; only the nft hook stops the container then, so the exit code of the other
+     * two shows nothing. {@code hooks} names another directory in a test.
+     */
+    static final String PROGRAMS =
+            """
+            echo "STEP: comparing porelod --version with porelo --version"
+            porelo_version=$(porelo --version 2>/dev/null) \\
+                && daemon_version=$(porelod --version 2>/dev/null) \\
+                && [ "$daemon_version" = "porelod ${porelo_version#porelo }" ] && echo DAEMON-VERSION
+            for hook in nft supervisor reader; do
+                echo "STEP: starting the $hook hook without a container's state"
+                "${hooks:-/usr/libexec/porelo/hooks}/porelo-hook-$hook" probe </dev/null 2>&1 \\
+                    | grep -q "^porelo $hook (probe): " && echo "HOOK-STARTS-$hook"
+            done
+            """;
+
     private static final String COMMON =
             """
             echo "STEP: porelo --version"
             porelo --version >/dev/null 2>&1 && echo PORELO-OK
             echo "STEP: reporting the installed version"
             echo "REPORTED:$(porelo --version 2>/dev/null)"
+            """
+                    + PROGRAMS
+                    + """
             echo "STEP: porelo setup"
             porelo setup >/dev/null 2>&1 && echo SETUP-OK
             echo "STEP: checking the packaged hook descriptors"
@@ -241,6 +262,14 @@ record Install(
     private static Map<String, String> markers() {
         final Map<String, String> markers = new LinkedHashMap<>();
         markers.put("PORELO-OK", "the porelo package installs and the binary runs");
+        markers.put("DAEMON-VERSION", "porelod answers the installed porelo version");
+        for (final String hook :
+                java.util.List.of(
+                        "porelo-hook-nft", "porelo-hook-supervisor", "porelo-hook-reader")) {
+            markers.put(
+                    "HOOK-STARTS-" + hook.substring("porelo-hook-".length()),
+                    hook + " starts and says that it was given no container's state");
+        }
         markers.put("AGENT-OK", "the agent package installs; its dependency on porelo resolves");
         markers.put("SETUP-OK", "porelo setup writes the podman hook descriptors");
         markers.put("HOOKS-PACKAGED", "the descriptors point at the packaged hook binaries");

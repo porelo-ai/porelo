@@ -72,7 +72,7 @@ class MirrorsTest {
     void readsTheThreeListsOfARoot() throws IOException {
         ChannelLineTest.writeLists(dir);
 
-        final Mirrors mirrors = Mirrors.read(dir);
+        final Mirrors mirrors = Mirrors.read(dir, "amd64");
 
         assertThat(mirrors.ubuntu()).containsExactly("http://u.test/ubuntu/");
         assertThat(mirrors.debian()).containsExactly("http://d.test/debian/");
@@ -80,8 +80,29 @@ class MirrorsTest {
     }
 
     @Test
+    void arm64TakesUbuntusOwnArchiveForItAndDebiansCommonOne() throws IOException {
+        // The x86-64 archives hold no arm64 index, so every install there would fail on them.
+        ChannelLineTest.writeLists(dir);
+
+        final Mirrors mirrors = Mirrors.read(dir, "aarch64");
+
+        assertThat(mirrors.ubuntu()).containsExactly("http://p.test/ubuntu-ports/");
+        assertThat(mirrors.debian()).containsExactly("http://d.test/debian/");
+        assertThat(mirrors.debianSecurity()).containsExactly("http://d.test/debian-security/");
+    }
+
+    @Test
+    void refusesAnArchitectureNoListServes() throws IOException {
+        ChannelLineTest.writeLists(dir);
+
+        assertThatThrownBy(() -> Mirrors.read(dir, "riscv64"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("riscv64");
+    }
+
+    @Test
     void aRootWithoutTheListsFailsNamingTheFirstMissing() {
-        assertThatThrownBy(() -> Mirrors.read(dir)).hasMessageContaining("ubuntu.list");
+        assertThatThrownBy(() -> Mirrors.read(dir, "amd64")).hasMessageContaining("ubuntu.list");
     }
 
     @Test
@@ -99,7 +120,12 @@ class MirrorsTest {
     void theSharedListsOfThisRepositoryAreReadable() {
         final Path root = Path.of("").toAbsolutePath().getParent().getParent();
 
-        assertThat(Mirrors.read(root).ubuntu()).isNotEmpty().allMatch(a -> a.startsWith("http"));
+        for (final String architecture : List.of("amd64", "aarch64")) {
+            assertThat(Mirrors.read(root, architecture).ubuntu())
+                    .as(architecture)
+                    .isNotEmpty()
+                    .allMatch(a -> a.startsWith("http"));
+        }
     }
 
     @Test

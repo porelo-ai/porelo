@@ -110,6 +110,8 @@ class ChannelLineTest {
     static void writeLists(final Path root) throws java.io.IOException {
         final Path lists = Files.createDirectories(root.resolve(Mirrors.DIRECTORY));
         Files.writeString(lists.resolve("ubuntu.list"), "http://u.test/ubuntu/\tpriority:1\n");
+        Files.writeString(
+                lists.resolve("ubuntu-arm64.list"), "http://p.test/ubuntu-ports/\tpriority:1\n");
         Files.writeString(lists.resolve("debian.list"), "http://d.test/debian/\tpriority:1\n");
         Files.writeString(
                 lists.resolve("debian-security.list"),

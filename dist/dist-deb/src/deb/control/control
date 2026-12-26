@@ -5,7 +5,7 @@ Package: [[name]]
 Version: [[porelo.package.version]]
 Section: admin
 Priority: optional
-Architecture: amd64
+Architecture: [[porelo.arch.deb]]
 Maintainer: Michael Schnell <michael@fuin.org>
 Homepage: https://github.com/porelo-ai/porelo
 # Podman 5, as the setup script demands: a plain apt install on a release offering 4 would fail 'porelo doctor'.
@@ -26,10 +26,10 @@ Description: [[description]]
  its work back through a git gate the operator reviews.
  .
  Installs the porelo and porelod binaries and the three OCI hooks. The hooks are
- statically linked and are NOT registered by this package: podman reads hook
- descriptors per user, so each operator runs "porelo setup" once, which writes
- them into ~/.config/containers and points podman at them. Nothing here touches
- a system-wide podman configuration.
+ NOT registered by this package: podman reads hook descriptors per user, so each
+ operator runs "porelo setup" once, which writes them into ~/.config/containers
+ and points podman at them. Nothing here touches a system-wide podman
+ configuration.
  .
  Where SELinux is enforcing, a socket forward with ssh -L to the daemon's socket
  is reset until the policy module in /usr/share/porelo/selinux is installed. "porelo doctor"

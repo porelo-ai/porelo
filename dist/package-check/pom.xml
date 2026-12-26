@@ -36,7 +36,7 @@
         <check.image.debian>docker.io/library/debian:13</check.image.debian>
         <check.image.debian.digest>sha256:913f6706df59a68922d1dd08f78c2476560a8d367897200a6005b00e5f67c2d5</check.image.debian.digest>
         <check.image.fedora.oldest>registry.fedoraproject.org/fedora:43</check.image.fedora.oldest>
-        <check.image.fedora.oldest.digest>sha256:11fdb21721a2f09139b1ee636e9376d0618137743c0de8bfeaa8d1e95cea1dab</check.image.fedora.oldest.digest>
+        <check.image.fedora.oldest.digest>sha256:540a478fc25d266a6c63f13050b6dfd6232e9937c8af9025e7eb3c4e6e7d8a51</check.image.fedora.oldest.digest>
 
         <porelo.release.min-age>3d</porelo.release.min-age>
         <porelo.release.pin.ubuntu-image.label>The ubuntu image the .deb is installed in</porelo.release.pin.ubuntu-image.label>

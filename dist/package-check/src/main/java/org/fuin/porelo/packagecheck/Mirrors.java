@@ -27,16 +27,38 @@ record Mirrors(List<String> ubuntu, List<String> debian, List<String> debianSecu
             Pattern.compile("(https?://[A-Za-z0-9._~:/+-]+)(?:\\s+priority:(\\d{1,9}))?");
 
     /**
-     * Reads the three lists.
+     * Reads the three lists for this machine, whose architecture podman's containers have too.
      *
      * @param root the repository root
      * @return the mirrors
      * @throws IllegalStateException naming the file that is missing, empty or malformed
      */
     static Mirrors read(final Path root) {
+        return read(root, System.getProperty("os.arch"));
+    }
+
+    /**
+     * Reads the three lists for an architecture. Ubuntu keeps arm64 in an archive of its own, which
+     * its list for x86-64 does not name; Debian's archives hold both.
+     *
+     * @param root the repository root
+     * @param architecture the architecture, as Java names it
+     * @return the mirrors
+     * @throws IllegalStateException naming the architecture no list serves, or the file that is
+     *     missing, empty or malformed
+     */
+    static Mirrors read(final Path root, final String architecture) {
         final Path directory = root.resolve(DIRECTORY);
+        final String ubuntu =
+                switch (architecture) {
+                    case "amd64", "x86_64" -> "ubuntu.list";
+                    case "aarch64" -> "ubuntu-arm64.list";
+                    default ->
+                            throw new IllegalStateException(
+                                    "no mirror list serves the architecture " + architecture);
+                };
         return new Mirrors(
-                list(directory.resolve("ubuntu.list")),
+                list(directory.resolve(ubuntu)),
                 list(directory.resolve("debian.list")),
                 list(directory.resolve("debian-security.list")));
     }
