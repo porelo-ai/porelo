@@ -84,17 +84,6 @@ public interface TaskCommands {
     int asRootDetached(String container, List<String> command, Duration limit);
 
     /**
-     * Starts a command as a named user and does not wait for it. A runtime refusal answers its exit
-     * code; a runtime that cannot be run throws {@link org.fuin.porelo.runtime.ContainerException}.
-     *
-     * @param container Container name.
-     * @param user The user it runs as.
-     * @param command Program and arguments.
-     * @return The exit code of the start itself.
-     */
-    int asUserDetached(String container, String user, List<String> command);
-
-    /**
      * Runs an unattended command as the agent, its output written to a file. A runtime that cannot
      * be run throws {@link org.fuin.porelo.runtime.ContainerException}; how the command ended, that
      * its whole task is gone, or that neither can be said is the outcome, never a number alone.

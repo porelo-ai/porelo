@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
  * @param limits The account's factors, asked for when a time limit is needed.
  * @param recorded The container id Porelo recorded for a task's name, or {@code null} to act on
  *     names, where a context does not recognize tasks.
+ * @param ways How a command is run in a container, kept for each one by the program's context.
  */
 public record RuntimeSettings(
         CommandRunner runner,
@@ -29,4 +30,5 @@ public record RuntimeSettings(
         UnaryOperator<String> environment,
         @Nullable String taskProfile,
         Supplier<LimitFactors> limits,
-        @Nullable Function<String, @Nullable String> recorded) {}
+        @Nullable Function<String, @Nullable String> recorded,
+        ExecWays ways) {}

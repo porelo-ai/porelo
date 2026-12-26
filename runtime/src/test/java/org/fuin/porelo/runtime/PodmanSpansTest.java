@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.telemetry.Span;
 import org.fuin.porelo.testing.RecordedHere;
@@ -36,7 +37,14 @@ class PodmanSpansTest {
     private Podman podman(final String... answers) {
         final StandInPodman standIn = new StandInPodman(dir, ID, List.of(answers));
         standIn.named();
-        return new Podman(new ProcessCommandRunner()).recognizing(Map.of(TASK, ID)::get);
+        final ProcessCommandRunner starting = new ProcessCommandRunner();
+        // The question for which runtime a container was made is answered here, no run of its own.
+        return new Podman(
+                        command ->
+                                command.arguments().contains("{{.OCIRuntime}}")
+                                        ? new CommandResult(command, 0, "crun\n", "")
+                                        : starting.run(command))
+                .recognizing(Map.of(TASK, ID)::get);
     }
 
     @Test

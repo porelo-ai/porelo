@@ -107,14 +107,6 @@ public final class RecordingCommands implements TaskCommands {
         return 0;
     }
 
-    @Override
-    public int asUserDetached(
-            final String container, final String user, final List<String> command) {
-        state.ask("asUserDetached " + container);
-        run(container, user, command, Map.of(), null, true);
-        return 0;
-    }
-
     /**
      * Writes what the command answers into the log and reports a timeout when its recorded duration
      * exceeds the limit, without waiting. No process starts, so a run's client is told none; what

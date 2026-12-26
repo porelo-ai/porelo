@@ -121,10 +121,11 @@ final class PodmanFiles implements TaskFiles {
      * @return Arguments.
      */
     List<String> readFileArguments(final String container, final String path, final long most) {
-        final List<String> arguments = Podman.exec(Podman.AGENT_USER);
-        arguments.add(settings.target(container));
-        arguments.addAll(List.of("sh", "-c", READ_SCRIPT, "sh", path, Long.toString(most)));
-        return arguments;
+        return settings.exec(
+                Podman.AGENT_USER,
+                List.of(),
+                settings.target(container),
+                List.of("sh", "-c", READ_SCRIPT, "sh", path, Long.toString(most)));
     }
 
     /**
@@ -186,12 +187,11 @@ final class PodmanFiles implements TaskFiles {
         // are their own calls now, for the same reason.
         final List<String> arguments = new ArrayList<>(List.of(settings.executable()));
         arguments.addAll(
-                Podman.exec(
+                settings.exec(
                         Podman.AGENT_USER,
-                        "--interactive",
+                        List.of("--interactive"),
                         settings.target(container),
-                        "tee",
-                        path));
+                        List.of("tee", path)));
         return List.copyOf(arguments);
     }
 
@@ -205,12 +205,11 @@ final class PodmanFiles implements TaskFiles {
     List<String> makeParentArguments(final String container, final String path) {
         final List<String> arguments = new ArrayList<>(List.of(settings.executable()));
         arguments.addAll(
-                Podman.exec(
+                settings.exec(
                         Podman.AGENT_USER,
+                        List.of(),
                         settings.target(container),
-                        "mkdir",
-                        "-p",
-                        path.substring(0, path.lastIndexOf('/'))));
+                        List.of("mkdir", "-p", path.substring(0, path.lastIndexOf('/')))));
         return List.copyOf(arguments);
     }
 
@@ -225,7 +224,11 @@ final class PodmanFiles implements TaskFiles {
     List<String> setModeArguments(final String container, final String path, final String mode) {
         final List<String> arguments = new ArrayList<>(List.of(settings.executable()));
         arguments.addAll(
-                Podman.exec(Podman.AGENT_USER, settings.target(container), "chmod", mode, path));
+                settings.exec(
+                        Podman.AGENT_USER,
+                        List.of(),
+                        settings.target(container),
+                        List.of("chmod", mode, path)));
         return List.copyOf(arguments);
     }
 }

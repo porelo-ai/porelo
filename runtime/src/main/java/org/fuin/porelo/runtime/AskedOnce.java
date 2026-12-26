@@ -64,7 +64,8 @@ public final class AskedOnce implements RuntimeFactory {
                         settings.environment(),
                         settings.taskProfile(),
                         settings.limits(),
-                        settings.recorded()));
+                        settings.recorded(),
+                        settings.ways()));
     }
 
     /** The runner given, asked a remembered question only while its answer is not known. */

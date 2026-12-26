@@ -13,6 +13,7 @@ import org.fuin.porelo.core.process.BoundedCommandRunner;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.HookInstaller;
+import org.fuin.porelo.runtime.container.ExecWays;
 import org.fuin.porelo.runtime.container.RuntimeFactory;
 import org.jspecify.annotations.Nullable;
 
@@ -52,6 +53,8 @@ import org.jspecify.annotations.Nullable;
  * @param vaultEntries What this process holds of the vault decrypted: made with the context, handed
  *     on by every copy of it, shared with no context built apart.
  * @param projectReader Reads project files with this context's placement, kept by every copy.
+ * @param execWays How a command is run in each task's container, asked once for each: made with the
+ *     context, handed on by every copy of it.
  */
 public record PoreloContext(
         CommandRunner runner,
@@ -69,7 +72,45 @@ public record PoreloContext(
         java.util.function.Function<PoreloContext, org.fuin.porelo.shield.EgressEnforcement>
                 enforcements,
         VaultEntries vaultEntries,
-        ProjectReader projectReader) {
+        ProjectReader projectReader,
+        ExecWays execWays) {
+
+    /** Creates a context that knows of no task's container yet how a command is run in it. */
+    public PoreloContext(
+            CommandRunner runner,
+            PoreloPaths paths,
+            java.util.function.ToIntFunction<List<String>> exec,
+            java.util.function.UnaryOperator<String> environment,
+            boolean recognizesTasks,
+            VaultPrompt prompt,
+            StandardInput input,
+            java.util.function.Supplier<String> machineName,
+            HostVaultAccess hostVault,
+            java.util.function.Supplier<AccountConfig> accountSettings,
+            VaultSession vaultSession,
+            RuntimeFactory runtimes,
+            java.util.function.Function<PoreloContext, org.fuin.porelo.shield.EgressEnforcement>
+                    enforcements,
+            VaultEntries vaultEntries,
+            ProjectReader projectReader) {
+        this(
+                runner,
+                paths,
+                exec,
+                environment,
+                recognizesTasks,
+                prompt,
+                input,
+                machineName,
+                hostVault,
+                accountSettings,
+                vaultSession,
+                runtimes,
+                enforcements,
+                vaultEntries,
+                projectReader,
+                new ExecWays());
+    }
 
     /** Creates a context that reads project files without placement. */
     public PoreloContext(
@@ -398,7 +439,8 @@ public record PoreloContext(
                 runtimes,
                 enforcements,
                 vaultEntries,
-                projectReader);
+                projectReader,
+                execWays);
     }
 
     /**
@@ -424,7 +466,8 @@ public record PoreloContext(
                 runtimes,
                 enforcements,
                 vaultEntries,
-                projectReader);
+                projectReader,
+                execWays);
     }
 
     /**
@@ -450,7 +493,8 @@ public record PoreloContext(
                 factory,
                 enforcements,
                 vaultEntries,
-                projectReader);
+                projectReader,
+                execWays);
     }
 
     /**
@@ -479,7 +523,8 @@ public record PoreloContext(
                 runtimes,
                 building,
                 vaultEntries,
-                projectReader);
+                projectReader,
+                execWays);
     }
 
     /**
@@ -504,7 +549,8 @@ public record PoreloContext(
                 runtimes,
                 enforcements,
                 vaultEntries,
-                reader);
+                reader,
+                execWays);
     }
 
     /** The host vault access following the account's factors when needed. */
@@ -1207,7 +1253,8 @@ public record PoreloContext(
                         environment,
                         org.fuin.porelo.wire.AppArmorProfile.real().taskProfile(),
                         this::limits,
-                        recognizesTasks ? this::recordedId : null));
+                        recognizesTasks ? this::recordedId : null,
+                        execWays));
     }
 
     /**

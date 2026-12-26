@@ -66,10 +66,12 @@ final class PodmanCommands implements TaskCommands {
             final String container,
             final Map<String, String> environment,
             final List<String> command) {
-        final List<String> arguments = Podman.exec(Podman.AGENT_USER);
-        arguments.addAll(PodmanArguments.passedThrough(environment.keySet()));
-        arguments.add(settings.target(container));
-        arguments.addAll(command);
+        final List<String> arguments =
+                settings.exec(
+                        Podman.AGENT_USER,
+                        PodmanArguments.passedThrough(environment.keySet()),
+                        settings.target(container),
+                        command);
         return settings.runner()
                 .run(
                         settings.podman(arguments.toArray(String[]::new))
@@ -100,21 +102,13 @@ final class PodmanCommands implements TaskCommands {
 
     @Override
     public int asRootDetached(final String container, final List<String> command) {
-        return settings.started(
-                asUserDetachedArguments(container, Podman.ROOT_USER, command), null);
+        return settings.started(asRootDetachedArguments(container, command), null);
     }
 
     @Override
     public int asRootDetached(
             final String container, final List<String> command, final Duration limit) {
-        return settings.started(
-                asUserDetachedArguments(container, Podman.ROOT_USER, command), null, limit);
-    }
-
-    @Override
-    public int asUserDetached(
-            final String container, final String user, final List<String> command) {
-        return settings.started(asUserDetachedArguments(container, user, command), null);
+        return settings.started(asRootDetachedArguments(container, command), null, limit);
     }
 
     /**
@@ -136,14 +130,16 @@ final class PodmanCommands implements TaskCommands {
                     settings.runner()
                             .run(
                                     settings.podman(
-                                            Podman.exec(
+                                            settings.exec(
                                                             Podman.ROOT_USER,
+                                                            List.of(),
                                                             settings.target(container),
-                                                            "/bin/sh",
-                                                            "-c",
-                                                            PinnedBinary.CHECK,
-                                                            PinnedBinary.CHECKED_BY,
-                                                            name)
+                                                            List.of(
+                                                                    "/bin/sh",
+                                                                    "-c",
+                                                                    PinnedBinary.CHECK,
+                                                                    PinnedBinary.CHECKED_BY,
+                                                                    name))
                                                     .toArray(String[]::new))));
         } catch (RuntimeException ex) {
             return new PinnedBinary.Unpinned(PinnedBinary.Reason.UNCHECKED, "");
@@ -166,12 +162,16 @@ final class PodmanCommands implements TaskCommands {
             final Map<String, String> environment,
             final List<String> command) {
         final List<String> arguments = new ArrayList<>(List.of(settings.executable()));
-        arguments.addAll(Podman.exec(Podman.AGENT_USER));
-        arguments.addAll(PodmanArguments.passedThrough(environment.keySet()));
-        arguments.addAll(Podman.NO_START_FILES);
-        arguments.add(settings.target(container));
+        final List<String> options =
+                new ArrayList<>(PodmanArguments.passedThrough(environment.keySet()));
+        options.addAll(Podman.NO_START_FILES);
         arguments.addAll(
-                Podman.firstToGo(environment.keySet(), podman.entering(container, command)));
+                settings.exec(
+                        Podman.AGENT_USER,
+                        options,
+                        settings.target(container),
+                        Podman.firstToGo(
+                                environment.keySet(), podman.entering(container, command))));
         return List.copyOf(arguments);
     }
 
@@ -343,26 +343,27 @@ final class PodmanCommands implements TaskCommands {
      */
     List<String> asRootArguments(final String container, final List<String> command) {
         final List<String> arguments = new ArrayList<>(List.of(settings.executable()));
-        arguments.addAll(Podman.exec(Podman.ROOT_USER, settings.target(container)));
-        arguments.addAll(command);
+        arguments.addAll(
+                settings.exec(Podman.ROOT_USER, List.of(), settings.target(container), command));
         return arguments;
     }
 
     /**
-     * Returns the arguments that start a command as a given user in a task's container and return
-     * at once, the command going on in the container: a writer that lives as long as the container
-     * does.
+     * Returns the arguments that start a command as root in a task's container and return at once,
+     * the command going on in the container: a writer that lives as long as the container does.
      *
      * @param container Container name.
-     * @param user The user in the container.
      * @param command The command and its arguments.
      * @return Arguments.
      */
-    List<String> asUserDetachedArguments(
-            final String container, final String user, final List<String> command) {
+    List<String> asRootDetachedArguments(final String container, final List<String> command) {
         final List<String> arguments = new ArrayList<>(List.of(settings.executable()));
-        arguments.addAll(Podman.exec(user, "--detach", settings.target(container)));
-        arguments.addAll(command);
+        arguments.addAll(
+                settings.exec(
+                        Podman.ROOT_USER,
+                        List.of("--detach"),
+                        settings.target(container),
+                        command));
         return arguments;
     }
 
@@ -377,8 +378,11 @@ final class PodmanCommands implements TaskCommands {
     List<String> asRootWithInputArguments(final String container, final List<String> command) {
         final List<String> arguments = new ArrayList<>(List.of(settings.executable()));
         arguments.addAll(
-                Podman.exec(Podman.ROOT_USER, "--interactive", settings.target(container)));
-        arguments.addAll(command);
+                settings.exec(
+                        Podman.ROOT_USER,
+                        List.of("--interactive"),
+                        settings.target(container),
+                        command));
         return arguments;
     }
 }

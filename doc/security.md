@@ -555,6 +555,14 @@ A task's container is created with these flags, whatever its image says:
   Everything of the agent's (its run, an attached shell, a question Porelo asks it) runs as
   `--user agent`. One method in the runtime spells an exec, and a test fails the build on any other.
 
+- **A runtime whose exec knows only root** is met by the same method. Which way a container takes follows from the
+  runtime podman recorded for it, never from a label, a variable or a file. There root runs a short fixed script that
+  becomes the agent through `setpriv` before the agent's command starts, with the same user, groups, home, empty
+  capability sets and `no-new-privileges`. Until then root runs no program but `setpriv`, by its path in the system's
+  folders and only where the file is root's. Where podman does not say which runtime a container was made for, no
+  command of the agent's starts. The standard runtime and gVisor both name users, so no
+  task of theirs takes this way.
+
 ### Capability inheritance
 
 Why the container's user is root: measured with podman 5.7, a container whose user is not root gets

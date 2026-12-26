@@ -253,12 +253,6 @@ public final class TestRuntimes {
         }
 
         @Override
-        public int asUserDetached(
-                final String container, final String user, final List<String> command) {
-            return commands.asUserDetached(container, user, command);
-        }
-
-        @Override
         public org.fuin.porelo.runtime.container.CommandOutcome execute(
                 final String container,
                 final Map<String, String> environment,

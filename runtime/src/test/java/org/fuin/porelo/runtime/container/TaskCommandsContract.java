@@ -182,16 +182,12 @@ public abstract class TaskCommandsContract {
     }
 
     @Test
-    void startsAndLeavesACommandAsRootOrAsTheUserNamed() {
+    void startsAndLeavesACommandAsRoot() {
         final TaskCommands commands = given(Map.of());
 
         assertThat(commands.asRootDetached(TASK, List.of("echo", "marker"))).isZero();
-        assertThat(commands.asUserDetached(TASK, "agent", List.of("echo", "marker"))).isZero();
 
-        assertThat(ran())
-                .containsExactly(
-                        new Ran("root", List.of("echo", "marker"), null, true),
-                        new Ran("agent", List.of("echo", "marker"), null, true));
+        assertThat(ran()).containsExactly(new Ran("root", List.of("echo", "marker"), null, true));
     }
 
     @Test
@@ -340,7 +336,7 @@ public abstract class TaskCommandsContract {
                 .hasMessageContaining(UNRECORDED);
         assertThatThrownBy(() -> commands.asRoot(UNRECORDED, List.of("true"), input))
                 .isInstanceOf(ContainerException.class);
-        assertThatThrownBy(() -> commands.asUserDetached(UNRECORDED, "agent", List.of("true")))
+        assertThatThrownBy(() -> commands.asRootDetached(UNRECORDED, List.of("true")))
                 .isInstanceOf(ContainerException.class);
         assertThatThrownBy(
                         () ->

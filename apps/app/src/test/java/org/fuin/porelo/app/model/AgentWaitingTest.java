@@ -629,7 +629,10 @@ class AgentWaitingTest {
         }
 
         assertThat(captures()).as("in ten minutes").isEqualTo(10);
-        assertThat(runner.invocations()).as("and no other program").hasSize(10);
+        assertThat(runner.invocations())
+                .as("and no other program, but the question for the container's runtime")
+                .filteredOn(command -> !command.arguments().contains("{{.OCIRuntime}}"))
+                .hasSize(10);
         assertThat(loaded).as("the agents are started for the first look alone").hasValue(1);
     }
 

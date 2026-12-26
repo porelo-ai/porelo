@@ -74,7 +74,6 @@ class RecordingCommandsTest extends TaskCommandsContract {
         commands.askAsRoot(TASK, List.of("echo", "marker"));
         commands.asRoot(TASK, List.of("echo", "marker"), null);
         commands.asRootDetached(TASK, List.of("echo", "marker"));
-        commands.asUserDetached(TASK, "agent", List.of("echo", "marker"));
         commands.execute(
                 TASK,
                 Map.of(),
@@ -92,7 +91,6 @@ class RecordingCommandsTest extends TaskCommandsContract {
                         "askAsRoot " + TASK,
                         "asRoot " + TASK,
                         "asRootDetached " + TASK,
-                        "asUserDetached " + TASK,
                         "execute " + TASK,
                         "pinnedBinary " + TASK,
                         "ask " + UNRECORDED);

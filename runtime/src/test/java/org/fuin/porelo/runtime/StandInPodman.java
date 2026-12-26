@@ -50,6 +50,8 @@ final class StandInPodman {
                 String.join(
                         "\n",
                         "#!/bin/sh",
+                        // Which runtime a container was made for: a question, no act on it.
+                        "if [ \"$1\" = container ]; then echo crun; exit 0; fi",
                         "d='" + calls + "'",
                         "mkdir -p \"$d\"",
                         "n=$(ls \"$d\" | grep -c '\\.args$')",
@@ -65,20 +67,13 @@ final class StandInPodman {
                         "  esac",
                         "  exec cp -R -- " + quoted(files.toString()) + "\"$source\" \"$3\"",
                         "fi",
-                        "found=no; word=; i=0; wrapped=no",
-                        "for a in \"$@\"; do",
-                        "  if [ \"$found\" = yes ]; then",
-                        "    i=$((i + 1))",
-                        "    if [ $i = 1 ]; then word=$a; fi",
+                        "while [ $# -gt 0 ] && [ \"$1\" != '" + target + "' ]; do shift; done",
+                        "[ $# -eq 0 ] || shift",
+                        // What root runs first where an exec names no user; the command follows.
+                        "if [ \"$1\" = /bin/sh ] && [ \"$4 $5\" = 'sh agent' ]; then shift 5; fi",
+                        "word=$1",
                         // The word behind the shell an agent's start goes through first.
-                        "    if [ $i = 3 ] && [ \"$a\" = "
-                                + quoted(Podman.FIRST_TO_GO)
-                                + " ]; then wrapped=yes; fi",
-                        "    if [ $i = 5 ] && [ $wrapped = yes ]; then word=$a; fi",
-                        "    continue",
-                        "  fi",
-                        "  if [ \"$a\" = '" + target + "' ]; then found=yes; fi",
-                        "done",
+                        "if [ \"$3\" = " + quoted(Podman.FIRST_TO_GO) + " ]; then word=$5; fi",
                         "case \"$word\" in",
                         String.join("\n", answers),
                         "*) exit 0;;",
@@ -165,6 +160,36 @@ final class StandInPodman {
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
+    }
+
+    /**
+     * Returns an exec as one that names its user, for a test that reads either way the same: one
+     * that starts as root and gives it up becomes the exec of the user it turns into.
+     *
+     * @param arguments Podman's arguments, without the program.
+     * @param target The id the command names.
+     * @return The arguments of the exec that names the user.
+     */
+    static List<String> named(final List<String> arguments, final String target) {
+        final int at = arguments.indexOf(target);
+        final List<String> becomes = AsUser.of(Podman.AGENT_USER, List.of());
+        final int first = at + 1;
+        final int rest = first + becomes.size();
+        if (at < 0
+                || rest > arguments.size()
+                || !arguments.subList(first, rest).equals(becomes)
+                || !arguments.subList(0, 3).equals(List.of("exec", "--user", Podman.ROOT_USER))) {
+            return arguments;
+        }
+        final int cleared = at - AsUser.NOTHING_OF_THE_TASKS.size();
+        if (!arguments.subList(cleared, at).equals(AsUser.NOTHING_OF_THE_TASKS)) {
+            throw new IllegalStateException("the step as root reads variables: " + arguments);
+        }
+        final List<String> all = new ArrayList<>(List.of("exec", "--user", Podman.AGENT_USER));
+        all.addAll(arguments.subList(3, cleared));
+        all.add(target);
+        all.addAll(arguments.subList(rest, arguments.size()));
+        return List.copyOf(all);
     }
 
     private static int number(final String name) {

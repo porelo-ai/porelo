@@ -248,12 +248,14 @@ public final class PodmanSessions implements TaskSessions {
                     settings.runner()
                                     .run(
                                             podman(
-                                                    Podman.exec(
+                                                    settings.exec(
                                                             Podman.AGENT_USER,
+                                                            List.of(),
                                                             settings.target(container),
-                                                            "test",
-                                                            "-f",
-                                                            Containerfile.SESSION_ENDED)))
+                                                            List.of(
+                                                                    "test",
+                                                                    "-f",
+                                                                    Containerfile.SESSION_ENDED))))
                                     .exitCode()
                             == 0;
         } catch (final RuntimeException ex) {
@@ -274,13 +276,15 @@ public final class PodmanSessions implements TaskSessions {
                     settings.runner()
                             .run(
                                     podman(
-                                                    Podman.exec(
+                                                    settings.exec(
                                                             Podman.AGENT_USER,
+                                                            List.of(),
                                                             settings.target(container),
-                                                            "head",
-                                                            "-c",
-                                                            "64",
-                                                            Containerfile.AGENT_ENDED))
+                                                            List.of(
+                                                                    "head",
+                                                                    "-c",
+                                                                    "64",
+                                                                    Containerfile.AGENT_ENDED)))
                                             .withTimeout(SESSION_PROBE));
         } catch (final RuntimeException ex) {
             return null;
@@ -311,13 +315,20 @@ public final class PodmanSessions implements TaskSessions {
         final int lines = Math.max(1, Math.min(last, SCREEN_LINES));
         final CommandResult result;
         try {
-            final List<String> capture = Podman.exec(Podman.ROOT_USER, settings.target(container));
-            capture.addAll(tmux("capture-pane", "-p", "-J"));
+            final List<String> capture = new ArrayList<>(tmux("capture-pane", "-p", "-J"));
             if (escapes) {
                 capture.add("-e");
             }
             capture.addAll(List.of("-S", "-" + lines, "-t", Containerfile.SESSION));
-            result = settings.runner().run(podman(capture));
+            result =
+                    settings.runner()
+                            .run(
+                                    podman(
+                                            settings.exec(
+                                                    Podman.ROOT_USER,
+                                                    List.of(),
+                                                    settings.target(container),
+                                                    capture)));
         } catch (final RuntimeException ex) {
             return new Screen(List.of(), false);
         }
@@ -425,20 +436,22 @@ public final class PodmanSessions implements TaskSessions {
             final String shell,
             final @Nullable String command,
             final @Nullable String label) {
-        final List<String> arguments = Podman.exec(Podman.ROOT_USER);
-        arguments.addAll(Podman.NO_START_FILES);
-        arguments.add(settings.target(container));
-        arguments.addAll(
-                Podman.firstToGo(
-                        List.of(),
-                        entering(
-                                GvisorContainer.taskProfile(settings, settings.target(container)),
-                                List.of(
-                                        "sh",
-                                        "-c",
-                                        sessionStart("-d -A"),
-                                        "porelo-session",
-                                        attachScript(shell, command, label)))));
+        final List<String> arguments =
+                settings.exec(
+                        Podman.ROOT_USER,
+                        Podman.NO_START_FILES,
+                        settings.target(container),
+                        Podman.firstToGo(
+                                List.of(),
+                                entering(
+                                        GvisorContainer.taskProfile(
+                                                settings, settings.target(container)),
+                                        List.of(
+                                                "sh",
+                                                "-c",
+                                                sessionStart("-d -A"),
+                                                "porelo-session",
+                                                attachScript(shell, command, label)))));
         return settings.runner().run(podman(arguments)).exitCode();
     }
 
@@ -543,11 +556,11 @@ public final class PodmanSessions implements TaskSessions {
             return settings.runner()
                             .run(
                                     podman(
-                                            Podman.exec(
+                                            settings.exec(
                                                     Podman.AGENT_USER,
+                                                    List.of(),
                                                     settings.target(container),
-                                                    "infocmp",
-                                                    terminal)))
+                                                    List.of("infocmp", terminal))))
                             .exitCode()
                     == 0;
         } catch (final RuntimeException ex) {
@@ -682,20 +695,25 @@ public final class PodmanSessions implements TaskSessions {
             final List<String> command,
             final List<String> environment) {
         final List<String> arguments = new ArrayList<>(List.of(settings.executable()));
-        arguments.addAll(Podman.exec(user, "--interactive", "--tty"));
-        arguments.addAll(environment);
-        arguments.addAll(Podman.NO_START_FILES);
-        arguments.add(settings.target(container));
+        final List<String> options = new ArrayList<>(List.of("--interactive", "--tty"));
+        options.addAll(environment);
+        options.addAll(Podman.NO_START_FILES);
         arguments.addAll(
-                Podman.firstToGo(
-                        // Each variable's NAME=value, the options between them no variables.
-                        environment.stream()
-                                .filter(word -> !"--env".equals(word))
-                                .map(word -> word.split("=", 2)[0])
-                                .toList(),
-                        entering(
-                                GvisorContainer.taskProfile(settings, settings.target(container)),
-                                command)));
+                settings.exec(
+                        user,
+                        options,
+                        settings.target(container),
+                        Podman.firstToGo(
+                                // Each variable's NAME=value, the options between them no
+                                // variables.
+                                environment.stream()
+                                        .filter(word -> !"--env".equals(word))
+                                        .map(word -> word.split("=", 2)[0])
+                                        .toList(),
+                                entering(
+                                        GvisorContainer.taskProfile(
+                                                settings, settings.target(container)),
+                                        command))));
         return List.copyOf(arguments);
     }
 
@@ -802,10 +820,8 @@ public final class PodmanSessions implements TaskSessions {
      * @param arguments What to ask tmux, after the socket.
      * @return The arguments, without the executable.
      */
-    private static List<String> sessionCall(final String container, final String... arguments) {
-        final List<String> all = Podman.exec(Podman.ROOT_USER, container);
-        all.addAll(tmux(arguments));
-        return all;
+    private List<String> sessionCall(final String container, final String... arguments) {
+        return settings.exec(Podman.ROOT_USER, List.of(), container, tmux(arguments));
     }
 
     private Command podman(final List<String> arguments) {

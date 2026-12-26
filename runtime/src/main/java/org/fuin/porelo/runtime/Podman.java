@@ -11,6 +11,8 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.runtime.container.ContainerState;
+import org.fuin.porelo.runtime.container.ExecWay;
+import org.fuin.porelo.runtime.container.ExecWays;
 import org.fuin.porelo.runtime.container.IdentityState;
 import org.jspecify.annotations.Nullable;
 
@@ -80,13 +82,34 @@ public class Podman
      * so an exec that named no user would run as root, with the two capabilities the container adds
      * back. A test reads this source and fails on any other exec.
      *
+     * @param way How a command is run in this container.
      * @param user {@link #AGENT_USER} or {@link #ROOT_USER}.
-     * @param rest What follows: options, the container and the command.
+     * @param options Options of the exec.
+     * @param container The container.
+     * @param command The program and its arguments.
      * @return The arguments, without the executable.
+     * @throws ContainerException Where the container's runtime starts no command.
      */
-    static List<String> exec(String user, String... rest) {
-        final List<String> arguments = new ArrayList<>(List.of("exec", "--user", user));
-        arguments.addAll(List.of(rest));
+    static List<String> exec(
+            final ExecWay way,
+            final String user,
+            final List<String> options,
+            final String container,
+            final List<String> command) {
+        if (way == ExecWay.NONE) {
+            throw new ContainerException(
+                    "the runtime of the container " + container + " starts no command in it");
+        }
+        final boolean named = way == ExecWay.NAMES_USERS;
+        // Root is named on the way that has no users too: that exec knows nobody else.
+        final List<String> arguments =
+                new ArrayList<>(List.of("exec", "--user", named ? user : ROOT_USER));
+        arguments.addAll(options);
+        if (!named && !ROOT_USER.equals(user)) {
+            arguments.addAll(AsUser.NOTHING_OF_THE_TASKS);
+        }
+        arguments.add(container);
+        arguments.addAll(named ? command : AsUser.of(user, command));
         return arguments;
     }
 
@@ -162,7 +185,8 @@ public class Podman
                         null,
                         null,
                         () -> org.fuin.porelo.wire.LimitFactors.DEFAULT,
-                        PodmanSettings.PROCESS_TABLE));
+                        PodmanSettings.PROCESS_TABLE,
+                        new ExecWays()));
     }
 
     /**
@@ -325,7 +349,8 @@ public class Podman
                                 settings.networkConfiguration(),
                                 settings.environment())
                         .confining(settings.taskProfile())
-                        .limitedBy(settings.limits());
+                        .limitedBy(settings.limits())
+                        .running(settings.ways());
         final var recorded = settings.recorded();
         return recorded == null ? podman : podman.recognizing(recorded);
     }
@@ -399,6 +424,16 @@ public class Podman
      */
     Podman startedBy(final java.util.function.LongFunction<Optional<Long>> table) {
         return new Podman(settings.withStarts(table));
+    }
+
+    /**
+     * Returns this runtime running commands in a container the way given.
+     *
+     * @param ways The way of each container.
+     * @return The runtime.
+     */
+    Podman running(final ExecWays ways) {
+        return new Podman(settings.withWays(ways));
     }
 
     /**
@@ -837,13 +872,11 @@ public class Podman
             result =
                     runner.run(
                             podman(
-                                    exec(
-                                                    ROOT_USER,
-                                                    target(container),
-                                                    "/bin/sh",
-                                                    "-c",
-                                                    COMMAND_LINES)
-                                            .toArray(String[]::new)));
+                                    settings.exec(
+                                            ROOT_USER,
+                                            List.of(),
+                                            target(container),
+                                            List.of("/bin/sh", "-c", COMMAND_LINES))));
         } catch (final RuntimeException ex) {
             return Optional.empty();
         }

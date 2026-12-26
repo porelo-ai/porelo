@@ -10,6 +10,7 @@ import org.fuin.porelo.app.kernel.AccountConfig;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
+import org.fuin.porelo.runtime.container.ExecWays;
 import org.fuin.porelo.runtime.container.RuntimeSettings;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
 import org.junit.jupiter.api.Test;
@@ -83,5 +84,24 @@ class HandedRuntimeTest {
         assertThat(new VaultSession().heldBy(context).runtime())
                 .as("a context held by another session keeps its runtime")
                 .isSameAs(built);
+    }
+
+    @Test
+    void whatIsKnownOfTheTasksContainersOutlivesEachRuntimeAndGoesWithEveryCopy() {
+        final List<ExecWays> handed = new ArrayList<>();
+        final PoreloContext context =
+                context()
+                        .withRuntimes(
+                                settings -> {
+                                    handed.add(settings.ways());
+                                    return new RecordingRuntime();
+                                });
+
+        context.runtime();
+        context.runtime();
+        context.recognizingTasks().withAccount(AccountConfig.DEFAULT).runtime();
+        new VaultSession().heldBy(context).runtime();
+
+        assertThat(handed).hasSize(4).allSatisfy(ways -> assertThat(ways).isSameAs(handed.get(0)));
     }
 }

@@ -266,6 +266,7 @@ class WholeSuiteProfileTest {
                         "SocketPeerOtherAccountTest.java",
                         "PinnedBinaryInContainerTest.java",
                         "TaskImageMirrorBuildTest.java",
+                        "ExecWaysInContainerTest.java",
                         "TaskSessionPrivilegeTest.java",
                         "TransportFenceMachineTest.java");
         final Element probes =

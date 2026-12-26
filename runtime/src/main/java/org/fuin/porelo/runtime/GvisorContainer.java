@@ -7,6 +7,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.MemoryGroup;
 import org.fuin.porelo.core.process.Scope;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -172,6 +173,46 @@ final class GvisorContainer {
                                 settings.podman(
                                         "container", "inspect", "--format", FORMAT, target));
         return new Seen(target, result.standardOutput().lines().map(String::strip).toList());
+    }
+
+    /** Podman did not say which runtime a container was made for. */
+    static final class Unnamed extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        Unnamed(final String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * Asks podman which runtime a container was made for.
+     *
+     * @param settings The runtime's settings.
+     * @param target The container's id or name.
+     * @return The runtime, told by the program podman recorded.
+     * @throws Unnamed When podman refuses the question or names none, which is never taken for one
+     *     of them.
+     */
+    static TaskRuntime madeFor(final PodmanSettings settings, final String target) {
+        final CommandResult asked =
+                settings.runner()
+                        .run(
+                                settings.podman(
+                                        "container",
+                                        "inspect",
+                                        "--format",
+                                        "{{.OCIRuntime}}",
+                                        target));
+        final String program = asked.successful() ? asked.trimmedOutput() : "";
+        if (program.isEmpty()) {
+            throw new Unnamed(
+                    "podman names no runtime for the container "
+                            + target
+                            + ": "
+                            + asked.standardError().strip());
+        }
+        return program.equals(PROGRAM) ? TaskRuntime.GVISOR : TaskRuntime.STANDARD;
     }
 
     /**

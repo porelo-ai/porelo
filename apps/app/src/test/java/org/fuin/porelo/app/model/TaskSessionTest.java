@@ -234,6 +234,7 @@ class TaskSessionTest {
         assertThat(new TaskSession(context()).fromFiles(TASK, IDS)).contains("s-77");
         // Looked up by the host in the container, under the agent's home, by the declared suffix.
         assertThat(runner.invocations())
+                .filteredOn(command -> !command.arguments().contains("{{.OCIRuntime}}"))
                 .first()
                 .asString()
                 .contains("$HOME/.sessions")
@@ -251,6 +252,7 @@ class TaskSessionTest {
                 .contains("s-77");
         assertThat(runner.invocations())
                 .as("the container searches the absolute directory without prepending its home")
+                .filteredOn(command -> !command.arguments().contains("{{.OCIRuntime}}"))
                 .first()
                 .asString()
                 .contains("find \"/var/lib/example/agent/sessions\"")

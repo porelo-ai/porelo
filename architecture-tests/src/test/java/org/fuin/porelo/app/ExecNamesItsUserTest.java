@@ -24,8 +24,9 @@ class ExecNamesItsUserTest {
 
     /** The one line that spells an exec, by its file and its text. */
     private static final String THE_ONE_EXEC =
-            "runtime/src/main/java/org/fuin/porelo/runtime/Podman.java: final List<String> arguments"
-                    + " = new ArrayList<>(List.of(\"exec\", \"--user\", user));";
+            "runtime/src/main/java/org/fuin/porelo/runtime/Podman.java:"
+                    + " new ArrayList<>(List.of(\"exec\", \"--user\","
+                    + " named ? user : ROOT_USER));";
 
     private static final Pattern SPELLED = Pattern.compile("\"exec\"|\"podman exec");
 

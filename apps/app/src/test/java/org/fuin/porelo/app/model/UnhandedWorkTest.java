@@ -43,6 +43,10 @@ class UnhandedWorkTest {
     private static UnhandedWork.Held asked(Path workspace, java.util.Map<String, String> task) {
         final org.fuin.porelo.core.process.CommandRunner here =
                 command -> {
+                    if (command.arguments().contains("{{.OCIRuntime}}")) {
+                        return new org.fuin.porelo.core.process.CommandResult(
+                                command, 0, "crun\n", "");
+                    }
                     final String script = command.arguments().getLast();
                     final java.util.Map<String, String> environment = new java.util.HashMap<>(GIT);
                     environment.putAll(task);

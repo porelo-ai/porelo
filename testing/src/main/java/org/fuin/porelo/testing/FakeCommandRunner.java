@@ -31,7 +31,9 @@ public class FakeCommandRunner implements CommandRunner {
     private CommandResult fallback(Command command) {
         // podman always says what an image is made for: this machine, unless a test says otherwise.
         final boolean processor = command.describe().contains("{{.Architecture}}");
-        return new CommandResult(command, 0, processor ? HERE + "\n" : "", "");
+        // And which runtime a container was made for: podman's own.
+        final boolean runtime = command.arguments().contains("{{.OCIRuntime}}");
+        return new CommandResult(command, 0, processor ? HERE + "\n" : runtime ? "crun\n" : "", "");
     }
 
     /** This machine's architecture as podman names it. */

@@ -84,20 +84,22 @@ public final class VaultSession {
      */
     public PoreloContext heldBy(final PoreloContext like) {
         return new PoreloContext(
-                        like.runner(),
-                        like.paths(),
-                        like.exec(),
-                        like.environment(),
-                        like.recognizesTasks(),
-                        like.prompt(),
-                        like.input(),
-                        like.machineName(),
-                        like.hostVault(),
-                        like.accountSettings(),
-                        this,
-                        like.runtimes(),
-                        like.enforcements())
-                .withProjectReader(like.projectReader());
+                like.runner(),
+                like.paths(),
+                like.exec(),
+                like.environment(),
+                like.recognizesTasks(),
+                like.prompt(),
+                like.input(),
+                like.machineName(),
+                like.hostVault(),
+                like.accountSettings(),
+                this,
+                like.runtimes(),
+                like.enforcements(),
+                new VaultCache(),
+                like.projectReader(),
+                like.execWays());
     }
 
     /** Returns what runs at an opening, or {@code null} for nothing. */

@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.runtime.container.ExecWay;
+import org.fuin.porelo.runtime.container.ExecWays;
 import org.fuin.porelo.runtime.container.TaskCommands;
 import org.fuin.porelo.runtime.container.TaskCommandsContract;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -26,9 +28,17 @@ class PodmanCommandsTest extends TaskCommandsContract {
 
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
+    /** Every command as podman was given it. */
+    protected final List<List<String>> asFound = new ArrayList<>();
+
     private @Nullable StandInPodman standIn;
 
     private @Nullable Meanwhile happens;
+
+    /** The way of the task's container. */
+    protected ExecWay way() {
+        return ExecWay.NAMES_USERS;
+    }
 
     @Override
     protected TaskCommands given(final Map<String, Answer> answers) {
@@ -59,6 +69,7 @@ class PodmanCommandsTest extends TaskCommandsContract {
         happens = null;
         return new Podman(this::answered)
                 .recognizing(Map.of(TASK, ID)::get)
+                .running(new ExecWays(runtime -> way()))
                 .startedBy(pid -> Optional.of(100L))
                 .commands();
     }
@@ -70,8 +81,15 @@ class PodmanCommandsTest extends TaskCommandsContract {
 
     /** Answers which process the task has, as podman does before and after the command ran. */
     private CommandResult answered(final Command command) {
+        if (command.arguments().contains("{{.OCIRuntime}}")) {
+            return new CommandResult(command, 0, "crun\n", "");
+        }
         if (!command.describe().contains("State.Pid")) {
-            return runner.run(command);
+            final List<String> words = command.arguments();
+            final List<String> named = new ArrayList<>(List.of(words.getFirst()));
+            named.addAll(StandInPodman.named(words.subList(1, words.size()), ID));
+            asFound.add(words.subList(1, words.size()));
+            return runner.run(command.withArguments(named));
         }
         final Meanwhile now = standIn == null || standIn.calls().isEmpty() ? null : happens;
         return switch (now) {
@@ -108,7 +126,8 @@ class PodmanCommandsTest extends TaskCommandsContract {
         }
         if (standIn != null) {
             for (final StandInPodman.Call call : standIn.calls()) {
-                ran.add(ran(call.arguments(), call.input()));
+                asFound.add(call.arguments());
+                ran.add(ran(StandInPodman.named(call.arguments(), ID), call.input()));
             }
         }
         return ran;

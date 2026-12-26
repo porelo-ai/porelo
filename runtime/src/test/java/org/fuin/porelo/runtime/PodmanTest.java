@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -32,6 +33,13 @@ class PodmanTest {
     private final Podman podman = new Podman(runner);
 
     private final PodmanSessions sessions = sessionsOf(podman);
+
+    /** What was run, but for the question for which runtime a container was made. */
+    private List<Command> withoutTheQuestion() {
+        return runner.invocations().stream()
+                .filter(command -> !command.arguments().contains("{{.OCIRuntime}}"))
+                .toList();
+    }
 
     /** The sessions of a runtime, with the argument lists they build. */
     private static PodmanSessions sessionsOf(final Podman runtime) {
@@ -514,7 +522,7 @@ class PodmanTest {
                         Podman.FIRST_TO_GO,
                         "sh",
                         "/bin/bash");
-        assertThat(runner.invocations()).isEmpty();
+        assertThat(withoutTheQuestion()).isEmpty();
     }
 
     @Test
@@ -672,7 +680,7 @@ class PodmanTest {
         attaching.terminalFor("box");
         attaching.terminalFor("box");
 
-        assertThat(runner.invocations()).hasSize(1);
+        assertThat(withoutTheQuestion()).hasSize(1);
     }
 
     @Test
@@ -685,7 +693,7 @@ class PodmanTest {
                 "box", List.of("/bin/bash"), List.of("--env", "TERM=xterm-256color"));
         sessions.attachArguments("box", "/bin/bash", "agent-cli", "p/t", List.of());
 
-        assertThat(runner.invocations()).isEmpty();
+        assertThat(withoutTheQuestion()).isEmpty();
     }
 
     @Test
@@ -1755,7 +1763,6 @@ class PodmanTest {
                 .doesNotContain(
                         "asRootArguments",
                         "asRootDetachedArguments",
-                        "asUserDetachedArguments",
                         "asRootWithInputArguments",
                         "writeFileArguments",
                         "makeParentArguments",

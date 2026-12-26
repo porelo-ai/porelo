@@ -1,5 +1,7 @@
 package org.fuin.porelo.runtime;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -8,6 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.runtime.container.ExecWay;
+import org.fuin.porelo.runtime.container.ExecWays;
 import org.fuin.porelo.runtime.container.TaskFiles;
 import org.fuin.porelo.runtime.container.TaskFilesContract;
 import org.jspecify.annotations.Nullable;
@@ -27,10 +31,15 @@ class PodmanFilesTest extends TaskFilesContract {
 
     private @Nullable StandInPodman standIn;
 
+    /** The way of the task's container. */
+    protected ExecWay way() {
+        return ExecWay.NAMES_USERS;
+    }
+
     @Override
     protected TaskFiles given(final Map<String, There> paths) {
         final List<String> read = new ArrayList<>();
-        read.add("p=$9; n=${10}");
+        read.add("p=$5; n=$6");
         read.add("case \"$p\" in");
         paths.forEach(
                 (path, there) ->
@@ -48,7 +57,7 @@ class PodmanFilesTest extends TaskFilesContract {
                                         }));
         read.add("*) exit 3;;");
         read.add("esac");
-        // 'exec --user agent ID sh -c SCRIPT sh PATH MOST': the path is the ninth argument.
+        // 'sh -c SCRIPT sh PATH MOST': the path is the fifth word of the command.
         standIn =
                 new StandInPodman(directory, ID, List.of("sh) " + String.join("\n", read) + ";;"));
         try {
@@ -65,11 +74,22 @@ class PodmanFilesTest extends TaskFilesContract {
             throw new UncheckedIOException(ex);
         }
         standIn.named();
-        return new Podman(runner, standIn.executable()).recognizing(Map.of(TASK, ID)::get).files();
+        return new Podman(runner, standIn.executable())
+                .recognizing(Map.of(TASK, ID)::get)
+                .running(new ExecWays(runtime -> way()))
+                .files();
+    }
+
+    /** Looks at one command as podman was given it. */
+    protected void found(final List<String> arguments) {
+        assertThat(arguments).isNotEmpty();
     }
 
     @AfterEach
     void clearTheStandIn() {
+        if (standIn != null) {
+            standIn.calls().forEach(call -> found(call.arguments()));
+        }
         StandInPodman.cleared();
     }
 
@@ -82,7 +102,7 @@ class PodmanFilesTest extends TaskFilesContract {
         String content = null;
         String owner = null;
         for (int n = 0; n < calls.size(); n++) {
-            final List<String> arguments = calls.get(n).arguments();
+            final List<String> arguments = StandInPodman.named(calls.get(n).arguments(), ID);
             final List<String> command =
                     arguments.subList(arguments.indexOf(ID) + 1, arguments.size());
             if (command.equals(List.of("mkdir", "-p", path.substring(0, path.lastIndexOf('/'))))) {

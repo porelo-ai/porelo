@@ -1,0 +1,2 @@
+title: Porelo runs the agent's commands in a task as the agent also under a container runtime whose exec knows only root; which way a task takes follows from the runtime podman recorded for it, asked once for each task. The standard runtime and gVisor start commands as before.
+type: added

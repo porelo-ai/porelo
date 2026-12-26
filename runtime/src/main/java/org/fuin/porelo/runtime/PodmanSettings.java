@@ -14,6 +14,8 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProgramSpan;
+import org.fuin.porelo.runtime.container.ExecWay;
+import org.fuin.porelo.runtime.container.ExecWays;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
@@ -32,6 +34,7 @@ import org.jspecify.annotations.Nullable;
  * @param limits The factors the time limits follow, asked for only when a limit is used.
  * @param starts When the host's process of an id started, as its process table says; empty where
  *     there is no such process or its start cannot be read.
+ * @param ways How a command is run in a container.
  */
 record PodmanSettings(
         CommandRunner runner,
@@ -41,7 +44,30 @@ record PodmanSettings(
         @Nullable Function<String, @Nullable String> recorded,
         @Nullable String taskProfile,
         Supplier<LimitFactors> limits,
-        LongFunction<Optional<Long>> starts) {
+        LongFunction<Optional<Long>> starts,
+        ExecWays ways) {
+
+    /** Settings that know of no container yet how a command is run in it. */
+    PodmanSettings(
+            final CommandRunner runner,
+            final String executable,
+            final @Nullable Path networkConfiguration,
+            final UnaryOperator<@Nullable String> environment,
+            final @Nullable Function<String, @Nullable String> recorded,
+            final @Nullable String taskProfile,
+            final Supplier<LimitFactors> limits,
+            final LongFunction<Optional<Long>> starts) {
+        this(
+                runner,
+                executable,
+                networkConfiguration,
+                environment,
+                recorded,
+                taskProfile,
+                limits,
+                starts,
+                new ExecWays());
+    }
 
     /** The host's own process table. */
     static final LongFunction<Optional<Long>> PROCESS_TABLE =
@@ -56,7 +82,8 @@ record PodmanSettings(
                 recorded,
                 taskProfile,
                 limits,
-                table);
+                table,
+                ways);
     }
 
     PodmanSettings withLimits(final Supplier<LimitFactors> factors) {
@@ -68,7 +95,8 @@ record PodmanSettings(
                 recorded,
                 taskProfile,
                 factors,
-                starts);
+                starts,
+                ways);
     }
 
     PodmanSettings withRecorded(final Function<String, @Nullable String> records) {
@@ -80,7 +108,8 @@ record PodmanSettings(
                 records,
                 taskProfile,
                 limits,
-                starts);
+                starts,
+                ways);
     }
 
     PodmanSettings withTaskProfile(final @Nullable String profile) {
@@ -92,7 +121,63 @@ record PodmanSettings(
                 recorded,
                 profile,
                 limits,
-                starts);
+                starts,
+                ways);
+    }
+
+    PodmanSettings withWays(final ExecWays chosen) {
+        return new PodmanSettings(
+                runner,
+                executable,
+                networkConfiguration,
+                environment,
+                recorded,
+                taskProfile,
+                limits,
+                starts,
+                chosen);
+    }
+
+    /**
+     * Returns the start of a command in a container, its user always named.
+     *
+     * <p>Where podman does not say what the container was made for, no way is guessed. Root's
+     * command is the same either way and starts as ever, so podman's own refusal is what its caller
+     * reads. In place of the agent's comes an exec that says why and ends with 125, as podman's
+     * refusal does; a container that is gone refuses it in podman's own words.
+     *
+     * @param user {@link Podman#AGENT_USER} or {@link Podman#ROOT_USER}.
+     * @param options Options of the exec.
+     * @param container The container, as {@link #target} gave it.
+     * @param command The program and its arguments.
+     * @return The arguments, without the executable.
+     * @throws ContainerException Where the container's runtime starts no command.
+     */
+    List<String> exec(
+            final String user,
+            final List<String> options,
+            final String container,
+            final List<String> command) {
+        final ExecWay way;
+        try {
+            way = ways.of(container, () -> GvisorContainer.madeFor(this, container));
+        } catch (GvisorContainer.Unnamed | CommandException ex) {
+            final boolean root = Podman.ROOT_USER.equals(user);
+            return Podman.exec(
+                    ExecWay.NAMES_USERS,
+                    Podman.ROOT_USER,
+                    root ? options : List.of(),
+                    container,
+                    root
+                            ? command
+                            : List.of(
+                                    "/bin/sh",
+                                    "-c",
+                                    "echo \"porelo: $1\" >&2; exit 125",
+                                    "sh",
+                                    "nothing was started: " + ex.getMessage()));
+        }
+        return Podman.exec(way, user, options, container, command);
     }
 
     /**
