@@ -213,8 +213,10 @@ waits until the indexes list them.
 first attempt, uploads only the files that are still missing, and leaves Maven Central out once the jars arrived there.
 Four things to know:
 
-- **"Re-run all jobs" does not finish it.** It builds the packages anew with other bytes, and a published file with
-  other bytes is refused, before anything reaches Maven Central. The refusal names the file.
+- **"Re-run all jobs" does not finish it.** Once Maven Central holds one of the artifacts at that version, it is refused
+  before anything is built, and the refusal names the artifacts. Before that it builds the packages anew with other
+  bytes, and a published file with other bytes is refused, before anything reaches Maven Central. That refusal names the
+  file. "Re-run failed jobs" does not ask Maven Central again once `Packages to publish` passed.
 - **It works for 30 days**, as long as a run can be repeated and its artifact is kept. After that the release is
   finished by a new version.
 - **A release that is there whole leaves nothing to upload.** The rerun compares the bytes, uploads nothing and asks

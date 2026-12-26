@@ -15,7 +15,7 @@
 
     <groupId>org.fuin.porelo</groupId>
     <artifactId>porelo</artifactId>
-    <version>0.5.1-SNAPSHOT</version>
+    <version>0.5.2-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>Porelo</name>
     <description>Sandboxing AI agents in YOLO mode using Podman and Java/GraalVM (PARENT)</description>
@@ -50,7 +50,7 @@
              interpolates, so a parent's ${project.version} is evaluated against the
              module that inherits it - and an agent module is on a different version.
              Kept equal to <version> above by maven-enforcer-plugin below. -->
-        <porelo.version>0.5.1-SNAPSHOT</porelo.version>
+        <porelo.version>0.5.2-SNAPSHOT</porelo.version>
         <!-- The shared files are the Build job's to check; ci/leg-build.sh skips the check, so a shared change does not
              redden a rented machine's build while its copies land. -->
         <porelo.shared.skip>false</porelo.shared.skip>

@@ -621,6 +621,11 @@ jobs:
                   ./mvnw -B -q -s settings.xml help:effective-pom -Doutput="$PWD/target/effective-pom.xml"
                   ./mvnw -B -s settings.xml -N exec:exec@check-releases
 
+            # Before anything is built or sent: Central never replaces a published version, and all artifacts go out together.
+            - name: No artifact at this version in Maven Central
+              if: vars.PORELO_PUBLISH != 'false' && steps.channel.outputs.channel == 'releases'
+              run: bash .github/scripts/central-free.sh "${GITHUB_REF_NAME#v}"
+
             # Nothing reaches Central or Artifactory until every check below has passed: a check that runs after one half is
             # published can only ever ship that half.
             #

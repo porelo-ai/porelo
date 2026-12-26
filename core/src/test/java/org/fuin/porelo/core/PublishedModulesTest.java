@@ -58,6 +58,18 @@ class PublishedModulesTest {
     }
 
     @Test
+    void theCheckOfMavenCentralAsksForEveryArtifactOfARelease() throws IOException {
+        // An artifact it leaves out breaks the release off at Central instead of at its start.
+        final Matcher list =
+                Pattern.compile("(?s)\nartifacts=\\(\n(.*?)\n\\)\n")
+                        .matcher(Files.readString(ROOT.resolve(".github/scripts/central-free.sh")));
+        assertThat(list.find()).as("the script's list of artifacts").isTrue();
+        assertThat(list.group(1).lines().map(String::strip).toList())
+                .as("the artifacts central-free.sh asks Maven Central for")
+                .containsExactlyInAnyOrderElementsOf(published(false));
+    }
+
+    @Test
     void theRegistrysCredentialComesFromTheEnvironment() throws Exception {
         final var settings =
                 DocumentBuilderFactory.newInstance()

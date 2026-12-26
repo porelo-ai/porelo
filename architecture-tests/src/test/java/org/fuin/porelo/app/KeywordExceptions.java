@@ -275,6 +275,10 @@ final class KeywordExceptions {
                             "CI and build environment: GitHub Actions' own variable names and the project's metadata",
                             "github"),
                     outside(
+                            "ci-check/src/test/java/org/fuin/porelo/ci/CentralFreeTest.java",
+                            "CI and build environment: GitHub Actions' own variable names and the project's metadata",
+                            "github"),
+                    outside(
                             "ci-check/src/test/java/org/fuin/porelo/ci/PublishPackagesTest.java",
                             "CI and build environment: GitHub Actions' own variable names and the project's metadata",
                             "github"),
@@ -284,6 +288,10 @@ final class KeywordExceptions {
                             "github"),
                     outside(
                             "clearance/pom.xml",
+                            "CI and build environment: GitHub Actions' own variable names and the project's metadata",
+                            "github"),
+                    outside(
+                            "core/src/test/java/org/fuin/porelo/core/PublishedModulesTest.java",
                             "CI and build environment: GitHub Actions' own variable names and the project's metadata",
                             "github"),
                     outside(
