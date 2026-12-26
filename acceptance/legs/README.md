@@ -22,6 +22,6 @@ Renting, ssh and the sweep are `porelo-machines`, shared by every repository; th
 so they live beside it, and a change to the layout needs no release of the tools.
 
 ```
-./mvnw -Ptools -pl acceptance/legs compile exec:exec@legs -Dlegs.args="leg --os ubuntu --repo . --acceptance"
+./mvnw -Ptools,run-leg -pl acceptance/legs -am process-classes -Dlegs.args="leg --os ubuntu --repo . --acceptance"
 ./mvnw -Ptools -pl acceptance/legs compile exec:exec@legs -Dlegs.args="deploy --vm <user@host> --key <file> --account"
 ```

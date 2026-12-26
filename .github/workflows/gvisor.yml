@@ -40,7 +40,7 @@ jobs:
                   # The clean-up finds this run's machine by it.
                   PORELO_CI_LEG: gvisor-ubuntu
               run: |
-                  ./mvnw -B -q -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs \
+                  ./mvnw -B -q -s settings.xml -Ptools,run-leg -pl acceptance/legs -am process-classes \
                       -Dlegs.args="leg --os ubuntu --repo . --acceptance --accounts 8 --runtime gvisor ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
 
             # Which thread ran which feature and when, so the features that end the pass last can be split.

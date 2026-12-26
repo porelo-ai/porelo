@@ -61,4 +61,29 @@
         </plugins>
     </build>
 
+    <profiles>
+
+        <!-- The same command in a phase, so '-am' takes this repository's own modules from the tree:
+             '-Ptools,run-leg -pl acceptance/legs -am process-classes -Dlegs.args="leg ..."'. The first build of a
+             version runs its legs before any module of that version is published. -->
+        <profile>
+            <id>run-leg</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>legs</id>
+                                <phase>process-classes</phase>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+    </profiles>
+
 </project>

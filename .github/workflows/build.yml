@@ -379,7 +379,7 @@ jobs:
                   # Both legs share GITHUB_RUN_ID, so the leg is what makes a server's label unique.
                   PORELO_CI_LEG: ${{ matrix.os }}
               run: |
-                  ./mvnw -B -q -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs \
+                  ./mvnw -B -q -s settings.xml -Ptools,run-leg -pl acceptance/legs -am process-classes \
                       -Dlegs.args="leg --os ${{ matrix.os }} --repo . --acceptance --accounts 8 ${{ matrix.os == 'ubuntu' && '--fetch binaries' || '' }} ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
 
             # Which thread ran which feature and when, so the features that end a pass last can be split.
@@ -442,7 +442,7 @@ jobs:
                   # Apart from the legs' own, which share GITHUB_RUN_ID, so each clean-up finds its machine alone.
                   PORELO_CI_LEG: gvisor-${{ matrix.os }}
               run: |
-                  ./mvnw -B -q -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs \
+                  ./mvnw -B -q -s settings.xml -Ptools,run-leg -pl acceptance/legs -am process-classes \
                       -Dlegs.args="leg --os ${{ matrix.os }} --repo . --acceptance --accounts 8 --runtime gvisor ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
 
             # Which thread ran which feature and when, so the features that end the pass last can be split.
