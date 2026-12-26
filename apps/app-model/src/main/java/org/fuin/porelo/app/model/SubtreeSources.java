@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
-import org.fuin.porelo.app.base.FileLocks;
+import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.ProjectPaths;
 import org.fuin.porelo.contracts.base.Json;

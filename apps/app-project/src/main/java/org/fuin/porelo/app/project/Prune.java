@@ -13,7 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.base.FileLocks;
+import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.MessageLookup;

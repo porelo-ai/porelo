@@ -119,7 +119,7 @@ class UnboundedStartTest {
                     Map.entry(file("apps/app-model", "app/model/MachineInstallation"), SYSTEM),
                     Map.entry(file("apps/app-project", "app/project/HostGatherFlow"), GIT),
                     Map.entry(file("apps/app-project", "app/project/HostGatherPush"), SYSTEM),
-                    Map.entry(file("apps/app-signing", "app/signing/PinnedHostSsh"), GIT),
+                    Map.entry(file("apps/app-account", "app/account/PinnedHostSsh"), GIT),
                     Map.entry(file("apps/app-task", "app/task/HelperMemory"), SYSTEM),
                     Map.entry(file("apps/app-task", "app/task/MachineBoot"), SYSTEM),
                     Map.entry(file("apps/app-task", "app/task/RunningClearance"), SYSTEM),

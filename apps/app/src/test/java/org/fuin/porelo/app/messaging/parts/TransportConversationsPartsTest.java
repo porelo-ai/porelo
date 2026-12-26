@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.TransportFixture;
-import org.fuin.porelo.app.base.VaultEntries;
+import org.fuin.porelo.app.account.VaultEntries;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.TransportDirectory;

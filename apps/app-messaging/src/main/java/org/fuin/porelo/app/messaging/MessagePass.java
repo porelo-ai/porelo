@@ -9,7 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.base.FileLocks;
+import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.MessageFile;
 import org.fuin.porelo.app.mailbox.TransportDirectory;

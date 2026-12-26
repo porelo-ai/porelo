@@ -7,7 +7,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.app.base.VaultCache;
+import org.fuin.porelo.app.account.VaultCache;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.messaging.MessageWatch;
 import org.fuin.porelo.app.messaging.MessagingParts;

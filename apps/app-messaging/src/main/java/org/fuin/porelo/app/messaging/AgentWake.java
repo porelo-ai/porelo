@@ -7,7 +7,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.AgentDefinition;
-import org.fuin.porelo.app.base.FileLocks;
+import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.TransportDirectory;

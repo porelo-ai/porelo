@@ -165,7 +165,7 @@ public final class MessageWatch implements AutoCloseable {
             java.util.function.Supplier<TransportLifecycle.Parts> lifecycle,
             java.util.function.Supplier<TransportConversations.Parts> conversations,
             java.util.function.BooleanSupplier vaultOpen,
-            org.fuin.porelo.app.base.VaultEntries cache,
+            org.fuin.porelo.app.account.VaultEntries cache,
             java.util.function.Supplier<List<ProjectSummary>> projects,
             java.util.function.Supplier<org.fuin.porelo.app.messaging.ProjectNames.Read> labels,
             java.util.function.Supplier<List<org.fuin.porelo.runtime.ContainerSummary>> tasks,

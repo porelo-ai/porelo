@@ -68,38 +68,18 @@ class KernelDependenciesTest {
      */
     private static final Set<String> VALUE_AND_READER_CLASSES =
             Set.of(
-                    // The account reader's inputs and exception; the offer's existing console sink.
-                    "java.io.Console",
-                    "java.io.IOException",
-                    "java.io.PrintWriter",
-                    "java.io.Reader",
-                    "java.io.StringReader",
-                    // URI values and the machine's host-name lookup, never a socket or connection.
-                    "java.net.InetAddress",
-                    "java.net.UnknownHostException",
-                    "java.net.URI",
-                    "java.net.URISyntaxException",
-                    // In-memory hashing, without key-store writers or external signing helpers.
-                    "java.security.MessageDigest",
-                    "java.security.NoSuchAlgorithmException",
-                    // Instance-address validation and its refusal, beside registry file writers.
-                    "org.fuin.porelo.core.credential.Credential$Instance",
-                    "org.fuin.porelo.core.credential.CredentialException",
+                    // Repository names and a person's answer: values, beside the account's locks
+                    // and
+                    // vault connection.
+                    "org.fuin.porelo.app.account.GitCredentialNames",
+                    "org.fuin.porelo.app.account.Offer",
                     // Certificate locations and reads; GitCertificates beside it writes a bundle.
                     "org.fuin.porelo.core.net.TrustedCertificates",
-                    // Command describes arguments, input and environment; it never runs them.
-                    "org.fuin.porelo.core.process.Command",
-                    // The trace a started program belongs to, read; opening one is an entry
-                    // point's.
-                    "org.fuin.porelo.core.process.RunningTelemetry",
                     // Project and repository values, address parsing and a refusal.
                     "org.fuin.porelo.core.project.AddressForm",
                     "org.fuin.porelo.core.project.Project",
                     "org.fuin.porelo.core.project.ProjectException",
                     "org.fuin.porelo.core.project.Repository",
-                    // Environment selection and numeric limit values, beside wire's file writers.
-                    "org.fuin.porelo.wire.ChosenEnvironment",
-                    "org.fuin.porelo.wire.LimitFactors",
                     // Credential data and validation, beside VaultFile and process-based helpers.
                     "org.fuin.porelo.vault.VaultEntry",
                     // Reads and resolves set declarations; no firewall or file mutation.
@@ -110,16 +90,7 @@ class KernelDependenciesTest {
                     "org.fuin.porelo.agent.api.AgentProvider",
                     "org.fuin.porelo.agent.api.ProviderDefinition",
                     "org.fuin.porelo.agent.api.ProviderDirectory",
-                    "org.fuin.porelo.agent.api.ProviderRoute",
-                    // YAML options, parsing and in-memory nodes; no file is opened for output.
-                    "org.yaml.snakeyaml.DumperOptions",
-                    "org.yaml.snakeyaml.LoaderOptions",
-                    "org.yaml.snakeyaml.Yaml",
-                    "org.yaml.snakeyaml.constructor.BaseConstructor",
-                    "org.yaml.snakeyaml.constructor.SafeConstructor",
-                    "org.yaml.snakeyaml.nodes.Tag",
-                    "org.yaml.snakeyaml.representer.Representer",
-                    "org.yaml.snakeyaml.resolver.Resolver");
+                    "org.fuin.porelo.agent.api.ProviderRoute");
 
     @Test
     void everyKernelClassUsesOnlyTheAllowedDependencies() {
@@ -130,11 +101,11 @@ class KernelDependenciesTest {
     void theImportHoldsKernelMainClassesWithoutPlantedClasses() {
         assertThat(kernel())
                 .as("the kernel's main bytecode without test fixtures")
-                .hasSizeGreaterThan(20)
+                .hasSizeGreaterThan(15)
                 .extracting(JavaClass::getName)
                 .contains(
-                        KERNEL + ".AccountConfig",
-                        KERNEL + ".HelperEnvironment",
+                        KERNEL + ".SelectedProvider",
+                        KERNEL + ".OwnRepository",
                         KERNEL + ".PoreloPaths")
                 .noneMatch(name -> name.startsWith(KERNEL + ".Planted"));
     }

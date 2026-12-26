@@ -10,7 +10,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.agent.api.ProviderDefinition;
-import org.fuin.porelo.app.base.CredentialSecrets;
+import org.fuin.porelo.app.account.CredentialSecrets;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
 import org.fuin.porelo.core.credential.Credential;

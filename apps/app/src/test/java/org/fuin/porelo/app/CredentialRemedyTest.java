@@ -2,7 +2,7 @@ package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import org.fuin.porelo.app.kernel.Offer;
+import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.vault.CredentialsCheckCommand;
 import org.fuin.porelo.core.credential.Credential;

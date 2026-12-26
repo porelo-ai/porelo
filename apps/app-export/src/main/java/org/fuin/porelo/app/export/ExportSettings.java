@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import org.fuin.porelo.app.base.FileLocks;
+import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.telemetry.Telemetry;
 

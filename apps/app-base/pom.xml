@@ -25,11 +25,11 @@
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-app-kernel</artifactId>
+            <artifactId>porelo-app-account</artifactId>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-app-cli</artifactId>
+            <artifactId>porelo-app-kernel</artifactId>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
@@ -53,10 +53,6 @@
             <artifactId>porelo-contracts-http</artifactId>
         </dependency>
 
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-contracts-daemon</artifactId>
-        </dependency>
 
         <dependency>
             <groupId>org.fuin.porelo</groupId>

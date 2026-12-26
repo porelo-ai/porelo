@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.EcosystemFixture;
-import org.fuin.porelo.app.model.EcosystemDetector;
+import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectFileCheck;
 import org.fuin.porelo.core.project.file.ProjectReader;

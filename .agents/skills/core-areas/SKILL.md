@@ -9,16 +9,16 @@ description: porelo's areas: the app-* modules, their dependency boundaries, dae
 
 The command line and the daemon's logic are modules by area, `app-<area>`, submodules of `apps/` beside `app`, each in its own package `org.fuin.porelo.app.<area>` (`app-test-support` in
 `org.fuin.porelo.app.testsupport`, `app-task-state` in `org.fuin.porelo.app.taskstate`); `app` keeps
-`org.fuin.porelo.app`. Below the areas lie the shared modules, from the bottom: `app-kernel` (the paths and the values
-two or more areas pass; it names no picocli, writes no file and starts no process), `app-cli` (error lines, version,
-console text and input), `app-signing` (signature checks, the pinned host key, the signing shim), `app-mailbox` (a
-task's mailbox, the installed transports and filters), `app-base` (the context, the vault session, credentials, file
-locks), `app-task-state` (the task runner, reservations, identities, history and task records) and `app-model` (what
+`org.fuin.porelo.app`. Below the areas lie the shared modules, from the bottom: `app-account` (what a command needs
+of its account without a container runtime: settings, names, file locks, input, the vault's connection), `app-kernel` (the
+paths and the values two or more areas pass; it names no picocli, writes no file and starts no process), `app-cli` (error
+lines, version, console text), `app-signing` (signature checks, the pinned host key, the signing shim), `app-mailbox` (a
+task's mailbox, the installed transports and filters), `app-base` (the context, the vault session, credentials), `app-task-state` (the task runner, reservations, identities, history and task records) and `app-model` (what
 tasks, projects and their records are).
 
 | Area | Module | Daemon methods | Contract part | File locations |
 |---|---|---|---|---|
-| shared ground: paths, context, task state, records | `app-kernel`, `app-cli`, `app-signing`, `app-mailbox`, `app-base`, `app-task-state`, `app-model` | - | `10-common` | `PoreloPaths` |
+| shared ground: paths, context, task state, records | `app-account`, `app-kernel`, `app-cli`, `app-signing`, `app-mailbox`, `app-base`, `app-task-state`, `app-model` | - | `10-common` | `PoreloPaths` |
 | agents and providers | `app-agents` | `AgentMethods` | `40-agent` | `AgentPaths` |
 | sending task records to collectors | `app-export` | - | - | `ExportSettings`, `ExportPositions` |
 | the vault, credentials, grants | `app-vault` | `VaultMethods` | `30-vault` | `VaultPaths` |
@@ -30,9 +30,10 @@ tasks, projects and their records are).
 | the organization's commands: `org`, `project member\|repository\|address\|create-repository\|show`, `setup --organization` | `app-organization` | - | - | - |
 | the command line, `doctor`, `setup` | `app` | `MachineMethods` | `50-machine` | - |
 
-- **The modules' dependencies are the boundaries**, each declared in the module's `pom.xml`: `kernel` depends on no
-  app module; `cli`, `signing` and `mailbox` on `kernel` only; `base` on `kernel` and `cli`; `task-state` on `base`,
-  `cli`, `signing`, `mailbox` and `kernel`; every area and `model` on `kernel` and, as it uses them, on `cli`, `signing`,
+- **The modules' dependencies are the boundaries**, each declared in the module's `pom.xml`: `account` depends on no
+  app module and on none of the runtime, shield, gate, supervisor and agent modules; `kernel` and `signing` on `account` only;
+  `cli` and `mailbox` on `kernel` only; `base` on `account` and `kernel`; `task-state` on `base`,
+  `cli`, `signing`, `mailbox`, `account` and `kernel`; every area and `model` on `account` and `kernel` and, as it uses them, on `cli`, `signing`,
   `mailbox` and `task-state` (only the areas that act on tasks name `task-state`: `model`, `gate`, `messaging`,
   `project`, `task`, `egress`). Among the areas, `base` depends on none;
   `export` on `base` alone;

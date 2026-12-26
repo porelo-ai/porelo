@@ -6,7 +6,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Path;
 import java.util.List;
-import org.fuin.porelo.app.model.ForgeToken;
+import org.fuin.porelo.app.account.ForgeToken;
 import org.fuin.porelo.app.vault.HostGatherRefusal;
 import org.fuin.porelo.app.vault.HostGatherRunner;
 import org.junit.jupiter.api.io.TempDir;

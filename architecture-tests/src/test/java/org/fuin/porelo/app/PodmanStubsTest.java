@@ -116,7 +116,7 @@ class PodmanStubsTest {
                     "apps/app/src/test/java/org/fuin/porelo/app/TaskStopTakesResultTest.java",
                     "apps/app/src/test/java/org/fuin/porelo/app/VaultLockCommandTest.java",
                     "apps/app/src/test/java/org/fuin/porelo/app/taskstate/GoneContainerTest.java",
-                    "apps/app/src/test/java/org/fuin/porelo/app/base/HostVaultConnectionTest.java",
+                    "apps/app/src/test/java/org/fuin/porelo/app/account/HostVaultConnectionTest.java",
                     "apps/app/src/test/java/org/fuin/porelo/app/base/ProjectDeletionTest.java",
                     "apps/app/src/test/java/org/fuin/porelo/app/base/PullRequestPinsTest.java",
                     "apps/app/src/test/java/org/fuin/porelo/app/taskstate/RecognizedTasksTest.java",

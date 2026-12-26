@@ -33,7 +33,7 @@ class PersonWaitScanTest {
     /** Asks a person, each question as one wait. */
     private static final Set<String> ASKS =
             Set.of(
-                    "apps/app-base/src/main/java/org/fuin/porelo/app/base/TerminalQuestions.java",
+                    "apps/app-account/src/main/java/org/fuin/porelo/app/account/TerminalQuestions.java",
                     "apps/app-gate/src/main/java/org/fuin/porelo/app/gate/ApproveCommand.java",
                     "apps/app-model/src/main/java/org/fuin/porelo/app/model/TaskTarget.java",
                     "apps/app-organization/src/main/java/org/fuin/porelo/app/organization/HostGiveUpCommand.java",
@@ -56,7 +56,7 @@ class PersonWaitScanTest {
     private static final Map<String, String> READS =
             Map.ofEntries(
                     Map.entry(
-                            "apps/app-cli/src/main/java/org/fuin/porelo/app/cli/StandardInput.java",
+                            "apps/app-account/src/main/java/org/fuin/porelo/app/account/StandardInput.java",
                             HANDED),
                     Map.entry(
                             "apps/app-egress/src/main/java/org/fuin/porelo/app/egress/ShieldReadCommand.java",
@@ -74,7 +74,7 @@ class PersonWaitScanTest {
                             "apps/app-gate/src/main/java/org/fuin/porelo/app/gate/GateRejectCommand.java",
                             DATA),
                     Map.entry(
-                            "apps/app-kernel/src/main/java/org/fuin/porelo/app/kernel/Offer.java",
+                            "apps/app-account/src/main/java/org/fuin/porelo/app/account/Offer.java",
                             TERMINAL),
                     Map.entry(
                             "apps/app-messaging/src/main/java/org/fuin/porelo/app/messaging/TalkReleaseCommand.java",

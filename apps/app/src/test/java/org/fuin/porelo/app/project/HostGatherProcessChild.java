@@ -4,7 +4,7 @@ import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import org.fuin.porelo.app.model.ForgeToken;
+import org.fuin.porelo.app.account.ForgeToken;
 import org.fuin.porelo.app.vault.HostGatherRunner;
 
 /** A real process tree for the gathered transfer's shutdown boundary. */

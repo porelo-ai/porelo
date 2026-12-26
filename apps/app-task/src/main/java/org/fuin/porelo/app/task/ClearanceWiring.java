@@ -1,8 +1,8 @@
 package org.fuin.porelo.app.task;
 
 import java.io.PrintWriter;
+import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.project.Project;
@@ -192,7 +192,7 @@ public final class ClearanceWiring {
             // Under the lock a change of a running task's mode holds, so a start and a change
             // never stop or record each other's watcher. Inside the state directory only.
             final boolean started =
-                    org.fuin.porelo.app.base.FileLocks.holdingInside(
+                    org.fuin.porelo.app.account.FileLocks.holdingInside(
                             state.resolve(LOCK),
                             () -> {
                                 if (process.get().ask() != RunAnswer.RUNS) {

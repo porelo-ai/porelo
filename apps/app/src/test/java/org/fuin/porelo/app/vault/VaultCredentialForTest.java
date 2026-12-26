@@ -18,8 +18,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.TestCredentials;
+import org.fuin.porelo.app.account.VaultPrompt;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultPrompt;
 import org.fuin.porelo.app.base.VaultSession;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.CredentialDeclarations;
@@ -141,7 +141,8 @@ class VaultCredentialForTest {
         CredentialSeams.recordOnly(new CredentialDeclarations(context), record);
         held.put(
                 record.vaultName(),
-                org.fuin.porelo.app.base.CredentialSecrets.bind(record, held.get(entry).value()));
+                org.fuin.porelo.app.account.CredentialSecrets.bind(
+                        record, held.get(entry).value()));
         context.vault().write(held, PASSPHRASE);
     }
 

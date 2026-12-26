@@ -458,9 +458,9 @@ public final class TaskSession {
      * @throws UncheckedIOException If the lock cannot be taken, the task's state being gone.
      */
     public <T> T holding(
-            final String container, final org.fuin.porelo.app.base.FileLocks.Locked<T> locked) {
+            final String container, final org.fuin.porelo.app.account.FileLocks.Locked<T> locked) {
         try {
-            return org.fuin.porelo.app.base.FileLocks.holdingInside(
+            return org.fuin.porelo.app.account.FileLocks.holdingInside(
                     context.paths().tasks().containerState(container).resolve(SESSION_LOCK),
                     locked);
         } catch (java.io.IOException ex) {

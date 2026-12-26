@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.RegistryCheckout;
-import org.fuin.porelo.app.base.CredentialSecrets;
+import org.fuin.porelo.app.account.CredentialSecrets;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.ProjectTaking;

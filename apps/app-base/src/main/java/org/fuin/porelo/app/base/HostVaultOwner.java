@@ -3,6 +3,7 @@ package org.fuin.porelo.app.base;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Optional;
+import org.fuin.porelo.app.account.HostVaultAccess;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.LockedSecret;
 import org.fuin.porelo.vault.VaultException;

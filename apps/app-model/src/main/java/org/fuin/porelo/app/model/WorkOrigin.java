@@ -2,6 +2,7 @@ package org.fuin.porelo.app.model;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.project.Project;

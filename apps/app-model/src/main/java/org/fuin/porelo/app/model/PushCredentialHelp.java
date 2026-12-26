@@ -4,9 +4,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.GitCredentialNames;
 import org.fuin.porelo.app.base.AgentPublicKeys;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.kernel.GitCredentialNames;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.process.Command;
 

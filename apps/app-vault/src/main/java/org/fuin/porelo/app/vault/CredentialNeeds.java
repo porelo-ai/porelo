@@ -2,8 +2,8 @@ package org.fuin.porelo.app.vault;
 
 import java.util.List;
 import java.util.Set;
+import org.fuin.porelo.app.account.GitCredentialNames;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.kernel.GitCredentialNames;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.core.credential.Credential;

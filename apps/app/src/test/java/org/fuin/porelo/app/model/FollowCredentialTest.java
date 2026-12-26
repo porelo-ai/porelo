@@ -299,7 +299,7 @@ class FollowCredentialTest {
                 .write(
                         java.util.Map.of(
                                 declared.vaultName(),
-                                org.fuin.porelo.app.base.CredentialSecrets.bind(
+                                org.fuin.porelo.app.account.CredentialSecrets.bind(
                                         declared,
                                         java.util.Base64.getEncoder()
                                                 .encodeToString(new byte[32]))),

@@ -6,7 +6,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TestCredentials;
-import org.fuin.porelo.app.base.HostVaultAccess;
+import org.fuin.porelo.app.account.HostVaultAccess;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;

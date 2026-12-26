@@ -15,10 +15,10 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TransportFixture;
+import org.fuin.porelo.app.account.VaultNames;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.kernel.PoreloPaths;
-import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.messaging.TransportTestRunner;
 import org.fuin.porelo.app.model.LeftDeployKeys;
 import org.fuin.porelo.app.model.LeftDeployKeysTest;
@@ -55,8 +55,8 @@ class VaultClearingTest {
         final byte[] share = new byte[32];
         Files.createDirectories(vault.path().getParent());
         vault.write(Map.of("entry", VaultEntry.of("fixture")), share);
-        final var cache = (org.fuin.porelo.app.base.VaultCache) context.vaultEntries();
-        final var kept = org.fuin.porelo.app.base.VaultCache.class.getDeclaredField("kept");
+        final var cache = (org.fuin.porelo.app.account.VaultCache) context.vaultEntries();
+        final var kept = org.fuin.porelo.app.account.VaultCache.class.getDeclaredField("kept");
         kept.setAccessible(true);
         cache.hold();
         try {

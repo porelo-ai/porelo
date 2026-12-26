@@ -6,6 +6,7 @@ import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentException;
 import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.agent.api.ProviderRoute;
+import org.fuin.porelo.app.account.Offer;
 import org.jspecify.annotations.Nullable;
 
 /**

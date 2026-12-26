@@ -878,7 +878,7 @@ class StartExistingPinTest {
                         new org.fuin.porelo.app.model.StartSteps(step -> {}),
                         LaunchOptions.builder(launchRequest)
                                 .offering(
-                                        new org.fuin.porelo.app.kernel.Offer(
+                                        new org.fuin.porelo.app.account.Offer(
                                                 question -> {
                                                     asked.add(question);
                                                     return answer;

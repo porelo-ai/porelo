@@ -10,6 +10,7 @@ import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.app.LegacyTaskFixture;
 import org.fuin.porelo.app.TransportFixture;
+import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.MailboxSeams;

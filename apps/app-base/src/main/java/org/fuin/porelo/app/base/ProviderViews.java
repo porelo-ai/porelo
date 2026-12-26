@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.agent.api.ProviderDefinition;
+import org.fuin.porelo.app.account.CredentialSecrets;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;

@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.kernel.HashChain;
+import org.fuin.porelo.app.account.HashChain;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.process.Command;

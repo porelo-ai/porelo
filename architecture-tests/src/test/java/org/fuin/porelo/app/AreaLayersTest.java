@@ -38,6 +38,7 @@ class AreaLayersTest {
     private static final Map<String, String> LAYERS =
             Map.ofEntries(
                     Map.entry("App", APPS),
+                    Map.entry("Account", APPS + ".account.."),
                     Map.entry("Kernel", APPS + ".kernel.."),
                     Map.entry("Cli", APPS + ".cli.."),
                     Map.entry("Signing", APPS + ".signing.."),
@@ -151,6 +152,8 @@ class AreaLayersTest {
                 .consideringOnlyDependenciesInLayers()
                 .layer("App")
                 .definedBy(LAYERS.get("App"))
+                .layer("Account")
+                .definedBy(LAYERS.get("Account"))
                 .layer("Kernel")
                 .definedBy(LAYERS.get("Kernel"))
                 .layer("Cli")
@@ -185,32 +188,38 @@ class AreaLayersTest {
                 .definedBy(LAYERS.get("Organization"))
                 .whereLayer("App")
                 .mayNotBeAccessedByAnyLayer()
-                .whereLayer("Kernel")
+                .whereLayer("Account")
                 .mayNotAccessAnyLayer()
+                .whereLayer("Kernel")
+                .mayOnlyAccessLayers("Account")
                 .whereLayer("Cli")
                 .mayOnlyAccessLayers("Kernel")
                 .whereLayer("Signing")
-                .mayOnlyAccessLayers("Kernel")
+                .mayOnlyAccessLayers("Account")
                 .whereLayer("Mailbox")
                 .mayOnlyAccessLayers("Kernel")
                 .whereLayer("Base")
-                .mayOnlyAccessLayers("Kernel", "Cli")
+                .mayOnlyAccessLayers("Account", "Kernel")
                 .whereLayer("TaskState")
-                .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Mailbox", "Base")
+                .mayOnlyAccessLayers("Account", "Kernel", "Cli", "Signing", "Mailbox", "Base")
                 .whereLayer("Model")
-                .mayOnlyAccessLayers("Kernel", "TaskState", "Mailbox", "Cli", "Signing", "Base")
+                .mayOnlyAccessLayers(
+                        "Account", "Kernel", "TaskState", "Mailbox", "Cli", "Signing", "Base")
                 .whereLayer("Export")
-                .mayOnlyAccessLayers("Kernel", "Cli", "Base")
+                .mayOnlyAccessLayers("Account", "Kernel", "Cli", "Base")
                 .whereLayer("Agents")
-                .mayOnlyAccessLayers("Kernel", "Cli", "Base")
+                .mayOnlyAccessLayers("Account", "Kernel", "Cli", "Base")
                 .whereLayer("Vault")
-                .mayOnlyAccessLayers("Kernel", "Cli", "Signing", "Base", "Model")
+                .mayOnlyAccessLayers("Account", "Kernel", "Cli", "Signing", "Base", "Model")
                 .whereLayer("Messaging")
-                .mayOnlyAccessLayers("Kernel", "TaskState", "Mailbox", "Cli", "Base", "Model")
+                .mayOnlyAccessLayers(
+                        "Account", "Kernel", "TaskState", "Mailbox", "Cli", "Base", "Model")
                 .whereLayer("Egress")
-                .mayOnlyAccessLayers("Kernel", "TaskState", "Cli", "Base", "Model", "Agents")
+                .mayOnlyAccessLayers(
+                        "Account", "Kernel", "TaskState", "Cli", "Base", "Model", "Agents")
                 .whereLayer("Task")
                 .mayOnlyAccessLayers(
+                        "Account",
                         "Kernel",
                         "TaskState",
                         "Mailbox",
@@ -225,6 +234,7 @@ class AreaLayersTest {
                         "Egress")
                 .whereLayer("Project")
                 .mayOnlyAccessLayers(
+                        "Account",
                         "Kernel",
                         "TaskState",
                         "Mailbox",
@@ -238,10 +248,17 @@ class AreaLayersTest {
                         "Task")
                 .whereLayer("Gate")
                 .mayOnlyAccessLayers(
-                        "Kernel", "TaskState", "Cli", "Signing", "Base", "Model", "Messaging")
+                        "Account",
+                        "Kernel",
+                        "TaskState",
+                        "Cli",
+                        "Signing",
+                        "Base",
+                        "Model",
+                        "Messaging")
                 .whereLayer("Organization")
                 .mayOnlyAccessLayers(
-                        "Kernel", "Mailbox", "Cli", "Signing", "Base", "Model", "Messaging")
+                        "Account", "Kernel", "Mailbox", "Cli", "Base", "Model", "Messaging")
                 .because("an area uses only the areas its module declares in its pom.xml");
     }
 

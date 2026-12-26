@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.base;
 
 import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.app.account.FileLocks;
 
 /** Lets a test land a removal exactly while another thread waits for a file's lock. */
 public final class Races {

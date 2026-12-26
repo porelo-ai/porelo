@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.model.ForgeToken;
+import org.fuin.porelo.app.account.ForgeToken;
 import org.fuin.porelo.app.vault.HostGatherRefusal;
 import org.fuin.porelo.app.vault.HostGatherRefusal.Unlock;
 import org.junit.jupiter.api.Test;

@@ -8,7 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
-import org.fuin.porelo.app.kernel.VaultNames;
+import org.fuin.porelo.app.account.VaultNames;
 import org.fuin.porelo.app.model.CredentialLifetime;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.vault.VaultPutting;

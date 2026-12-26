@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.model.ForgeToken;
+import org.fuin.porelo.app.account.ForgeToken;
 import org.fuin.porelo.app.vault.HostGatherRefusal;
 import org.fuin.porelo.app.vault.HostGatherRunner;
 import org.fuin.porelo.core.process.Command;

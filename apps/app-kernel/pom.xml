@@ -14,9 +14,13 @@
     <artifactId>porelo-app-kernel</artifactId>
     <name>Porelo App - Kernel</name>
     <description>Porelo - the locations and the values every area of the command line and the daemon shares. It
-        depends on no app module: it names no picocli, writes no file and starts no process.</description>
+        depends on app-account alone among the app modules: it names no picocli, writes no file and starts no process.</description>
 
     <dependencies>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-app-account</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-core</artifactId>
@@ -24,10 +28,6 @@
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-core-process</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire</artifactId>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
@@ -44,10 +44,6 @@
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-agent-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.yaml</groupId>
-            <artifactId>snakeyaml</artifactId>
         </dependency>
     </dependencies>
 

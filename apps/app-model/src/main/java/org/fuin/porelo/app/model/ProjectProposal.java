@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.ContainerImage;
 import org.fuin.porelo.core.project.Repository;

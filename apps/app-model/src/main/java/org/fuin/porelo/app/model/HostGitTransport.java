@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.account.PoreloBinary;
 
 /**
  * How git on this host reaches a forge with a token that was lent for one command: the token in

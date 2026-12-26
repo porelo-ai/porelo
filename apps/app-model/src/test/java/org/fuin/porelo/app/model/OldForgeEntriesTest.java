@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import org.fuin.porelo.app.base.CredentialSecrets;
+import org.fuin.porelo.app.account.CredentialSecrets;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.VaultSession;
 import org.fuin.porelo.app.kernel.PoreloPaths;

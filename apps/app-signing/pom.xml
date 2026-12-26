@@ -19,7 +19,7 @@
     <dependencies>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-app-kernel</artifactId>
+            <artifactId>porelo-app-account</artifactId>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>

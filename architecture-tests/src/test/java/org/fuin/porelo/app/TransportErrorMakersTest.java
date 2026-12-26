@@ -11,7 +11,7 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import java.util.Map;
-import org.fuin.porelo.app.base.HostVaultConnection;
+import org.fuin.porelo.app.account.HostVaultConnection;
 import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.task.DaemonRunStarts;
 import org.fuin.porelo.app.task.TaskListCommand;

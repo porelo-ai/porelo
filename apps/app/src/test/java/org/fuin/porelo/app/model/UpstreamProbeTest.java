@@ -7,9 +7,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.TestCredentials;
+import org.fuin.porelo.app.account.AccountConfig;
+import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.kernel.AccountConfig;
-import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.AccessStamp;
 import org.fuin.porelo.app.task.KeptAnswers;
@@ -506,7 +506,8 @@ class UpstreamProbeTest {
                 .write(
                         java.util.Map.of(
                                 record.vaultName(),
-                                org.fuin.porelo.app.base.CredentialSecrets.bind(record, "marker")),
+                                org.fuin.porelo.app.account.CredentialSecrets.bind(
+                                        record, "marker")),
                         passphrase);
         context.openerAsking(false, new java.io.PrintWriter(java.io.Writer.nullWriter()));
         new CredentialDeclarations(context).recordOnly(record);

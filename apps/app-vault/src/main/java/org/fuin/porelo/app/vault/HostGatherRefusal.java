@@ -1,7 +1,7 @@
 package org.fuin.porelo.app.vault;
 
 import java.util.List;
-import org.fuin.porelo.app.model.ForgeToken;
+import org.fuin.porelo.app.account.ForgeToken;
 import org.jspecify.annotations.Nullable;
 
 /** A safe gathered-transfer refusal, never carrying a credential. */

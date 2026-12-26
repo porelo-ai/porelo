@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.FileLocks;
+import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.kernel.TaskPaths;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.BuildFields;

@@ -262,7 +262,7 @@ class ShieldWatchEnforcementTest {
             final Path state = Path.of(args[0]);
             final java.io.BufferedReader input =
                     new java.io.BufferedReader(new java.io.InputStreamReader(System.in));
-            org.fuin.porelo.app.base.FileLocks.holdingInside(
+            org.fuin.porelo.app.account.FileLocks.holdingInside(
                     state.resolve(org.fuin.porelo.wire.GrantedNames.LOCK),
                     () -> {
                         System.out.println("locked");

@@ -214,7 +214,7 @@ class PoreloDaemonTest {
         final PoreloContext slow =
                 context(dir)
                         .withAccount(
-                                org.fuin.porelo.app.kernel.AccountConfig.read(
+                                org.fuin.porelo.app.account.AccountConfig.read(
                                         new java.io.StringReader(
                                                 "limits:\n  services: 2\n  polling: 0.5\n"),
                                         "config.yml"));
@@ -325,7 +325,7 @@ class PoreloDaemonTest {
         servingContext(
                 context(dir)
                         .withAccount(
-                                org.fuin.porelo.app.kernel.AccountConfig.read(
+                                org.fuin.porelo.app.account.AccountConfig.read(
                                         new java.io.StringReader(
                                                 "task:\n  certificate_days: 14\nrecords:\n  kept_days: 90\n"),
                                         "config.yml")),
@@ -5067,7 +5067,7 @@ class PoreloDaemonTest {
                     .write(
                             Map.of(
                                     record.vaultName(),
-                                    org.fuin.porelo.app.base.CredentialSecrets.bind(
+                                    org.fuin.porelo.app.account.CredentialSecrets.bind(
                                             record, "fixture-build-token")),
                             VAULT_PASSPHRASE);
             assertThat(context.openerAsking(false, new java.io.PrintWriter(System.err)))

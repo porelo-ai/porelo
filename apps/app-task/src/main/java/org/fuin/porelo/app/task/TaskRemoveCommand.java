@@ -2,12 +2,12 @@ package org.fuin.porelo.app.task;
 
 import java.io.PrintWriter;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.account.Offer;
+import org.fuin.porelo.app.account.PoreloBinary;
+import org.fuin.porelo.app.account.TerminalQuestions;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.cli.Suggests;
-import org.fuin.porelo.app.kernel.Offer;
-import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;

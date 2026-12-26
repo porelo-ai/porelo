@@ -5,7 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
-import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.testsupport.NetworkServicesStandIn;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;

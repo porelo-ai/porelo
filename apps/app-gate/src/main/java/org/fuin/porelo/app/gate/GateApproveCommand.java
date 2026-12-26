@@ -2,12 +2,12 @@ package org.fuin.porelo.app.gate;
 
 import java.io.PrintWriter;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.account.Offer;
+import org.fuin.porelo.app.account.TerminalQuestions;
 import org.fuin.porelo.app.base.AccountOwner;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.cli.TerminalText;
-import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GateException;

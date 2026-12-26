@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import org.fuin.porelo.app.NoTasks;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TransportFixture;
+import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.TaskConversations;

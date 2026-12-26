@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
-import org.fuin.porelo.app.base.VaultEntries;
+import org.fuin.porelo.app.account.VaultEntries;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.Chat;
 import org.fuin.porelo.app.messaging.TransportLifecycle;

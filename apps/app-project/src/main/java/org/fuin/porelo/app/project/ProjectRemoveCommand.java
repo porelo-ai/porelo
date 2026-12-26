@@ -2,11 +2,11 @@ package org.fuin.porelo.app.project;
 
 import java.io.PrintWriter;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.account.Offer;
+import org.fuin.porelo.app.account.TerminalQuestions;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.cli.Suggests;
-import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.LeftDeployKeys;

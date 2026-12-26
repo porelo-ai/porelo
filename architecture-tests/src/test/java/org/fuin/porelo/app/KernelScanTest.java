@@ -58,7 +58,7 @@ class KernelScanTest {
     void noKernelClassNamesPicocliWritesAFileOrStartsAProcess() {
         final Path kernel = RepositoryFiles.root().resolve(KERNEL);
 
-        assertThat(sources(kernel)).as("the kernel's main sources").hasSizeGreaterThan(20);
+        assertThat(sources(kernel)).as("the kernel's main sources").hasSizeGreaterThan(15);
         assertThat(offenders(kernel)).as("the kernel classes that write or start").isEmpty();
     }
 

@@ -3,6 +3,7 @@ package org.fuin.porelo.app.kernel;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.fuin.porelo.app.account.GitCredentialNames;
 import org.fuin.porelo.core.project.AddressForm;
 import org.jspecify.annotations.Nullable;
 

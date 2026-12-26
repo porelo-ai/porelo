@@ -20,6 +20,7 @@
          porelo executable. Grouped only; each keeps its own coordinates. -->
 
     <modules>
+        <module>app-account</module>
         <module>app-kernel</module>
         <module>app-cli</module>
         <module>app-signing</module>

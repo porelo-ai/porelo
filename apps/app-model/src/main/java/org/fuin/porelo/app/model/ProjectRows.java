@@ -5,7 +5,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.ProjectRegistry;
+import org.fuin.porelo.app.account.ProjectRegistry;
 import org.jspecify.annotations.Nullable;
 
 /**

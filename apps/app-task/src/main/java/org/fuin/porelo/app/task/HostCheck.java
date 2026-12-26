@@ -1,6 +1,6 @@
 package org.fuin.porelo.app.task;
 
-import org.fuin.porelo.app.kernel.Offer;
+import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;

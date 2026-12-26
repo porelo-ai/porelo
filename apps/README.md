@@ -3,7 +3,7 @@
 The command line and the daemon's logic, as layers: the shared ground, one module per area, and `app`, which
 assembles them into the `porelo` executable. A module of packaging `pom` that only groups them.
 
-- [app-kernel](app-kernel/README.md), [app-cli](app-cli/README.md), [app-signing](app-signing/README.md),
+- [app-account](app-account/README.md), [app-kernel](app-kernel/README.md), [app-cli](app-cli/README.md), [app-signing](app-signing/README.md),
   [app-mailbox](app-mailbox/README.md), [app-base](app-base/README.md),
   [app-task-state](app-task-state/README.md), [app-model](app-model/README.md) - the shared ground.
 - [app-export](app-export/README.md), [app-agents](app-agents/README.md), [app-vault](app-vault/README.md), [app-organization](app-organization/README.md), [app-messaging](app-messaging/README.md),

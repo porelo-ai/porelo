@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
-import org.fuin.porelo.app.base.FileLocks;
+import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.HelperScope;
 import org.jspecify.annotations.Nullable;

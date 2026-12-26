@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
-import org.fuin.porelo.app.base.FileLocks;
+import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.messaging.TransportSettingsCheck.SettingsCheck;
@@ -325,7 +325,7 @@ public final class TransportLifecycle {
             Scope scope,
             java.util.function.Function<String, Path> programs,
             Supplier<Path> hostFiles,
-            org.fuin.porelo.app.base.VaultEntries cache,
+            org.fuin.porelo.app.account.VaultEntries cache,
             Features features,
             Supplier<org.fuin.porelo.app.model.NeedCredentials> credentials,
             Admitted admitted,

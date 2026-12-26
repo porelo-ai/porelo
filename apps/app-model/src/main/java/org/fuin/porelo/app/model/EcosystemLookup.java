@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.EcosystemProtocol;
 import org.fuin.porelo.ecosystem.api.EcosystemRefused;

@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.agent.api.ContainerFile;
-import org.fuin.porelo.app.model.EcosystemDetector;
+import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.TaskVariables;

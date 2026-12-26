@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.model;
 
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.OwnRepository;
 import org.fuin.porelo.app.kernel.TaskIdentity;
@@ -261,7 +262,7 @@ public final class GateSupport {
                         // for the other and this one's threads for each other.
                         .lockingHostPushes(
                                 (lock, locked) ->
-                                        org.fuin.porelo.app.base.FileLocks.holding(
+                                        org.fuin.porelo.app.account.FileLocks.holding(
                                                 lock,
                                                 () -> {
                                                     locked.run();

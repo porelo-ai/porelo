@@ -3,9 +3,9 @@ package org.fuin.porelo.app.task;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.app.account.HelperEnvironment;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.Teardown;
-import org.fuin.porelo.app.kernel.HelperEnvironment;
 import org.fuin.porelo.core.process.ServedTask;
 import org.fuin.porelo.wire.HelperPid;
 

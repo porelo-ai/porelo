@@ -54,7 +54,9 @@ class CallerScanTest {
     /** Every daemon or command class that gets an account to compare with, with why it may. */
     private static final Map<String, String> ACCOUNT_READERS =
             Map.of(
-                    "apps/app-base" + MAIN + "org/fuin/porelo/app/base/HostVaultConnection.java",
+                    "apps/app-account"
+                            + MAIN
+                            + "org/fuin/porelo/app/account/HostVaultConnection.java",
                     "a client that checks the vault's server is this account; it admits no call",
                     "daemon" + MAIN + "org/fuin/porelo/daemon/McpTaskSockets.java",
                     "a task's socket's caller source: a peer of another account is no caller");

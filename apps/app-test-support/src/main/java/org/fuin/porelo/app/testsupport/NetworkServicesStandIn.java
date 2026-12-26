@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.kernel.PoreloBinary;
+import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.wire.HelperPid;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;

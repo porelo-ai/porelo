@@ -15,8 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.TaskIdentityFixture;
+import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskLifecycle;
@@ -577,7 +577,7 @@ class SourceBuildsTest {
                         .start(
                                 () -> {
                                     try {
-                                        org.fuin.porelo.app.base.FileLocks.holdingInside(
+                                        org.fuin.porelo.app.account.FileLocks.holdingInside(
                                                 state.resolve("b1.lock"),
                                                 () -> {
                                                     held.countDown();

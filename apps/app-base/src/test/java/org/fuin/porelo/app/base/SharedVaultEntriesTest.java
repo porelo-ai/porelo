@@ -3,8 +3,9 @@ package org.fuin.porelo.app.base;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
-import org.fuin.porelo.app.cli.StandardInput;
-import org.fuin.porelo.app.kernel.AccountConfig;
+import org.fuin.porelo.app.account.AccountConfig;
+import org.fuin.porelo.app.account.StandardInput;
+import org.fuin.porelo.app.account.VaultPrompt;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;

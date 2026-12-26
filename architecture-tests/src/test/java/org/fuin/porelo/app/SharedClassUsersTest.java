@@ -49,6 +49,7 @@ class SharedClassUsersTest {
     /** The shared modules, lowest first: every module above a class's own counts as its area. */
     private static final List<Module> SHARED =
             List.of(
+                    Module.app("app-account", "account"),
                     Module.app("app-kernel", "kernel"),
                     Module.app("app-cli", "cli"),
                     Module.app("app-signing", "signing"),
@@ -72,14 +73,19 @@ class SharedClassUsersTest {
                     Module.app("app-test-support", "testsupport"));
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 71;
+    private static final int FROZEN_BOUND = 69;
 
     /** The classes fewer than two areas use today, by module: they only go. */
     private static final Set<String> FROZEN =
             Stream.of(
                             frozen(
-                                    "app-kernel",
+                                    "app-account",
                                     "AccountConfig",
+                                    "HostVaultAccess",
+                                    "VaultCache",
+                                    "VaultPrompt"),
+                            frozen(
+                                    "app-kernel",
                                     "AgentPaths",
                                     "EgressPaths",
                                     "GatePaths",
@@ -97,14 +103,9 @@ class SharedClassUsersTest {
                             frozen("app-signing", "AllowedSigner", "HostKey"),
                             frozen(
                                     "app-base",
-                                    "HostVaultAccess",
-                                    "HostVaultConnection",
                                     "HostVaultOwner",
                                     "RefusedContext",
-                                    "VaultCache",
-                                    "VaultEntries",
                                     "VaultOpening",
-                                    "VaultPrompt",
                                     "VaultSession"),
                             frozen(
                                     "app-task-state",

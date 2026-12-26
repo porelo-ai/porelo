@@ -1,11 +1,11 @@
 package org.fuin.porelo.app.task;
 
 import java.io.PrintWriter;
+import org.fuin.porelo.app.account.PoreloBinary;
+import org.fuin.porelo.app.account.VaultNames;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.kernel.SelectedProvider;
-import org.fuin.porelo.app.kernel.VaultNames;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.app.model.ProviderCredentials;

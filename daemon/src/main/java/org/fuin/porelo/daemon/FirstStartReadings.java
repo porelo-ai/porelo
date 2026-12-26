@@ -15,7 +15,7 @@ final class FirstStartReadings {
 
     static org.fuin.porelo.app.task.FirstStart firstStart(final PoreloContext context) {
         return new org.fuin.porelo.app.task.FirstStart(
-                context, org.fuin.porelo.app.model.EcosystemDetector.INSTALLED);
+                context, org.fuin.porelo.app.account.EcosystemDetector.INSTALLED);
     }
 
     /** A daemon has a directory of its own: a relative path would name something else. */

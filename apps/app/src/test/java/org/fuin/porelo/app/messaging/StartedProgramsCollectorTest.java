@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit;
 import org.assertj.core.api.SoftAssertions;
 import org.fuin.porelo.agent.api.AgentException;
 import org.fuin.porelo.agent.api.InstalledAgent;
-import org.fuin.porelo.app.kernel.HelperEnvironment;
+import org.fuin.porelo.app.account.HelperEnvironment;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.build.stub.StubReader;
