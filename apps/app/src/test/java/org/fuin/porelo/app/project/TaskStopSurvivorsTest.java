@@ -52,6 +52,10 @@ class TaskStopSurvivorsTest {
     private final StoppingCommandRunner runner = new StoppingCommandRunner();
 
     private PoreloContext context(Path dir) throws IOException {
+        return context(dir, "a1b2c3d4e5f6");
+    }
+
+    private PoreloContext context(Path dir, String id) throws IOException {
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -62,13 +66,13 @@ class TaskStopSurvivorsTest {
                                     default -> null;
                                 },
                         dir);
-        runner.answering("ps", CONTAINER + "\tUp 4 minutes\t\t\tuc\tguarded\t\t\ta1b2c3d4e5f6\n");
+        runner.answering("ps", CONTAINER + "\tUp 4 minutes\t\t\tuc\tguarded\t\t\t" + id + "\n");
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                         .recognizingTasks();
-        Sidecar.recordId(context.paths().tasks().containerState(CONTAINER), "a1b2c3d4e5f6");
-        LegacyTaskFixture.record(context, CONTAINER, "uc", "a1b2c3d4e5f6");
+        Sidecar.recordId(context.paths().tasks().containerState(CONTAINER), id);
+        LegacyTaskFixture.record(context, CONTAINER, "uc", id);
         Files.copy(
                 context.paths().tasks().taskRecord(CONTAINER).resolve("sidecar.json"),
                 context.paths().tasks().containerState(CONTAINER).resolve("sidecar.json"));
@@ -916,12 +920,84 @@ class TaskStopSurvivorsTest {
         // Harm: a stop that cleaned everything up ends as a failed one and names a process that
         // is gone a moment later.
         final PoreloContext context = context(dir);
+        containersHelper(context, "for i in $(seq 60); do sleep 0.1; done; exit 0");
+
+        final TaskControl.Stopped result = new TaskControl(context).stop(CONTAINER);
+
+        assertThat(result.surviving())
+                .as("a helper that ends once its removal is done is no survivor")
+                .isEmpty();
+        assertThat(result.clean()).as("the stop succeeded").isTrue();
+    }
+
+    @Test
+    void aStopCleansUpItselfBeforeItWaitsForTheHelper(@TempDir Path dir) throws IOException {
+        // Harm: a helper that hangs keeps a stop from removing what builds started.
+        final PoreloContext made = context(dir, "ab".repeat(32));
+        final Path cleaned = dir.resolve("cleaned");
+        final PoreloContext context =
+                new PoreloContext(
+                                command -> {
+                                    if (!command.arguments().contains("--format=json")) {
+                                        return runner.run(command);
+                                    }
+                                    try {
+                                        Files.writeString(cleaned, "");
+                                    } catch (IOException ex) {
+                                        throw new java.io.UncheckedIOException(ex);
+                                    }
+                                    return new org.fuin.porelo.core.process.CommandResult(
+                                            command, 0, "[]", "");
+                                },
+                                made.paths(),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .recognizingTasks();
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        Files.setPosixFilePermissions(
+                state, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        Files.writeString(state.resolve("containers.json"), "{}");
+        final ProcessHandle helper =
+                containersHelper(
+                        context, "while [ ! -e '" + cleaned + "' ]; do sleep 0.1; done; exit 0");
+
+        final TaskControl.Stopped result = new TaskControl(context).stop(CONTAINER);
+
+        assertThat(result.surviving())
+                .as("the helper, which ends only once the stop has cleaned up")
+                .isEmpty();
+        assertThat(helper.isAlive()).isFalse();
+    }
+
+    @Test
+    void aHelperThatStillRemovesAfterTheWaitIsNamed(@TempDir Path dir) throws IOException {
+        // Harm: a helper that hangs for good is never told of.
+        final PoreloContext context =
+                context(dir)
+                        .withLimits(
+                                new org.fuin.porelo.wire.LimitFactors(
+                                        java.math.BigDecimal.ONE,
+                                        new java.math.BigDecimal("0.1"),
+                                        java.math.BigDecimal.ONE,
+                                        java.math.BigDecimal.ONE));
+        final ProcessHandle helper = containersHelper(context, ":");
+
+        final TaskControl.Stopped result = new TaskControl(context).stop(CONTAINER);
+
+        assertThat(result.clean()).isFalse();
+        assertThat(result.surviving()).anyMatch(value -> value.startsWith(helper.pid() + " "));
+    }
+
+    /** Starts what stands for the helper of a build's containers; SIGTERM has it do as given. */
+    private ProcessHandle containersHelper(PoreloContext context, String atTheSignal)
+            throws IOException {
         final Process helper =
                 new ProcessBuilder(
                                 "sh",
                                 "-c",
-                                "trap 'for i in $(seq 60); do sleep 0.1; done; exit 0' TERM;"
-                                        + " echo ready; exec > /dev/null 2>&1;"
+                                "trap '"
+                                        + atTheSignal.replace("'", "\"")
+                                        + "' TERM; echo ready; exec > /dev/null 2>&1;"
                                         + " while :; do sleep 0.1; done")
                         .redirectErrorStream(true)
                         .start();
@@ -930,15 +1006,10 @@ class TaskStopSurvivorsTest {
                 new BufferedReader(new InputStreamReader(helper.getInputStream()))) {
             assertThat(reader.readLine()).as("the helper traps SIGTERM").isEqualTo("ready");
         }
-        final Path state = context.paths().tasks().containerState(CONTAINER);
-        HelperPid.record(state.resolve("containers.pid"), helper.toHandle());
-
-        final TaskControl.Stopped result = new TaskControl(context).stop(CONTAINER);
-
-        assertThat(result.surviving())
-                .as("a helper that ends once its removal is done is no survivor")
-                .isEmpty();
-        assertThat(result.clean()).as("the stop succeeded").isTrue();
+        HelperPid.record(
+                context.paths().tasks().containerState(CONTAINER).resolve("containers.pid"),
+                helper.toHandle());
+        return helper.toHandle();
     }
 
     @ParameterizedTest

@@ -195,6 +195,7 @@ record CreateRequest(
         host.number("ShmSize");
         host.number("Memory");
         host.number("MemorySwap");
+        host.number("MemorySwappiness");
         host.number("NanoCpus");
         host.number("CpuShares");
         host.flag("Init");

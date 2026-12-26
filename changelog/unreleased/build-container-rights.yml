@@ -1,0 +1,2 @@
+title: "More images start as containers of a build in a task: postgres:18, redis:8, nginx, httpd and the ssh server of Testcontainers. A container may now hand its own files to another user, give up rights and use chroot, and open ports below 1024 in its own network"
+type: changed

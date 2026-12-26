@@ -1160,7 +1160,6 @@ gave them.
 - **Starting an ended container again:** create a new one.
 - **A folder of the host**, a volume, or a temporary file system.
 - **Pulling an image that is not named:** a pull of a named one is answered at once and fetches nothing.
-- **Copying files into a container or out of it:** not there yet.
 - **Building an image**, and any signal but `SIGKILL`; a stop waits at most 10 seconds.
 - **A restart policy, and limits for one container:** taken without an error and without effect.
 

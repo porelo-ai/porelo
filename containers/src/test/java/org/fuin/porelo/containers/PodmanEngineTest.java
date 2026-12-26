@@ -168,7 +168,8 @@ class PodmanEngineTest {
                         "--volume=/nowhere/carrier:/.porelo:ro,z",
                         "--volume=/nowhere/waiting:/.porelo-go:ro,z",
                         "--cap-drop=ALL",
-                        "--cap-add=SETUID,SETGID,DAC_OVERRIDE",
+                        "--cap-add=SETUID,SETGID,DAC_OVERRIDE,CHOWN,SETPCAP,SYS_CHROOT",
+                        LOW_PORTS,
                         "--security-opt=no-new-privileges",
                         "--read-only=false",
                         "--image-volume=ignore",
@@ -184,6 +185,9 @@ class PodmanEngineTest {
                         "--workdir=/srv",
                         "--entrypoint=[\"sh\",\"a \\\"b\\\"\"]")
                 .doesNotContain("--runtime", "--security-opt=label=disable");
+        assertThat(arguments.stream().filter(each -> each.contains("cap-")))
+                .as("no other right is named anywhere")
+                .hasSize(2);
         assertThat(arguments.subList(arguments.indexOf(TestServer.POSTGRES), arguments.size()))
                 .as("the image ends podman's options, and the command follows it")
                 .containsExactly(TestServer.POSTGRES, "--privileged", "-v", "/:/x", "--end--");
@@ -199,7 +203,9 @@ class PodmanEngineTest {
                 .contains("--network=container:" + HOLDER)
                 .as("gVisor refuses a container with an SELinux label")
                 .contains("--security-opt=label=disable");
-        assertThat(arguments).doesNotContain("--network=none");
+        assertThat(arguments)
+                .as("the setting belongs to the network's own container")
+                .doesNotContain("--network=none", LOW_PORTS);
         assertThatThrownBy(
                         () -> engine(List.of()).create(creation(List.of(), Map.of(), true, HOLDER)))
                 .as("never made under the standard runtime instead")
@@ -215,6 +221,7 @@ class PodmanEngineTest {
         assertThat(arguments)
                 .contains(
                         "--network=none",
+                        LOW_PORTS,
                         "--cap-drop=ALL",
                         "--cgroup-parent=porelo-task.slice",
                         "--label=" + PodmanEngine.LABEL + "=" + TASK,
@@ -223,6 +230,8 @@ class PodmanEngineTest {
                 .noneMatch(each -> each.startsWith("--volume") || each.startsWith("--cap-add"));
         assertThat(arguments).endsWith(TestServer.TASK_IMAGE, "infinity", "--end--");
     }
+
+    private static final String LOW_PORTS = "--sysctl=net.ipv4.ip_unprivileged_port_start=0";
 
     private static final Engine.Network NETWORK =
             new Engine.Network(
@@ -237,7 +246,7 @@ class PodmanEngineTest {
 
         assertThat(arguments())
                 .contains("--network=container:" + HOLDER, "--label=" + PodmanEngine.HOLDER + "=no")
-                .doesNotContain("--runtime", "--security-opt=label=disable");
+                .doesNotContain("--runtime", "--security-opt=label=disable", LOW_PORTS);
     }
 
     @Test
@@ -248,6 +257,7 @@ class PodmanEngineTest {
         assertThat(arguments())
                 .contains(
                         "--network=" + NETWORK.name() + ":alias=db,alias=a.b",
+                        LOW_PORTS,
                         "--label=" + PodmanEngine.HOLDER + "=yes")
                 .doesNotContain("--network=none");
         assertThatThrownBy(

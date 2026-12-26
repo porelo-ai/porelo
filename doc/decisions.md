@@ -1481,8 +1481,12 @@ images the project names, and has podman make the container beside the task. Wha
 **Why this way:**
 
 - **Nothing is nested.** A container started inside a task opens user namespaces and more of the kernel to the agent.
-  Here the task gets neither, and the container beside it reaches less than the task does. So it holds in every
-  security class, `guarded` and `offline` included.
+  Here the task gets neither, and the container beside it reaches less than the task does: no address outside and no
+  folder of the person. So it holds in every security class, `guarded` and `offline` included.
+- **The rights common images need, and no other.** Inside its own user namespace a container's root holds six
+  capabilities, three more than the containers of a build began with, since `postgres:18`, `redis:8`, `nginx` and an
+  ssh server do not work without them. Ports below 1024 are opened by a setting of the container's own network instead
+  of a seventh. [What each one opens](security.md#the-rights-of-a-container) was measured under both runtimes.
 - **podman's socket would be the account.** Whoever reaches it can mount any folder of the person and start a
   privileged container, so no task gets it.
 - **No request is passed on.** A filter before podman lets through each field it does not know. The server reads a
@@ -1500,8 +1504,8 @@ task, the agent included, can start a container of any of them, with a command a
 **Why it stays:** the server cannot tell a build from the agent that runs it. Such a container has no network but
 one between the containers of its own task, and no folder of the person, and takes from the task's own limits.
 
-**What would change the answer:** a container that needs a network to the outside, a folder of the host or a privilege.
-Each would be a decision of its own.
+**What would change the answer:** a container that needs a network to the outside, a folder of the host or a further
+privilege. Each would be a decision of its own.
 
 ## A devcontainer file's features are not fetched
 

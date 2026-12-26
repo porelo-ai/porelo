@@ -34,6 +34,14 @@ class CreateRequestTest {
         return String.format(ORDINARY, inHost, beside);
     }
 
+    @Test
+    void theLimitsDockersOwnClientAlwaysSendsAreTakenWithoutEffect() {
+        final String limits =
+                ",\"MemorySwap\":0,\"MemorySwappiness\":-1,\"NanoCpus\":0,\"CpuShares\":0";
+
+        assertThat(read(ordinary(limits, ""))).isEqualTo(read(ordinary("", "")));
+    }
+
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',

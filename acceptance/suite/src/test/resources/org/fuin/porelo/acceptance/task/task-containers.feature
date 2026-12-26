@@ -135,6 +135,43 @@ Feature: A build in a task starts the containers its project names
         And its output contains "on this host: 0"
         And its output contains "on this host with one planted: 1"
 
+    # 401c3 are CHOWN, DAC_OVERRIDE, SETGID, SETUID, SETPCAP and SYS_CHROOT, and no other.
+    @offline-task
+    Scenario: a container has the rights common images need, no other, and opens ports below 1024 in its own network
+        Given a project called "boxed-offline" of class "offline" whose builds start containers
+        When a task called "rights" is started in "boxed-offline" without an agent and left running
+        And a script runs about the task:
+            """
+            podman exec --user agent {task} sh -c '
+                . /opt/container-builds/calls.sh
+                call POST /networks/create "{\"Name\":\"net\"}" >/dev/null
+                alone=$(make alone "exec sleep 3600") && begin "$alone"
+                joined=$(make_in net joined db "exec sleep 3600") && begin "$joined"
+                asked() { echo "$1: $(inside "$2" "$3" | tr -d "\r" | tr "\t\n" "  ")"; }
+                for each in "alone $alone" "joined $joined"; do
+                    set -- $each
+                    asked "$1" "$2" "grep -E \"^(CapBnd|NoNewPrivs)\" /proc/self/status"
+                    asked "$1 gives" "$2" "touch /tmp/given && chown postgres /tmp/given && stat -c %U /tmp/given"
+                    asked "$1 port" "$2" "su postgres -c \"echo served | timeout 9 nc -l -p 80 & sleep 1; timeout 5 nc 127.0.0.1 80 </dev/null\""
+                    asked "$1 chroot" "$2" "chroot / true && echo works"
+                    asked "$1 mount" "$2" "mount -t tmpfs none /mnt >/dev/null 2>&1 && echo works || echo refused"
+                done
+                echo "the task: $(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null || echo 1024)"'
+            echo "this host: $(cat /proc/sys/net/ipv4/ip_unprivileged_port_start)"
+            """
+        Then its output has a line matching "alone: .*CapBnd: *00000000000401c3 NoNewPrivs: *1 *"
+        And its output has a line matching "joined: .*CapBnd: *00000000000401c3 NoNewPrivs: *1 *"
+        And its output has a line matching "alone gives: postgres *"
+        And its output has a line matching "joined gives: postgres *"
+        And its output has a line matching "alone port: served *"
+        And its output has a line matching "joined port: served *"
+        And its output has a line matching "alone chroot: works *"
+        And its output has a line matching "joined chroot: works *"
+        And its output has a line matching "alone mount: refused *"
+        And its output has a line matching "joined mount: refused *"
+        And its output contains "the task: 1024"
+        And its output contains "this host: 1024"
+
     Scenario: a program in a container reaches no address outside and not the host
         Given a project called "boxed" of class "guarded" whose builds start containers
         When a task called "reach" is started in "boxed" without an agent and left running

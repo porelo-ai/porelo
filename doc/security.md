@@ -643,7 +643,7 @@ uses them is in [Running](running.md#containers-a-build-starts-for-its-tests); w
 | Image | Only one the project names, compared by its full name. It is resolved at the task's start, and each container is made from that image's id. |
 | Network | None but one its build made: without one it has its own loopback alone. It reaches no address outside, not the host, not the task and no container but those in the same network. |
 | Folders | None of the host but two of Porelo's own, both read-only: `/.porelo` with the programs that carry connections and files in, and `/.porelo-go`, where the container sees that it is started. A volume the image declares is ignored. |
-| Capabilities | `SETUID` and `SETGID`, which images such as `postgres` need to leave root, and `DAC_OVERRIDE`, for [copied files](#files-copied-into-and-out-of-a-container); `no-new-privileges`; never privileged, no device. |
+| Capabilities | [Six](#the-rights-of-a-container), all others dropped; `no-new-privileges`; never privileged, no device. |
 | Namespaces | Its own; never the host's or another container's. Under gVisor, and in a network, Porelo makes a second container for each, which only sleeps and holds its network. |
 | Memory, processors, processes | The task's own limits, shared by the task and all its containers together. |
 | Number and log | At most 32 containers and 16 networks of a task at once; a log of at most 10 MB for each. |
@@ -653,6 +653,24 @@ uses them is in [Running](running.md#containers-a-build-starts-for-its-tests); w
 
 A request for more is refused with the name of what was refused, a field Porelo does not know included. The server acts
 on this task's containers and networks only; any other, the person's own included, does not exist for the build.
+
+### The rights of a container
+
+These are the capabilities a container's root holds, in the container's own user namespace. Each is there because common
+images do not start or do not work without it.
+
+| Right | Needed for | What it opens |
+|---|---|---|
+| `SETUID`, `SETGID` | nearly every image, to leave root | changing to another user of the container |
+| `DAC_OVERRIDE` | [copied files](#files-copied-into-and-out-of-a-container) | the container's own files, whoever owns them |
+| `CHOWN` | `postgres:18`, `nginx` | giving the container's own files to another user of it, and what podman and the kernel make for it alone: its `/dev`, `/run`, `/etc/hosts` and network entries in `/proc`. A read-only folder of the host keeps its owner |
+| `SETPCAP` | `redis:8`, which gives up its rights for good | giving rights up. None can be gained: a right the container does not have is refused, and `no-new-privileges` stays |
+| `SYS_CHROOT` | an ssh server, for each login, such as the one Testcontainers uses to reach a port of the test | taking a folder of the container as a program's root. Mounts and other namespaces stay refused |
+
+- **Ports below 1024** are open to every user of a container, for a web server or an ssh server. That is a setting of the
+  container's own network (`net.ipv4.ip_unprivileged_port_start=0`), not a right: the task, networks of other
+  containers and this machine keep theirs.
+- **No build can ask for more:** `CapAdd`, `Sysctls`, `Privileged` and security options are refused.
 
 ### A network between a build's containers
 
@@ -684,9 +702,9 @@ A build can copy files into a container it started and read files back, before t
   owns, as it does with Docker. A container has nothing of the host but Porelo's two read-only folders and its own user
   namespace, so the right reaches the container's own files. Under the standard runtime it also lets one more file of
   `/proc` be written, `latency` of the container's own first process; under gVisor it adds none.
-- **Code of the image can gain that right** while a copy runs, for example through a library that the image has every
-  program load, even where the container's own program runs as another user. It reaches nothing outside the container by
-  it. Such code can also run before the build starts the container, in the shell that waits there.
+- **Code of the image can gain [the rights of the container's root](#the-rights-of-a-container)** while a copy runs, for
+  example through a library that the image has every program load, even where the container's own program runs as
+  another user. It reaches nothing outside the container by them. Such code can also run before the build starts the container, in the shell that waits there.
 
 ### What stays open
 

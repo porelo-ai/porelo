@@ -62,8 +62,8 @@ public final class PodmanEngine implements Engine {
             List.of(
                     "--pull=never",
                     "--cap-drop=ALL",
-                    // The last one, since files are copied into it by its own root.
-                    "--cap-add=SETUID,SETGID,DAC_OVERRIDE",
+                    // To leave root, copy files in, hand files over, give rights up, and chroot.
+                    "--cap-add=SETUID,SETGID,DAC_OVERRIDE,CHOWN,SETPCAP,SYS_CHROOT",
                     "--security-opt=no-new-privileges",
                     "--read-only=false",
                     "--image-volume=ignore",
@@ -82,6 +82,12 @@ public final class PodmanEngine implements Engine {
      */
     private static final List<String> UNLOADED =
             List.of("--env=LD_PRELOAD=", "--env=LD_AUDIT=", "--env=LD_LIBRARY_PATH=");
+
+    /**
+     * Any user of a container may open a port below 1024 there. It holds for one network namespace,
+     * so it is set where that is made and never where another's is joined.
+     */
+    private static final String LOW_PORTS = "--sysctl=net.ipv4.ip_unprivileged_port_start=0";
 
     /** Where a container has the program that carries connections into it. */
     private static final String CARRIER = CarriedTools.MOUNT;
@@ -267,6 +273,7 @@ public final class PodmanEngine implements Engine {
                                 "create",
                                 "--pull=never",
                                 "--network=" + (place == null ? "none" : in(place)),
+                                LOW_PORTS,
                                 "--cap-drop=ALL",
                                 "--security-opt=no-new-privileges",
                                 "--read-only=true",
@@ -322,7 +329,12 @@ public final class PodmanEngine implements Engine {
             // gVisor refuses a container with an SELinux label.
             arguments.add("--security-opt=label=disable");
         }
-        arguments.add("--network=" + (holder == null ? "none" : "container:" + id(holder)));
+        if (holder == null) {
+            arguments.add("--network=none");
+            arguments.add(LOW_PORTS);
+        } else {
+            arguments.add("--network=container:" + id(holder));
+        }
         arguments.add("--volume=" + creation.carrier().folder() + ":" + CARRIER + ":ro,z");
         if (creation.waiting() != null) {
             arguments.add("--volume=" + creation.waiting() + ":" + FirstProgram.MOUNT + ":ro,z");
