@@ -666,6 +666,66 @@ class HostIdentityTest {
     }
 
     @Test
+    void exportTakesAPublicHalfAsSshKeygenLeavesItWithoutAComment() throws Exception {
+        final String[] parts = organization.publicLine.split(" ", 3);
+        final String bare = parts[0] + " " + parts[1];
+        put(source, "/etc/porelo-host/organization/read/organization.pub", bare + " \n", 0644);
+
+        final var answer = export(source);
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(
+                        ((Map<?, ?>)
+                                        ((Map<?, ?>) Json.parseExact(answer.out()))
+                                                .get("organization"))
+                                .get("public"))
+                .as("the key itself, which an import takes, without the blank")
+                .isEqualTo(bare);
+        final Map<String, String> before = snapshot(source.root, true);
+
+        final var home = importing(source, answer.out());
+
+        assertThat(home.code()).as(home.err()).isZero();
+        assertThat(home.out())
+                .as("an import onto the host it came from is a no-op")
+                .isEqualTo("unchanged\n");
+        assertThat(snapshot(source.root, true)).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "others may write it,69,alone to write",
+        "its group may write it,69,alone to write",
+        "a link in its place,69,alone to write",
+        "two lines,65,not one OpenSSH public key line",
+        "a blank and more after it,65,not one OpenSSH public key line"
+    })
+    void exportRefusesAPublicHalfThatIsNotRootsOneLine(String fault, int code, String why)
+            throws Exception {
+        final String name = "/etc/porelo-host/organization/read/organization.pub";
+        final Path path = source.path(name);
+        final String line = organization.publicLine;
+        switch (fault) {
+            case "others may write it" -> put(source, name, line + "\n", 0646);
+            case "its group may write it" -> put(source, name, line + "\n", 0664);
+            case "a link in its place" -> {
+                final Path other = source.path("/etc/porelo-host/organization/read/other.pub");
+                put(source, "/etc/porelo-host/organization/read/other.pub", line + "\n", 0644);
+                Files.delete(path);
+                Files.createSymbolicLink(path, other);
+            }
+            case "two lines" -> put(source, name, line + "\n" + line + "\n", 0644);
+            default -> put(source, name, line + " \n \n", 0644);
+        }
+
+        final var answer = export(source);
+
+        assertThat(answer.code()).as(answer.err()).isEqualTo(code);
+        assertThat(answer.err()).contains(why);
+        assertThat(answer.out()).as("a refused export answers no part of the identity").isEmpty();
+    }
+
+    @Test
     void exportRefusesAReadKeyOthersCanReadWithoutPrintingIt() throws Exception {
         Files.setAttribute(
                 source.path("/etc/porelo-host/organization/read/projects/beta/site"),

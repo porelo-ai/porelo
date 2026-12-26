@@ -279,15 +279,25 @@ final class HostIdentity {
         return new Identity(name, organization, repositories, hostKeys);
     }
 
-    /** One public key line, ended by one newline, from a file of root's. */
+    /**
+     * One public key line, ended by one newline, from a file root alone may change. Everybody may
+     * read it, as {@code ssh-keygen} leaves it.
+     */
     private String publicFile(Path path, boolean readKey, String what) throws IOException {
         trusted(path, readKey, false);
-        final String text = files.text(path, readKey);
-        final String line = text.endsWith("\n") ? text.substring(0, text.length() - 1) : text;
+        final String line = publicLine(files.text(path, false));
         if (!line.matches(PUBLIC)) {
             throw new HostRefusal(65, what + "'s public half is not one OpenSSH public key line");
         }
         return line;
+    }
+
+    /** A public half's line without its newline, and without the blank an empty comment leaves. */
+    private static String publicLine(String text) {
+        final String line = text.endsWith("\n") ? text.substring(0, text.length() - 1) : text;
+        return line.endsWith(" ") && !line.matches(PUBLIC)
+                ? line.substring(0, line.length() - 1)
+                : line;
     }
 
     private String privateFile(Path path, boolean readKey, String what) throws IOException {
@@ -298,11 +308,11 @@ final class HostIdentity {
     }
 
     /**
-     * A read key is root's alone to read. An SSH host key is the system's: a private half that a
-     * group may read, as some systems give one, is taken; one that others may read is not.
+     * A read key's private half is root's alone to read. An SSH host key is the system's: one that
+     * a group may read, as some systems give one, is taken; one that others may read is not.
      */
     private void trusted(Path path, boolean readKey, boolean secret) throws IOException {
-        files.trusted(path, readKey);
+        files.trusted(path, readKey && secret);
         if (!readKey && secret) {
             if ((mode(path) & 0007) != 0) {
                 throw new HostRefusal(69, path + " is readable by others");
@@ -334,8 +344,7 @@ final class HostIdentity {
         final Map<Path, String> writes = new LinkedHashMap<>();
         final Map<String, ProjectReadKeys.Manifest> manifests = new LinkedHashMap<>();
         final Set<String> grown = new HashSet<>();
-        plan(organization, identity.organization().privateKey(), writes);
-        plan(Path.of(organization + ".pub"), identity.organization().publicKey() + "\n", writes);
+        plan(organization, identity.organization(), writes);
         for (Repository repository : identity.repositories()) {
             ProjectReadKeys.Manifest manifest = manifests.get(repository.project());
             if (manifest == null) {
@@ -348,8 +357,7 @@ final class HostIdentity {
                 manifests.put(repository.project(), manifest);
             }
             final Path key = manifest.directory().resolve(ProjectReadKeys.lower(repository.name()));
-            plan(key, repository.key().privateKey(), writes);
-            plan(Path.of(key + ".pub"), repository.key().publicKey() + "\n", writes);
+            plan(key, repository.key(), writes);
             final Map<String, @Nullable Object> entry = manifest.find(repository.name(), true);
             if (entry == null) {
                 manifest.entries().add(repository.entry());
@@ -521,7 +529,10 @@ final class HostIdentity {
                 if (content == null) {
                     if (!fresh) throw differs();
                     writes.add(new HostWrite(path, null, 0));
-                } else if (!files.text(path, false).equals(content)) {
+                } else if (!(secret
+                                ? files.text(path, false)
+                                : publicLine(files.text(path, false)) + "\n")
+                        .equals(content)) {
                     if (!fresh) throw differs();
                     writes.add(new HostWrite(path, content, mode));
                 } else if (fresh && (mode(path) & 07777) != mode) {
@@ -538,22 +549,21 @@ final class HostIdentity {
                         files.attributes(path).get("mode"), "Unix attributes include mode");
     }
 
-    /**
-     * Notes a file to write when it is missing, and refuses when one there differs.
-     *
-     * @return Whether the file is to be written.
-     */
-    private boolean plan(Path path, String content, Map<Path, String> writes) throws IOException {
+    /** Notes a key's files to write where they are missing, and refuses where one there differs. */
+    private void plan(Path path, Key key, Map<Path, String> writes) throws IOException {
         if (!files.exists(path)) {
-            writes.put(path, content);
-            return true;
+            writes.put(path, key.privateKey());
+        } else {
+            files.trusted(path, true);
+            if (!files.text(path, true).equals(key.privateKey())) throw differs();
         }
-        files.trusted(path, true);
-        final String present = files.text(path, true);
-        if (!present.equals(content)) {
-            throw differs();
+        final Path half = Path.of(path + ".pub");
+        if (!files.exists(half)) {
+            writes.put(half, key.publicKey() + "\n");
+        } else {
+            files.trusted(half, false);
+            if (!publicLine(files.text(half, false)).equals(key.publicKey())) throw differs();
         }
-        return false;
     }
 
     /** Checks a directory that is there; one that is missing is made later. */

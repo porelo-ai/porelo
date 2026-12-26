@@ -1,0 +1,2 @@
+title: "`porelo-host identity export`, and an `import` onto the same host, work on a host as its setup leaves it: the organization read key's public half may be readable by everybody and end with a blank; it must still be a plain file that root alone may change, holding one key line"
+type: fixed
