@@ -45,6 +45,8 @@ class HostBoundaryTest {
                     "build.api.DeployKeyAdded",
                     "build.api.ForgeAdminRefused",
                     "build.api.BuildReaderException",
+                    // A number the machine's processor decides, for opening its own locks.
+                    "core.hardening.NoFollowFlag",
                     "core.project.AddressInstance",
                     "contracts.base.Json",
                     "contracts.base.JsonException");

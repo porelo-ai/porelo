@@ -9,6 +9,7 @@ import java.lang.invoke.MethodHandle;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import org.fuin.porelo.core.hardening.NoFollowFlag;
 import org.jspecify.annotations.Nullable;
 
 /** Linux flock, shared with the follow's inherited open file description. */
@@ -45,10 +46,11 @@ final class ProjectLock implements AutoCloseable {
                 throw new HostRefusal(69, "the inherited project lock is unavailable");
             }
         }
+        // O_RDONLY | O_CLOEXEC and no-follow: children must never retain the project's lock.
+        final int flags = 02000000 | NoFollowFlag.here();
         final int fd;
         try (Arena arena = Arena.ofConfined()) {
-            // O_RDONLY | O_CLOEXEC | O_NOFOLLOW: children must never retain the project's lock.
-            fd = (int) OPEN.invokeExact(arena.allocateFrom(conf.toString()), 02000000 | 0400000);
+            fd = (int) OPEN.invokeExact(arena.allocateFrom(conf.toString()), flags);
         } catch (Throwable ex) {
             throw new IOException("Project lock could not be opened");
         }

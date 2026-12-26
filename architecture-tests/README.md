@@ -39,5 +39,7 @@ acceptance kit; the `tools` profile adds the acceptance legs and package checks.
   the one place that may make it.
 - **`ContainerNameShapeTest`**, **`ExecNamesItsUserTest`**, **`NullMarkedPackagesTest`** - scans of the sources.
 - **`NoForeignFunctionMemoryTest`** - `wire`, the modules that share its package, and the hooks use no Foreign
-  Function & Memory API, since the hooks link statically against musl.
+  Function & Memory API, since the hooks link statically against musl on x86-64.
+- **`NoFollowFlagPlaceTest`** - no main source outside `core-process` writes `O_NOFOLLOW` or its value, which differs
+  between x86-64 and aarch64; they take it from `NoFollowFlag`.
 - **`PublishedBomTest`** - the flattened `porelo-bom` carries no publishing flag an importer would inherit.

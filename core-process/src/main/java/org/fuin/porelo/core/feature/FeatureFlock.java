@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import org.fuin.porelo.core.hardening.NoFollowFlag;
 
 /**
  * One open file description of a feature's lock file, opened read-only with {@code O_CLOEXEC}, and
@@ -69,7 +70,7 @@ final class FeatureFlock implements AutoCloseable {
                             OPEN.invokeExact(
                                     state,
                                     arena.allocateFrom(path.toString()),
-                                    O_RDONLY | O_CLOEXEC | O_NONBLOCK | noFollow());
+                                    O_RDONLY | O_CLOEXEC | O_NONBLOCK | NoFollowFlag.here());
             if (fd >= 0) return new FeatureFlock(fd);
             final int error = (int) ERROR.get(state, 0L);
             if (error == ENOENT) throw new NoSuchFileException(path.toString());
@@ -79,15 +80,6 @@ final class FeatureFlock implements AutoCloseable {
         } catch (Throwable ex) {
             throw new IOException("Cannot open " + path, ex);
         }
-    }
-
-    /** The no-follow bit, which the AArch64 ABI places elsewhere; refused on any other machine. */
-    private static int noFollow() throws IOException {
-        return switch (System.getProperty("os.arch")) {
-            case "amd64", "x86_64" -> 0x20000;
-            case "aarch64" -> 0x8000;
-            default -> throw new IOException("No no-follow flag known for this architecture");
-        };
     }
 
     /**

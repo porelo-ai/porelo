@@ -133,7 +133,7 @@
         <japicmp-maven-plugin.version>0.23.1</japicmp-maven-plugin.version>
         <!-- The released Java contracts to compare with; advance when a release is published. -->
         <porelo.java.baseline.version>0.5.0</porelo.java.baseline.version>
-        <!-- musl cross-toolchain used for the statically linked hook binaries.
+        <!-- musl cross-toolchain used for the statically linked hook binaries of x86-64.
              Install with the build tools' 'musl' command (doc/build.md), or override on the command line. -->
         <musl.home>${user.home}/.local/opt/x86_64-linux-musl-native</musl.home>
         <musl.gcc>${musl.home}/bin/x86_64-linux-musl-gcc</musl.gcc>
@@ -683,7 +683,7 @@
                                 </arguments>
                             </configuration>
                         </execution>
-                        <!-- The CPU check: each image asks for exactly x86-64 v1. In package, not verify,
+                        <!-- The CPU check: each image asks for exactly its architecture's baseline. In package, not verify,
                              because the legs and the snapshot build stop at package; a module declares
                              this plugin after native-maven-plugin, so it runs after the images exist. -->
                         <execution>
@@ -804,12 +804,8 @@
                              build's own output on 2026-09-18. -->
                         <buildArgs>
                             <buildArg>-H:+ReportExceptionStackTraces</buildArg>
-                            <!-- x86-64 v1, the baseline every x86-64 CPU has. The default is the build
-                                 host's generation - v3 on any recent machine - and such a binary will not
-                                 start on an older CPU or a VM that hides AVX2. Spelled as the level, not
-                                 'compatibility', which is the tool's alias and the tool's to redefine.
-                                 porelo-cpu-check holds every image to the exact set. -->
-                            <buildArg>-march=x86-64</buildArg>
+                            <!-- The baseline every CPU of the architecture has, x86-64 or armv8-a, from porelo-parent; the tool's default needs a newer CPU, and porelo-cpu-check holds every image to the exact set. -->
+                            <buildArg>-march=${porelo.native.march}</buildArg>
                         </buildArgs>
                     </configuration>
                 </plugin>

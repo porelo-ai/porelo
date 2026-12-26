@@ -26,7 +26,7 @@ export JAVA_HOME=/path/to/graalvm-25
 ./mvnw -Pnative clean package
 ```
 
-2. If the musl toolchain for the hooks is missing, install it and repeat the build:
+2. On x86-64, if the musl toolchain for the hooks is missing, install it and repeat the build:
 
 ```
 ./mvnw -q -s settings.xml -N exec:exec@machines -Dmachines.args=musl
@@ -38,7 +38,8 @@ The outputs are `apps/app/target/porelo`, `daemon/target/porelod`, and three hoo
 
 You want to check which machines the native binaries support.
 For example, the native build above runs `porelo-cpu-check` in `package`.
-It checks the baseline x86-64 v1 feature list and the GraalVM builder.
+It checks that each binary requires only the baseline of its architecture, x86-64 v1 or ARMv8.0-A, and which GraalVM
+built it.
 
 See [CPU checks](build-details.md#cpu) for the required features and refused builders.
 

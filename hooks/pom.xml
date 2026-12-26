@@ -33,9 +33,7 @@
 
     <profiles>
 
-        <!-- Requires GraalVM as JAVA_HOME and the musl toolchain at ${musl.home}.
-             Produces three statically linked binaries. Static linking is only possible
-             because this module makes no FFM call - enforced by NoForeignFunctionMemoryTest. -->
+        <!-- Requires GraalVM as JAVA_HOME. Produces three binaries, linked dynamically against glibc unless the profile below links them statically. -->
 
         <profile>
             <id>native</id>
@@ -58,11 +56,6 @@
                                 <configuration>
                                     <imageName>porelo-hook-supervisor</imageName>
                                     <mainClass>org.fuin.porelo.hooks.SupervisorHook</mainClass>
-                                    <buildArgs combine.children="append">
-                                        <buildArg>--static</buildArg>
-                                        <buildArg>--libc=musl</buildArg>
-                                        <buildArg>-H:CCompilerPath=${musl.gcc}</buildArg>
-                                    </buildArgs>
                                 </configuration>
                             </execution>
 
@@ -75,11 +68,6 @@
                                 <configuration>
                                     <imageName>porelo-hook-nft</imageName>
                                     <mainClass>org.fuin.porelo.hooks.NftHook</mainClass>
-                                    <buildArgs combine.children="append">
-                                        <buildArg>--static</buildArg>
-                                        <buildArg>--libc=musl</buildArg>
-                                        <buildArg>-H:CCompilerPath=${musl.gcc}</buildArg>
-                                    </buildArgs>
                                 </configuration>
                             </execution>
 
@@ -92,11 +80,6 @@
                                 <configuration>
                                     <imageName>porelo-hook-reader</imageName>
                                     <mainClass>org.fuin.porelo.hooks.ReaderHook</mainClass>
-                                    <buildArgs combine.children="append">
-                                        <buildArg>--static</buildArg>
-                                        <buildArg>--libc=musl</buildArg>
-                                        <buildArg>-H:CCompilerPath=${musl.gcc}</buildArg>
-                                    </buildArgs>
                                 </configuration>
                             </execution>
                         </executions>
@@ -113,6 +96,34 @@
                         </dependencies>
                     </plugin>
                 </plugins>
+            </build>
+        </profile>
+
+        <!-- Static against musl, with the toolchain at ${musl.home}: on x86-64 alone, since GraalVM has the JDK's static libraries for musl only there. No FFM call may be made for it, which NoForeignFunctionMemoryTest holds. -->
+
+        <profile>
+            <id>static-musl</id>
+            <activation>
+                <os>
+                    <arch>amd64</arch>
+                </os>
+            </activation>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.graalvm.buildtools</groupId>
+                            <artifactId>native-maven-plugin</artifactId>
+                            <configuration>
+                                <buildArgs combine.children="append">
+                                    <buildArg>--static</buildArg>
+                                    <buildArg>--libc=musl</buildArg>
+                                    <buildArg>-H:CCompilerPath=${musl.gcc}</buildArg>
+                                </buildArgs>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
             </build>
         </profile>
 

@@ -71,6 +71,21 @@ class HostConfigurationLockTest {
         assertThat(missing).as("an invalid host read leaves no new file").doesNotExist();
     }
 
+    // Harm: root locks or reads a file somebody else put in the configuration's place.
+    @Test
+    void aSymbolicLinkIsRefusedForTheLockAndForAPlainRead() throws Exception {
+        final Path target = Files.writeString(directory.resolve("target"), "host=workshop\n");
+        final Path link = Files.createSymbolicLink(directory.resolve("forge.conf"), target);
+        assertThatThrownBy(() -> HostConfigurationLock.acquire(link, true).close())
+                .as("the lock never follows a link")
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("Cannot open");
+        assertThatThrownBy(() -> HostConfigurationLock.openRead(link).close())
+                .as("a read never follows a link")
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("Cannot open");
+    }
+
     @Test
     void aTimedPoolLockStillExcludesReadersAndReleasesAfterAWaitExpires() throws Exception {
         final Path file = Files.writeString(directory.resolve("mutex"), "");

@@ -1,0 +1,2 @@
+title: "Porelo's executables build on arm64 for the ARMv8.0-A baseline, with the hooks linked against glibc there, `porelo-cpu-check` holds each executable to the baseline of its own architecture, and the host program refuses a symbolic link in place of a lock file on arm64 as on x86-64"
+type: added
