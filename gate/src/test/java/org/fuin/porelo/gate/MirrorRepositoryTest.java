@@ -290,6 +290,19 @@ class MirrorRepositoryTest extends GitGateFixture {
         assertThat(gate.seededFrom()).isNull();
     }
 
+    // Harm: the list of waiting work prints the password an earlier mirror was cloned with.
+    @Test
+    void aMirrorMadeWithACredentialIsNamedWithoutIt() {
+        final GitGate gate = new GitGate(runner, mirror, GateMode.GATEKEEPING, null);
+        gate.initialize();
+
+        git(mirror, "config", "remote.origin.url", "https://me:marker-secret@f.example/a.git");
+        assertThat(gate.seededFrom()).isEqualTo("https://f.example/a.git");
+
+        git(mirror, "config", "remote.origin.url", "https://me:pa/marker-secret@f.example/a.git");
+        assertThat(gate.seededFrom()).isEqualTo("an address that may hold a password");
+    }
+
     @Test
     void seedsFromTheUpstreamWhenNoSeparateSeedIsGiven() {
 

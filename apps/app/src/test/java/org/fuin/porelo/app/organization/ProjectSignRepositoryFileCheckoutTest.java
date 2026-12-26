@@ -23,6 +23,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import picocli.CommandLine;
 
 /**
@@ -138,6 +140,22 @@ class ProjectSignRepositoryFileCheckoutTest {
                 .contains(elsewhere.toString())
                 .contains(forge.toString());
         assertThat(main(forge)).as("nothing is pushed").isEqualTo(read);
+    }
+
+    // Harm: the refusal of a checkout no project names prints the password in its origin.
+    @ParameterizedTest
+    @CsvSource({
+        "https://me:marker-secret@forge.example/other.git, 66, https://forge.example/other.git",
+        "https://me:pa/marker-secret@forge.example/other.git, 64, git remote set-url origin ADDRESS"
+    })
+    void aCheckoutsAddressIsSaidWithoutItsPassword(
+            final String origin, final int code, final String said) throws Exception {
+        git(web, "remote", "set-url", "origin", origin);
+
+        assertThat(run("-C", web.toString(), "--yes", "--json")).isEqualTo(code);
+
+        assertThat(String.valueOf(machine.answer().get("words"))).contains(said);
+        assertThat(machine.out.toString() + machine.err).doesNotContain("marker-secret");
     }
 
     @Test

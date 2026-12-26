@@ -18,7 +18,6 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
-import org.fuin.porelo.core.project.AddressForm;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -231,12 +230,11 @@ public final class SubtreeHistory {
      * Returns the repository's own address.
      *
      * @return The address of its remote {@code origin}, without a credential, or "" when it has
-     *     none.
+     *     none or a password cannot be told apart in it.
      */
     public String origin() {
-        final CommandResult url =
-                runner.run(git("remote", "get-url", "--end-of-options", "origin"));
-        return url.successful() ? address(url.standardOutput().strip()) : "";
+        final String plain = LocalRepository.remote(runner, repository, "origin").plain();
+        return plain == null || plain.isEmpty() ? "" : address(plain);
     }
 
     /**
@@ -417,18 +415,17 @@ public final class SubtreeHistory {
                 .lines()
                 .forEach(
                         name -> {
-                            final CommandResult url =
-                                    runner.run(git("remote", "get-url", "--end-of-options", name));
-                            if (url.successful()) {
-                                addresses.put(name, address(url.standardOutput().strip()));
+                            final String plain =
+                                    LocalRepository.remote(runner, repository, name).plain();
+                            if (plain != null && !plain.isEmpty()) {
+                                addresses.put(name, address(plain));
                             }
                         });
         return addresses;
     }
 
-    /** An address without a credential, and a path as it is from anywhere on this machine. */
-    private String address(final String url) {
-        final String plain = AddressForm.withoutUserinfo(url);
+    /** An address without a credential, a path of it as it is from anywhere on this machine. */
+    private String address(final String plain) {
         if (plain.startsWith("file:///")) {
             return plain.substring("file://".length());
         }

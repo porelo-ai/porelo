@@ -228,7 +228,10 @@ public final class GateSupport {
         if (offHost != null && upstream != null) {
             throw new org.fuin.porelo.core.project.ProjectException(offHost);
         }
-        final String forwardTo = upstream != null ? upstream : repository.upstream();
+        final String forwardTo =
+                upstream != null
+                        ? RepositoryAddress.withoutCredential(upstream)
+                        : repository.upstream();
         // The mode follows the project's security class, so an offline project cannot be talked
         // into forwarding by a command-line flag. The class describes the box, and the box does not
         // change with which repository is open in it. Attached here rather than at ten call sites:

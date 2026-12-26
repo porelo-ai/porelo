@@ -582,7 +582,9 @@ brings a task back say nothing of it.
 the repositories named and starts the task in it. With `-p PROJECT` a source may be a repository's name in that
 project. Without a branch it is the repository's default branch, and without a directory its own name. Without a folder
 the checkout goes to the account's [`checkouts.dir`](configuration.md#what-each-setting-controls); a folder named has to
-be there. The project is `default` unless `-p` names another, and the task is named after the checkout.
+be there. The project is `default` unless `-p` names another, and the task is named after the checkout. An address with
+a port and no `.git`, whose part behind the at sign reads as a host, is refused, since it may hold a password: end it
+with `.git`, or name the branch in the window.
 
 Every source is asked before anything is made; naming it is your confirmation of its address. A start that fails and
 keeps no task removes the checkout again, unless a task may work on it, a push waits at its gate, somebody worked in
@@ -2437,11 +2439,12 @@ the agent's provider, refuses blocked connections and has no conversation. `task
 `-p`, in a checkout no project names, adds that checkout to it under its directory's name, spelled as a
 repository name and the next free one (`work-2`) when another has it; a checkout already in it keeps its name.
 
-Its `origin` is kept to be shown, never with its user part: of a URL all before its first `/` up to the last `@`
-there is left out but a plain ssh user, and all of
-it when `%40` follows that `@`; of `user@host:path`, split as git splits it at the first colon after its host,
-bracketed or not, a user that is no plain name, or without a user all up to the last `@` that a host and a colon
-follow; an origin without a credential is kept as given.
+Its `origin` is kept to be shown, never with a user, password or token in it; the plain user of an ssh address
+stays, and an origin without a credential is kept as given. An address whose password cannot be told apart from the
+rest, an `@` in a URL's path among them, stops the start before anything is written or named, as `project init` does:
+the refusal names the git remote to correct and never repeats the address. `project default add` and a start's
+`--upstream` refuse such an address the same way, with exit 64. A repository an earlier start kept with one is used
+no more, and a start on it names the `porelo project default remove NAME` that takes it out.
 
 It cannot be removed. A repository in it changes its settings
 for itself through its `porelo.yml` and the checkout's `.porelo.yml`, each change allowed once per machine
@@ -2469,9 +2472,9 @@ nothing and exits 70 while they work on it; for a name `default` does not have i
 what `default` holds.
 
 `porelo project default list --json` answers one array, one entry per repository of `default` in the order they are
-held: `name`, `upstream` (as the printed list shows it), `usable` (false for an entry no task can use) and
-`claimedBy` (the words naming the place that already claims the upstream, or null). An empty `default` answers `[]`,
-exit 0, the hint on standard error; `--json` with `add` or `remove` exits 64.
+held: `name`, `upstream` (as the printed list shows it, null where a password in it cannot be told apart), `usable`
+(false for an entry no task can use) and `claimedBy` (the words naming the place that already claims the upstream, or
+null). An empty `default` answers `[]`, exit 0, the hint on standard error; `--json` with `add` or `remove` exits 64.
 
 ### Tools proposals
 

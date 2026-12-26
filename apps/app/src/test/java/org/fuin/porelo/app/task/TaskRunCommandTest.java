@@ -3004,6 +3004,113 @@ public class TaskRunCommandTest {
         assertThat(out.toString()).contains("task           shop-2 - the one started");
     }
 
+    private static final String PASSWORD_MARK = "marker-not-a-secret";
+
+    /** Fails when the mark is in a file, a name, a command, its environment or what was said. */
+    private void nowhereTheMark(final Path dir) throws IOException {
+        assertThat(out.toString() + err).as("what was said").doesNotContain(PASSWORD_MARK);
+        for (final org.fuin.porelo.core.process.Command each : runner.invocations()) {
+            assertThat(each.arguments() + " " + each.environment())
+                    .as("a command")
+                    .doesNotContain(PASSWORD_MARK);
+        }
+        try (var files = Files.walk(dir)) {
+            for (final Path file : files.toList()) {
+                assertThat(file.toString()).as("a name").doesNotContain(PASSWORD_MARK);
+                if (Files.isRegularFile(file)) {
+                    assertThat(
+                                    new String(
+                                            Files.readAllBytes(file),
+                                            java.nio.charset.StandardCharsets.ISO_8859_1))
+                            .as("%s", file)
+                            .doesNotContain(PASSWORD_MARK);
+                }
+            }
+        }
+    }
+
+    // Harm: the password in a remote's address reaches the task, the state folder and the terminal.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "user:marker-not-a-secret@host.example",
+                "https://user:pa/marker-not-a-secret@host.example/x.git",
+                "hg::https://user:marker-not-a-secret@host.example/x"
+            })
+    void aStartWhoseOriginMayHoldAPasswordMakesNothing(final String origin, @TempDir Path dir)
+            throws IOException {
+        firstStartOrigin = origin;
+        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
+
+        final int code =
+                firstStartAt(
+                        context(dir, true), checkout, true, "y", "--attach", "shell", "--detach");
+
+        assertThat(code).as("said: %s", err).isNotZero();
+        assertThat(err.toString()).contains("git remote set-url origin ADDRESS");
+        assertThat(firstStartAsked).as("no question is asked of it").isEmpty();
+        assertThat(runner.lines()).noneMatch(line -> line.contains("podman create"));
+        assertThat(checkout.resolve("porelo.yml")).doesNotExist();
+        nowhereTheMark(dir);
+    }
+
+    // Harm: a password in --upstream is written into the mirror's settings and said by git.
+    @Test
+    void anUpstreamThatMayHoldAPasswordIsWrongUseAndNeverRepeated(@TempDir Path dir)
+            throws IOException {
+        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
+
+        final int code =
+                firstStartAt(
+                        context(dir, true),
+                        checkout,
+                        true,
+                        "y",
+                        "--upstream",
+                        "https://user:pa/marker-not-a-secret@host.example/x.git",
+                        "--attach",
+                        "shell",
+                        "--detach");
+
+        assertThat(code).as("said: %s", err).isEqualTo(64);
+        assertThat(err.toString()).contains("may hold a password", "git remote");
+        assertThat(firstStartAsked).as("refused before any question").isEmpty();
+        nowhereTheMark(dir);
+    }
+
+    // Harm: a start on an entry an earlier start kept would carry its password on.
+    @Test
+    void aStartOnARepositoryKeptWithSuchAnAddressNamesItToTakeOut(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+        final Path record =
+                context.paths().xdg().state().resolve("default").resolve("repositories.json");
+        Files.createDirectories(record.getParent());
+        Files.writeString(
+                record,
+                "[{\"name\":\"kept\",\"upstream\":"
+                        + "\"https://user:pa/marker-not-a-secret@host.example/x.git\"}]");
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "fix",
+                        "-p",
+                        "default",
+                        "-r",
+                        "kept",
+                        "--attach",
+                        "shell",
+                        "--detach");
+
+        assertThat(code).as("said: %s", err).isEqualTo(64);
+        assertThat(err.toString())
+                .contains("'porelo project default remove kept'")
+                .doesNotContain(PASSWORD_MARK);
+    }
+
     /** The task a first start in 'shop' made, as podman lists it. */
     private static final String SHOP_TASK =
             "porelo-default-shop\tExited (0)\t1700000000\t1700000100\tdefault\tguarded"

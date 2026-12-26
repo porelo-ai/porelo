@@ -10,7 +10,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
-import org.fuin.porelo.app.model.RepositoryAddress;
+import org.fuin.porelo.app.model.LocalGit;
 import org.fuin.porelo.app.model.UnhandedWork;
 import org.fuin.porelo.app.model.WorkOrigin;
 import org.fuin.porelo.contracts.http.Caller;
@@ -262,19 +262,7 @@ final class CheckoutApproval {
         // Not its own source: a placed project naming its origin, or a repository added before
         // the checkout was one. Its work goes to the remote - pushed there only by a person who
         // says so, never by a question here.
-        final CommandResult remote =
-                context.runner()
-                        .run(
-                                Command.of(
-                                        "git",
-                                        "-C",
-                                        top.toString(),
-                                        "remote",
-                                        "get-url",
-                                        "origin"));
-        final String origin =
-                RepositoryAddress.withoutCredential(
-                        remote.successful() ? remote.standardOutput().strip() : "");
+        final String origin = LocalGit.knownOrigin(context.runner(), top);
         if (origin.isEmpty()) {
             return null;
         }

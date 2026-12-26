@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,6 +31,7 @@ import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.RunningTelemetry;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
@@ -578,9 +580,7 @@ public final class Subtrees {
                 top == null ? lies : top,
                 top != null,
                 project,
-                repository.upstream() == null
-                        ? ""
-                        : RepositoryAddress.withoutCredential(repository.upstream()));
+                Objects.requireNonNullElse(shown(repository), ""));
     }
 
     private SubtreeHistory.Found found(final Place here, final String directory)
@@ -647,6 +647,12 @@ public final class Subtrees {
                 build);
     }
 
+    /** Its address without a credential; none where a password cannot be told apart in it. */
+    private static @Nullable String shown(final Repository repository) {
+        final String upstream = repository.upstream();
+        return upstream == null ? null : AddressCredential.without(upstream);
+    }
+
     /** The address of the project's repository that has the directory's name. */
     private static @Nullable String named(final @Nullable Project project, final String directory) {
         if (project == null) {
@@ -655,9 +661,8 @@ public final class Subtrees {
         final String name = directory.substring(directory.lastIndexOf('/') + 1);
         return project.repositories().stream()
                 .filter(each -> each.name().equals(name))
-                .map(Repository::upstream)
-                .filter(java.util.Objects::nonNull)
-                .map(RepositoryAddress::withoutCredential)
+                .map(Subtrees::shown)
+                .filter(Objects::nonNull)
                 .findFirst()
                 .orElse(null);
     }

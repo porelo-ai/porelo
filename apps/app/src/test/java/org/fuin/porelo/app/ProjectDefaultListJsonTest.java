@@ -180,4 +180,32 @@ class ProjectDefaultListJsonTest {
         assertThat(err.toString()).contains("--json");
         assertThat(new DefaultProject(context).entries()).as("nothing was added").isEmpty();
     }
+
+    // Harm: the list prints the password of an entry an earlier start kept.
+    @Test
+    void anEntryWhoseAddressMayHoldAPasswordIsListedWithoutIt() throws Exception {
+        held(
+                "[{\"name\":\"shop\",\"upstream\":"
+                        + "\"https://user:pa/marker-secret@forge.example/shop.git\"}]");
+
+        assertThat(run("list", "--json")).isZero();
+        assertThat(map(answer().getFirst()))
+                .containsEntry("name", "shop")
+                .containsEntry("upstream", null)
+                .containsEntry("usable", false);
+        assertThat(run("list")).isZero();
+
+        assertThat(out.toString() + err)
+                .contains("porelo project default remove")
+                .doesNotContain("marker-secret");
+    }
+
+    @Test
+    void anAdditionWhoseAddressMayHoldAPasswordIsWrongUseAndNotRepeated() {
+        assertThat(run("add", "https://user:pa/marker-secret@forge.example/shop.git"))
+                .isEqualTo(64);
+        assertThat(out.toString() + err)
+                .contains("git remote")
+                .doesNotContain("marker-secret", "forge.example");
+    }
 }

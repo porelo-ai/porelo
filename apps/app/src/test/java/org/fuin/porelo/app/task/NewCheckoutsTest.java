@@ -270,6 +270,76 @@ class NewCheckoutsTest {
                         org.assertj.core.groups.Tuple.tuple("two", "main"));
     }
 
+    // Harm: the folder made for a source is named after a part of its address: the password.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://user:pa/marker-secret@host.example",
+                "https://user:marker-secret@host.example"
+            })
+    void aSourceIsNeverNamedAfterAPasswordInItsAddress(final String address) {
+        final List<SourceChecks.Check> checks =
+                checkouts.checks(
+                        defaults(),
+                        "both",
+                        List.of(new ChosenSource(address, null, null)),
+                        "porelo/t",
+                        CheckParts.UNWRITTEN);
+
+        assertThat(checks).hasSize(1);
+        assertThat(checks.getFirst().outcome()).isEqualTo(SourceChecks.Outcome.NOT_ALLOWED);
+        assertThat(everything(checks)).doesNotContain("marker-secret");
+    }
+
+    // Harm: a refused answer gives the password back beside its reason, to the window and the log.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://user:pa/marker-secret@host.example/r.git",
+                "https://user:marker-secret@host.example/r.git",
+                "https://marker-secret@host.example/r.git"
+            })
+    void noAnswerRepeatsAPasswordWhereverItsAddressIsRefused(final String address) {
+        final ChosenSource source = new ChosenSource(address, null, null);
+        final ChosenSource named = new ChosenSource(address, null, "lib");
+
+        assertThat(List.of(answers(shop(), source), answers(shop(), named)))
+                .as("a project that names no such repository")
+                .noneMatch(each -> each.contains("marker-secret"))
+                .allMatch(each -> each.contains("names no repository"));
+        assertThat(
+                        List.of(
+                                answers(defaults(), named),
+                                answers(defaults(), named, chosen(one, "-")),
+                                answers(defaults(), named, chosen(one, "app"), chosen(two, "APP"))))
+                .as("alone, and unasked beside another that is refused")
+                .noneMatch(each -> each.contains("marker-secret"));
+    }
+
+    private String answers(final Project project, final ChosenSource... sources) {
+        return everything(
+                checkouts.checks(
+                        project, "both", List.of(sources), "porelo/t", CheckParts.UNWRITTEN));
+    }
+
+    /** Each field of each check, which is what a program is answered. */
+    private static String everything(final List<SourceChecks.Check> checks) {
+        return checks.stream()
+                .map(
+                        each ->
+                                String.join(
+                                        " ",
+                                        each.directory(),
+                                        each.address(),
+                                        each.branch(),
+                                        each.outcome().toString(),
+                                        each.detail(),
+                                        each.host(),
+                                        String.valueOf(each.missing())))
+                .toList()
+                .toString();
+    }
+
     @Test
     void aProjectsStartTakesOnlyItsOwnRepositories() {
         final List<SourceChecks.Check> checks =

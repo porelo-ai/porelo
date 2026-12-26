@@ -9,7 +9,7 @@ import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.LocalGit;
 import org.fuin.porelo.app.model.RepositoryAddress;
 import org.fuin.porelo.app.model.SubtreeSources;
-import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.app.model.UnclearAddress;
 import org.fuin.porelo.gate.LocalRepository;
 import org.jspecify.annotations.Nullable;
 
@@ -52,14 +52,7 @@ public final class DefaultAddition {
                             path == null || !Files.isDirectory(path)
                                     ? null
                                     : LocalRepository.topLevel(context.runner(), path),
-                    checkout -> {
-                        final CommandResult origin =
-                                context.runner().run(LocalGit.origin(checkout));
-                        return origin.successful()
-                                ? RepositoryAddress.withoutCredential(
-                                        origin.standardOutput().strip())
-                                : "";
-                    },
+                    checkout -> LocalGit.plain(LocalGit.origin(context.runner(), checkout)),
                     entry -> SubtreeSources.place(context, entry));
         }
     }
@@ -132,7 +125,12 @@ public final class DefaultAddition {
         if (checkout == null) {
             throw new Subtrees.NoSuchCheckout(named, named + " is in no git checkout");
         }
-        final String origin = parts.origin().apply(checkout);
+        final String origin;
+        try {
+            origin = parts.origin().apply(checkout);
+        } catch (final UnclearAddress ex) {
+            throw new DefaultProject.Refused(String.valueOf(ex.getMessage()));
+        }
         if (!RepositoryAddress.same(checkout.toString(), upstream)
                 && !RepositoryAddress.same(origin, upstream)) {
             throw new NotThatCheckout(checkout, origin);

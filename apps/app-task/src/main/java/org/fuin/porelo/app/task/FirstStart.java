@@ -18,11 +18,10 @@ import org.fuin.porelo.app.base.AdapterRows;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.EcosystemDetector;
+import org.fuin.porelo.app.model.LocalGit;
 import org.fuin.porelo.app.model.ProjectApprovals;
-import org.fuin.porelo.app.model.RepositoryAddress;
+import org.fuin.porelo.app.model.UnclearAddress;
 import org.fuin.porelo.app.model.WorkOrigin;
-import org.fuin.porelo.core.process.Command;
-import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.EcosystemException;
 import org.fuin.porelo.ecosystem.api.File;
@@ -419,7 +418,8 @@ public final class FirstStart {
      *
      * @param directory Where the person stands.
      * @return What to do.
-     * @throws Refused When it is in no checkout.
+     * @throws Refused When it is in no checkout, or a password in its origin's address cannot be
+     *     told apart from the rest.
      */
     public Answer look(final Path directory) throws Refused {
         return look(directory, null);
@@ -434,9 +434,20 @@ public final class FirstStart {
      * @param proxies The asking person's proxy settings, which only the plugin's process gets; or
      *     {@code null} for a question nobody answers, which looks nothing up.
      * @return What to do.
-     * @throws Refused When it is in no checkout.
+     * @throws Refused When it is in no checkout, or a password in its origin's address cannot be
+     *     told apart from the rest.
      */
     public Answer look(final Path directory, final @Nullable Map<String, String> proxies)
+            throws Refused {
+        try {
+            return lookHere(directory, proxies);
+        } catch (UnclearAddress ex) {
+            // Before anything is written or a name is made from the address.
+            throw new Refused(Reason.NOT_WRITTEN, String.valueOf(ex.getMessage()));
+        }
+    }
+
+    private Answer lookHere(final Path directory, final @Nullable Map<String, String> proxies)
             throws Refused {
         final Path here = real(directory);
         final Path top = topLevel(here);
@@ -609,18 +620,7 @@ public final class FirstStart {
     }
 
     static String origin(final PoreloContext context, final Path top) {
-        final CommandResult remote =
-                context.runner()
-                        .run(
-                                Command.of(
-                                        "git",
-                                        "-C",
-                                        top.toString(),
-                                        "remote",
-                                        "get-url",
-                                        "origin"));
-        return RepositoryAddress.withoutCredential(
-                remote.successful() ? remote.standardOutput().strip() : "");
+        return LocalGit.plain(LocalGit.origin(context.runner(), top));
     }
 
     static List<String> outsideCuratedSets(final PoreloContext context, final List<String> hosts) {

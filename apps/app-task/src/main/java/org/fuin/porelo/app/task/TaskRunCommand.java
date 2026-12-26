@@ -1621,6 +1621,12 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             projectName = org.fuin.porelo.app.model.DefaultProject.NAME;
         }
 
+        final String unclearUpstream = LaunchRequest.upstreamRefusal(upstream);
+        if (unclearUpstream != null) {
+            // Before any question and before a project is taken, which writes state.
+            return refused(err, StartRefusal.WRONG_USE, unclearUpstream);
+        }
+
         // Before --restarted: a start meant for a host never restarts this machine's tasks.
         if (host != null) {
             return onHost(out, err);
@@ -1838,6 +1844,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 final org.fuin.porelo.core.project.Project named =
                         context.projectReader().read(projectFile);
                 try {
+                    if (org.fuin.porelo.app.model.DefaultProject.is(named.name())) {
+                        new org.fuin.porelo.app.model.DefaultProject(context)
+                                .refuseUnclear(repository);
+                    }
                     repository = GateSupport.repository(named, repository).name();
                 } catch (final ProjectException ex) {
                     // A name the project does not have is a usage error, as the start says it. Said

@@ -829,4 +829,21 @@ class StartRequestsPinTest {
                         org.fuin.porelo.wire.Sidecar.NETWORK)
                 .writeTo(durable.resolve("sidecar.json"));
     }
+
+    // Harm: a password in the upstream is written into the mirror's settings, or said back.
+    @Test
+    void anUpstreamThatMayHoldAPasswordIsWrongUseAndNeverRepeated() throws Exception {
+        serving(
+                client -> {
+                    final Map<String, Object> reply =
+                            answer(
+                                    client,
+                                    "Start",
+                                    dryRun(
+                                            "upstream",
+                                            "https://user:pa/marker-secret@host.example/x.git"));
+                    wrongUse(reply, "may hold a password", "git remote");
+                    assertThat(reply.toString()).doesNotContain("marker-secret", "host.example");
+                });
+    }
 }

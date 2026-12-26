@@ -68,7 +68,10 @@ public final class ProjectFileCheck {
         final List<String> warnings = new ArrayList<>();
         final Project project;
         try {
-            project = ProjectReader.read(new StringReader(text), "project.yml");
+            project =
+                    ProjectReader.withoutCredentials(
+                            ProjectReader.read(new StringReader(text), "project.yml"),
+                            "project.yml");
         } catch (ProjectException ex) {
             refused.add(String.valueOf(ex.getMessage()));
             return new Result(refused, refusedHere, warnings);

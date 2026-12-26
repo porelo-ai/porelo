@@ -2275,4 +2275,17 @@ class FirstStartTest {
                         new org.fuin.porelo.ecosystem.api.Repository(
                                 "public", "https://repo.example.org/maven/"));
     }
+
+    // Harm: the window's question shows the address, and its yes writes it into the state folder.
+    @Test
+    void aCheckoutWhoseOriginMayHoldAPasswordIsRefusedWithoutRepeatingIt() throws Exception {
+        plugin();
+        runner.answering("get-url origin", "https://user:pa/marker-secret@forge.example/shop.git");
+
+        assertThatThrownBy(() -> firstStart().look(checkout))
+                .isInstanceOf(FirstStart.Refused.class)
+                .hasMessageContaining("git remote set-url origin ADDRESS")
+                .hasMessageNotContainingAny("marker-secret", "forge.example");
+        assertThat(detected).as("no adapter is asked").isZero();
+    }
 }

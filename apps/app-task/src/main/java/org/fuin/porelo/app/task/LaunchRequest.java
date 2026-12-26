@@ -2,8 +2,10 @@ package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
 import org.fuin.porelo.app.model.TaskBase;
+import org.fuin.porelo.app.model.UnclearAddress;
 import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskResult;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -94,11 +96,29 @@ public record LaunchRequest(
         @Nullable LandedBase fromLanded,
         @Nullable String goesOnIn) {
 
-    /** Keeps the files in the order they were given, and unchangeable. */
+    /**
+     * Keeps the files in the order they were given, and unchangeable, and the upstream without the
+     * credential its address holds: it goes into the mirror's settings and into what is said.
+     */
     public LaunchRequest {
+        final String plain = upstream == null ? null : AddressCredential.without(upstream);
+        upstream = plain == null ? upstream : plain;
         stopOnExit = stopOnExit || endWithAgent;
         given = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(given));
         sources = java.util.List.copyOf(sources);
+    }
+
+    /**
+     * Says why an upstream cannot be taken, or {@code null}: a password in it cannot be told apart
+     * from the rest, so nothing may be kept or said of it. Asked before a request is made of it.
+     *
+     * @param upstream The address given, or {@code null}.
+     * @return The refusal, a usage error; {@code null} when none is given, or it may be taken.
+     */
+    public static @Nullable String upstreamRefusal(final @Nullable String upstream) {
+        return upstream == null || AddressCredential.without(upstream) != null
+                ? null
+                : UnclearAddress.given().getMessage();
     }
 
     /**

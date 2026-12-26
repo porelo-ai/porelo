@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -43,11 +44,6 @@ public class ProjectVerifyCommand extends OrgReading {
     private static final LocalDate EVER = LocalDate.of(1, 1, 1);
 
     private static final LocalDate NEVER = LocalDate.of(9999, 12, 31);
-
-    /** A web address's user, any address's password, and whatever follows a question mark. */
-    private static final Pattern SECRET_IN_ADDRESS =
-            Pattern.compile(
-                    "(?s)(?i:https?)://[^/]*@.*|[A-Za-z][A-Za-z0-9+.-]*://[^/@]*:[^/@]*@.*|.*[?#].*");
 
     @Option(
             names = "--repository",
@@ -112,7 +108,11 @@ public class ProjectVerifyCommand extends OrgReading {
     }
 
     private static boolean holdsSecret(final @Nullable String address) {
-        return address != null && SECRET_IN_ADDRESS.matcher(address).matches();
+        // A query or a fragment may be a token's too, which the shared rule leaves to its caller.
+        return address != null
+                && (!AddressCredential.mayBeSaid(address)
+                        || address.indexOf('?') >= 0
+                        || address.indexOf('#') >= 0);
     }
 
     /** Reads the signers, whose lines are not printed: a file named wrongly may hold anything. */

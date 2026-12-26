@@ -120,12 +120,16 @@ class SourceInputsTest {
                 .isInstanceOf(SourceInputs.NotAllowed.class);
     }
 
-    @Test
-    void anAddressHoldingACredentialIsRefusedWithoutRepeatingIt() {
-        assertThatThrownBy(
-                        () ->
-                                SourceInputs.address(
-                                        "https://bob:marker-secret@forge.example/a/b", true))
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://bob:marker-secret@forge.example/a/b",
+                "https://bob:pa/marker-secret@forge.example/a/b",
+                "bob:marker-secret@forge.example",
+                "hg::https://bob:marker-secret@forge.example/a/b"
+            })
+    void anAddressHoldingACredentialIsRefusedWithoutRepeatingIt(final String address) {
+        assertThatThrownBy(() -> SourceInputs.address(address, true))
                 .isInstanceOf(SourceInputs.NotAllowed.class)
                 .hasMessageNotContaining("marker-secret");
     }

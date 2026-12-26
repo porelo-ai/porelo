@@ -8,6 +8,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -224,6 +225,16 @@ public final class UpstreamDistance {
             // Created by 'git init --bare' rather than cloned. There is no upstream, so "behind"
             // has no meaning - as opposed to having a meaning nobody has measured yet.
             return new Distance(0, null, Reason.NO_UPSTREAM, null);
+        }
+
+        if (AddressCredential.of(origin) == AddressCredential.UNCLEAR) {
+            // A mirror from before such an address was refused: git would repeat it as it fails.
+            return new Distance(
+                    0,
+                    null,
+                    Reason.FAILED,
+                    "the upstream's address may hold a password that cannot be told apart from the"
+                            + " rest of it; give the repository an address without one");
         }
 
         final CommandResult fetched;

@@ -16,7 +16,9 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.MadeCheckouts;
 import org.fuin.porelo.app.model.RepositoryAddress;
 import org.fuin.porelo.app.model.SubtreeSources;
+import org.fuin.porelo.app.model.UnclearAddress;
 import org.fuin.porelo.app.taskstate.TaskReservations;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
@@ -111,8 +113,12 @@ final class NewCheckouts {
                     "'" + project.name() + "' has a repository called '" + name + "' already");
         }
         if (DefaultProject.is(project.name())) {
-            final DefaultProject.Entry entry =
-                    new DefaultProject(context).withUpstream(place.toString());
+            final DefaultProject.Entry entry;
+            try {
+                entry = new DefaultProject(context).withUpstream(place.toString());
+            } catch (final UnclearAddress ex) {
+                throw new Refused(Reason.NAME_TAKEN, String.valueOf(ex.getMessage()));
+            }
             if (entry != null) {
                 throw new Refused(
                         Reason.NAME_TAKEN,
@@ -233,9 +239,13 @@ final class NewCheckouts {
                 final Repository row = row(project, each.address());
                 final String upstream = row == null || row.made() ? null : row.upstream();
                 if (row == null || upstream == null) {
+                    // An address may stand where a name belongs, with a password in it.
+                    final boolean sayable = AddressCredential.mayBeSaid(each.address());
                     unasked.add(
                             new SourceChecks.Check(
-                                    each.directory() == null ? each.address() : each.directory(),
+                                    each.directory() != null
+                                            ? each.directory()
+                                            : sayable ? each.address() : "",
                                     null,
                                     each.branch(),
                                     SourceChecks.Outcome.NOT_ALLOWED,
@@ -243,9 +253,13 @@ final class NewCheckouts {
                                     row == null
                                             ? "'"
                                                     + project.name()
-                                                    + "' names no repository '"
-                                                    + SourceInputs.shown(each.address())
-                                                    + "'"
+                                                    + "' names no repository "
+                                                    + (sayable
+                                                            ? "'"
+                                                                    + SourceInputs.shown(
+                                                                            each.address())
+                                                                    + "'"
+                                                            : "as it was given")
                                             : "'"
                                                     + row.name()
                                                     + "' has no address its work could go to",
@@ -258,11 +272,28 @@ final class NewCheckouts {
                 address = upstream;
                 named = row.name();
             }
+            final String plain = AddressCredential.without(named);
+            if (plain == null) {
+                // No name is made from it, and none of it is said.
+                unasked.add(
+                        new SourceChecks.Check(
+                                each.directory() == null ? "" : each.directory(),
+                                null,
+                                each.branch(),
+                                SourceChecks.Outcome.NOT_ALLOWED,
+                                null,
+                                String.valueOf(UnclearAddress.given().getMessage()),
+                                null,
+                                null,
+                                "",
+                                ""));
+                continue;
+            }
             final String directory = each.directory();
             final SourceChecks.Chosen taken =
                     new SourceChecks.Chosen(
                             directory == null || directory.isEmpty()
-                                    ? RepositoryAddress.nameOf(named)
+                                    ? RepositoryAddress.nameOf(plain)
                                     : directory,
                             address,
                             each.branch() == null || each.branch().isEmpty()

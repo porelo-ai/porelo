@@ -6,11 +6,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.OrganizationQuestions;
@@ -329,17 +331,23 @@ public class ProjectShowCommand extends OrgReading {
     private List<Map<String, @Nullable Object>> names(final Project read) {
         if (read.repositories().isEmpty() && read.upstream() != null) {
             // No row, so nothing a person could give a central to.
-            return List.of(name(project, read.upstream(), read.review(), null));
+            return List.of(name(project, shown(read.upstream()), read.review(), null));
         }
         return read.repositories().stream()
                 .map(
                         repository ->
                                 name(
                                         repository.name(),
-                                        repository.upstream(),
+                                        shown(repository.upstream()),
                                         repository.review(),
-                                        repository.central() == null ? "" : repository.central()))
+                                        Objects.requireNonNullElse(
+                                                shown(repository.central()), "")))
                 .toList();
+    }
+
+    /** An address without a credential; none where a password cannot be told apart in it. */
+    private static @Nullable String shown(final @Nullable String address) {
+        return address == null ? null : AddressCredential.without(address);
     }
 
     private static Map<String, @Nullable Object> name(

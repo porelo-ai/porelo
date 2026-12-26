@@ -55,7 +55,9 @@ project:
   # host's address, which a host derives itself. Required for online, refused for offline, and
   # never seen by the agent: in guarded the gate forwards what a person approved, and in online
   # it forwards the task's own branch at once. Its old name 'upstream' is read alike;
-  # 'porelo project verify' says to rename it.
+  # 'porelo project verify' says to rename it. A user, password or token in it is never used: the
+  # vault lends the credential. An address whose password cannot be told apart from the rest is
+  # refused, here and in a repository below. A first start copies a checkout's file without one.
   central: "git@forge.example:you/myproject.git"
 
   # Optional. Whether a merge in the project's own repository on the host's forge needs another

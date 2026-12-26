@@ -251,6 +251,8 @@ class ProjectVerifyCommandTest {
             strings = {
                 "https://user:secret-fixture@forge.example/demo/first.git",
                 "https://secret-fixture@forge.example/demo/first.git",
+                "https://user:pa/secret-fixture@forge.example/demo/first.git",
+                "https://user:secret-fixture%40forge.example/demo/first.git",
                 "https://forge.example/demo/first.git?token=secret-fixture"
             })
     void anAddressHoldingASecretIsRefusedAndNotPrinted(final String address) throws Exception {

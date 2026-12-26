@@ -14,6 +14,7 @@ import org.fuin.porelo.app.base.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.Directories;
@@ -290,8 +291,17 @@ public final class DefaultProject {
      *
      * @param upstream A repository's address.
      * @return The entry, or {@code null}.
+     * @throws UnclearAddress When that entry keeps an address whose password cannot be told apart.
      */
     public @Nullable Entry withUpstream(final String upstream) {
+        entries().stream()
+                .filter(entry -> unclear(entry) && nameFits(entry.name()))
+                .filter(entry -> RepositoryAddress.same(entry.upstream(), upstream))
+                .findFirst()
+                .ifPresent(
+                        entry -> {
+                            throw UnclearAddress.kept(entry.name());
+                        });
         return usableEntries().stream()
                 .filter(entry -> RepositoryAddress.same(entry.upstream(), upstream))
                 .findFirst()
@@ -304,6 +314,7 @@ public final class DefaultProject {
      *
      * @param checkout The checkout's top directory, as a start in it records it.
      * @return The name.
+     * @throws UnclearAddress As {@link #withUpstream} does.
      */
     public String nameFor(final String checkout) {
         final Entry entry = withUpstream(checkout);
@@ -317,11 +328,12 @@ public final class DefaultProject {
      * @param name What to call it, or {@code null} to name it after the repository.
      * @param checkout The checkout it is added from, or "".
      * @return What is in it now for that upstream.
-     * @throws Refused If the name is taken by another repository or is not a repository name.
+     * @throws Refused If the name is taken by another repository or is not a repository name, or a
+     *     password in an address cannot be told apart from the rest.
      */
     public Entry add(final String address, final @Nullable String name, final String checkout)
             throws Refused {
-        return add(address, name, checkout, RepositoryAddress.withoutCredential(address));
+        return add(address, name, checkout, address);
     }
 
     /**
@@ -334,7 +346,8 @@ public final class DefaultProject {
      * @param checkout The checkout it is added from, or "".
      * @param remote The checkout's {@code origin}, shown only, or "".
      * @return What is in it now for that upstream.
-     * @throws Refused If the name is taken by another repository or is not a repository name.
+     * @throws Refused If the name is taken by another repository or is not a repository name, or a
+     *     password in an address cannot be told apart from the rest.
      */
     public Entry add(
             final String address,
@@ -342,18 +355,21 @@ public final class DefaultProject {
             final String checkout,
             final String remote)
             throws Refused {
+        // Never kept with a credential in it: what is written here is listed, printed and answered.
+        // Before the lock, which makes the project's folder.
+        final String upstream = plain(address);
+        final String shown = plain(remote);
         final Refused[] refused = new Refused[1];
         final Entry added =
                 locked(
                         () -> {
                             try {
-                                return addHeld(
-                                        address,
-                                        name,
-                                        checkout,
-                                        RepositoryAddress.withoutCredential(remote));
+                                return addHeld(upstream, name, checkout, shown);
                             } catch (Refused ex) {
                                 refused[0] = ex;
+                                return null;
+                            } catch (UnclearAddress ex) {
+                                refused[0] = new Refused(String.valueOf(ex.getMessage()));
                                 return null;
                             }
                         });
@@ -363,14 +379,20 @@ public final class DefaultProject {
         return java.util.Objects.requireNonNull(added);
     }
 
+    private static String plain(final String address) throws Refused {
+        try {
+            return RepositoryAddress.withoutCredential(address);
+        } catch (UnclearAddress ex) {
+            throw new Refused(String.valueOf(ex.getMessage()));
+        }
+    }
+
     private Entry addHeld(
-            final String address,
+            final String upstream,
             final @Nullable String name,
             final String checkout,
             final String remote)
             throws Refused {
-        // Never kept with a credential in it: what is written here is listed, printed and answered.
-        final String upstream = RepositoryAddress.withoutCredential(address);
         if (upstream.isBlank()) {
             throw new Refused(
                     "a repository in '" + NAME + "' needs an address its approved work goes to");
@@ -462,7 +484,8 @@ public final class DefaultProject {
      * twice, stops the whole file being read. Such an entry is left out, not refused: this project
      * is read for every project a machine lists, so one bad entry must not stop them all, and it
      * can still be listed and removed. An older name no longer taken, ending in a hyphen, goes the
-     * same way.
+     * same way, and so does an entry kept with an address whose password cannot be told apart,
+     * which must not go into that file.
      *
      * @return The entries a task can use.
      */
@@ -470,8 +493,33 @@ public final class DefaultProject {
         final java.util.Set<String> names = new java.util.HashSet<>();
         return entries().stream()
                 .filter(entry -> nameFits(entry.name()) && upstreamFits(entry.upstream()))
+                .filter(entry -> !unclear(entry))
                 .filter(entry -> names.add(entry.name()))
                 .toList();
+    }
+
+    /**
+     * Refuses a repository of this name kept with an address whose password cannot be told apart.
+     *
+     * @param name The repository.
+     * @throws UnclearAddress When it is one, saying how to take it out.
+     */
+    public void refuseUnclear(final String name) {
+        if (entries().stream().anyMatch(entry -> entry.name().equals(name) && unclear(entry))) {
+            throw UnclearAddress.kept(name);
+        }
+    }
+
+    /**
+     * Returns whether an entry keeps an address whose password cannot be told apart, so neither of
+     * its addresses may be shown.
+     *
+     * @param entry The entry.
+     * @return Whether it does.
+     */
+    public static boolean unclear(final Entry entry) {
+        return AddressCredential.of(entry.upstream()) == AddressCredential.UNCLEAR
+                || AddressCredential.of(entry.remote()) == AddressCredential.UNCLEAR;
     }
 
     private static boolean nameFits(final String name) {

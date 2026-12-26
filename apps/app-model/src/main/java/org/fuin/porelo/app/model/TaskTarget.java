@@ -4,8 +4,6 @@ import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
-import org.fuin.porelo.core.process.Command;
-import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.gate.LocalRepository;
@@ -202,7 +200,7 @@ public final class TaskTarget {
         // In the start's order: a project placed for the origin, then the checkout's own approved
         // project file, then 'default'. A checkout once recorded in 'default' and later given an
         // approved file of its own is that project's, as its start takes it.
-        final String origin = originOf(context, top);
+        final String origin = LocalGit.knownOrigin(context.runner(), top);
         WorkOrigin.Choice found =
                 origin.isEmpty() ? null : WorkOrigin.placedNaming(context, origin);
         if (found == null) {
@@ -223,21 +221,6 @@ public final class TaskTarget {
             repository = own.name();
         }
         return new Checkout(project, repository);
-    }
-
-    private static String originOf(final PoreloContext context, final Path top) {
-        final CommandResult remote =
-                context.runner()
-                        .run(
-                                Command.of(
-                                        "git",
-                                        "-C",
-                                        top.toString(),
-                                        "remote",
-                                        "get-url",
-                                        "origin"));
-        return RepositoryAddress.withoutCredential(
-                remote.successful() ? remote.standardOutput().strip() : "");
     }
 
     /**

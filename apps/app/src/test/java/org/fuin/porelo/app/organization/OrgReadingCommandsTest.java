@@ -1396,6 +1396,31 @@ class OrgReadingCommandsTest {
         assertThat(((List<?>) field(repositories, "names"))).hasSize(1);
     }
 
+    // Harm: whoever reads the project's repositories reads the password in their addresses.
+    @Test
+    void anOpenedProjectsAddressesAreShownWithoutTheirPasswords() throws Exception {
+        opened();
+        projectFile =
+                new ProjectFile.Read(
+                        ProjectFile.READ,
+                        "b".repeat(40),
+                        org.fuin.porelo.core.project.file.ProjectReader.read(
+                                new java.io.StringReader(
+                                        LOCAL_PROJECT.replace("mine", "demo")
+                                                + "\nrepositories:\n  app:\n    upstream:"
+                                                + " https://me:marker-secret@f.example/app.git\n"
+                                                + "  lib:\n    upstream:"
+                                                + " https://me:pa/marker-secret@f.example/lib.git\n"),
+                                "test"),
+                        null);
+
+        assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(out.toString())
+                .contains("https://f.example/app.git")
+                .doesNotContain("marker-secret");
+    }
+
     @Test
     void aRowSaysItsCentralAndARowWithoutOneSaysThatToo() throws Exception {
         opened();

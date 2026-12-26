@@ -1144,4 +1144,103 @@ class ProjectReaderTest {
                                 .replace("egress:\n  domains: [\"repo.example.org\"]\n", ""),
                         "is offline, so it declares no tool repositories"));
     }
+
+    private static final String THREE_ADDRESSES =
+            MINIMAL.replace("git@forge.example:example/uc.git", "UPSTREAM")
+                    + """
+
+                    repositories:
+                      app:
+                        upstream: "REPOSITORY"
+                        central: "CENTRAL"
+                    """;
+
+    private static String addresses(final String own, final String each, final String central) {
+        return THREE_ADDRESSES
+                .replace("UPSTREAM", own)
+                .replace("REPOSITORY", each)
+                .replace("CENTRAL", central);
+    }
+
+    /** A file on this machine, read alone and with the files of a repository added. */
+    private static java.util.List<Project> bothWays(final Path file) throws Exception {
+        try (var source = Files.newBufferedReader(file)) {
+            return java.util.List.of(
+                    ProjectReader.plain().read(file),
+                    ProjectReader.plain()
+                            .read(
+                                    source,
+                                    file.toString(),
+                                    SnippetFiles.beside(file),
+                                    java.util.List.of())
+                            .project());
+        }
+    }
+
+    // Harm: a password in a project file's address goes into the mirror's settings and a task.
+    @Test
+    void aFilesAddressesAreUsedWithoutTheirCredentials(@TempDir final Path dir) throws Exception {
+        final String text =
+                addresses(
+                        "https://me:marker-secret@forge.example/uc.git",
+                        "ssh://git:marker-secret@forge.example/app.git",
+                        "https://marker-secret@central.example/app.git");
+        final Path file = Files.writeString(dir.resolve("project.yml"), text);
+
+        for (final Project project : bothWays(file)) {
+            assertThat(project.upstream()).isEqualTo("https://forge.example/uc.git");
+            final Repository app = project.repositories().getFirst();
+            assertThat(app.upstream()).isEqualTo("ssh://git@forge.example/app.git");
+            assertThat(app.central()).isEqualTo("https://central.example/app.git");
+            assertThat(project.toString()).doesNotContain("marker-secret");
+        }
+        assertThat(read(text).upstream())
+                .as("a signed text is judged as it was written")
+                .contains("marker-secret");
+    }
+
+    // Harm: nobody can tell which file and repository to correct, or the refusal prints it.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "https://me:pa/marker-secret@h.example/x, git@f.example:a, git@f.example:a, project.central",
+        "git@f.example:a, hg::https://me:marker-secret@h.example/x, git@f.example:a, repositories.app.central",
+        "git@f.example:a, git@f.example:a, me:marker-secret@h.example, repositories.app.central"
+    })
+    void anAddressWhosePasswordCannotBeToldApartIsRefusedAtItsKey(
+            final String own,
+            final String each,
+            final String central,
+            final String key,
+            @TempDir final Path dir)
+            throws Exception {
+        final Path file =
+                Files.writeString(dir.resolve("project.yml"), addresses(own, each, central));
+
+        assertThatThrownBy(() -> ProjectReader.plain().read(file))
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining(file.toString())
+                .hasMessageContaining("'" + key + "'")
+                .hasMessageNotContainingAny("marker-secret", "h.example");
+    }
+
+    // Harm: a slip in the address makes the refusal print the password beside it.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {
+                "https://me:marker-secret@h.example/x y",
+                "https://me:pa/marker-secret@h.example/x y",
+                "ext::https://me:marker-secret@h.example/x"
+            })
+    void anAddressRefusedAsAnOptionIsRepeatedOnlyWithoutACredential(final String address) {
+        assertThatThrownBy(() -> read(addresses(address, "git@f.example:a", "git@f.example:a")))
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("would read as an option")
+                .hasMessageNotContaining("marker-secret");
+        assertThatThrownBy(() -> new Repository("app", address))
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("would read as an option")
+                .hasMessageNotContaining("marker-secret");
+        assertThatThrownBy(() -> new Repository("app", "https://h.example/x y"))
+                .hasMessageContaining("'https://h.example/x y'");
+    }
 }

@@ -18,11 +18,11 @@ import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HostCentral;
+import org.fuin.porelo.app.model.LocalGit;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectSource;
-import org.fuin.porelo.app.model.RepositoryAddress;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.WorkOrigin;
 import org.fuin.porelo.build.api.Build;
@@ -30,7 +30,6 @@ import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.BuildRefused;
 import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.build.api.Target;
-import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
@@ -424,22 +423,9 @@ public record BuildStatus(
     private static WorkOrigin.Choice checkout(final PoreloContext context) {
         final Path top = LocalRepository.topLevel(context.runner(), Path.of("."));
         if (top != null) {
-            final var origin =
-                    context.runner()
-                            .run(
-                                    Command.of(
-                                            "git",
-                                            "-C",
-                                            top.toString(),
-                                            "remote",
-                                            "get-url",
-                                            "origin"));
-            if (origin.successful()) {
-                final WorkOrigin.Choice found =
-                        WorkOrigin.placedNaming(
-                                context,
-                                RepositoryAddress.withoutCredential(
-                                        origin.standardOutput().strip()));
+            final String origin = LocalGit.knownOrigin(context.runner(), top);
+            if (!origin.isEmpty()) {
+                final WorkOrigin.Choice found = WorkOrigin.placedNaming(context, origin);
                 if (found != null) {
                     return found;
                 }

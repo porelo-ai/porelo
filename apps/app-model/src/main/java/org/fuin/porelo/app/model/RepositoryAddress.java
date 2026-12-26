@@ -2,7 +2,7 @@ package org.fuin.porelo.app.model;
 
 import java.util.Locale;
 import org.fuin.porelo.app.kernel.GitCredentialNames;
-import org.fuin.porelo.core.project.AddressForm;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -251,9 +251,14 @@ public final class RepositoryAddress {
      * given, so what is fetched from it does not change.
      *
      * @param address The address.
-     * @return It, stripped, as {@link AddressForm#withoutUserinfo} cuts it.
+     * @return It, stripped, as {@link AddressCredential#without} cuts it.
+     * @throws UnclearAddress When a password in it cannot be told apart from the rest.
      */
     public static String withoutCredential(final String address) {
-        return AddressForm.withoutUserinfo(address.strip());
+        final String kept = AddressCredential.without(address);
+        if (kept == null) {
+            throw UnclearAddress.given();
+        }
+        return kept;
     }
 }

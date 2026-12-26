@@ -335,4 +335,15 @@ class LaunchRequestTest {
         assertThatThrownBy(() -> built.given().put("h", "x"))
                 .isInstanceOf(UnsupportedOperationException.class);
     }
+
+    // Harm: the upstream goes into the mirror's settings and git's words, its password with it.
+    @Test
+    void theUpstreamIsHeldWithoutTheCredentialInItsAddress() {
+        assertThat(
+                        requiredBut("")
+                                .upstream("https://user:marker-secret@forge.example/a/b.git")
+                                .build()
+                                .upstream())
+                .isEqualTo("https://forge.example/a/b.git");
+    }
 }

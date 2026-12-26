@@ -5,6 +5,7 @@ import java.util.List;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.project.RemoteAddress;
 import org.jspecify.annotations.Nullable;
 
 /** The git repository a command was started in. */
@@ -38,5 +39,56 @@ public final class LocalRepository {
         }
         final String path = result.standardOutput().strip();
         return path.isEmpty() ? null : Path.of(path);
+    }
+
+    /**
+     * Reads the address of one of a repository's remotes.
+     *
+     * @param runner Runs git.
+     * @param repository The repository.
+     * @param name The remote's name.
+     * @return Its address, both forms "" when there is no such remote.
+     */
+    public static RemoteAddress remote(
+            final CommandRunner runner, final Path repository, final String name) {
+        final CommandResult answered =
+                name.startsWith("-")
+                        ? null
+                        : runner.run(
+                                Command.of(
+                                        "git",
+                                        "-C",
+                                        repository.toString(),
+                                        "remote",
+                                        "get-url",
+                                        name));
+        final String address =
+                answered != null && answered.successful() ? answered.standardOutput().strip() : "";
+        return new RemoteAddress(
+                address, address.isEmpty() ? "" : configured(runner, repository, name));
+    }
+
+    /** The first address the settings name, an empty one taking back those before it, or "". */
+    private static String configured(
+            final CommandRunner runner, final Path repository, final String name) {
+        final CommandResult listed =
+                runner.run(
+                        Command.of(
+                                "git",
+                                "-C",
+                                repository.toString(),
+                                "config",
+                                "-z",
+                                "--get-all",
+                                "remote." + name + ".url"));
+        String first = "";
+        if (listed.successful()) {
+            for (final String each : listed.standardOutput().split("\0")) {
+                if (first.isEmpty() || each.isEmpty()) {
+                    first = each;
+                }
+            }
+        }
+        return first.strip();
     }
 }

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.BranchScheme;
 import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.core.project.CommitTrailers;
@@ -76,7 +77,8 @@ public final class ProjectReader {
      * @throws ProjectException If the file cannot be read or does not describe a usable project.
      */
     public Project read(Path file) {
-        return placement.apply(fromFile(file));
+        return placement.apply(
+                withoutCredentials(fromFile(file), file.toAbsolutePath().toString()));
     }
 
     private static Project fromFile(Path file) {
@@ -96,6 +98,50 @@ public final class ProjectReader {
         } catch (IOException ex) {
             throw new ProjectException("Cannot read " + file, ex);
         }
+    }
+
+    /**
+     * Returns a project whose repositories' addresses hold no credential, as a machine uses it:
+     * they reach a mirror's settings, a task and what is printed. A read from text for a signature
+     * check keeps them as declared.
+     *
+     * @param project The project as its file declares it.
+     * @param origin The file, for the message.
+     * @return It, each credential that can be told apart left out.
+     * @throws ProjectException If a password in an address cannot be told apart from the rest; it
+     *     names the file and the repository, and repeats nothing of the address.
+     */
+    public static Project withoutCredentials(final Project project, final String origin) {
+        final String upstream = plain(project.upstream(), origin, "project.central");
+        final List<Repository> repositories = new ArrayList<>();
+        for (final Repository each : project.repositories()) {
+            final String key = "repositories." + each.name();
+            repositories.add(
+                    each.addressed(
+                            plain(each.upstream(), origin, key + ".central"),
+                            plain(each.central(), origin, key + ".central")));
+        }
+        return Objects.equals(upstream, project.upstream())
+                        && repositories.equals(project.repositories())
+                ? project
+                : project.toBuilder().upstream(upstream).repositories(repositories).build();
+    }
+
+    private static @Nullable String plain(
+            final @Nullable String address, final String origin, final String key) {
+        if (address == null) {
+            return null;
+        }
+        final String plain = AddressCredential.without(address);
+        if (plain == null) {
+            throw new ProjectException(
+                    origin
+                            + ": '"
+                            + key
+                            + "' may hold a password that cannot be told apart from the rest of"
+                            + " the address; give the address there without one");
+        }
+        return plain;
     }
 
     /**
@@ -349,8 +395,10 @@ public final class ProjectReader {
         // A file on this machine, as read(Path) reads it: placed where this machine reaches it.
         return new WithRepository(
                 placement.apply(
-                        project(read.file(), snippets, origin)
-                                .withProviders(providers(read.file(), read.sources()))),
+                        withoutCredentials(
+                                project(read.file(), snippets, origin)
+                                        .withProviders(providers(read.file(), read.sources())),
+                                origin)),
                 read.asked(),
                 read.sources(),
                 read.removed());

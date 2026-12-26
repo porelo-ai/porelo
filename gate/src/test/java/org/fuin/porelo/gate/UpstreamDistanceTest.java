@@ -359,4 +359,52 @@ class UpstreamDistanceTest {
         assertThat(UpstreamDistance.measure(runner, mirror, GateMode.OFFLINE).alreadyUpstream())
                 .isEmpty();
     }
+
+    /** A bare mirror from before such an address was refused, its remote as it was written then. */
+    private Path mirrorOf(final Path root, final String address) {
+        final Path mirror = root.resolve("mirror.git");
+        git(root, "init", "--quiet", "--bare", mirror.toString());
+        git(root, "--git-dir", mirror.toString(), "config", "remote.origin.url", address);
+        return mirror;
+    }
+
+    // Harm: git repeats an address it cannot read, and the answer carries the password to a list.
+    @Test
+    void anAddressThatMayHoldAPasswordIsNeitherFetchedNorRepeated(@TempDir final Path root) {
+        final Path mirror = mirrorOf(root, "https://u:pa/marker@h.example/r.git");
+        final List<Command> ran = new ArrayList<>();
+
+        final UpstreamDistance.Distance distance =
+                UpstreamDistance.measure(
+                        command -> {
+                            ran.add(command);
+                            return runner.run(command);
+                        },
+                        mirror,
+                        GateMode.GATEKEEPING,
+                        url -> GitCredentials.Lease.EMPTY,
+                        LimitFactors.DEFAULT);
+
+        assertThat(distance.reason()).isEqualTo(UpstreamDistance.Reason.FAILED);
+        assertThat(distance.detail()).contains("may hold a password").doesNotContain("marker");
+        assertThat(ran)
+                .as("no host is asked")
+                .noneMatch(command -> command.arguments().contains("fetch"));
+    }
+
+    @Test
+    void gitLeavesACredentialThatCanBeToldApartOutOfWhatItSays(@TempDir final Path root) {
+        final Path mirror = mirrorOf(root, "https://u:marker@127.0.0.1:1/r.git");
+
+        final UpstreamDistance.Distance distance =
+                UpstreamDistance.measure(
+                        runner,
+                        mirror,
+                        GateMode.GATEKEEPING,
+                        url -> GitCredentials.Lease.EMPTY,
+                        LimitFactors.DEFAULT);
+
+        assertThat(distance.reason()).isEqualTo(UpstreamDistance.Reason.FAILED);
+        assertThat(distance.detail()).contains("127.0.0.1").doesNotContain("marker");
+    }
 }

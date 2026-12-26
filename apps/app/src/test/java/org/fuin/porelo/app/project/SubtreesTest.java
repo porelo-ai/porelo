@@ -138,6 +138,22 @@ class SubtreesTest {
         assertThat(listed("one").address()).isNull();
     }
 
+    // Harm: adding a repository with its checkout answers the checkout's address, password and all.
+    @Test
+    void anAdditionWithACheckoutWhoseOriginMayHoldAPasswordAddsNothing() throws Exception {
+        git(checkout, "remote", "add", "origin", "https://me:pa/marker-secret@forge.example/a.git");
+
+        assertThatThrownBy(
+                        () ->
+                                new DefaultAddition(DefaultAddition.Parts.of(context))
+                                        .add("https://forge.example/a.git", null, checkout))
+                .isInstanceOf(DefaultProject.Refused.class)
+                .hasMessageContaining("git remote set-url origin ADDRESS")
+                .hasMessageNotContaining("marker-secret");
+        assertThat(new DefaultProject(context).entries()).isEmpty();
+        assertThat(subtrees.list(here()).origin()).as("the listing leaves it out").isEmpty();
+    }
+
     @Test
     void theListingWritesNothingAndNamesTheCheckoutsOwnAddress() throws Exception {
         git(checkout, "remote", "add", "origin", "https://me:word@forge.example/you/app.git");

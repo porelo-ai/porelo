@@ -89,6 +89,18 @@ public record Repository(
     }
 
     /**
+     * Returns this repository with its addresses written otherwise.
+     *
+     * @param upstream Its upstream, or {@code null}.
+     * @param central Its central address, or {@code null}.
+     * @return The repository.
+     */
+    public Repository addressed(final @Nullable String upstream, final @Nullable String central) {
+        return new Repository(
+                name, upstream, description, agent, nickname, branch, review, central, made);
+    }
+
+    /**
      * Returns this repository as a checkout Porelo made on this machine.
      *
      * @return The repository.
@@ -253,9 +265,11 @@ public record Repository(
             throw new ProjectException(
                     "'"
                             + key
-                            + "' is '"
-                            + value.replaceAll("\\p{Cntrl}", "?")
-                            + "', which git or podman would read as an option or a command, not an address");
+                            + "' is "
+                            + (AddressCredential.mayBeSaid(value)
+                                    ? "'" + value.replaceAll("\\p{Cntrl}", "?") + "'"
+                                    : "an address")
+                            + ", which git or podman would read as an option or a command, not an address");
         }
     }
 

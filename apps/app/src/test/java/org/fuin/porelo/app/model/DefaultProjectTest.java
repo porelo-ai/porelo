@@ -255,26 +255,153 @@ class DefaultProjectTest {
                 .isEqualTo("git@forge.example:you/app.git");
     }
 
+    private static final String MARK = "marker-not-a-secret";
+
+    /** Everything below the test's folder that names or holds the mark, but the checkout. */
+    private java.util.List<String> holdingTheMark(final Path but) throws Exception {
+        final java.util.List<String> holding = new java.util.ArrayList<>();
+        try (var files = Files.walk(dir)) {
+            for (final Path file : files.filter(each -> !each.startsWith(but)).toList()) {
+                if (file.toString().contains(MARK)
+                        || Files.isRegularFile(file) && Files.readString(file).contains(MARK)) {
+                    holding.add(dir.relativize(file).toString());
+                }
+            }
+        }
+        return holding;
+    }
+
+    // Harm: a password in the origin's address is written into the state folder and printed.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "user:" + MARK + "@host.example",
+                "https://user:pa/" + MARK + "@host.example/x.git",
+                "https://user:" + MARK + "#x@host.example/x.git",
+                "https://user:" + MARK + "%40host.example/x.git",
+                "hg::https://user:" + MARK + "@host.example/x",
+                "bob:pa/" + MARK + "@host.example:acme/x.git",
+                "//user:" + MARK + "@host.example/x.git"
+            })
+    void aStartWhoseOriginMayHoldAPasswordIsRefusedBeforeAnythingIsWritten(final String origin)
+            throws Exception {
+        final PoreloContext context = context();
+        final Path checkout = Files.createDirectories(dir.resolve("app"));
+        initWithACommit(checkout);
+        git(checkout, "remote", "add", "origin", origin);
+
+        assertThatThrownBy(() -> WorkOrigin.fromCheckout(context, checkout))
+                .as(origin)
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("git remote set-url origin ADDRESS")
+                .hasMessageNotContainingAny(MARK, "host.example", "user", "bob");
+        assertThat(dir.resolve("state/default")).as("nothing is written").doesNotExist();
+        assertThat(holdingTheMark(checkout)).isEmpty();
+    }
+
+    // Harm: git's insteadOf turns a password into a path's part, which reads as an address.
+    @ParameterizedTest
+    @CsvSource({
+        "https://user:pa/marker-not-a-secret@host.example/x.git, https://, true",
+        "https://user:pa/marker-not-a-secret@host.example/x.git, https://user:, true",
+        "https://user:marker-not-a-secret@host.example/x.git, https://, false",
+        "https://user:marker-not-a-secret@host.example/x.git, https://user:, false"
+    })
+    void aPasswordGitsOwnRewritingHidesIsNotKept(
+            final String origin, final String rewritten, final boolean refused) throws Exception {
+        final PoreloContext context = context();
+        final Path checkout = Files.createDirectories(dir.resolve("app"));
+        initWithACommit(checkout);
+        git(checkout, "config", "url./srv/git/.insteadOf", rewritten);
+        git(checkout, "remote", "add", "origin", origin);
+
+        if (refused) {
+            assertThatThrownBy(() -> WorkOrigin.fromCheckout(context, checkout))
+                    .isInstanceOf(ProjectException.class)
+                    .hasMessageNotContaining(MARK);
+        } else {
+            assertThat(WorkOrigin.fromCheckout(context, checkout).said()).doesNotContain(MARK);
+            assertThat(new DefaultProject(context).entries())
+                    .extracting(DefaultProject.Entry::remote)
+                    .containsExactly("https://host.example/x.git");
+        }
+        assertThat(holdingTheMark(checkout)).isEmpty();
+    }
+
+    // Harm: an address given to 'default' names the repository, its mirror and its file entry.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "user:" + MARK + "@host.example",
+                "https://user:pa/" + MARK + "@host.example/x.git",
+                "hg::https://user:" + MARK + "@host.example"
+            })
+    void anAdditionWhoseAddressMayHoldAPasswordIsRefusedBeforeAnythingIsWritten(
+            final String address) throws Exception {
+        final DefaultProject project = new DefaultProject(context());
+
+        assertThatThrownBy(() -> project.add(address, null, ""))
+                .as(address)
+                .isInstanceOf(DefaultProject.Refused.class)
+                .hasMessageContaining("git remote")
+                .hasMessageNotContainingAny(MARK, "host.example", "user");
+        assertThat(dir.resolve("state/default")).as("nothing is written").doesNotExist();
+    }
+
+    // Harm: a password an earlier start kept goes on into the project's file, the mirror and what
+    // is said, or the refusal stops the removal it recommends.
+    @Test
+    void anEntryKeptWithSuchAnAddressIsRefusedByNameAndCanBeTakenOut() throws Exception {
+        final PoreloContext context = context();
+        final Path checkout = Files.createDirectories(dir.resolve("app")).toRealPath();
+        initWithACommit(checkout);
+        git(checkout, "remote", "add", "origin", "git@forge.example:you/app.git");
+        Files.writeString(
+                record(),
+                org.fuin.porelo.contracts.base.Json.write(
+                        java.util.List.of(
+                                java.util.Map.of(
+                                        "name",
+                                        "app",
+                                        "upstream",
+                                        checkout.toString(),
+                                        "checkout",
+                                        checkout.toString(),
+                                        "remote",
+                                        "https://user:pa/" + MARK + "@host.example/x"),
+                                java.util.Map.of(
+                                        "name", "good",
+                                        "upstream", "https://example.org/g.git"))));
+        final DefaultProject project = new DefaultProject(context);
+
+        assertThatThrownBy(() -> WorkOrigin.fromCheckout(context, checkout))
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("'porelo project default remove app'")
+                .hasMessageNotContaining(MARK);
+        assertThat(ProjectReader.plain().read(project.file()).repositoryNames())
+                .as("the others stay usable")
+                .containsExactly(DefaultProject.NAME, "good");
+
+        assertThat(project.remove("app")).as("it can be taken out").isNotNull();
+        assertThat(holdingTheMark(checkout)).isEmpty();
+        assertThat(WorkOrigin.fromCheckout(context, checkout).repository()).isEqualTo("app");
+    }
+
     /**
      * What a checkout's origin is kept and printed as holds no part of a user part git or ssh reads
-     * as a credential: not a token holding an at sign, an ssh password, a user spelt with {@code %}
-     * or a host part spelt so its end does not show; every address that holds none is kept as
-     * given, so what is fetched from it stays the same.
+     * as a credential: not a token holding an at sign, an ssh password or a user spelt with {@code
+     * %}; every address that holds none is kept as given, so what is fetched from it stays the
+     * same.
      */
     @ParameterizedTest
     @CsvSource({
         "https://bob:tok@4711@example.org/you/app.git, https://example.org/you/app.git",
-        "https://bob:tok-4711%40example.org/you/app.git, https:///you/app.git",
-        "https://tok-4711?x@example.org/you/app.git, https://example.org/you/app.git",
         "ssh://git:tok-4711@example.org/you/app.git, ssh://git@example.org/you/app.git",
-        "ssh://tok-4711?x@example.org/you/app.git, ssh://example.org/you/app.git",
-        "bob@tok-4711@example.org:you/app.git, example.org:you/app.git",
         "bob%3Atok-4711@example.org:you/app.git, example.org:you/app.git",
         "git@forge.example:you/app.git, git@forge.example:you/app.git",
         "git@[2001:db8::1]:you/app.git, git@[2001:db8::1]:you/app.git",
         "ssh://git@forge.example:2222/you/app.git, ssh://git@forge.example:2222/you/app.git",
         "https://forge.example/you/app.git, https://forge.example/you/app.git",
-        "https://example.org/you/app.git?x=a@b, https://example.org/you/app.git?x=a@b",
         "file:///srv/git/app.git, file:///srv/git/app.git",
         "/srv/git/app@2.git, /srv/git/app@2.git"
     })

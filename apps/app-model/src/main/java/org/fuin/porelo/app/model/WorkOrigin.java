@@ -4,9 +4,9 @@ import java.io.IOException;
 import java.nio.file.Path;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.Command;
-import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.core.project.RemoteAddress;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.gate.LocalRepository;
 import org.jspecify.annotations.Nullable;
@@ -70,21 +70,11 @@ public final class WorkOrigin {
                             + " is in no git"
                             + " checkout. Start in a checked-out repository, or name a project with -p.");
         }
-        final CommandResult remote =
-                context.runner()
-                        .run(
-                                Command.of(
-                                        "git",
-                                        "-C",
-                                        top.toString(),
-                                        "remote",
-                                        "get-url",
-                                        "origin"));
-        final String given = remote.successful() ? remote.standardOutput().strip() : "";
         // A checkout cloned with a token names it in its origin. Neither kept nor printed.
-        final String origin = RepositoryAddress.withoutCredential(given);
+        final RemoteAddress given = LocalGit.origin(context.runner(), top);
+        final String origin = LocalGit.plain(given);
         final String removed =
-                origin.equals(given)
+                origin.equals(given.address())
                         ? ""
                         : "; its origin's address carried a credential, which Porelo"
                                 + " leaves out of everything it keeps or shows";

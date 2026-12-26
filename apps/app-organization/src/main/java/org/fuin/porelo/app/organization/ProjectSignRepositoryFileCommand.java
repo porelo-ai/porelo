@@ -9,10 +9,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.LocalGit;
 import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectSource;
+import org.fuin.porelo.app.model.UnclearAddress;
 import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.OrganizationException;
@@ -179,6 +182,11 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
                     null);
         }
         final String origin = OrganizationKeeping.found().checkoutOrigin(machine.runner(), here());
+        final String shown = LocalGit.origin(machine.runner(), here()).plain();
+        if (shown == null) {
+            throw new Refused(
+                    Refused.USAGE, String.valueOf(UnclearAddress.ofOrigin().getMessage()), null);
+        }
         final Map<String, Signers> signers =
                 organization.of(machine, organizationCheckout, settings.projects().keySet());
         final ProjectFiles files = reading(machine);
@@ -209,7 +217,10 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
                 if (upstream == null) {
                     continue;
                 }
-                upstreams.add(upstream);
+                final String plain = AddressCredential.without(upstream);
+                if (plain != null) {
+                    upstreams.add(plain);
+                }
                 if (upstream.equals(origin)) {
                     found.add(each.getKey() + " " + entry.name());
                     target = new Target(upstream, named.keys());
@@ -229,7 +240,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
             throw new Refused(
                     Refused.NOT_FOUND,
                     "the checkout's origin is "
-                            + (origin.isEmpty() ? "none" : origin)
+                            + (shown.isEmpty() ? "none" : shown)
                             + ", but the projects' checkouts name these upstreams: "
                             + String.join(", ", upstreams),
                     null);

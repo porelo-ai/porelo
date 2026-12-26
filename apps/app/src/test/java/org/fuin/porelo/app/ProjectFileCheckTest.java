@@ -70,6 +70,22 @@ class ProjectFileCheckTest {
                 .contains("project.yml:6:", "'telemetry' is not a setting this Porelo knows");
     }
 
+    // Harm: a draft passes, and every start of the project refuses it.
+    @Test
+    void anAddressWhosePasswordCannotBeToldApartBlocksTheCommit() {
+        assertThat(
+                        ProjectFileCheck.check(
+                                        context(),
+                                        HEAD
+                                                + "repositories:\n  app:\n    upstream:"
+                                                + " \"https://me:pa/marker-secret@h.example/x\"\n")
+                                .refused())
+                .singleElement()
+                .asString()
+                .contains("'repositories.app.central'")
+                .doesNotContain("marker-secret", "h.example");
+    }
+
     @Test
     void whatOnlyThisMachineLacksWarns() {
         final ProjectFileCheck.Result result =

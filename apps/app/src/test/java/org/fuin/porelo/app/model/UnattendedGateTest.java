@@ -458,4 +458,46 @@ class UnattendedGateTest {
                 .as("the refused work is still pending")
                 .isNotEmpty();
     }
+
+    // Harm: a mirror's settings hold the password written in the project's file.
+    @Test
+    void aMirrorIsMadeWithoutTheCredentialInTheProjectFilesAddress() throws Exception {
+        final String credential = "me:marker-secret@";
+        final Path global = directory.resolve(".gitconfig");
+        for (final String each : List.of("", credential)) {
+            git(
+                    directory,
+                    "config",
+                    "--file",
+                    global.toString(),
+                    "--add",
+                    "url." + directory.resolve("origin.git") + ".insteadOf",
+                    "https://" + each + "forge.example/app.git");
+        }
+        final Path file =
+                Files.writeString(
+                        directory.resolve("project.yml"),
+                        """
+                        project:
+                          name: acme
+                          security_class: guarded
+                        image:
+                          from: ubuntu:24.04
+                        repositories:
+                          app:
+                            upstream: "https://me:marker-secret@forge.example/app.git"
+                        """);
+        final var project = context.projectReader().read(file);
+
+        final GitGate made =
+                GateSupport.gate(context, project, project.repositories().getFirst(), null, null);
+        made.initialize();
+
+        assertThat(made.branches()).as("it was cloned").containsKey("main");
+        assertThat(Files.readString(made.mirror().resolve("config")))
+                .contains("https://forge.example/app.git")
+                .doesNotContain("marker-secret");
+        assertThat(asked)
+                .noneMatch(command -> command.arguments().toString().contains("marker-secret"));
+    }
 }

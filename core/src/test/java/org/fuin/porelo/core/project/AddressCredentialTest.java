@@ -25,6 +25,8 @@ class AddressCredentialTest {
                 "demo.git",
                 "/srv/me@work/a:b/demo.git",
                 "./me@work/demo.git",
+                "repos/me@work/demo.git",
+                "repos/me@work/you@home/demo.git",
                 "../me@work/a%40b.git",
                 "file:///srv/me@work/demo.git"
             })
@@ -102,9 +104,63 @@ class AddressCredentialTest {
                 "hg::https://bob:marker@example.org/demo.git",
                 "https:/bob:marker@example.org/demo.git",
                 "//bob:marker@example.org/demo.git",
+                "//token/marker@example.org/demo.git",
+                "https%3A//token/marker@example.org/demo.git",
+                "bob%3Apa/marker@example.org/demo.git",
+                "token/marker%40example.org/demo.git",
+                "bob:pa/marker@example.org/demo.git",
                 "\u00a0https://bob:marker@example.org/demo.git"
             })
     void a_password_that_may_stand_anywhere_is_unclear(String address) {
         assertThat(AddressCredential.of(address)).as(address).isEqualTo(AddressCredential.UNCLEAR);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                " https://bob:marker@example.org/demo.git\n",
+                "https://bob:one@marker@example.org:8443/demo.git",
+                "https://bob:one%40marker%2Ftwo@example.org/demo.git",
+                "https://bob%3Amarker@example.org/demo.git",
+                "https://bob:marker@[2001:db8::1]:8443/demo.git",
+                "https://bob:marker@example.org",
+                "https://bob:marker@:80/demo.git",
+                "file://bob:marker@example.org/demo.git",
+                "ssh://git:marker@example.org:22/demo.git",
+                "git%3Amarker@example.org:demo.git",
+                "git%3Amarker@[2001:db8::1]:demo.git"
+            })
+    void a_separable_credential_is_left_out_whole(String address) {
+        final String kept = AddressCredential.without(address);
+
+        assertThat(kept).as(address).isNotNull().doesNotContain("marker");
+        assertThat(AddressCredential.of(kept))
+                .as("what is kept of %s", address)
+                .isIn(AddressCredential.NONE, AddressCredential.SSH_USER);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://bob:pa/marker@example.org/demo.git",
+                "bob:marker@example.org",
+                "hg::https://bob:marker@example.org/demo.git",
+                "//bob:marker@example.org/demo.git"
+            })
+    void nothing_is_kept_of_an_unclear_address(String address) {
+        assertThat(AddressCredential.without(address)).as(address).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://example.org/demo.git",
+                "git@example.org:acme/demo.git",
+                "/srv/me@work/a:b/demo.git",
+                "file:///srv/me@work/demo.git",
+                ""
+            })
+    void an_address_without_a_credential_is_kept_as_it_stands(String address) {
+        assertThat(AddressCredential.without(address)).isEqualTo(address);
     }
 }

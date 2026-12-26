@@ -83,6 +83,10 @@ public final class StartCheck {
      * @return What was found.
      */
     public static Result check(final PoreloContext context, final StartCheckRequest request) {
+        final String unclear = LaunchRequest.upstreamRefusal(request.upstream());
+        if (unclear != null) {
+            return refused(Outcome.UPSTREAM_UNREADABLE, unclear);
+        }
         final java.util.function.Supplier<Result> checked = () -> givenRule(context, request);
         final String effort = request.effort();
         final Result found =

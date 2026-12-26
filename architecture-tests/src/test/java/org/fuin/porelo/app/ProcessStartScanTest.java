@@ -66,7 +66,7 @@ class ProcessStartScanTest {
             Pattern.compile("(?:^|[\\s;&|(`])" + FOLDERS + NAMES + "(?=[\\s;&|)`]|$)");
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 22;
+    private static final int FROZEN_BOUND = 19;
 
     /** Today's size of the named list, which it may only fall below. */
     private static final int NAMED_BOUND = 14;
@@ -240,15 +240,12 @@ class ProcessStartScanTest {
                                     "LocalGit",
                                     "PushCredentialHelp",
                                     "TaskBase",
-                                    "TaskTarget",
                                     "UpstreamProbe",
                                     "WorkOrigin"),
                             apps(
                                     "task",
                                     "AgentCertifier",
-                                    "BuildStatus",
                                     "CommitSignatureCheck",
-                                    "FirstStart",
                                     "ProjectTaking",
                                     "PullRequestPins",
                                     "RemoteStart",

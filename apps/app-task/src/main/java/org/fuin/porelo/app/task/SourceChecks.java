@@ -33,6 +33,7 @@ import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.core.process.StepLog;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.SourceInputs;
 import org.fuin.porelo.gate.SourceRemote;
@@ -210,7 +211,8 @@ public final class SourceChecks {
      * What one source came to.
      *
      * @param directory Its directory.
-     * @param address Its address, or {@code null} when none is known.
+     * @param address Its address, or {@code null} when none is known or a refused one may hold a
+     *     credential.
      * @param branch The branch it is pulled from, or {@code null} when none is known.
      * @param outcome Whether it can take part.
      * @param pushChecked With {@link Outcome#READY}, whether it said that the person may push.
@@ -305,6 +307,14 @@ public final class SourceChecks {
     /** A subtree on its way through the check. */
     private record Source(SubtreeHistory.Found found, @Nullable Confirmed confirmed) {
 
+        /** A ready source's address was judged and is worked with; a refused one's may not be. */
+        private @Nullable String addressFor(final Outcome outcome) {
+            if (confirmed == null) {
+                return null;
+            }
+            return outcome == Outcome.READY ? confirmed.address() : sayable(confirmed.address());
+        }
+
         Check answer(final Outcome outcome, final String detail) {
             return with(outcome, null, detail, null, null);
         }
@@ -317,7 +327,7 @@ public final class SourceChecks {
                 final @Nullable String host) {
             return new Check(
                     found.directory(),
-                    confirmed == null ? null : confirmed.address(),
+                    addressFor(outcome),
                     confirmed == null ? null : confirmed.branch(),
                     outcome,
                     pushChecked,
@@ -456,6 +466,11 @@ public final class SourceChecks {
                 .toList();
     }
 
+    /** An address nobody judged yet, or {@code null} when it holds or may hold a credential. */
+    private static @Nullable String sayable(final String address) {
+        return AddressCredential.mayBeSaid(address) ? address : null;
+    }
+
     private static boolean taken(final Set<String> twice, final Chosen each) {
         return twice.contains(each.directory().toLowerCase(java.util.Locale.ROOT));
     }
@@ -495,12 +510,19 @@ public final class SourceChecks {
     }
 
     private static Check unasked(final Source source) {
-        return source.with(
+        final Confirmed confirmed = source.confirmed();
+        return new Check(
+                source.found().directory(),
+                confirmed == null ? null : sayable(confirmed.address()),
+                confirmed == null ? null : confirmed.branch(),
                 Outcome.READY,
                 false,
                 "not asked yet, since another source refuses the start",
                 null,
-                null);
+                null,
+                source.found().split(),
+                source.found().commit(),
+                confirmed == null ? null : confirmed.build());
     }
 
     private Map<String, Check> settled(

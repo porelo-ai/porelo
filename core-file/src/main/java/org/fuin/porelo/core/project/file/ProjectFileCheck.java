@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.ContainerImage;
 import org.fuin.porelo.core.project.ImageInstruction;
 import org.fuin.porelo.core.project.ProjectException;
@@ -1787,9 +1788,11 @@ public final class ProjectFileCheck {
                     path,
                     "'"
                             + path
-                            + "' is '"
-                            + shown(value)
-                            + "', which git or podman would read as an option or a command, not"
+                            + "' is "
+                            + (AddressCredential.mayBeSaid(value)
+                                    ? "'" + shown(value) + "'"
+                                    : "an address")
+                            + ", which git or podman would read as an option or a command, not"
                             + " an address");
         }
     }

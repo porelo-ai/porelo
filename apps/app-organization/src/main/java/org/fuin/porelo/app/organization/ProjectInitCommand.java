@@ -16,6 +16,7 @@ import org.fuin.porelo.app.model.EcosystemDetector;
 import org.fuin.porelo.app.model.LocalGit;
 import org.fuin.porelo.app.model.OfferedCredentials;
 import org.fuin.porelo.app.model.ProjectProposal;
+import org.fuin.porelo.app.model.UnclearAddress;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -90,18 +91,12 @@ public class ProjectInitCommand extends OrgReading {
         checkout = checkout.toAbsolutePath().normalize();
         if (!Files.isDirectory(checkout))
             throw new Refused(Refused.USAGE, "CHECKOUT must be a directory", null);
-        final var origin = machine.runner().run(LocalGit.origin(checkout));
-        final String address = origin.successful() ? origin.trimmedOutput() : "";
-        // git answers it as an insteadOf expands it, which can make a password a path's part.
-        final String configured = LocalGit.configuredOrigin(machine.runner(), checkout);
-        if (AddressCredential.of(address) == AddressCredential.UNCLEAR
-                || AddressCredential.of(configured) == AddressCredential.UNCLEAR)
+        final var origin = LocalGit.origin(machine.runner(), checkout);
+        if (origin.plain() == null)
             throw new Refused(
-                    Refused.USAGE,
-                    "origin may hold a password that cannot be told apart from the rest of the"
-                            + " address; give origin an address without one with 'git remote"
-                            + " set-url origin ADDRESS', then run this again",
-                    null);
+                    Refused.USAGE, String.valueOf(UnclearAddress.ofOrigin().getMessage()), null);
+        final String address = origin.address();
+        final String configured = origin.configured();
         final boolean password = holdsPassword(address) || holdsPassword(configured);
         final boolean unsafeAsSet = leftOut(configured);
         final boolean unsafe = unsafeAsSet || leftOut(address);

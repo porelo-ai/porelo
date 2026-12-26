@@ -89,7 +89,8 @@ public final class StartAsked {
      * Returns why the start is wrong use, in the words the command line says it with, before
      * anything is asked or made: its short spelling, a start without an agent that names what only
      * an agent takes, a session at once outside mode AGENT, its subagents, its minutes, a stock key
-     * it cannot draw, and a conversation's name that is none, in that order.
+     * it cannot draw, a conversation's name that is none, and an upstream whose password cannot be
+     * told apart, in that order.
      *
      * @return The refusal, or {@code null} when it is none.
      * @throws BadRequest Naming {@code callerKey} for one no listing could give back as given.
@@ -103,6 +104,7 @@ public final class StartAsked {
         if (wrongUse == null) wrongUse = minutesRefusal();
         if (wrongUse == null) wrongUse = certifiedAheadRefusal();
         if (wrongUse == null) wrongUse = conversationRefusal();
+        if (wrongUse == null) wrongUse = LaunchRequest.upstreamRefusal(request.upstream());
         return wrongUse;
     }
 

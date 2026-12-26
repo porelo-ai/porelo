@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.SnippetFiles;
@@ -196,16 +197,17 @@ public final class MirrorFile {
                     + problem
                     + "; move it aside, and the next start makes the mirror anew";
         }
-        final String upstream = repository.upstream();
+        final String upstream =
+                repository.upstream() == null
+                        ? null
+                        : AddressCredential.without(repository.upstream());
         return "the mirror of "
                 + repository.name()
                 + (branch instanceof Detached detached ? " at " + detached.mirror() : "")
                 + " "
                 + problem
                 + ", so its porelo.yml cannot be read; set the default branch of "
-                + (upstream == null
-                        ? "its upstream"
-                        : RepositoryAddress.withoutCredential(upstream))
+                + (upstream == null ? "its upstream" : upstream)
                 + " to one that exists - the next start takes it";
     }
 

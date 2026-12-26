@@ -236,7 +236,7 @@ public class ProjectDefaultCommand implements Callable<Integer>, PoreloFactory.C
                     fits ? WorkOrigin.placedNaming(context, entry.upstream()) : null;
             final Map<String, @Nullable Object> row = new LinkedHashMap<>();
             row.put("name", entry.name());
-            row.put("upstream", entry.upstream());
+            row.put("upstream", DefaultProject.unclear(entry) ? null : entry.upstream());
             row.put("usable", fits);
             row.put("claimedBy", claimed == null ? null : claimed.said());
             rows.add(row);

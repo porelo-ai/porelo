@@ -4,11 +4,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.BranchScheme;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
@@ -519,6 +521,7 @@ final class MirrorRepository {
                         && taskBranches.get().accepts(ref.substring("refs/heads/".length()));
     }
 
+    /** Where the mirror was cloned from, without a credential, or {@code null}. */
     @Nullable String seededFrom() {
         final CommandResult result =
                 runner.run(
@@ -534,7 +537,12 @@ final class MirrorRepository {
             return null;
         }
         final String url = result.standardOutput().strip();
-        return url.isEmpty() ? null : url;
+        if (url.isEmpty()) {
+            return null;
+        }
+        // A mirror made earlier may keep a credential in it, and this is printed.
+        return Objects.requireNonNullElse(
+                AddressCredential.without(url), "an address that may hold a password");
     }
 
     /** Removes the mirror, so a restore has somewhere to write. */

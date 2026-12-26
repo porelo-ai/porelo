@@ -11,15 +11,21 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.model.ProjectApprovals;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.SnippetFiles;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.vault.RegistryText;
@@ -32,6 +38,9 @@ import org.jspecify.annotations.Nullable;
  * <p><strong>Parsed, shown and hashed from here and nowhere else.</strong> A checkout's files can
  * change between any two reads of them, so nothing after the one read looks at them again, and a
  * yes moves this very copy into the project's place, which is what a start reads.
+ *
+ * <p>No repository's address is copied with a user, password or token in it: the copy is kept and
+ * its text is shown. Every other byte is the checkout's.
  *
  * <p>What is here is owner-only, lies under the configuration directory so a move into the
  * project's place is one rename, and goes when the question is over.
@@ -97,14 +106,15 @@ final class StagedProject {
         final Set<String> named = new LinkedHashSet<>();
         final Path base = java.util.Objects.requireNonNull(file.getParent(), "a file has a place");
         try {
-            Files.write(place.resolve(FILE_NAME), bytes);
             try {
                 // Only to learn what it names: each is read here once, and from here on is the
                 // staged file. What counts is the parse of the copy, below.
-                ProjectReader.read(
-                        new StringReader(new String(bytes, StandardCharsets.UTF_8)),
-                        FILE_NAME,
-                        (name, origin) -> stageNamed(base, place, name, named));
+                final Project declared =
+                        ProjectReader.read(
+                                new StringReader(new String(bytes, StandardCharsets.UTF_8)),
+                                FILE_NAME,
+                                (name, origin) -> stageNamed(base, place, name, named));
+                Files.write(place.resolve(FILE_NAME), withoutCredentials(bytes, declared, place));
                 projectReader.read(place.resolve(FILE_NAME));
             } catch (ProjectException ex) {
                 throw new Unreadable(
@@ -117,6 +127,81 @@ final class StagedProject {
         } catch (IOException | Unreadable | RuntimeException ex) {
             remove(place);
             throw ex;
+        }
+    }
+
+    /**
+     * Returns the file's bytes with each address that holds a credential written without it.
+     *
+     * @throws ProjectException When a password cannot be told apart, or the address does not stand
+     *     in the file as it reads, so that it cannot be taken out of it.
+     */
+    private static byte[] withoutCredentials(
+            final byte[] bytes, final Project declared, final Path place) {
+        ProjectReader.withoutCredentials(declared, FILE_NAME);
+        final Map<String, String> held = held(declared);
+        if (held.isEmpty()) {
+            return bytes;
+        }
+        // One character for each byte, so that what is no address stays byte for byte.
+        String text = new String(bytes, StandardCharsets.ISO_8859_1);
+        for (final Map.Entry<String, String> each : held.entrySet()) {
+            final String address = each.getKey().strip();
+            final String plain =
+                    java.util.Objects.requireNonNull(
+                            AddressCredential.without(address), "told apart above");
+            text =
+                    Pattern.compile(
+                                    "\\b((?:central|upstream)[\"']?\\s*:\\s+[\"']?)"
+                                            + Pattern.quote(byBytes(address))
+                                            + "(?=[\"'\\s,}]|$)")
+                            .matcher(text)
+                            .replaceAll("$1" + Matcher.quoteReplacement(byBytes(plain)));
+            if (text.contains(byBytes(address))) {
+                throw kept(each.getValue());
+            }
+        }
+        final byte[] plain = text.getBytes(StandardCharsets.ISO_8859_1);
+        final Project again =
+                ProjectReader.read(
+                        new StringReader(new String(plain, StandardCharsets.UTF_8)),
+                        FILE_NAME,
+                        SnippetFiles.beside(place.resolve(FILE_NAME)));
+        final Map<String, String> left = held(again);
+        if (!left.isEmpty()) {
+            throw kept(left.values().iterator().next());
+        }
+        return plain;
+    }
+
+    private static String byBytes(final String text) {
+        return new String(text.getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1);
+    }
+
+    private static ProjectException kept(final String key) {
+        return new ProjectException(
+                "'"
+                        + key
+                        + "' holds a user, password or token that cannot be taken out of the file"
+                        + " as it is written; give the address there, and wherever else the file"
+                        + " repeats it, without one");
+    }
+
+    /** The addresses that hold a credential, each with a key it stands at. */
+    private static Map<String, String> held(final Project project) {
+        final Map<String, String> held = new LinkedHashMap<>();
+        hold(held, project.upstream(), "project.central");
+        for (final Repository each : project.repositories()) {
+            hold(held, each.upstream(), "repositories." + each.name() + ".central");
+            hold(held, each.central(), "repositories." + each.name() + ".central");
+        }
+        return held;
+    }
+
+    private static void hold(
+            final Map<String, String> held, final @Nullable String address, final String key) {
+        if (address != null && !AddressCredential.mayBeSaid(address.strip())) {
+            held.putIfAbsent(address, key);
         }
     }
 

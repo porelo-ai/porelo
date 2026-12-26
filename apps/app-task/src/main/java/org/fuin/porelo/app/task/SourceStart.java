@@ -7,11 +7,11 @@ import java.util.function.Function;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.LocalGit;
-import org.fuin.porelo.app.model.RepositoryAddress;
 import org.fuin.porelo.app.model.SubtreeSources;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.SecurityClass;
@@ -276,11 +276,13 @@ public final class SourceStart {
         };
     }
 
+    /** Only compared: "" for none and for one whose password cannot be told apart. */
     private static String origin(final PoreloContext context, final Path place) {
         final CommandResult origin =
                 context.runner().run(LocalGit.config("remote.origin.url").in(place));
         return origin.successful()
-                ? RepositoryAddress.withoutCredential(origin.standardOutput().strip())
+                ? java.util.Objects.requireNonNullElse(
+                        AddressCredential.without(origin.standardOutput()), "")
                 : "";
     }
 }

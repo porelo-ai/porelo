@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.AddressForm;
 import org.fuin.porelo.core.project.BranchScheme;
 
@@ -137,9 +138,16 @@ public final class SourceInputs {
         if (AddressForm.isRepository(address) || local && isLocal(address)) {
             return address;
         }
+        final String said = AddressCredential.without(address);
+        if (said == null) {
+            throw new NotAllowed(
+                    "the address may hold a password that cannot be told apart from the rest of it;"
+                            + " correct the git remote it comes from and give the address without"
+                            + " one");
+        }
         throw new NotAllowed(
                 "'"
-                        + shown(AddressForm.withoutUserinfo(address))
+                        + shown(said)
                         + "' is no address a repository can be at: an https or ssh address without a"
                         + " credential"
                         + (local ? ", or an absolute path on this machine" : ""));

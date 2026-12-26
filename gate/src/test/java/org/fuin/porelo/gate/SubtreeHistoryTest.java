@@ -268,6 +268,23 @@ class SubtreeHistoryTest {
                                 "one", "https://forge.example/acme/lib.git", "main"));
     }
 
+    // Harm: the listing shows, and a yes keeps, a password no rule can cut out of the address.
+    @Test
+    void aRemoteWhosePasswordCannotBeToldApartIsLeftOut() {
+        add("lib", "one", true);
+        final String unclear = "https://bob:pa/marker-secret@forge.example/acme/lib.git";
+        git(checkout, "remote", "set-url", "one", unclear);
+        git(checkout, "remote", "add", "origin", unclear);
+
+        assertThat(read().subtrees().getFirst().remotes()).isEmpty();
+        assertThat(new SubtreeHistory(runner, checkout).origin()).isEmpty();
+
+        // git's own rewriting makes a path of it, which reads as an address without a password.
+        git(checkout, "config", "url./srv/git/.insteadOf", "https://");
+        assertThat(read().subtrees().getFirst().remotes()).isEmpty();
+        assertThat(new SubtreeHistory(runner, checkout).origin()).isEmpty();
+    }
+
     @Test
     void ofSeveralBranchesTheRemotesDefaultIsMeantAndElseNone() {
         git(one, "branch", "stable");
