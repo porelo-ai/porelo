@@ -1,0 +1,2 @@
+title: "`porelo setup --organization` takes the ssh address as Porelo prints it, and says what to do when no key in your agent has a card"
+type: fixed

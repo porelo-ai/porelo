@@ -1,0 +1,2 @@
+title: "`porelo identity renew` refuses with `key-changed` before anything is signed when your key was changed on another computer"
+type: fixed

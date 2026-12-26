@@ -1,0 +1,2 @@
+title: "`porelo identity revoke --lost` refuses an `--id` that replaced another login's key"
+type: fixed

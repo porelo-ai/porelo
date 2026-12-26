@@ -15,8 +15,10 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ForgeFactsView;
 import org.fuin.porelo.app.account.GivenToken;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.Organization;
+import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
@@ -54,10 +56,11 @@ public class IdentityCreateCommand implements Callable<Integer>, AccountContext.
 
     @Option(
             names = "--name",
-            required = true,
             paramLabel = "NAME",
-            description = "What you are called, for people to read.")
-    private String name = "";
+            description =
+                    "What you are called, for people to read. Not needed where the organization"
+                            + " holds your card of the key.")
+    private @Nullable String name;
 
     @Option(names = "--email", paramLabel = "EMAIL", description = "How to reach you.")
     private @Nullable String email;
@@ -198,6 +201,14 @@ public class IdentityCreateCommand implements Callable<Integer>, AccountContext.
         if (asked != null) {
             return answer(machine, asked, true, organization, null);
         }
+        final IdentityOperation there = there(machine, store, change, given, organization);
+        if (there != null) {
+            return answer(machine, there, true, organization, null);
+        }
+        final String called = name;
+        if (called == null) {
+            throw new IllegalArgumentException("--name is needed to make a card");
+        }
         final Optional<PersonCard> held = held(machine, store, given, organization);
         if (organization != null) {
             change.refuseWhatReached(organization, login, id);
@@ -245,7 +256,7 @@ public class IdentityCreateCommand implements Callable<Integer>, AccountContext.
                 card =
                         IdentityChange.signed(
                                 login,
-                                name,
+                                called,
                                 email == null ? "" : email,
                                 own,
                                 IdentityChange.today(),
@@ -347,6 +358,121 @@ public class IdentityCreateCommand implements Callable<Integer>, AccountContext.
                 organization == null ? null : organization.answers().revision(),
                 true,
                 false);
+    }
+
+    /**
+     * The card the organization holds already, so that a person's further computer works as the
+     * same person: the accepted one of the key named is kept here, and one that waits for an admin
+     * since the key was lost is answered as it is kept. Neither files anything.
+     *
+     * @return What to answer, or {@code null} when this run makes or files a card.
+     * @throws IdentityChange.Refused 65 {@code exists} when the accepted card is of another key:
+     *     nothing is made, and the words say how to go on.
+     */
+    private @Nullable IdentityOperation there(
+            final AccountContext machine,
+            final IdentityStore store,
+            final IdentityChange change,
+            final @Nullable String given,
+            final IdentityOrganization.@Nullable Reading organization)
+            throws IdentityChange.Refused, IOException {
+        if (organization == null) {
+            return null;
+        }
+        final OrganizationQuestions.Person person =
+                IdentityFacts.accepted(organization, login).orElse(null);
+        if (person == null) {
+            return null;
+        }
+        final String fingerprint = given == null ? null : fingerprint(given);
+        final PersonCard held = store.card().orElse(null);
+        if (held != null
+                && !(held.login().equals(login) && held.fingerprint().equals(fingerprint))) {
+            return null;
+        }
+        final String card;
+        if (fingerprint != null && person.fingerprint().equals(fingerprint)) {
+            usable(machine, change, fingerprint, person.key(), organization);
+            // The one that ends later is the later renewal, wherever it was made.
+            card =
+                    held != null && held.expires().isAfter(person.expires())
+                            ? held.body() + String.join("", held.signatures())
+                            : IdentityFacts.acceptedCard(organization, login);
+        } else if (held != null && change.waitsForAnAdmin(held)) {
+            usable(machine, change, held.fingerprint(), held.key(), organization);
+            card = held.body() + String.join("", held.signatures());
+        } else if (held != null) {
+            return null;
+        } else {
+            throw exists(person, organization);
+        }
+        final IdentityOperation adopted =
+                new IdentityOperation(
+                        "",
+                        IdentityOperation.CREATE,
+                        PersonCard.read(card, "the card").fingerprint(),
+                        "",
+                        card,
+                        true,
+                        organization.revision(),
+                        false,
+                        false);
+        if (id == null) {
+            store.keep(card);
+            return adopted;
+        }
+        // Noted before the card is kept: the id answers this card whatever is renewed after it.
+        final IdentityChange.Begun begun = change.begin(id, adopted);
+        return begun.fresh()
+                ? change.keep(begun.operation())
+                : IdentityChange.finished(machine, begun.operation());
+    }
+
+    /** Refuses a key the agent does not serve, and one that is revoked. */
+    private static void usable(
+            final AccountContext machine,
+            final IdentityChange change,
+            final String fingerprint,
+            final String key,
+            final IdentityOrganization.Reading organization)
+            throws IdentityChange.Refused {
+        served(machine, fingerprint);
+        if (change.revoked(key, organization)) {
+            throw IdentityChange.revokedRefusal(
+                    "the key " + fingerprint + " is revoked", organization);
+        }
+    }
+
+    private IdentityChange.Refused exists(
+            final OrganizationQuestions.Person person,
+            final IdentityOrganization.Reading organization) {
+        final Map<String, @Nullable Object> more = new LinkedHashMap<>();
+        more.put("revision", organization.revision());
+        more.put("fingerprint", person.fingerprint());
+        final String admins = String.join(", ", IdentityFacts.admins(organization));
+        return new IdentityChange.Refused(
+                        65,
+                        OrganizationQuestions.Refused.EXISTS,
+                        login
+                                + " has a card in this organization, with the key "
+                                + person.fingerprint()
+                                + " . No new key was made.",
+                        more)
+                .goingOn(
+                        "Open the KeePassXC database that holds this key, then run: porelo identity"
+                                + " create --login "
+                                + login
+                                + (name == null ? "" : " --name " + word(name))
+                                + " --key "
+                                + person.fingerprint(),
+                        "If no copy of that database is left, an organization admin must accept a"
+                                + " new card"
+                                + (admins.isEmpty() ? "" : ": " + admins));
+    }
+
+    /** A word as a shell takes it: as it is where it needs no quotes. */
+    private static String word(final String text) {
+        return text.matches("[A-Za-z0-9._-]+") ? text : "'" + text.replace("'", "'\\''") + "'";
     }
 
     /**
@@ -496,10 +622,10 @@ public class IdentityCreateCommand implements Callable<Integer>, AccountContext.
         if (login.equals("porelo") || login.startsWith("porelo-")) {
             throw new IllegalArgumentException("'" + login + "' is a name Porelo keeps for itself");
         }
-        if (name.isBlank()) {
+        if (name != null && name.isBlank()) {
             throw new IllegalArgumentException("--name is empty");
         }
-        if (name.chars().anyMatch(Character::isISOControl)) {
+        if (name != null && name.chars().anyMatch(Character::isISOControl)) {
             throw new IllegalArgumentException("--name holds a control character");
         }
         if (email != null && email.chars().anyMatch(Character::isISOControl)) {

@@ -1,0 +1,2 @@
+title: "`porelo identity create --key` keeps a card of the same key that ends later than the organization's, and the same `--id` answers the same card again"
+type: fixed

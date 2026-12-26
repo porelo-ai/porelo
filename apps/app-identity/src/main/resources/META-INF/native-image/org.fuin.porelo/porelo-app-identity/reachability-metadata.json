@@ -219,6 +219,9 @@
           "name": "key"
         },
         {
+          "name": "login"
+        },
+        {
           "name": "lost"
         },
         {

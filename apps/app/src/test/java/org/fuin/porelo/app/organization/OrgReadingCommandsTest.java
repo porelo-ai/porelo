@@ -1186,6 +1186,37 @@ class OrgReadingCommandsTest {
         assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
     }
 
+    /** The address Porelo prints leaves the user out, and is what a person hands to setup. */
+    @ParameterizedTest
+    @ValueSource(strings = {NAMED, "ssh://git@forge.example:2222/acme/organization.git"})
+    void setupTakesTheAddressAsItsAnswerPrintsIt(final String full) throws Exception {
+        assertThat(setup("setup", "--organization", full, "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+        final String printed = (String) answer().get("address");
+        assertThat(printed).doesNotContain("@");
+        Files.delete(settings());
+
+        assertThat(setup("setup", "--organization", printed, "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+
+        assertThat(OrgAccess.repository(context())).contains(full);
+    }
+
+    @Test
+    void setupWithoutAKeyOfACardSaysWhatToDo() throws Exception {
+        environment = Map.of("SSH_AUTH_SOCK", dir.resolve("nobody-here").toString());
+
+        assertThat(setup("setup", "--organization", NAMED)).as("what it said: %s", err).isZero();
+
+        assertThat(out.toString())
+                .contains(
+                        "No key in your agent has a card there: this machine only reads.\n"
+                                + "If you have a card, open the KeePassXC database that holds its"
+                                + " key, then run this again.\n");
+    }
+
     @Test
     void setupOfAnOrganizationThatDoesNotAnswerWritesNothing() throws Exception {
         address = dir.resolve("gone").toString();

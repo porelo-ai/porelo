@@ -521,6 +521,15 @@ public interface OrganizationQuestions {
     Optional<String> keyHolder(String key);
 
     /**
+     * Returns whether a login held a key on a card before the one it holds now.
+     *
+     * @param login The login.
+     * @param key The key, {@code ssh-ed25519 AAAA...}.
+     * @return Whether it did; {@code false} for the key it holds now.
+     */
+    boolean wasKeyOf(String login, String key);
+
+    /**
      * Returns the keys a project's members sign with, and their earlier ones, each saying since
      * when it no longer holds. A backup key, a locked member and a person with no accepted card get
      * no row.

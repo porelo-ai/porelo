@@ -6,6 +6,7 @@ import java.util.List;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.TestOrganization;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine;
 

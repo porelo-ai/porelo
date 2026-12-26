@@ -16,6 +16,7 @@ import org.fuin.porelo.app.MachineReadiness;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.account.AccountConfig;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SshAgentClient;

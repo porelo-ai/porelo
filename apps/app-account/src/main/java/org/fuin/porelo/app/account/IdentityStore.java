@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.identity;
+package org.fuin.porelo.app.account;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -7,7 +7,6 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Optional;
-import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.wire.OwnerOnlyPaths;
 
@@ -98,7 +97,7 @@ public final class IdentityStore {
      * @return Whether it was.
      * @throws IOException When the note cannot be read.
      */
-    boolean madeUnderId(final String id) throws IOException {
+    public boolean madeUnderId(final String id) throws IOException {
         final Path file = askedFile();
         return Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
                 && Files.readString(file, StandardCharsets.UTF_8).equals(id);
@@ -117,7 +116,7 @@ public final class IdentityStore {
      * @return The directory.
      * @throws IOException When one is a link, another's, no directory, or cannot be made.
      */
-    static Path privateDirectory(final Path home, final Path directory) throws IOException {
+    public static Path privateDirectory(final Path home, final Path directory) throws IOException {
         return org.fuin.porelo.vault.PrivateDirectory.make(home, directory);
     }
 
@@ -130,7 +129,8 @@ public final class IdentityStore {
      * @return {@code false} when it is not there.
      * @throws IOException When one on the way is a link, another's or no directory.
      */
-    static boolean privateDirectoryFound(final Path home, final Path directory) throws IOException {
+    public static boolean privateDirectoryFound(final Path home, final Path directory)
+            throws IOException {
         return org.fuin.porelo.vault.PrivateDirectory.found(home, directory);
     }
 
@@ -140,7 +140,7 @@ public final class IdentityStore {
      * @return Whether one is.
      * @throws IOException When a directory on the way is a link, another's or no directory.
      */
-    boolean holdsCard() throws IOException {
+    public boolean holdsCard() throws IOException {
         return privateDirectoryFound(home, directory)
                 && Files.exists(cardFile(), LinkOption.NOFOLLOW_LINKS);
     }

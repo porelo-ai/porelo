@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.GivenToken;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.CardException;
@@ -43,6 +44,14 @@ public class IdentityRevokeCommand implements Callable<Integer>, AccountContext.
 
     @Option(names = "--lost", description = "The old key is lost or stolen.")
     private boolean lost;
+
+    @Option(
+            names = "--login",
+            paramLabel = "LOGIN",
+            description =
+                    "Your login, needed where this computer keeps no card of yours; the"
+                            + " organization's card is the one replaced.")
+    private @Nullable String login;
 
     @Option(
             names = "--key",
@@ -115,6 +124,7 @@ public class IdentityRevokeCommand implements Callable<Integer>, AccountContext.
             final IdentityOperation again =
                     IdentityChange.kept(machine, id, IdentityOperation.REVOKE_LOST);
             if (again != null) {
+                refuseAnotherLogin(again);
                 final IdentityOperation finished = IdentityChange.finish(machine, again);
                 answer(
                         finished,
@@ -126,11 +136,13 @@ public class IdentityRevokeCommand implements Callable<Integer>, AccountContext.
                 return 0;
             }
             final IdentityChange change = new IdentityChange(machine);
-            final String login = change.card().login();
+            final PersonCard kept = new IdentityStore(machine).card().orElse(null);
+            final PersonCard before = replaced(kept, organization);
+            final String login = before.login();
             if (organization != null && !organization.stale() && !dryRun) {
                 change.finishWhatReached(organization, login, id);
             }
-            final PersonCard card = change.card();
+            final PersonCard card = new IdentityStore(machine).card().orElse(before);
             if (named == null && !dryRun) {
                 store.usable(machine);
             }
@@ -211,6 +223,51 @@ public class IdentityRevokeCommand implements Callable<Integer>, AccountContext.
                     json,
                     new IdentityChange.Refused(66, null, String.valueOf(ex.getMessage())));
         }
+    }
+
+    /** An id answers the replacement it made, never one asked for under another login. */
+    private void refuseAnotherLogin(final IdentityOperation again) throws IdentityChange.Refused {
+        final String made = PersonCard.read(again.card(), "the operation's card").login();
+        if (login != null && !login.equals(made)) {
+            throw new IdentityChange.Refused(
+                    64,
+                    null,
+                    "the id " + again.id() + " names a replacement of " + made + "'s key");
+        }
+    }
+
+    /** The card whose key is lost: the one kept here, or the organization's of the login named. */
+    private PersonCard replaced(
+            final @Nullable PersonCard kept,
+            final IdentityOrganization.@Nullable Reading organization)
+            throws IdentityChange.Refused {
+        final String named = login;
+        if (kept != null) {
+            if (named != null && !named.equals(kept.login())) {
+                throw new IdentityChange.Refused(
+                        64,
+                        null,
+                        "the card kept here is of "
+                                + kept.login()
+                                + ": --login names a login only where no card is kept");
+            }
+            return kept;
+        }
+        if (named == null) {
+            throw new IdentityChange.Refused(
+                    65,
+                    "no-identity",
+                    "no card is kept here; name yours in the organization with --login LOGIN");
+        }
+        if (organization == null || IdentityFacts.accepted(organization, named).isEmpty()) {
+            throw new IdentityChange.Refused(
+                    65,
+                    "no-identity",
+                    "no card is kept here, and the organization holds no accepted card of "
+                            + named);
+        }
+        return PersonCard.read(
+                IdentityFacts.acceptedCard(organization, named), "the organization's card");
     }
 
     private void answer(

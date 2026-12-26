@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.vault.AgentKey;

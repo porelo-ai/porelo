@@ -597,11 +597,6 @@ public final class OrgAccess {
         return context.paths().xdg().state().resolve("organization");
     }
 
-    /** Setup and leave must not replace or forget each other's settings while changing identity. */
-    static Path settingsLock(final AccountContext context) {
-        return context.paths().xdg().config().resolve("organization.lock");
-    }
-
     /**
      * Where this machine remembers what it accepted of projects' own files.
      *
@@ -747,7 +742,7 @@ public final class OrgAccess {
     static void nameAdapter(final AccountContext context, final OrganizationForge found)
             throws IOException {
         FileLocks.holding(
-                settingsLock(context),
+                OrganizationForge.settingsLock(context),
                 () -> {
                     if (OrganizationForge.stated(context)
                             .filter(new OrganizationForge(found.repository(), null)::equals)
@@ -768,7 +763,7 @@ public final class OrgAccess {
     public static void settle(final AccountContext context, final OrganizationForge organization)
             throws IOException {
         FileLocks.holding(
-                settingsLock(context),
+                OrganizationForge.settingsLock(context),
                 () -> {
                     write(context, organization);
                     return true;

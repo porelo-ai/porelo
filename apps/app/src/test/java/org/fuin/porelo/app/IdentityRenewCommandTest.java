@@ -7,8 +7,8 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Map;
 import org.fuin.porelo.app.account.AccountConfig;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.app.identity.IdentityRun;
-import org.fuin.porelo.app.identity.IdentityStore;
 import org.fuin.porelo.vault.PersonCard;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -134,7 +134,6 @@ class IdentityRenewCommandTest {
 
     @Test
     void aCardPastItsEndOrCloseToItIsShownAsDue() throws Exception {
-        filed();
         for (final int left : new int[] {-3, 7, 8}) {
             new IdentityStore(registry.context())
                     .keep(

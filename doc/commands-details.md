@@ -1919,6 +1919,7 @@ Answers the card kept here and where it stands, public values only:
 | `login`, `name`, `email`, `fingerprint`, `key`, `created`, `expires` | Public card values; email is `null` when absent. |
 | `days_left`, `renew_due` | Days left, negative once past the end; renewal is due from 7 days before the end. |
 | `predecessor`, `card` | The previous key's fingerprint or `null`, and the card's text as kept. |
+| `card_file` | The full path of the kept card's file. |
 | `agent`, `agent_holds_key` | Agent state: `holds`, `not-held` when an agent answers without the key, or `absent` when none answers; whether it holds the key. |
 | `revoked` | The key is in `$XDG_CONFIG_HOME/porelo/revoked.krl`, or the organization says it is revoked. |
 | `card_refused` | `null`, or why the card does not verify, as `card verify` says it. |
@@ -1931,6 +1932,8 @@ Organization `filed` states:
 
 - `done`: its accepted, trusted card is this one.
 - `pending`: first seen, or another key's card is accepted.
+- `key-changed`: the login held this card's key before; it was changed on another computer. Nothing here is to be filed:
+  open the database of the new key and run `porelo setup --organization ADDRESS` again.
 - `refused`: refused with `why`.
 - `absent`: no card of this login.
 
@@ -1959,13 +1962,23 @@ An unknown or changed host key leaves the login missing and is explained in `not
 
 | Command |
 |---|
-| `porelo identity create --login LOGIN --name NAME [--email EMAIL] --key FINGERPRINT\|PUBFILE\|--keepassxc DATABASE [--entry GROUP/NAME] [--id ID] [--base REVISION] [--json]` |
+| `porelo identity create --login LOGIN [--name NAME] [--email EMAIL] --key FINGERPRINT\|PUBFILE\|--keepassxc DATABASE [--entry GROUP/NAME] [--id ID] [--base REVISION] [--json]` |
 
 Makes the first card for a key the agent serves, named by its fingerprint or its `.pub` file, signed through the agent and valid 30 days from today (UTC). With an organization the first card is kept before filing through its store; a refused push names `porelo org join`, and answers `{"revision", "id", "again", "login", "fingerprint", "key", "card", "agent": "holds", "forge", "next": []}`.
 
 The store takes a first card only for a key the forge lists: 65 `not-allowed` otherwise, so the key goes on the forge first. With no organization, or one whose repository holds nothing yet, it is kept here, `revision` and `id` `null`, `next` `["setup"]`, or `["org create"]` when one is named; a repository that holds nothing although this machine read a state of it is 69 `cannot-say`.
 
 A card so kept, of the same login and key with `--key`, is filed as it is once one is named. The same `--id` with `--key`, the same login and name, and a card kept that the organization holds as it is or nobody was asked to file, answers as made, `again` `true`.
+
+Where the organization accepted a card of the login, no new one is made:
+
+| The accepted card, and what is named | Answer |
+|---|---|
+| Of the key named with `--key`, which the agent serves | That card is kept here and nothing is filed: exit 0, `again` `true`, name and email the card's. `--name` is not needed. A card of the same key that is kept here already and ends later stays. The same `--id` answers the same card again, also after a renewal. |
+| Of another key, or `--keepassxc` is given | 65 `exists`, with `fingerprint` of the card's key and the next step in words. No key is made. |
+| None: nobody vouched for it, or it is refused or revoked | As for a login without a card; `--name` is needed, 64 without it. |
+
+After `identity revoke --lost` here, `--key` with the new key answers the card that waits for an organization admin and files nothing.
 
 Exit 65 with `identity-exists` (another card is kept), `key-not-ed25519`, `revoked` (with `who_may`, the owners) or `key-on-another-card` (with `login`); 69 `no-key` when no agent answers or it does not serve or sign with the key; with `--keepassxc` the refusals of a new key made into KeePassXC below, and a refusal of the store after it was made names its `entry` and `fingerprint`, to go on with `--key`.
 
@@ -1976,6 +1989,10 @@ Exit 65 with `identity-exists` (another card is kept), `key-not-ed25519`, `revok
 `porelo identity renew [--id ID] [--base REVISION] [--json]`
 
 Gives the card a new term of 30 days from today (UTC), with the same key: signed through the agent and filed through the store, under the id given or one made as `ren-<UTC date>-<n>`. A card past its end may be renewed. Answers `{"revision", "id", "again", "of": "organization", "action": "renew", "fingerprint", "expires"}`. Exit 78 `no-organization`; 69 `cannot-say` when the store is out of reach and `no-key` when the agent does not serve the key; 65 `moved-on`, `exists`, `revoked` (with `who_may`), `no-identity`; 66 `operation-damaged`.
+
+Where the organization's accepted card has the same login and key and ends later, it was renewed on another computer: `identity show` and `identity renew` keep that card here first, unless this machine's organization or its card was changed meanwhile.
+
+Where the key was changed on another computer, `identity renew` ends with 65 `key-changed`, with `fingerprint` of the key the organization has now: nothing is signed and no operation is kept.
 
 What the key signed under its earlier card stays signed: a renewal moves the end of its term, and a lapse between two cards signs nothing.
 
@@ -1995,9 +2012,9 @@ No KeePassXC entry is made for a change refused before it could be signed.
 
 | Command |
 |---|
-| `porelo identity revoke --lost --key FINGERPRINT\|PUBFILE\|--keepassxc DATABASE [--entry GROUP/NAME] [--dry-run] [--id ID] [--json]` |
+| `porelo identity revoke --lost [--login LOGIN] --key FINGERPRINT\|PUBFILE\|--keepassxc DATABASE [--entry GROUP/NAME] [--dry-run] [--id ID] [--json]` |
 
-Replaces a lost or stolen key: a new card signed by the new key alone. It files nothing: the store takes no such card from the person. It answers `{"revision", "stale", "id", "again", "action": "revoke-lost", "fingerprint", "predecessor", "card", "plan": {"who_may", "accepted_with", "order"}, "retired"}`, `retired` the ids of the changes that handed on from the replaced key, whose records go, `who_may` the owners who may accept it with `porelo org person replace LOGIN --card FILE`, and the card is kept here.
+Replaces a lost or stolen key: a new card signed by the new key alone. It files nothing: the store takes no such card from the person. `--login` is needed only where no card is kept here: the organization's accepted card of that login is the one replaced; 65 `no-identity` without it or without such a card, and 64 when a card of another login is kept or `--id` names a replacement of another login. It answers `{"revision", "stale", "id", "again", "action": "revoke-lost", "fingerprint", "predecessor", "card", "plan": {"who_may", "accepted_with", "order"}, "retired"}`, `retired` the ids of the changes that handed on from the replaced key, whose records go, `who_may` the owners who may accept it with `porelo org person replace LOGIN --card FILE`, and the card is kept here.
 
 The order matters: **a backup key works only while the old key is still on the forge, so first the backup, with `identity backup-key --use`, then the key off the forge; after that only an owner's `org person replace` helps.** It is never refused for a pending change: a rotation that reached nowhere goes, unless it is marked, when its record stays; one that reached the organization has its card stand, and the new card is made against it.
 
@@ -2739,7 +2756,8 @@ It ends by saying whether the account is ready. `--hooks-only` registers only th
 With `--organization`, it points this machine at an organization once that answers. If your
 ssh-agent lists the key of one person the forge vouches for, it keeps that person's card here, so
 this machine can change things too; it only asks the agent to list, and signs nothing. Without such
-a key the machine only reads. Run it again after your key changed on another machine.
+a key the machine only reads, and it says what to do. Run it again after your key changed on another machine.
+An ssh address may leave out `git@`, as `porelo org --json` answers it.
 
 The first read of an organization takes the forge's token: `--ask-token` and `--token-from-keepassxc FILE` give it, as
 [for `org`](#org).

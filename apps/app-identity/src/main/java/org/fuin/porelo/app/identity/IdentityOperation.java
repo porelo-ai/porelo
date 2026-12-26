@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;

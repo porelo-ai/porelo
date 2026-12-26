@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ForgeFactsView;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
@@ -100,10 +101,11 @@ public class IdentityShowCommand implements Callable<Integer>, AccountContext.Aw
 
     /** The answer, in the order the contract names its fields. */
     private Map<String, @Nullable Object> answer(
-            final AccountContext machine, final PersonCard card)
+            final AccountContext machine, final PersonCard held)
             throws IOException, IdentityChange.Refused {
         final IdentityOrganization.Reading organization =
                 IdentityOrganization.read(machine, opener);
+        final PersonCard card = new IdentityChange(machine).renewedElsewhere(held, organization);
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
         answer.put("login", card.login());
         answer.put("name", card.name());
@@ -120,6 +122,7 @@ public class IdentityShowCommand implements Callable<Integer>, AccountContext.Aw
                 "predecessor",
                 card.predecessor().isEmpty() ? null : PersonCard.fingerprint(card.predecessor()));
         answer.put("card", card.body() + String.join("", card.signatures()));
+        answer.put("card_file", new IdentityStore(machine).cardFile().toAbsolutePath().toString());
         final String agent = agent(machine, card);
         answer.put("agent", agent);
         answer.put("agent_holds_key", agent.equals("holds"));
@@ -209,6 +212,7 @@ public class IdentityShowCommand implements Callable<Integer>, AccountContext.Aw
                         .findFirst()
                         .orElse(null);
         final boolean refused = person != null && Organization.REFUSED.equals(person.state());
+        final boolean changed = IdentityFacts.keyChanged(organization, card).isPresent();
         final Map<String, @Nullable Object> entry = new LinkedHashMap<>();
         entry.put("address", organization.address());
         if (person == null) {
@@ -220,17 +224,18 @@ public class IdentityShowCommand implements Callable<Integer>, AccountContext.Aw
                 && person.fingerprint().equals(card.fingerprint())) {
             entry.put("filed", "done");
         } else {
-            entry.put("filed", "pending");
+            entry.put("filed", changed ? "key-changed" : "pending");
         }
         entry.put("revision", state.revision());
         entry.put("stale", organization.stale());
         // A card with no predecessor replacing an accepted one of another key: a lost key, which
         // only an owner may file.
         final boolean mayFile =
-                !(card.predecessor().isEmpty()
-                        && person != null
-                        && !refused
-                        && !person.fingerprint().equals(card.fingerprint()));
+                !changed
+                        && !(card.predecessor().isEmpty()
+                                && person != null
+                                && !refused
+                                && !person.fingerprint().equals(card.fingerprint()));
         entry.put("may_file", mayFile);
         entry.put("who_may", mayFile ? List.of() : IdentityFacts.owners(organization));
         return entry;

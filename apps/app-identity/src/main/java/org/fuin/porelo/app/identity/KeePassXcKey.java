@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.app.account.ShellSeconds;
 import org.fuin.porelo.app.account.StandardInput;
 import org.fuin.porelo.core.process.Command;

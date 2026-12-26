@@ -15,6 +15,7 @@ import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.TestCredentials;
 import org.fuin.porelo.app.TestOrganization;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.Command;

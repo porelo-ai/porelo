@@ -1,0 +1,2 @@
+title: "`porelo identity show` and `porelo identity renew` take over no card once `porelo setup --replace` or another change replaced the organization or the card meanwhile"
+type: fixed

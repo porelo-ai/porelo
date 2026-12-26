@@ -308,6 +308,20 @@ public final class IdentityOrganization {
         }
     }
 
+    /** Whether the settings name the organization of this address now. */
+    static boolean names(final AccountContext context, final String address) throws IOException {
+        try {
+            return OrganizationForge.stated(context)
+                    .map(OrganizationForge::repository)
+                    .map(IdentityOrganization::address)
+                    .filter(address::equals)
+                    .isPresent();
+        } catch (OrganizationQuestions.Refused ex) {
+            // Settings that no longer name one name another.
+            return false;
+        }
+    }
+
     private static String address(final String repository) {
         return org.fuin.porelo.organization.ForgeAddress.withoutUserinfoIn(repository);
     }

@@ -27,6 +27,7 @@ import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.CardException;
+import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.RegistryText;
 import org.fuin.porelo.vault.SshAgentClient;
 import org.fuin.porelo.vault.VaultException;
@@ -220,6 +221,84 @@ final class IdentityFacts {
         return organization == null
                 ? Optional.empty()
                 : organization.answers().keyHolder(keyLine).filter(each -> !each.equals(login));
+    }
+
+    /**
+     * The person whose card of a login the organization accepted and vouches for, from its checked
+     * state: a card nobody vouched for yet, a refused and a revoked one answer empty.
+     *
+     * @param organization What the organization says, or {@code null} when this machine has none.
+     * @param login The login.
+     * @return The person.
+     */
+    static Optional<OrganizationQuestions.Person> accepted(
+            final IdentityOrganization.@Nullable Reading organization, final String login) {
+        return organization == null
+                ? Optional.empty()
+                : organization.answers().getPersons().stream()
+                        .filter(
+                                person ->
+                                        person.login().equals(login)
+                                                && Organization.TRUSTED.equals(person.state())
+                                                && !person.revoked())
+                        .findFirst();
+    }
+
+    /**
+     * The person whose key was changed on another computer: the organization knew the card's key as
+     * the login's and no longer does, where a card that waits brings a key it never held.
+     *
+     * @param organization What the organization says.
+     * @param card The card kept here.
+     * @return The person, with the key they have now, or empty when it was not changed.
+     */
+    static Optional<OrganizationQuestions.Person> keyChanged(
+            final IdentityOrganization.Reading organization, final PersonCard card) {
+        final OrganizationQuestions state = organization.answers();
+        return state.getPersons().stream()
+                .filter(person -> person.login().equals(card.login()))
+                .findFirst()
+                .filter(person -> !Organization.REFUSED.equals(person.state()))
+                .filter(person -> !person.fingerprint().equals(card.fingerprint()))
+                .filter(person -> state.wasKeyOf(card.login(), card.key()));
+    }
+
+    /**
+     * The text of a card the organization accepted.
+     *
+     * @param organization What the organization says.
+     * @param login The login, whose card is accepted.
+     * @return The card.
+     * @throws IdentityChange.Refused 69 {@code cannot-say} when it shows none.
+     */
+    static String acceptedCard(final IdentityOrganization.Reading organization, final String login)
+            throws IdentityChange.Refused {
+        final Optional<String> card = organization.answers().getCard(login);
+        if (card.isEmpty()) {
+            throw new IdentityChange.Refused(
+                    69,
+                    OrganizationQuestions.Refused.CANNOT_SAY,
+                    "the organization does not show the card of " + login);
+        }
+        return card.get();
+    }
+
+    /**
+     * Who may accept a card in place of another: the organization's admins, or its owners before
+     * there is a list of admins.
+     *
+     * @param organization What the organization says.
+     * @return Their logins.
+     */
+    static List<String> admins(final IdentityOrganization.Reading organization) {
+        return organization
+                .answers()
+                .getOrganizationAdmins()
+                .orElseGet(
+                        () ->
+                                owners(organization).stream()
+                                        .map(owner -> String.valueOf(owner.get("login")))
+                                        .toList());
     }
 
     /**

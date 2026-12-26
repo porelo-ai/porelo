@@ -61,6 +61,7 @@ would change the answer.
 | Unused access is reported, and locked only on request | a device slot unused for 45 days named by `doctor`; locking is a setting, off by default | [entry](#unused-access-is-reported-and-locked-only-on-request) |
 | The event log is anchored in the user's journal and outlives a clearing | each line's hash in the user's journal, sent off the machine only by a setting; `porelo clear` keeps it | [entry](#the-event-log-is-anchored-in-the-users-journal-and-outlives-a-clearing) |
 | Task records leave only to a collector the person named, and none is lost in silence | off by default, chosen in the command line alone; a closed list of attributes; the position moves after the collector's answer | [entry](#task-records-leave-only-to-a-collector-the-person-named-and-none-is-lost-in-silence) |
+| One key for a person, on each of their computers | a further computer works as the same person once its agent serves the key of their accepted card; accepted: whoever takes one computer's key acts as the person everywhere until it is changed | [entry](#one-key-for-a-person-on-each-of-their-computers) |
 | The daemon listens on no network port; another computer reaches it through ssh | `ssh -L` onto its socket or `ssh HOST porelo daemon connect`; a forward that breaks is repaired, not routed around | [entry](#the-daemon-listens-on-no-network-port-another-computer-reaches-it-through-ssh) |
 | An upgrade reloads a loaded SELinux module, and doctor names an older one | the rpm reloads `porelo_socket` where it is loaded; `doctor` asks the kernel what the loaded one grants | [entry](#an-upgrade-reloads-a-loaded-selinux-module-and-doctor-names-an-older-one) |
 | Under AppArmor a task is held to Porelo's sockets on the connecting side | Porelo binds no socket for a task; `porelo-task` blocks connects to other processes' abstract sockets, while host path sockets rest on their `0700` directory | [entry](#under-apparmor-a-task-is-held-to-porelos-sockets-on-the-connecting-side) |
@@ -2191,6 +2192,20 @@ The kit's ready bound (`ready_within_seconds`, counted from the session existing
 and the N of an unattended run's *"ends within N seconds"* are about four times the agent's measured time, and the kit
 refuses either above its cap, 120 s, naming the cap. The caps are written beside the steps with the measurements they
 come from. A bound that grew then fails at once, where a generous one let stuck scenarios fill a whole step.
+
+## One key for a person, on each of their computers
+
+A person has one card and one key in an organization and uses that key on every computer they work on. A further computer
+keeps the card the organization accepted once its ssh agent serves the card's key; nothing is filed and nobody confirms
+it, since holding the key is the proof the organization asks for everywhere. Only a card in the organization's checked
+state counts: one nobody vouched for, a refused and a revoked one are never kept.
+
+A key for each computer was not taken: every role, member list and host pin names one key for a person, so each further
+key would need an admin's yes in each of them.
+
+**What it costs.** The key's database is copied to each computer, so whoever opens it on one of them acts as the person on
+all. A lost computer cannot be shut out alone: the person changes the key on another computer, and every further computer
+needs the new key's database. A key that is lost everywhere needs an organization admin, who accepts a new card.
 
 ## The daemon listens on no network port; another computer reaches it through ssh
 

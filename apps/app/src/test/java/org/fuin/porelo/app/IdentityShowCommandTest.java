@@ -8,8 +8,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.app.identity.IdentityRun;
-import org.fuin.porelo.app.identity.IdentityStore;
 import org.fuin.porelo.vault.PersonCard;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -96,6 +96,7 @@ class IdentityShowCommandTest {
                         "renew_due",
                         "predecessor",
                         "card",
+                        "card_file",
                         "agent",
                         "agent_holds_key",
                         "revoked",
@@ -112,6 +113,13 @@ class IdentityShowCommandTest {
         assertThat(answer.get("predecessor")).isNull();
         assertThat(answer.get("card"))
                 .isEqualTo(Files.readString(new IdentityStore(registry.context()).cardFile()));
+        assertThat(answer.get("card_file"))
+                .as("the whole path, which a person hands on from anywhere")
+                .isEqualTo(
+                        new IdentityStore(registry.context())
+                                .cardFile()
+                                .toAbsolutePath()
+                                .toString());
         assertThat(answer.get("agent")).isEqualTo("holds");
         assertThat(answer.get("agent_holds_key")).isEqualTo(true);
         assertThat(answer.get("revoked")).isEqualTo(false);
@@ -193,6 +201,7 @@ class IdentityShowCommandTest {
         assertThat(IdentityRun.identity(registry, "show", "--json")).isEqualTo(65);
         assertThat(keys(registry.answer())).containsExactly("reason", "words", "revision");
         assertThat(registry.answer().get("reason")).isEqualTo("no-identity");
+        assertThat(registry.answer().containsKey("card_file")).as("no card, no file").isFalse();
     }
 
     /** A card waiting for its key is still shown, with what is missing, never refused. */

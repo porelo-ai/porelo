@@ -56,6 +56,39 @@ https://forge.example.org/acme/org/pull/1
 
 Use `porelo org person decline LOGIN` to decline a proposal instead, or `porelo org join --withdraw` to withdraw your own.
 
+## Use a further computer
+
+You want to work on another computer as the same person. You use one key on all of your computers.
+
+1. Copy the KeePassXC database that holds your key to the new computer, and open it there with its SSH agent integration
+   switched on.
+2. Point Porelo at the organization:
+
+```text
+$ porelo setup --organization git@example.org:acme/organization.git
+This machine's organization: acme
+Acting here as alice
+```
+
+Nobody has to confirm it, and your first computer keeps everything. If it says that no key in your agent has a card
+there, open the database and run the command again.
+
+A card you renew on one computer is taken over on the others by `porelo identity show`.
+In detail: [`identity create`](commands-details.md#identity-create).
+
+## A computer is lost
+
+You want to keep whoever has your computer from acting as you.
+
+- **You still have your key on another computer:** change it there with
+  `porelo identity rotate --keepassxc DATABASE`. From then on the old key counts for nothing new. On each further
+  computer, open the database of the new key and run `porelo setup --organization ADDRESS` again.
+- **Your key is gone for good:** on a computer pointed at the organization, run
+  `porelo identity revoke --lost --login LOGIN --keepassxc DATABASE`. It makes a card with a new key, which counts once an
+  organization admin accepts it. The command says who may, and in which order to go on.
+
+In detail: [`identity revoke`](commands-details.md#identity-revoke).
+
 ## Signing a project or repository file
 
 You want to sign a project's `project.yml` again after another edit left it refused. Only a current, unlocked project admin can sign `project.yml`.

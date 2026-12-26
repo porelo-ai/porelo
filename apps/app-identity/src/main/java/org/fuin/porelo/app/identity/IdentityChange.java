@@ -15,7 +15,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.FileLocks;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.app.account.OrganizationAccess;
+import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationWrites;
@@ -63,6 +66,9 @@ public final class IdentityChange {
 
         private final boolean nothingPushed;
 
+        /** What the person does next, each a line of its own. */
+        private final List<String> steps;
+
         Refused(final int code, final @Nullable String reason, final String words) {
             this(code, reason, words, Map.of());
         }
@@ -75,6 +81,7 @@ public final class IdentityChange {
             this.extra = Map.of();
             this.failure = failure;
             this.nothingPushed = false;
+            this.steps = List.of();
         }
 
         Refused(
@@ -88,21 +95,26 @@ public final class IdentityChange {
             this.extra = new LinkedHashMap<>(extra);
             this.failure = null;
             this.nothingPushed = false;
+            this.steps = List.of();
         }
 
         private Refused(
-                final Refused of, final Map<String, @Nullable Object> extra, final boolean none) {
+                final Refused of,
+                final Map<String, @Nullable Object> extra,
+                final boolean none,
+                final List<String> steps) {
             super(of.getMessage(), of.failure);
             this.code = of.code;
             this.reason = of.reason;
             this.extra = extra;
             this.failure = of.failure;
             this.nothingPushed = none;
+            this.steps = steps;
         }
 
         /** The same refusal, it being known that no push was tried or none went out. */
         Refused beforeAnyPush() {
-            return new Refused(this, extra, true);
+            return new Refused(this, extra, true, steps);
         }
 
         /** Whether this answer says nothing was pushed. */
@@ -114,7 +126,22 @@ public final class IdentityChange {
         Refused saying(final Map<String, @Nullable Object> more) {
             final Map<String, @Nullable Object> all = new LinkedHashMap<>(extra);
             all.putAll(more);
-            return new Refused(this, all, nothingPushed);
+            return new Refused(this, all, nothingPushed, steps);
+        }
+
+        /** The same refusal, saying what to do next. */
+        Refused goingOn(final String... next) {
+            return new Refused(this, extra, nothingPushed, List.of(next));
+        }
+
+        /** The words as a person reads them, what to do next on lines of its own. */
+        List<String> lines() {
+            final List<String> lines = new java.util.ArrayList<>();
+            lines.add(String.valueOf(getMessage()));
+            lines.addAll(steps);
+            return lines.stream()
+                    .map(org.fuin.porelo.organization.ForgeAddress::withoutUserinfoIn)
+                    .toList();
         }
 
         /** Public for {@code app.task}, which uses it from its own package. */
@@ -130,8 +157,7 @@ public final class IdentityChange {
 
         /** The words, never {@code null}, and never an address with its userinfo. */
         public String words() {
-            return org.fuin.porelo.organization.ForgeAddress.withoutUserinfoIn(
-                    String.valueOf(getMessage()));
+            return String.join(" ", lines());
         }
 
         /** What nobody expected, to keep its trace, or {@code null}. */
@@ -293,6 +319,69 @@ public final class IdentityChange {
         } catch (IOException | org.fuin.porelo.vault.CardException ex) {
             throw new Refused(66, null, String.valueOf(ex.getMessage()));
         }
+    }
+
+    /**
+     * The card kept here, or the one the organization accepted since for the same login and key
+     * when it ends later: renewed on another computer, that one is kept here from now on, unless
+     * this machine's organization or the card kept here changed since they were read.
+     *
+     * @param card The card kept here.
+     * @param organization What the organization says, or {@code null} when this machine has none.
+     * @return The card that is kept here now.
+     * @throws Refused 66 when a card or the revocation list cannot be read, 69 {@code cannot-say}
+     *     when the organization names a card it does not show.
+     * @throws IOException When the card cannot be kept.
+     */
+    PersonCard renewedElsewhere(
+            final PersonCard card, final IdentityOrganization.@Nullable Reading organization)
+            throws Refused, IOException {
+        final Optional<OrganizationQuestions.Person> person =
+                IdentityFacts.accepted(organization, card.login())
+                        .filter(each -> each.fingerprint().equals(card.fingerprint()))
+                        .filter(each -> each.expires().isAfter(card.expires()));
+        if (organization == null || person.isEmpty() || revoked(card.key(), organization)) {
+            return card;
+        }
+        final String text = IdentityFacts.acceptedCard(organization, card.login());
+        final boolean taken =
+                FileLocks.holding(
+                        OrganizationForge.settingsLock(context),
+                        () -> {
+                            if (!stillThere(card, organization)) {
+                                return false;
+                            }
+                            new IdentityStore(context).keep(text);
+                            return true;
+                        });
+        return taken ? PersonCard.read(text, "the organization's card") : card;
+    }
+
+    /** Whether this machine still has the organization that was read, and keeps this card. */
+    private boolean stillThere(
+            final PersonCard card, final IdentityOrganization.Reading organization)
+            throws IOException {
+        final Optional<PersonCard> now = new IdentityStore(context).card();
+        return now.isPresent()
+                && now.get().body().equals(card.body())
+                && now.get().signatures().equals(card.signatures())
+                && IdentityOrganization.names(context, organization.address());
+    }
+
+    /**
+     * Whether a card is a lost key's replacement made here, which counts once an organization admin
+     * accepts it.
+     *
+     * @param card The card kept here.
+     * @return Whether it is.
+     * @throws IOException When the operations cannot be read.
+     */
+    boolean waitsForAnAdmin(final PersonCard card) throws IOException {
+        return IdentityOperation.pending(context).stream()
+                .anyMatch(
+                        each ->
+                                each.action().equals(IdentityOperation.REVOKE_LOST)
+                                        && each.fingerprint().equals(card.fingerprint()));
     }
 
     /**
@@ -761,7 +850,7 @@ public final class IdentityChange {
         final IdentityStore store = new IdentityStore(context);
         final java.util.Optional<PersonCard> held = store.card();
         if (held.isEmpty()) {
-            if (!operation.action().equals(IdentityOperation.CREATE)) {
+            if (!needsNoCardHere(operation)) {
                 return operation;
             }
             store.keep(operation.card());
@@ -777,6 +866,12 @@ public final class IdentityChange {
         final IdentityOperation kept = operation.keptHere();
         kept.keep(context);
         return kept;
+    }
+
+    /** A first card, and a lost key's replacement on a computer that keeps no card. */
+    private static boolean needsNoCardHere(final IdentityOperation operation) {
+        return operation.action().equals(IdentityOperation.CREATE)
+                || operation.action().equals(IdentityOperation.REVOKE_LOST);
     }
 
     private static IdentityOperation withId(final IdentityOperation made, final String id) {
@@ -832,7 +927,7 @@ public final class IdentityChange {
         final boolean rotation = kept.action().equals(IdentityOperation.ROTATE);
         if (!verifies(card)
                 || !card.fingerprint().equals(kept.fingerprint())
-                || rotation == card.predecessor().isEmpty()
+                || rotation == card.predecessor().isEmpty() && !adopted(kept)
                 || rotation
                         && !PersonCard.fingerprint(card.predecessor()).equals(kept.predecessor())) {
             throw damaged(
@@ -840,7 +935,7 @@ public final class IdentityChange {
                             + id
                             + " is not signed as it must be or not of the keys it names");
         }
-        final boolean first = kept.action().equals(IdentityOperation.CREATE);
+        final boolean first = needsNoCardHere(kept);
         final Optional<PersonCard> held = first ? heldCard(context) : Optional.empty();
         final String login =
                 first
@@ -853,6 +948,11 @@ public final class IdentityChange {
                             + " is of another login than the card kept here");
         }
         return kept;
+    }
+
+    /** A card taken over as the organization has it, which a rotation elsewhere may have made. */
+    private static boolean adopted(final IdentityOperation kept) {
+        return kept.done() && !kept.pushTried() && kept.action().equals(IdentityOperation.CREATE);
     }
 
     private static Optional<PersonCard> heldCard(final AccountContext context) throws Refused {
@@ -953,7 +1053,9 @@ public final class IdentityChange {
             throw failure;
         }
         final var err = spec.commandLine().getErr();
-        err.println("porelo: " + AnswerText.printable(refused.words()));
+        final List<String> lines = refused.lines();
+        err.println("porelo: " + AnswerText.printable(lines.getFirst()));
+        lines.stream().skip(1).map(AnswerText::printable).forEach(err::println);
         err.flush();
         return refused.code();
     }

@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.FileLocks;
+import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -27,7 +28,7 @@ public class OrgLeaveCommand extends OrgWriting {
 
     @Override
     Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
-        return FileLocks.holding(OrgAccess.settingsLock(machine), () -> leave(machine));
+        return FileLocks.holding(OrganizationForge.settingsLock(machine), () -> leave(machine));
     }
 
     private Map<String, @Nullable Object> leave(final AccountContext machine) throws IOException {

@@ -413,10 +413,10 @@ Run `porelo identity keys` to list the keys your SSH agent serves.
 | `porelo identity show [--json]` | Shows your card and where it stands. |
 | `porelo identity keys [--json]` | Lists the keys your SSH agent serves. |
 | `porelo identity propose [--forge URL] [--json]` | Shows suggested card fields and their sources. |
-| `porelo identity create --login LOGIN --name NAME [--email EMAIL] --key FINGERPRINT\|PUBFILE\|--keepassxc DATABASE [--entry GROUP/NAME] [--id ID] [--base REVISION] [--json]` | Creates your first card. |
+| `porelo identity create --login LOGIN [--name NAME] [--email EMAIL] --key FINGERPRINT\|PUBFILE\|--keepassxc DATABASE [--entry GROUP/NAME] [--id ID] [--base REVISION] [--json]` | Creates your first card, or keeps the one you already have in the organization. |
 | `porelo identity renew [--id ID] [--base REVISION] [--json]` | Renews your card. |
 | `porelo identity rotate --key FINGERPRINT\|PUBFILE\|--keepassxc DATABASE [--entry GROUP/NAME] [--id ID] [--base REVISION] [--json]` | Changes the key on your card. |
-| `porelo identity revoke --lost --key FINGERPRINT\|PUBFILE\|--keepassxc DATABASE [--entry GROUP/NAME] [--dry-run] [--id ID] [--json]` | Creates a replacement card for a lost key. |
+| `porelo identity revoke --lost [--login LOGIN] --key FINGERPRINT\|PUBFILE\|--keepassxc DATABASE [--entry GROUP/NAME] [--dry-run] [--id ID] [--json]` | Creates a replacement card for a lost key. |
 | `--keepassxc DATABASE [--entry GROUP/NAME]` on `identity create`, `rotate` and `revoke --lost` | Creates a key in KeePassXC for one of these commands. |
 | `porelo identity backup-key (--organization \| --host HOST) (--out FILE \| --use FILE --card NEW_CARD) [--base REVISION] [--id ID] [--json]` | Makes or uses an offline backup key. |
 

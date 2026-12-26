@@ -1,19 +1,16 @@
 package org.fuin.porelo.app.organization;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.account.GivenToken;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.organization.Organization;
@@ -26,7 +23,6 @@ import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.SshAgentClient;
 import org.fuin.porelo.vault.VaultException;
-import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Model.CommandSpec;
@@ -108,7 +104,8 @@ public final class OrgSetup {
             given.check(address != null, "--organization");
             final int code =
                     FileLocks.holding(
-                            OrgAccess.settingsLock(machine), () -> configure(machine, spec));
+                            OrganizationForge.settingsLock(machine),
+                            () -> configure(machine, spec));
             if (code != TOKEN_MISSING) {
                 return code;
             }
@@ -117,7 +114,8 @@ public final class OrgSetup {
         } catch (Refused refused) {
             return OrgOutput.refuse(spec, json, refused);
         }
-        return FileLocks.holding(OrgAccess.settingsLock(machine), () -> configure(machine, spec));
+        return FileLocks.holding(
+                OrganizationForge.settingsLock(machine), () -> configure(machine, spec));
     }
 
     private int configure(final AccountContext machine, final CommandSpec spec) throws IOException {
@@ -152,11 +150,17 @@ public final class OrgSetup {
                 OrgOutput.answer(spec, answer);
             } else {
                 OrgOutput.line(spec, "This machine's organization: " + answer.get("name"));
-                OrgOutput.line(
-                        spec,
-                        answer.get("login") == null
-                                ? "No key in your agent has a card there: this machine only reads"
-                                : "Acting here as " + answer.get("login"));
+                if (answer.get("login") == null) {
+                    OrgOutput.line(
+                            spec,
+                            "No key in your agent has a card there: this machine only reads.");
+                    OrgOutput.line(
+                            spec,
+                            "If you have a card, open the KeePassXC database that holds its key,"
+                                    + " then run this again.");
+                } else {
+                    OrgOutput.line(spec, "Acting here as " + answer.get("login"));
+                }
                 checkouts.forEach(
                         (what, where) ->
                                 OrgOutput.line(spec, "Checkout of " + what + ": " + where));
@@ -178,7 +182,7 @@ public final class OrgSetup {
 
     private Map<String, @Nullable Object> answer(
             final AccountContext machine, final CommandSpec spec) throws IOException {
-        final String named = OrgAccess.settable(String.valueOf(address));
+        final String named = OrgAccess.settable(withUser(String.valueOf(address)));
         final OrganizationForge held = OrganizationForge.stated(machine).orElse(null);
         final String replaced =
                 held == null || held.repository().equals(named) ? null : held.repository();
@@ -214,6 +218,18 @@ public final class OrgSetup {
                     OrgAccess.settle(machine, organization);
                 });
         return answer;
+    }
+
+    /** An ssh address with its user: Porelo's answers leave it out, and it is always git. */
+    private static String withUser(final String given) {
+        if (given.contains("@")) {
+            return given;
+        }
+        final String ssh = "ssh://";
+        if (given.startsWith(ssh)) {
+            return ssh + "git@" + given.substring(ssh.length());
+        }
+        return given.contains("://") ? given : "git@" + given;
     }
 
     /**
@@ -278,11 +294,7 @@ public final class OrgSetup {
         if (card == null) {
             return null;
         }
-        final Path home = machine.paths().xdg().config();
-        final Path directory =
-                org.fuin.porelo.vault.PrivateDirectory.make(home, home.resolve("identity"));
-        written(directory.resolve("key.pub"), own.getFirst().key() + " " + login + "\n");
-        written(directory.resolve("card"), card);
+        new IdentityStore(machine).keep(card);
         return login;
     }
 
@@ -304,25 +316,6 @@ public final class OrgSetup {
             return Set.of();
         }
         return fingerprints;
-    }
-
-    /** Written whole and owner-only, as the identity's own commands keep these files. */
-    private static void written(final Path file, final String text) throws IOException {
-        final Path staged =
-                OwnerOnlyPaths.create(
-                        Objects.requireNonNull(file.getParent(), "a card lies in a folder"),
-                        ".",
-                        ".staged");
-        try {
-            Files.writeString(staged, text, StandardCharsets.UTF_8);
-            Files.move(
-                    staged,
-                    file,
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
-        } finally {
-            Files.deleteIfExists(staged);
-        }
     }
 
     /**

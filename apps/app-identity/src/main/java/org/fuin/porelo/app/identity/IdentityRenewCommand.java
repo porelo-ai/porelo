@@ -1,11 +1,13 @@
 package org.fuin.porelo.app.identity;
 
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.GivenToken;
+import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
@@ -70,7 +72,7 @@ public class IdentityRenewCommand implements Callable<Integer>, AccountContext.A
                 return 0;
             }
             final IdentityChange change = new IdentityChange(machine);
-            final PersonCard card = change.card();
+            final PersonCard held = change.card();
             final IdentityOrganization.Reading organization =
                     IdentityOrganization.required(machine, opener, given);
             if (again != null) {
@@ -79,6 +81,7 @@ public class IdentityRenewCommand implements Callable<Integer>, AccountContext.A
                 answer(filed.operation(), filed.again());
                 return 0;
             }
+            final PersonCard card = change.renewedElsewhere(held, organization);
             if (change.revoked(card.key(), organization)) {
                 throw IdentityChange.revokedRefusal(
                         "the card's key "
@@ -86,6 +89,7 @@ public class IdentityRenewCommand implements Callable<Integer>, AccountContext.A
                                 + " is revoked; replace it with identity revoke --lost",
                         organization);
             }
+            refuseAChangedKey(organization, card);
             final String socket = change.socket();
             final AgentKey own = IdentityChange.servedKey(machine, card.fingerprint(), socket);
             change.refuseWhatReached(organization, card.login(), id);
@@ -123,6 +127,30 @@ public class IdentityRenewCommand implements Callable<Integer>, AccountContext.A
                     spec,
                     json,
                     new IdentityChange.Refused(66, null, String.valueOf(ex.getMessage())));
+        }
+    }
+
+    /** Before anything is signed or noted: the store would refuse a card of the earlier key. */
+    private static void refuseAChangedKey(
+            final IdentityOrganization.Reading organization, final PersonCard card)
+            throws IdentityChange.Refused {
+        final OrganizationQuestions.Person now =
+                IdentityFacts.keyChanged(organization, card).orElse(null);
+        if (now != null) {
+            final Map<String, @Nullable Object> more = new LinkedHashMap<>();
+            more.put("revision", organization.revision());
+            more.put("fingerprint", now.fingerprint());
+            throw new IdentityChange.Refused(
+                    65,
+                    "key-changed",
+                    "your key was changed on another computer: the organization has the key "
+                            + now.fingerprint()
+                            + " for "
+                            + card.login()
+                            + ", and the card kept here is of the earlier key "
+                            + card.fingerprint()
+                            + ". Nothing was signed",
+                    more);
         }
     }
 

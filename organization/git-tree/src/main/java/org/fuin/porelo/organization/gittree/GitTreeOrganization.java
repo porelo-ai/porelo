@@ -89,6 +89,17 @@ record GitTreeOrganization(
     }
 
     @Override
+    public boolean wasKeyOf(final String login, final String key) {
+        final TreeModel.Person person = model.people().get(login);
+        final String fingerprint = fingerprintOf(key);
+        return person != null
+                && fingerprint != null
+                && !fingerprint.equals(person.fingerprint())
+                && person.earlier().stream()
+                        .anyMatch(each -> fingerprint.equals(fingerprintOf(each.key())));
+    }
+
+    @Override
     public boolean isOrganizationAdmin(final String login) {
         final List<String> listed = model.organizationAdmins();
         if (listed == null) {

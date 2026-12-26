@@ -73,6 +73,17 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
     }
 
     /**
+     * The lock every change of the settings holds, and of the card kept beside them: neither may
+     * replace what the other just wrote.
+     *
+     * @param context The machine.
+     * @return The lock's file.
+     */
+    public static Path settingsLock(final AccountContext context) {
+        return context.paths().xdg().config().resolve("organization.lock");
+    }
+
+    /**
      * Reads what this machine's settings state, for a choice of an adapter.
      *
      * @param context The machine.

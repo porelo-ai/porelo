@@ -807,6 +807,11 @@ final class StandIn implements OrganizationFixture, OfflineFixture {
         }
 
         @Override
+        public boolean wasKeyOf(final String login, final String key) {
+            throw unasked();
+        }
+
+        @Override
         public List<SigningKey> signingKeys(final String project) {
             throw unasked();
         }
