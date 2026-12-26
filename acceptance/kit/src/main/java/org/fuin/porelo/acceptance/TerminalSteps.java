@@ -714,17 +714,26 @@ public class TerminalSteps {
         }
         world.run(projectFile(name, securityClass, gvisor, upstream, more));
         world.run("cd ~/" + name + " && git add -A && git commit -q -m initial");
-        final Ssh.Output placed =
-                world.run(
-                        "projects=\"${XDG_CONFIG_HOME:-$HOME/.config}/porelo/projects\""
-                                + " && mkdir -p \"$projects\" && ln -sfnT -- \"$HOME/"
-                                + name
-                                + "\" \"$projects/"
-                                + name
-                                + "\" && test -f \"$projects/"
-                                + name
-                                + "/project.yml\"");
+        final Ssh.Output placed = world.run(placing(name));
         assertThat(placed.status()).as("placing %s failed:%n%s", name, placed.all()).isZero();
+    }
+
+    /**
+     * Builds the command that places a project in the account's configuration, in folders for the
+     * account alone, as Porelo makes them and {@code porelo doctor} asks for.
+     *
+     * @param name The project's name, already checked.
+     * @return The command, which fails when the project's file cannot be reached through it.
+     */
+    static String placing(String name) {
+        return "umask 077; projects=\"${XDG_CONFIG_HOME:-$HOME/.config}/porelo/projects\""
+                + " && mkdir -p \"$projects\" && ln -sfnT -- \"$HOME/"
+                + name
+                + "\" \"$projects/"
+                + name
+                + "\" && test -f \"$projects/"
+                + name
+                + "/project.yml\"";
     }
 
     /**

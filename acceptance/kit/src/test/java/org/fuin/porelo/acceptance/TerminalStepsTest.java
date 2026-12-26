@@ -3,7 +3,12 @@ package org.fuin.porelo.acceptance;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -47,6 +52,33 @@ class TerminalStepsTest {
                     .as("the address %s", unsafe)
                     .isInstanceOf(IllegalArgumentException.class);
         }
+    }
+
+    // Harm: a folder the kit leaves open to others, which porelo doctor then rightly reports in a
+    // scenario that asks whether Porelo keeps its files private.
+    @Test
+    void aProjectIsPlacedInFoldersForTheAccountAlone(@TempDir final Path home) throws Exception {
+        final Path checkout = Files.createDirectory(home.resolve("shop"));
+        Files.writeString(checkout.resolve("project.yml"), "project:\n");
+        final ProcessBuilder shell =
+                new ProcessBuilder("sh", "-c", "umask 022; " + TerminalSteps.placing("shop"))
+                        .redirectErrorStream(true);
+        shell.environment().put("HOME", home.toString());
+        shell.environment().remove("XDG_CONFIG_HOME");
+        final Process placed = shell.start();
+        final String said =
+                new String(placed.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(placed.waitFor()).as(said).isZero();
+
+        final Path projects = home.resolve(".config/porelo/projects");
+        for (final Path folder : java.util.List.of(projects.getParent(), projects)) {
+            assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(folder)))
+                    .as("the mode of %s", folder)
+                    .isEqualTo("rwx------");
+        }
+        assertThat(Files.readSymbolicLink(projects.resolve("shop")))
+                .as("the project itself stays where it is")
+                .isEqualTo(checkout);
     }
 
     @Test
