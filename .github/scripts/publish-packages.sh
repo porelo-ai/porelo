@@ -1,6 +1,9 @@
 # shellcheck shell=bash
-# The packages of both architectures, from the folders the packaging jobs hand over: held to one version, and waited for
-# in the indexes. Sourced, not run; needs dpkg-deb, and JF_URL for publish_indexed.
+# What a release or a snapshot puts into the package channels, from the folders the packaging jobs hand over, one for
+# each architecture. Sourced, not run; needs dpkg-deb, and JF_URL for all but the first two functions.
+#
+# A folder holds the .deb and .rpm files of its architecture and its bill of materials, *.cdx.json. The one with the
+# x86-64 packages also holds porelo-setup.sh.
 
 . "${BASH_SOURCE[0]%/*}/artifactory.sh" || return 1
 
@@ -33,6 +36,165 @@ publish_both() {
             return 1
         fi
     done
+}
+
+# publish_versioned CHANNEL FOLDER...: each file whose name carries the version, with its target, one pair a line. The
+# setup script is named with the version of the packages it installs, so the two cannot drift apart.
+publish_versioned() {
+    local channel=$1 folder file package version
+    shift
+    version=$(publish_version "$@") || return 1
+    for folder in "$@"; do
+        for file in "$folder"/*.deb; do
+            [ -f "$file" ] || continue
+            package=$(dpkg-deb -f "$file" Package) || return 1
+            [ -n "$package" ] || return 1
+            echo "$file porelo-dist-deb/pool/main/p/$package/"
+        done
+        for file in "$folder"/*.rpm; do
+            [ ! -f "$file" ] || echo "$file porelo-dist-rpm/$channel/"
+        done
+    done
+    for folder in "$@"; do
+        [ ! -f "$folder/porelo-setup.sh" ] ||
+            echo "$folder/porelo-setup.sh porelo-dist-deb/setup/porelo-setup-$version.sh"
+    done
+}
+
+publish_version() { # <folder>...: the version of porelo's own package
+    local folder file version
+    for folder in "$@"; do
+        for file in "$folder"/porelo_*.deb; do
+            [ -f "$file" ] || continue
+            version=$(dpkg-deb -f "$file" Version) || return 1
+            [ -z "$version" ] || {
+                echo "$version"
+                return 0
+            }
+        done
+    done
+    echo "::error::no version from porelo's package" >&2
+    return 1
+}
+
+# publish_same PAIRS: succeeds where every file of these pairs, as publish_versioned prints them, is published with the
+# same bytes.
+publish_same() {
+    local file target published=${RUNNER_TEMP:-/tmp}/publish-same
+    while read -r file target; do
+        case $target in */) target+=${file##*/} ;; esac
+        publish_read "/$target" "$published" </dev/null || return 1
+        cmp -s "$file" "$published" || return 1
+    done <<<"$1"
+    rm -f "$published"
+}
+
+# publish_upload CHANNEL LEFT FOLDER...: uploads the versioned files the file LEFT names, one a line, and the files that
+# move with each release. Those go before the last versioned one: a rerun finds a versioned file missing until they
+# are up, so an upload that breaks off never leaves them old behind a whole release. An empty LEFT is a release that is
+# whole, so nothing is uploaded.
+publish_upload() {
+    local channel=$1 list=$2 file target last line targets left=()
+    shift 2
+    targets=$(publish_versioned "$channel" "$@") || return 1
+    [ -f "$list" ] || {
+        echo "::error::'$list', which names the files to upload, is not there"
+        return 1
+    }
+    while IFS= read -r line; do
+        [ -z "$line" ] || left+=("$line")
+    done <"$list"
+    [ "${#left[@]}" -gt 0 ] || {
+        echo "every file is published already"
+        return 0
+    }
+    last=$((${#left[@]} - 1))
+    # Every name first, so an unknown one ends this before the first upload.
+    for file in "${left[@]}"; do
+        publish_target "$file" "$targets" >/dev/null || return 1
+    done
+    for file in "${left[@]:0:last}"; do
+        target=$(publish_target "$file" "$targets") || return 1
+        publish_put "$channel" "$file" "$target" || return 1
+    done
+    publish_moving "$channel" "$@" || return 1
+    target=$(publish_target "${left[last]}" "$targets") || return 1
+    publish_put "$channel" "${left[last]}" "$target"
+}
+
+publish_target() { # <file> <pairs>: the target the pairs give the file
+    local file target
+    while read -r file target; do
+        [ "$file" != "$1" ] || {
+            echo "$target"
+            return 0
+        }
+    done <<<"$2"
+    echo "::error::'$1' is no file of this release" >&2
+    return 1
+}
+
+publish_put() { # <channel> <file> <target>: a .deb with what the index files it under, its own architecture among it
+    local architecture=''
+    case $2 in
+    *.deb)
+        architecture=$(dpkg-deb -f "$2" Architecture) || return 1
+        [ -n "$architecture" ] || return 1
+        art_put "$2" "$3" "deb.distribution=$1;deb.component=main;deb.architecture=$architecture"
+        ;;
+    *) art_put "$2" "$3" ;;
+    esac
+}
+
+# The bills, which can be read beside the packages without installing one, and the setup script under the name a caller
+# with no version yet asks for: a release's alone once there is one, so the address a person is given installs a
+# release. None of them goes back: where the channel lists a newer version, they stay that one's.
+publish_moving() { # <channel> <folder>...
+    local channel=$1 folder file code version newer=0
+    shift
+    version=$(publish_version "$@") || return 1
+    publish_newer "$channel" "$version" || newer=$?
+    case $newer in
+    0)
+        echo "a newer version than $version is published: the bills and the latest setup script stay as they are"
+        return 0
+        ;;
+    2)
+        echo "::error::the index of the $channel channel could not be read"
+        return 1
+        ;;
+    esac
+    code=$(art_read "${JF_URL%/}/artifactory/porelo-dist-deb/dists/releases/Release" /dev/null) || return 1
+    case $code in
+    200 | 404) ;;
+    *)
+        echo "::error::the release channel answered HTTP $code"
+        return 1
+        ;;
+    esac
+    for folder in "$@"; do
+        for file in "$folder"/*.cdx.json; do
+            [ -f "$file" ] || continue
+            art_put "$file" porelo-dist-deb/pool/main/p/porelo/ || return 1
+            art_put "$file" "porelo-dist-rpm/$channel/" || return 1
+        done
+        if [ -f "$folder/porelo-setup.sh" ] && { [ "$channel" = releases ] || [ "$code" = 404 ]; }; then
+            art_put "$folder/porelo-setup.sh" porelo-dist-deb/setup/porelo-setup-latest.sh || return 1
+        fi
+    done
+}
+
+# Whether the channel lists a newer version of porelo's package: 1 where it does not, 2 with no answer.
+publish_newer() { # <channel> <version>
+    local index=${RUNNER_TEMP:-/tmp}/publish-newer newest
+    # No index yet is a channel without a version.
+    publish_read "/porelo-dist-deb/dists/$1/main/binary-amd64/Packages" "$index" || return
+    # 'sort -V' puts a '~' before the end of a name, as Debian orders versions.
+    newest=$({
+        echo "$2"
+        awk '$1 == "Package:" { name = $2 } $1 == "Version:" && name == "porelo" { print $2 }' "$index"
+    } | LC_ALL=C sort -V | tail -n 1)
+    [ "$newest" != "$2" ]
 }
 
 # publish_indexed CHANNEL FOLDER...: waits until the indexes an installer of each architecture reads list exactly these
@@ -89,14 +251,29 @@ publish_in_deb() { # <index> <line>
     grep -qxF -- "$2" "$index"
 }
 
-# repomd.xml names the primary metadata, which lists the packages by file.
+# repomd.xml names the primary metadata, which lists the packages by file, and its checksum: dnf refuses any other
+# bytes.
 publish_in_rpm() { # <channel's path> <file name>
-    local work=${RUNNER_TEMP:-/tmp} primary
+    local work=${RUNNER_TEMP:-/tmp} data primary checksum tool
     publish_read "$1/repodata/repomd.xml" "$work/publish-repomd" || return
-    primary=$(tr -d '\n' <"$work/publish-repomd" | grep -o '<data type="primary">.*' |
-        sed 's|</data>.*||' | grep -o '<location href="[^"]*"' | sed 's|.*href="||; s|"$||')
+    data=$(tr -d '\n' <"$work/publish-repomd" | grep -o '<data type="primary">.*' | sed 's|</data>.*||')
+    primary=$(sed -n 's|.*<location href="\([^"]*\)".*|\1|p' <<<"$data")
+    checksum=$(sed -n 's|.*<checksum type="\([a-z0-9]*\)">\([0-9a-f]*\)</checksum>.*|\1 \2|p' <<<"$data")
     [ -n "$primary" ] || return 1
+    case $checksum in
+    'sha '* | 'sha1 '*) tool=sha1sum ;;
+    'sha256 '*) tool=sha256sum ;;
+    'sha512 '*) tool=sha512sum ;;
+    *)
+        echo "::warning::repomd.xml names no checksum of $primary that is known here"
+        return 1
+        ;;
+    esac
     publish_read "$1/$primary" "$work/publish-primary" || return
+    [ "$("$tool" <"$work/publish-primary")" = "${checksum#* }  -" ] || {
+        echo "::warning::$primary has another checksum than repomd.xml names"
+        return 1
+    }
     case $primary in
     *.gz) gzip -dc "$work/publish-primary" ;;
     *.zst) zstd -dcq "$work/publish-primary" ;;

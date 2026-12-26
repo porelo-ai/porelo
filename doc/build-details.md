@@ -198,10 +198,34 @@ runs on arm64. `PackageArchitectureTest` in `dist/dist-check` holds each package
 in it. The unit tests run on arm64 in a job of their own: a release is published only when they pass, and where one
 fails a snapshot is still published while the run turns red.
 
-Publish takes the arm64 packages beside its own and starts only when both are there in one version, so a version is
-published for both architectures or for none. The uploads are single files, one after another: a snapshot whose upload
-breaks off can stand for one architecture until the next run publishes both. The bill of materials of the arm64
-packages is published as `porelo-arm64.cdx.json`; inside each package its name is `porelo.cdx.json`.
+`Packages to publish` takes the arm64 packages beside its own and passes only when both are there in one version, so a
+version is published for both architectures or for none. The uploads are single files, one after another: a snapshot
+whose upload breaks off can stand for one architecture until the next run publishes both. The bill of materials of the
+arm64 packages is published as `porelo-arm64.cdx.json`; inside each package its name is `porelo.cdx.json`.
+
+### Finishing a release that broke off
+
+Four jobs publish, one after another: `Packages to publish` builds and checks everything and keeps it as an artifact,
+`Publish the jars` sends the jars to Maven Central, `Publish` uploads the packages, and `Published packages are indexed`
+waits until the indexes list them.
+
+**A release whose upload broke off is finished with "Re-run failed jobs"** on its run. It takes the artifact of the
+first attempt, uploads only the files that are still missing, and leaves Maven Central out once the jars arrived there.
+Four things to know:
+
+- **"Re-run all jobs" does not finish it.** It builds the packages anew with other bytes, and a published file with
+  other bytes is refused, before anything reaches Maven Central. The refusal names the file.
+- **It works for 30 days**, as long as GitHub repeats a run and keeps the artifact. After that the release is
+  finished by a new version.
+- **A release that is there whole leaves nothing to upload.** The rerun compares the bytes, uploads nothing and asks
+  the indexes again. A new build of a published version is refused.
+- **Where `Publish the jars` broke off, look into Maven Central's portal first.** The rerun submits a second deployment,
+  and a deployment waits there until a person publishes it. Where the first one arrived, drop it before the second is
+  published.
+
+The bills of materials and `porelo-setup-latest.sh` move with each release. They go up before the last file that carries
+the version, so a rerun uploads them again as long as the release is not whole. Where the index lists a newer version,
+an older release that is finished later leaves them alone.
 
 ### Package-check cache
 
@@ -256,10 +280,11 @@ are described in the [kit's README](https://github.com/porelo-ai/porelo/blob/mai
 
 #### Workflow cancellation
 
-**The legs start beside the unit tests.** A failed unit test cancels the run; each leg's cleanup
+**The legs start beside the unit tests.** A failed unit test in the x86-64 job cancels the run; each leg's cleanup
 still deletes its rented machine, and nothing is published. Measured on 2026-10-02 with a deliberately red test:
-the unit test failed after a minute, both legs were cancelled 30 seconds later, and each deleted its one server. `Publish` builds the jars once, in the step
-that publishes them, and runs no unit test again.
+the unit test failed after a minute, both legs were cancelled 30 seconds later, and each deleted its one server.
+A failed unit test on arm64 cancels nothing: it stops a release, and a snapshot is published all the same.
+`Publish the jars` builds the jars once, in the step that publishes them, and runs no unit test again.
 
 ### Testing a package upgrade in one account
 

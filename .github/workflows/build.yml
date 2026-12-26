@@ -242,7 +242,8 @@ jobs:
               with:
                   name: arm64-packages
                   path: arm64-packages/
-                  retention-days: 1
+                  # For a release as long as a run can be repeated, since the job that takes them may be repeated alone.
+                  retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 30 || 1 }}
                   if-no-files-found: error
 
             - if: always()
@@ -395,7 +396,7 @@ jobs:
               with:
                   name: native-binaries
                   path: binaries/
-                  retention-days: 1
+                  retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 30 || 1 }}
                   if-no-files-found: error
 
             # Only what this run made.
@@ -534,17 +535,21 @@ jobs:
               with:
                   name: native-binaries
                   path: binaries/
-                  retention-days: 1
+                  retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 30 || 1 }}
                   if-no-files-found: error
 
-    # Snapshots of the agent API, so an agent repository can build without a checkout of this one.
-    deploy:
-        name: Publish
+    # What this run publishes, built and checked in a job that holds no token and publishes nothing. The jobs after it
+    # take its artifact, so "Re-run failed jobs" uploads the very bytes the first attempt built: a release whose upload
+    # broke off is finished by it, where a new build would have other bytes and be refused.
+    packages:
+        name: Packages to publish
         # Pinned, not ubuntu-latest: the packages' C library floor is measured on what this builds.
         runs-on: ubuntu-24.04
         # Four mirrors of three minutes for Ubuntu, four of five for Debian, and a fetch that is tried again for 15.
         timeout-minutes: 90
         needs: [build, build-arm64, packages-arm64, native-tests, proven, legs, gvisor-legs, native]
+        outputs:
+            channel: ${{ steps.channel.outputs.channel }}
         # With the legs passed, or taken from a proof and the binaries built on the runner; a release with its gVisor
         # legs passed too, which no other push runs.
         # The arm64 packages passed as well, so a version is published for both architectures or for none: '!cancelled()'
@@ -613,33 +618,16 @@ jobs:
                   ./mvnw -B -q -s settings.xml help:effective-pom -Doutput="$PWD/target/effective-pom.xml"
                   ./mvnw -B -s settings.xml -N exec:exec@check-releases
 
-            # Our own few lines rather than an action: the private key reaches only this repository's code and
-            # the runner. The passphrase is not needed here - Maven's signing passes it with loopback pinentry,
-            # from settings.xml.
-            - name: Import the signing key
-              if: vars.PORELO_PUBLISH != 'false'
-              env:
-                  GPG_PRIVATE_KEY: ${{ secrets.OSS_SONATYPE_GPG_PRIVATE_KEY }}
-              run: |
-                  set -eu
-                  printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --quiet --import
-                  gpg --batch --list-secret-keys --with-colons | grep -q '^sec:' \
-                      || { echo "::error::no secret key was imported, so nothing could be signed"; exit 1; }
-
-            # Installed here, published further down. Nothing reaches Central or Artifactory until every
-            # check below has passed: a check that runs after one half is published can only ever ship that
-            # half. On 2026-09-11 it did exactly that - the jars went out, the check went red, and Central
-            # held a kit that no published CLI matched.
+            # Nothing reaches Central or Artifactory until every check below has passed: a check that runs after one half is
+            # published can only ever ship that half.
             #
             # Plain jars, for the packaging to resolve, and nothing else. The unit tests passed in this
             # run, on this commit, before this job could start; javadoc was built there too. The signed
-            # jars are built once, by the step that publishes them - this step used to build them as well,
-            # 4m10s with the tests, and the deploy then built them again. No clean: the checkout is fresh, and the
+            # jars are built once, by the job that publishes them. No clean: the checkout is fresh, and the
             # plugin would be one more download from Central at publish time.
             - name: Build and install
               if: vars.PORELO_PUBLISH != 'false'
               run: ./mvnw -B install -s settings.xml -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
-
 
             # The binaries come from the ubuntu acceptance leg, or, when the legs were taken from a proof, from the job that
             # built them on the runner with this run's number.
@@ -688,12 +676,82 @@ jobs:
                   publish_both dist/dist-deb/target dist/dist-rpm/target arm64-packages
                   [ -s arm64-packages/porelo-arm64.cdx.json ] || { echo "::error::no arm64 bill of materials"; exit 1; }
 
-            # Both halves, after the checks and as close together as the job can put them. They still
-            # cannot be made atomic: measured on 2026-09-11, the deb followed the jars by 15m42s, and a
-            # kit that builds one command beside a CLI that knows another breaks every agent repository
-            # in that window. What closes it is not this ordering but each consumer refusing to move
-            # until both halves are newer than what it has.
-            # Jars only.
+            # One folder for each architecture, as the upload reads them. The test agent's version is its package's.
+            - name: Gather what is published
+              if: vars.PORELO_PUBLISH != 'false'
+              run: |
+                  set -eu
+                  mkdir -p publish/x86-64 publish/stub
+                  mv arm64-packages publish/arm64
+                  cp dist/dist-deb/target/*.deb dist/dist-rpm/target/*.rpm target/porelo.cdx.json \
+                      dist/dist-setup/porelo-setup.sh publish/x86-64/
+                  cp agents/stub/target/porelo-agent-stub publish/stub/
+                  dpkg-deb -f agents/stub/target/*.deb Version > publish/stub/version
+                  ls -l publish/*
+
+            # Before anything reaches Central, too: a release that is there already is refused here.
+            - name: What is left of a release
+              if: vars.PORELO_PUBLISH != 'false' && steps.channel.outputs.channel == 'releases'
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+              run: bash .github/scripts/release-left.sh releases "$RUNNER_TEMP/left" publish/x86-64 publish/arm64
+
+            # As long as GitHub lets a run be repeated. One of an earlier attempt is replaced: the jobs that take
+            # it run after this one, and a release that has a file published already is refused above.
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: vars.PORELO_PUBLISH != 'false'
+              with:
+                  name: publish
+                  path: publish/
+                  retention-days: 30
+                  overwrite: true
+                  if-no-files-found: error
+
+            # Even after a failure, under this job's own key, so the packaging plugins are not asked of Central again.
+            - if: always()
+              uses: ./.github/actions/maven-cache-save
+              with:
+                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
+
+    # The jars, to Maven Central or a forge's own registry. A job of its own, so that repeating a failed upload of the packages
+    # leaves it out: Central refuses a version it holds. Snapshots of the agent API among them, so an agent repository can
+    # build without a checkout of this one.
+    #
+    # The packages follow as close as the jobs can put them. The two halves cannot be made atomic, and a kit that builds one
+    # command beside a CLI that knows another breaks every agent repository in between: what closes that window is each
+    # consumer refusing to move until both halves are newer than what it has.
+    jars:
+        name: Publish the jars
+        runs-on: ubuntu-24.04
+        timeout-minutes: 60
+        needs: [packages]
+        # '!cancelled()', since a job skipped before 'packages' would otherwise skip this one too.
+        if: ${{ !cancelled() && needs.packages.result == 'success' }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: The pinned GraalVM
+              id: pinned-jdk
+              uses: ./.github/actions/pinned-jdk
+              with:
+                  maven-cache-name: jars-
+
+            # Our own few lines rather than an action: the private key reaches only this repository's code and
+            # the runner. The passphrase is not needed here - Maven's signing passes it with loopback pinentry,
+            # from settings.xml.
+            # For a release alone: a snapshot goes unsigned.
+            - name: Import the signing key
+              if: vars.PORELO_PUBLISH != 'false' && needs.packages.outputs.channel == 'releases'
+              env:
+                  GPG_PRIVATE_KEY: ${{ secrets.OSS_SONATYPE_GPG_PRIVATE_KEY }}
+              run: |
+                  set -eu
+                  printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --quiet --import
+                  gpg --batch --list-secret-keys --with-colons | grep -q '^sec:' \
+                      || { echo "::error::no secret key was imported, so nothing could be signed"; exit 1; }
+
             - name: Deploy the jars
               env:
                   PORELO_PUBLISH: ${{ vars.PORELO_PUBLISH }}
@@ -702,8 +760,9 @@ jobs:
                   PORELO_PUBLISHER_TOKEN: ${{ secrets.PORELO_PUBLISHER_TOKEN }}
                   OSS_SONATYPE_USERNAME: ${{ secrets.OSS_SONATYPE_USERNAME }}
                   OSS_SONATYPE_TOKEN: ${{ secrets.OSS_SONATYPE_TOKEN }}
-                  OSS_SONATYPE_GPG_PASSPHRASE: ${{ secrets.OSS_SONATYPE_GPG_PASSPHRASE }}
-                  CHANNEL: ${{ steps.channel.outputs.channel }}
+                  OSS_SONATYPE_GPG_PASSPHRASE: >-
+                      ${{ needs.packages.outputs.channel == 'releases' && secrets.OSS_SONATYPE_GPG_PASSPHRASE || '' }}
+                  CHANNEL: ${{ needs.packages.outputs.channel }}
               run: |
                   set -eu
                   if [ -z "$PORELO_DEPLOY_PROFILE" ] && [ "$PORELO_PUBLISH" != false ]; then
@@ -723,55 +782,61 @@ jobs:
                   ./mvnw -B deploy -P"$PORELO_DEPLOY_PROFILE" -s settings.xml -DskipTests \
                       -Daether.connector.basic.threads=2 "$@"
 
-            # Into the channel this run publishes to. A release that is already there is refused: a published release
-            # is never replaced, as on Central.
+            # Even after a failure, under this job's own key, so the packaging plugins are not asked of Central again.
+            - if: always()
+              uses: ./.github/actions/maven-cache-save
+              with:
+                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
+
+    # The packages of both architectures, into the channel this run publishes to.
+    deploy:
+        name: Publish
+        runs-on: ubuntu-24.04
+        timeout-minutes: 60
+        needs: [packages, jars]
+        if: >-
+            !cancelled() && needs.packages.result == 'success' && needs.jars.result == 'success'
+            && vars.PORELO_PUBLISH != 'false'
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: publish
+                  path: publish
+
+            - name: The pinned GraalVM
+              uses: ./.github/actions/pinned-jdk
+
+            # Before the step that holds the token. A published release is never replaced, as on Central: other bytes are
+            # refused. One that is there whole with these bytes leaves nothing to upload, and its indexes are asked next.
+            - name: What is left to upload
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+                  CHANNEL: ${{ needs.packages.outputs.channel }}
+              run: bash .github/scripts/release-left.sh --finish "$CHANNEL" "$RUNNER_TEMP/left" publish/x86-64 publish/arm64
+
             - name: Publish the packages
-              if: vars.PORELO_PUBLISH != 'false'
               env:
                   JF_URL: ${{ vars.JF_URL }}
                   JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
-                  CHANNEL: ${{ steps.channel.outputs.channel }}
+                  CHANNEL: ${{ needs.packages.outputs.channel }}
               # Over Artifactory's REST interface with curl (.github/scripts/artifactory.sh): no client is downloaded into
               # the job that holds the token.
               run: |
                   set -eux
-                  . .github/scripts/artifactory.sh
+                  . .github/scripts/publish-packages.sh
                   art_login
-                  # Both indexes before the first upload: nothing is replaced for either architecture.
-                  for f in dist/dist-deb/target/*.deb arm64-packages/*.deb; do
-                      PACKAGE="$(dpkg-deb -f "$f" Package)"
-                      ARCHITECTURE="$(dpkg-deb -f "$f" Architecture)"
-                      INDEX="$RUNNER_TEMP/release-index-$ARCHITECTURE"
-                      if [ ! -e "$INDEX" ]; then
-                          CODE=404
-                          if [ "$CHANNEL" = releases ]; then
-                              CODE=$(art_read "${JF_URL}/artifactory/porelo-dist-deb/dists/releases/main/binary-$ARCHITECTURE/Packages" "$INDEX")
-                          fi
-                          case "$CODE" in
-                              200) ;;
-                              404) : > "$INDEX" ;;
-                              *) echo "::error::the release index for $ARCHITECTURE answered HTTP $CODE"; exit 1 ;;
-                          esac
-                      fi
-                      if grep -qF "Filename: pool/main/p/$PACKAGE/$(basename "$f")" "$INDEX"; then
-                          echo "::error::$PACKAGE is published already for $ARCHITECTURE"; exit 1
-                      fi
-                  done
-                  for f in dist/dist-deb/target/*.deb arm64-packages/*.deb; do
-                      PACKAGE="$(dpkg-deb -f "$f" Package)"
-                      ARCHITECTURE="$(dpkg-deb -f "$f" Architecture)"
-                      [ -n "$ARCHITECTURE" ] || { echo "::error::$f names no architecture"; exit 1; }
-                      art_put "$f" "porelo-dist-deb/pool/main/p/$PACKAGE/" \
-                          "deb.distribution=${CHANNEL};deb.component=main;deb.architecture=$ARCHITECTURE"
-                  done
-                  for f in dist/dist-rpm/target/*.rpm arm64-packages/*.rpm; do art_put "$f" "porelo-dist-rpm/${CHANNEL}/"; done
+                  publish_upload "$CHANNEL" "$RUNNER_TEMP/left" publish/x86-64 publish/arm64
                   # Porelo's own test agent has a place of its own, by version and readable by anybody who runs a test: no
                   # package index holds it, so that installing 'porelo*' never offers it. For x86-64 alone.
                   # The 20 newest stay, and a reader moves its named version with its other pins.
                   if [ "$CHANNEL" != releases ]; then
-                      STUB_VERSION="$(basename agents/stub/target/*.deb | sed -n 's/^porelo-agent-stub_\(.*\)_amd64\.deb$/\1/p')"
+                      STUB_VERSION="$(cat publish/stub/version)"
                       [ -n "$STUB_VERSION" ] || { echo "::error::no version from the stub's package"; exit 1; }
-                      STUB_BIN=agents/stub/target/porelo-agent-stub
+                      STUB_BIN=publish/stub/porelo-agent-stub
                       sha256sum "$STUB_BIN" | sed 's| .*||' > porelo-agent-stub.sha256
                       art_put "$STUB_BIN" "porelo-dist-test/porelo-agent-stub/$STUB_VERSION/"
                       art_put porelo-agent-stub.sha256 "porelo-dist-test/porelo-agent-stub/$STUB_VERSION/"
@@ -786,55 +851,47 @@ jobs:
                       rm -f porelo-agent-stub.sha256
                   fi
 
-                  # The bill beside the package, so it can be read without installing anything.
-                  for f in target/porelo.cdx.json arm64-packages/porelo-arm64.cdx.json; do
-                      art_put "$f" "porelo-dist-deb/pool/main/p/porelo/"
-                      art_put "$f" "porelo-dist-rpm/${CHANNEL}/"
-                  done
+    # A job of its own: after a whole upload, "Re-run failed jobs" asks the indexes again and uploads nothing.
+    indexed:
+        name: Published packages are indexed
+        runs-on: ubuntu-24.04
+        timeout-minutes: 45
+        needs: [packages, deploy]
+        if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
 
-                  # The setup script, versioned with the packages it installs. A machine being
-                  # prepared has no daemon to ask, so this is the one Porelo interface that is a file: the
-                  # wizard fetches it with 'curl -L', shows it to the person, and runs it as root. Named
-                  # with the version so the script and the packages it configures cannot drift apart, and
-                  # 'latest' beside it for a caller that has no version yet - from a release only, once there is one, so the
-                  # address a person is given installs a release.
-                  # Out of the package that was just built, with the tool that made it: the control
-                  # directory jdeb works from is not left on disk, and a glob over target/ matches every
-                  # .deb a machine has ever built there.
-                  DEB="$(ls -t dist/dist-deb/target/porelo_*.deb | head -1)"
-                  VERSION="$(dpkg-deb -f "$DEB" Version)"
-                  [ -n "$VERSION" ] || { echo "::error::no version in $DEB"; exit 1; }
-                  art_put dist/dist-setup/porelo-setup.sh "porelo-dist-deb/setup/porelo-setup-${VERSION}.sh"
-                  CODE=$(art_read "${JF_URL}/artifactory/porelo-dist-deb/dists/releases/Release" /dev/null)
-                  case "$CODE" in
-                      200 | 404) ;;
-                      *) echo "::error::the release channel answered HTTP $CODE"; exit 1 ;;
-                  esac
-                  if [ "$CHANNEL" = releases ] || [ "$CODE" = 404 ]; then
-                      art_put dist/dist-setup/porelo-setup.sh "porelo-dist-deb/setup/porelo-setup-latest.sh"
-                  fi
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: publish
+                  path: publish
 
             # Uploaded is not the same as installable.
             - name: The packages are indexed, not merely stored
-              if: vars.PORELO_PUBLISH != 'false'
               env:
                   JF_URL: ${{ vars.JF_URL }}
-                  CHANNEL: ${{ steps.channel.outputs.channel }}
+                  CHANNEL: ${{ needs.packages.outputs.channel }}
               run: |
                   set -eu
                   . .github/scripts/publish-packages.sh
                   # Read as an installer reads it, anonymously and from the index of its own architecture.
-                  publish_indexed "$CHANNEL" dist/dist-deb/target dist/dist-rpm/target arm64-packages
+                  publish_indexed "$CHANNEL" publish/x86-64 publish/arm64
+
+            - name: The pinned GraalVM
+              if: github.ref == 'refs/heads/main'
+              uses: ./.github/actions/pinned-jdk
 
             # Resolved before the step that holds the token, so nothing is downloaded beside it.
             - name: The mirror's tool
-              if: github.ref == 'refs/heads/main' && vars.PORELO_PUBLISH != 'false'
+              if: github.ref == 'refs/heads/main'
               run: ./mvnw -B -q -s settings.xml -N -Pci-tools dependency:build-classpath -Dmdep.outputFile=target/tools-cp.txt
 
             # What the mirrors already hold is left alone; anything else is fetched from its pinned address, checked against
             # its digest and uploaded with it.
             - name: The second copies of what is pinned
-              if: github.ref == 'refs/heads/main' && vars.PORELO_PUBLISH != 'false'
+              if: github.ref == 'refs/heads/main'
               env:
                   JF_URL: ${{ vars.JF_URL }}
                   JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
@@ -843,9 +900,3 @@ jobs:
                   [ -n "${JF_URL:-}" ] || { echo "::error::variable JF_URL is not set"; exit 1; }
                   [ -n "${JF_ACCESS_TOKEN:+set}" ] || { echo "::error::secret JF_ACCESS_TOKEN is not set"; exit 1; }
                   "$JAVA_HOME/bin/java" -cp "$(cat target/tools-cp.txt)" org.fuin.porelo.release.Main pinned-mirror
-
-            # Even after a failure, under this job's own key, so the packaging plugins are not asked of Central again.
-            - if: always()
-              uses: ./.github/actions/maven-cache-save
-              with:
-                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
