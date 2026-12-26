@@ -10,11 +10,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.AccountPaths;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.account.UnclearAddress;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Repository;
@@ -181,7 +181,7 @@ public final class DefaultProject {
 
     /** The local record and the actions used when a repository is removed or proposed. */
     public record Parts(
-            java.util.function.Supplier<PoreloPaths> paths,
+            java.util.function.Supplier<AccountPaths> paths,
             java.util.function.BiFunction<
                             org.fuin.porelo.core.project.Project, String, List<LeftDeployKeys.Key>>
                     forgetKeys,

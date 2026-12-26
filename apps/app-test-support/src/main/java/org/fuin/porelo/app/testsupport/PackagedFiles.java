@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 /** Stands in for the files a package installs below {@code /usr}, until it is closed. */
 public final class PackagedFiles implements AutoCloseable {
 
-    /** The property {@code PoreloPaths.packaged} reads. */
+    /** The property {@code AccountPaths.packaged} reads. */
     private static final String ROOT = "porelo.packaged.root";
 
     private final Path root;

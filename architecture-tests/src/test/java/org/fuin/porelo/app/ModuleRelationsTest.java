@@ -258,6 +258,7 @@ class ModuleRelationsTest {
                                     "porelo-contracts-http",
                                     "porelo-contracts-daemon",
                                     "porelo-core",
+                                    "porelo-core-file",
                                     "porelo-core-process",
                                     "porelo-wire",
                                     "porelo-wire-adapter",

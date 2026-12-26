@@ -14,9 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.app.account.AccountPaths;
 import org.fuin.porelo.app.base.GvisorInstallation;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.base.JsonException;
 import org.fuin.porelo.core.feature.FeatureHolder;
@@ -247,7 +247,7 @@ public final class MachineInstallation {
                 system::holders,
                 system::flockHeld,
                 INSTALLATION_LOCK,
-                PoreloPaths.packaged(ENTRY));
+                AccountPaths.packaged(ENTRY));
     }
 
     MachineInstallation(

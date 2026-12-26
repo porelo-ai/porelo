@@ -12,6 +12,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.fuin.porelo.app.account.AccountPaths;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.FollowCredential;
@@ -93,7 +94,7 @@ public final class AccessStamp {
                     context.paths(),
                     FollowCredential.knownHostsFile(context),
                     OrganizationForge.file(context),
-                    PoreloPaths.packaged(Path.of("/etc/gitconfig")),
+                    AccountPaths.packaged(Path.of("/etc/gitconfig")),
                     () -> new VaultFile(vault).isHostVault(),
                     () -> context.openerWithoutMoving().isPresent(),
                     () -> context.environment().apply("SSH_AUTH_SOCK"),

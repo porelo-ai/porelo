@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.app.account.AccountConfig;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.CredentialSecrets;
 import org.fuin.porelo.app.account.HostVaultAccess;
 import org.fuin.porelo.app.account.HostVaultConnection;
@@ -79,7 +80,8 @@ public record PoreloContext(
                 enforcements,
         VaultEntries vaultEntries,
         ProjectReader projectReader,
-        ExecWays execWays) {
+        ExecWays execWays)
+        implements AccountContext {
 
     /** Creates a context that knows of no task's container yet how a command is run in it. */
     public PoreloContext(
@@ -346,6 +348,7 @@ public record PoreloContext(
      * @throws IllegalArgumentException Naming the key, when the file holds an unknown key or a bad
      *     value.
      */
+    @Override
     public AccountConfig account() {
         return accountSettings.get();
     }
@@ -355,6 +358,7 @@ public record PoreloContext(
      *
      * @return The factors.
      */
+    @Override
     public org.fuin.porelo.wire.LimitFactors limits() {
         // Under factors its starter handed on, the limits read no setting: a bad config.yml then
         // refuses only what asks for another one.
@@ -955,30 +959,6 @@ public record PoreloContext(
     }
 
     /**
-     * Returns what this machine is configured to connect out with.
-     *
-     * <p>Read fresh each time: it is a small file, and a person who has just written one expects
-     * the next command to use it.
-     *
-     * @return The registry, empty when there is no file or it cannot be read.
-     */
-    public org.fuin.porelo.core.credential.CredentialRegistry credentialRegistry() {
-        // Each record is checked against its adapter where it is used, so one record of an adapter
-        // that is gone or whose services changed never stops a read of the others.
-        return org.fuin.porelo.core.credential.CredentialRegistry.read(
-                paths().vault().credentialRegistry());
-    }
-
-    /**
-     * Returns the vault file.
-     *
-     * @return The vault.
-     */
-    public org.fuin.porelo.vault.VaultFile vault() {
-        return new org.fuin.porelo.vault.VaultFile(paths().vault().vaultFile());
-    }
-
-    /**
      * Refuses passphrase operations on a vault that has no passphrase slot.
      *
      * @throws org.fuin.porelo.vault.VaultException If only shares can open it.
@@ -1007,6 +987,7 @@ public record PoreloContext(
      *
      * @return An opener, or empty when the vault is shut.
      */
+    @Override
     public java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opener() {
         return new VaultOpening(this).opener();
     }
@@ -1071,6 +1052,7 @@ public record PoreloContext(
      *     java.io.PrintWriter)}.
      * @param err Where a wrong passphrase is said.
      */
+    @Override
     public void openIfShut(
             final boolean needed, final boolean unlock, final java.io.PrintWriter err) {
         new VaultOpening(this).openIfShut(needed, unlock, err);
@@ -1130,41 +1112,6 @@ public record PoreloContext(
             return plain;
         }
         return java.util.Optional.of(named);
-    }
-
-    /**
-     * Returns the credentials the vault holds, or nothing when they cannot be read.
-     *
-     * <p>The distinction {@link #credentials()} cannot make. An empty map there means "there is no
-     * vault", "it is locked" and "it cannot be decrypted" as well as "it is empty", and anything
-     * reporting the store's state has to tell the last from the others: "we cannot tell you until
-     * you unlock it" and "it is not there" are different sentences, and only one of them is
-     * somebody's problem to fix before starting a task.
-     *
-     * <p>A vault that does not exist reads as an empty set rather than as unreadable. There is
-     * nothing to unlock, and telling somebody to unlock it is the one instruction that cannot help
-     * them.
-     *
-     * @return The entries, possibly empty, or empty when the vault is locked or unreadable.
-     */
-    public java.util.Optional<java.util.Map<String, org.fuin.porelo.vault.VaultEntry>>
-            readableCredentials() {
-        final org.fuin.porelo.vault.VaultFile vault = vault();
-        if (!vault.exists()) {
-            return java.util.Optional.of(java.util.Map.of());
-        }
-        final java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opener = opener();
-        if (opener.isEmpty()) {
-            return java.util.Optional.empty();
-        }
-        try {
-            // A task's own tokens are not credentials: no listing and no choice may see them.
-            return java.util.Optional.of(CredentialSecrets.readable(vault.read(opener.get())));
-        } catch (org.fuin.porelo.vault.VaultException ex) {
-            // A wrong passphrase or a damaged file. Unreadable rather than empty: the operator has
-            // something to fix either way, and reporting it as empty hides it.
-            return java.util.Optional.empty();
-        }
     }
 
     /**

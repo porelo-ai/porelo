@@ -3,10 +3,10 @@ package org.fuin.porelo.app.model;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.AccountPaths;
 import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.ProjectRegistry;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,7 +24,7 @@ public final class ProjectSource {
 
     /** The paths and built-in file used when resolving a project's recorded source. */
     public record Parts(
-            java.util.function.Supplier<PoreloPaths> paths,
+            java.util.function.Supplier<AccountPaths> paths,
             java.util.function.Supplier<Path> defaultFile) {
 
         /** Requires each dependency at the composition boundary without reading it. */
@@ -147,7 +147,7 @@ public final class ProjectSource {
         return written(context.paths(), name);
     }
 
-    private static @Nullable Path written(final PoreloPaths paths, final String name) {
+    private static @Nullable Path written(final AccountPaths paths, final String name) {
         if (!name.matches(org.fuin.porelo.core.project.Project.NAME_PATTERN)) {
             return null;
         }
@@ -182,7 +182,7 @@ public final class ProjectSource {
     }
 
     /** Lists locally written projects using the supplied paths. */
-    public static java.util.List<String> writtenNames(final PoreloPaths paths) {
+    public static java.util.List<String> writtenNames(final AccountPaths paths) {
         final Path root = paths.xdg().config().resolve("projects");
         if (!Files.isDirectory(root)) {
             return java.util.List.of();

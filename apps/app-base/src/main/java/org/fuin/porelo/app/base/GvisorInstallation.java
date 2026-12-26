@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.account.AccountPaths;
 import org.fuin.porelo.core.feature.FeatureLocks;
 import org.fuin.porelo.core.feature.Features;
 import org.fuin.porelo.wire.RootOwnedFile;
@@ -121,8 +121,8 @@ public final class GvisorInstallation {
      */
     public static GvisorInstallation here() {
         return new GvisorInstallation(
-                PoreloPaths.packaged(DIRECTORY),
-                PoreloPaths.packaged(LOCKS),
+                AccountPaths.packaged(DIRECTORY),
+                AccountPaths.packaged(LOCKS),
                 FeatureLocks.system().lockFile(Features.GVISOR),
                 path -> Files.readAttributes(path, "unix:uid,mode", LinkOption.NOFOLLOW_LINKS));
     }

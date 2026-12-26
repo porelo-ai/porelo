@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.fuin.porelo.app.account.AccountPaths;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.jspecify.annotations.Nullable;
 
@@ -43,7 +44,7 @@ final class OldAdapterDirectories {
         final List<String[]> notes = new ArrayList<>();
         final Path account = paths.xdg().data();
         final Path accountAdapters = account.resolve("adapters");
-        final Path packaged = PoreloPaths.packaged(Path.of("/usr/libexec/porelo"));
+        final Path packaged = AccountPaths.packaged(Path.of("/usr/libexec/porelo"));
         for (final Old kind : KINDS) {
             read(account.resolve(kind.directory()), kind, accountAdapters, "", notes);
             read(
@@ -55,7 +56,7 @@ final class OldAdapterDirectories {
         }
         read(account.resolve("agents.d"), null, accountAdapters, "", notes);
         read(
-                PoreloPaths.packaged(Path.of("/usr/share/porelo/agents.d")),
+                AccountPaths.packaged(Path.of("/usr/share/porelo/agents.d")),
                 null,
                 paths.packagedAdapters(),
                 "sudo ",

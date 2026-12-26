@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.kernel;
+package org.fuin.porelo.app.account;
 
 import java.nio.file.Path;
 
@@ -6,12 +6,12 @@ import java.nio.file.Path;
  * Where Porelo keeps the files of projects: what a start placed, its clones, its signers and its
  * records.
  *
- * <p>One class per area, beside {@link PoreloPaths}, which keeps only the roots and what belongs to
- * the machine as a whole: a new location of an area is a change to its own file.
+ * <p>One class per area, beside {@link AccountPaths}, which keeps only the roots and what belongs
+ * to the machine as a whole: a new location of an area is a change to its own file.
  *
  * @param paths The machine's roots.
  */
-public record ProjectPaths(PoreloPaths paths) {
+public record ProjectPaths(AccountPaths paths) {
 
     /**
      * Returns where the organization's projects are placed: a record and a clone each.

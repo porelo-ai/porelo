@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.kernel;
 
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.AccountPaths;
 
 /**
  * Where Porelo keeps the files of egress: its sets and the network a task is on.
@@ -24,7 +25,7 @@ public record EgressPaths(PoreloPaths paths) {
         return new org.fuin.porelo.shield.EgressSetDirectory(
                 java.util.List.of(
                         paths.xdg().data().resolve("egress"),
-                        PoreloPaths.packaged(org.fuin.porelo.shield.EgressSetDirectory.PACKAGED)));
+                        AccountPaths.packaged(org.fuin.porelo.shield.EgressSetDirectory.PACKAGED)));
     }
 
     /**

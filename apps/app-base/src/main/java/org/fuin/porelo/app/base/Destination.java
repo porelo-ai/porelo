@@ -19,7 +19,7 @@ import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.agent.api.ProviderDirectory;
 import org.fuin.porelo.agent.api.RefusedDeclaration;
 import org.fuin.porelo.agent.api.UserInformation;
-import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.account.AccountPaths;
 import org.fuin.porelo.supervisor.UnixUpstream;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
@@ -483,7 +483,7 @@ public record Destination(
         final Set<String> taken = new HashSet<>();
         read(dataHome.resolve("destinations"), false, taken, declared, refused);
         refused.forEach(each -> taken.add(each.name()));
-        read(PoreloPaths.packaged(PACKAGED), true, taken, declared, refused);
+        read(AccountPaths.packaged(PACKAGED), true, taken, declared, refused);
         return new Found(List.copyOf(declared), List.copyOf(refused));
     }
 

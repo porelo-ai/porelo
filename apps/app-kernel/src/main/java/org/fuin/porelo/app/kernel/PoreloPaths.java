@@ -1,7 +1,7 @@
 package org.fuin.porelo.app.kernel;
 
 import java.nio.file.Path;
-import java.util.List;
+import org.fuin.porelo.app.account.AccountPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
@@ -23,7 +23,8 @@ public record PoreloPaths(
         Path packagedHooks,
         Path packagedAdapters,
         Path hostProgram,
-        Path hostDirectory) {
+        Path hostDirectory)
+        implements AccountPaths {
 
     /**
      * Keeps host locations under this context's data directory when the real account is refused.
@@ -58,32 +59,11 @@ public record PoreloPaths(
      * @param binaryDirectory Directory the hook binaries are installed in.
      */
     public PoreloPaths(XdgPaths xdg, Path binaryDirectory) {
-        this(xdg, binaryDirectory, packaged(PACKAGED_HOOKS), packaged(AdapterDirectory.packaged()));
-    }
-
-    /**
-     * Names a directory to read the packaged locations under instead of {@code /}. Set by the build
-     * for its unit tests and nowhere else: a test that read {@code /usr/libexec/porelo} passed on a
-     * machine without the package and failed on one with it - eight of them, the morning the
-     * package was installed on a developer's machine.
-     */
-    static final String PACKAGED_ROOT = "porelo.packaged.root";
-
-    /**
-     * Returns where a packaged location is on this machine.
-     *
-     * @param absolute The location as the package installs it.
-     * @return It, under {@link #PACKAGED_ROOT} when that is set.
-     */
-    public static Path packaged(Path absolute) {
-        final String root = System.getProperty(PACKAGED_ROOT);
-        return root == null || root.isBlank()
-                ? absolute
-                : Path.of(root)
-                        .resolve(
-                                absolute.getRoot() == null
-                                        ? absolute
-                                        : absolute.getRoot().relativize(absolute));
+        this(
+                xdg,
+                binaryDirectory,
+                AccountPaths.packaged(PACKAGED_HOOKS),
+                AccountPaths.packaged(AdapterDirectory.packaged()));
     }
 
     /** Where the porelo package puts the hook binaries. */
@@ -175,18 +155,6 @@ public record PoreloPaths(
     }
 
     /**
-     * Returns the adapter roots of this machine, the account's own before packages.
-     *
-     * @return The roots, over {@code adapters/<name>/adapter} in both places.
-     */
-    public List<Path> adapterRoots() {
-        return List.of(AdapterDirectory.own(xdg.data()), packagedAdapters);
-    }
-
-    /** Environment variable naming a vault other than this user's own. */
-    public static final String VAULT_VARIABLE = "PORELO_VAULT";
-
-    /**
      * Returns where the users of this machine exchange messages, drops and keys.
      *
      * <p>Overridable through {@link #SPOOL_VARIABLE}, for the same reason the vault's path is: a
@@ -244,19 +212,6 @@ public record PoreloPaths(
      *
      * @return The directory.
      */
-    /**
-     * Returns the socket the daemon serves on.
-     *
-     * <p>Named here rather than in the daemon, because the CLI has to find the same file: it is
-     * what {@code porelo daemon connect} bridges to, and a second spelling of this path is a client
-     * that connects to nothing on a machine where the daemon is running perfectly.
-     *
-     * @return The daemon's socket.
-     */
-    public Path daemonSocket() {
-        return xdg.runtime().resolve("porelod.sock");
-    }
-
     /**
      * Returns the file unhandled failures are appended to.
      *
@@ -339,25 +294,6 @@ public record PoreloPaths(
      */
     public MessagingPaths messaging() {
         return new MessagingPaths(this);
-    }
-
-    /**
-     * Returns where the files of projects: what a start placed, its clones, its signers and its
-     * records are.
-     *
-     * @return Their locations.
-     */
-    public ProjectPaths projects() {
-        return new ProjectPaths(this);
-    }
-
-    /**
-     * Returns where the files of the vault and the credentials declared on this machine are.
-     *
-     * @return Their locations.
-     */
-    public VaultPaths vault() {
-        return new VaultPaths(this);
     }
 
     /**

@@ -83,7 +83,9 @@ class SharedClassUsersTest {
                                     "app-account",
                                     "AccountConfig",
                                     "HostVaultAccess",
+                                    "ProjectPaths",
                                     "VaultCache",
+                                    "VaultPaths",
                                     "VaultPrompt"),
                             frozen(
                                     "app-kernel",
@@ -91,9 +93,7 @@ class SharedClassUsersTest {
                                     "EgressPaths",
                                     "GatePaths",
                                     "LentEntry",
-                                    "MessagingPaths",
-                                    "ProjectPaths",
-                                    "VaultPaths"),
+                                    "MessagingPaths"),
                             frozen("app-cli", "PoreloVersion"),
                             frozen(
                                     "app-mailbox",

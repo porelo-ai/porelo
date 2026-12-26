@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.kernel;
+package org.fuin.porelo.app.account;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -6,12 +6,12 @@ import java.nio.file.Path;
 /**
  * Where Porelo keeps the files of the vault and the credentials declared on this machine.
  *
- * <p>One class per area, beside {@link PoreloPaths}, which keeps only the roots and what belongs to
- * the machine as a whole: a new location of an area is a change to its own file.
+ * <p>One class per area, beside {@link AccountPaths}, which keeps only the roots and what belongs
+ * to the machine as a whole: a new location of an area is a change to its own file.
  *
  * @param paths The machine's roots.
  */
-public record VaultPaths(PoreloPaths paths) {
+public record VaultPaths(AccountPaths paths) {
 
     /**
      * Returns the vault this process should use.
@@ -23,7 +23,7 @@ public record VaultPaths(PoreloPaths paths) {
      * @return Path of the vault file.
      */
     public Path vaultFile() {
-        final String override = System.getenv(PoreloPaths.VAULT_VARIABLE);
+        final String override = System.getenv(AccountPaths.VAULT_VARIABLE);
         return override == null || override.isBlank() ? ownVaultFile() : Path.of(override);
     }
 

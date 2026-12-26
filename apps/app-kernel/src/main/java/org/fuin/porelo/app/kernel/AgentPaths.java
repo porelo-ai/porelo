@@ -1,5 +1,7 @@
 package org.fuin.porelo.app.kernel;
 
+import org.fuin.porelo.app.account.AccountPaths;
+
 /**
  * Where Porelo keeps the files of agents and providers.
  *
@@ -22,7 +24,7 @@ public record AgentPaths(PoreloPaths paths) {
         return new org.fuin.porelo.agent.api.ProviderDirectory(
                 java.util.List.of(
                         paths.xdg().data().resolve("providers"),
-                        PoreloPaths.packaged(
+                        AccountPaths.packaged(
                                 org.fuin.porelo.agent.api.ProviderDirectory.PACKAGED)));
     }
 }

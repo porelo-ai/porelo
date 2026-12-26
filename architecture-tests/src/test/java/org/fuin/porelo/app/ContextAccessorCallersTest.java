@@ -11,9 +11,11 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.parts.PlantedAccessorCaller;
 import org.fuin.porelo.app.parts.PlantedAccessorFree;
+import org.fuin.porelo.app.parts.PlantedAccountCaller;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -30,6 +32,10 @@ import org.junit.jupiter.api.Test;
  * builds a task runner from the context's runtime.
  */
 class ContextAccessorCallersTest {
+
+    /** The context, and its part an answer about the person or the organization is given. */
+    private static final Set<String> CONTEXTS =
+            Set.of(PoreloContext.class.getName(), AccountContext.class.getName());
 
     /** The building accessors, by name; each takes no argument. */
     private static final Set<String> ACCESSORS = Set.of("vault", "runtime");
@@ -148,6 +154,17 @@ class ContextAccessorCallersTest {
     }
 
     @Test
+    void aCallThroughTheAccountsPartIsFound() {
+        final JavaClasses planted =
+                new ClassFileImporter().importClasses(PlantedAccountCaller.class);
+        assertThat(
+                        FrozenList.differences(
+                                callers(planted), List.of(), "is not on the list", "is stale"))
+                .as("the scan on a planted class that calls vault() on the account's part")
+                .containsExactly(PlantedAccountCaller.class.getName() + " is not on the list");
+    }
+
+    @Test
     void aListedClassThatNoLongerCallsIsFound() {
         final JavaClasses planted =
                 new ClassFileImporter().importClasses(PlantedAccessorFree.class);
@@ -166,7 +183,7 @@ class ContextAccessorCallersTest {
         final Set<String> found = new TreeSet<>();
         for (final JavaClass type : classes) {
             final String top = topLevel(type.getName());
-            if (type.getName().equals(PoreloContext.class.getName())) {
+            if (CONTEXTS.contains(type.getName())) {
                 continue;
             }
             final Stream<AccessTarget.CodeUnitAccessTarget> targets =
@@ -183,7 +200,7 @@ class ContextAccessorCallersTest {
     }
 
     private static boolean isAccessor(final AccessTarget.CodeUnitAccessTarget target) {
-        return target.getOwner().getName().equals(PoreloContext.class.getName())
+        return CONTEXTS.contains(target.getOwner().getName())
                 && ACCESSORS.contains(target.getName())
                 && target.getRawParameterTypes().isEmpty();
     }

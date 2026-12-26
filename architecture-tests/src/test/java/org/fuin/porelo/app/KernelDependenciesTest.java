@@ -68,9 +68,9 @@ class KernelDependenciesTest {
      */
     private static final Set<String> VALUE_AND_READER_CLASSES =
             Set.of(
-                    // Repository names and a person's answer: values, beside the account's locks
-                    // and
-                    // vault connection.
+                    // Locations, repository names and a person's answer: values, beside the
+                    // account's locks and vault connection.
+                    "org.fuin.porelo.app.account.AccountPaths",
                     "org.fuin.porelo.app.account.GitCredentialNames",
                     "org.fuin.porelo.app.account.Offer",
                     // Certificate locations and reads; GitCertificates beside it writes a bundle.

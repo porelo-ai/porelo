@@ -72,7 +72,10 @@ tasks, projects and their records are).
   module's `README.md`; the documentation site shows `doc/` only, so a README is read in the repository.
 - **Each area answers its daemon calls in its `<Area>Methods`, which implements the server interface generated from
   its part of the daemon's contract** in porelo-contracts; a call is changed there first, never here.
-- **File locations are per area** (`context.paths().messaging().mailbox(...)`); `PoreloPaths` keeps the roots.
+- **File locations are per area** (`context.paths().messaging().mailbox(...)`); `PoreloPaths` keeps the roots,
+  and `AccountPaths` in `app-account` is its part without tasks, agents, gate and egress.
+- **A command of the organization or of a person's identity takes `AccountContext`**, the part of `PoreloContext` that
+  names no runtime, agent or gate.
 - **The tests stay in `app`, each in the package of the area whose code it reaches most**; a test that sets a seam takes
   its class's package, and what a test reaches in another package becomes public with a Javadoc saying so.
 - **`vault clear` belongs to the `vault` command group but lives in the clearing area's module**, added where the
