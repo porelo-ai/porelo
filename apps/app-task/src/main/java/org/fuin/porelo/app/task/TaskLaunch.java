@@ -6,6 +6,7 @@ import java.util.function.IntUnaryOperator;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.account.GitCredentialNames;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.account.ProjectRegistry;
@@ -28,13 +29,13 @@ import org.fuin.porelo.app.messaging.ReadingTasks;
 import org.fuin.porelo.app.messaging.TaskCertificateRecords;
 import org.fuin.porelo.app.messaging.TaskConversations;
 import org.fuin.porelo.app.messaging.TaskGuideText;
+import org.fuin.porelo.app.model.CredentialCheck;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.HostForgeAddress;
-import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.ModelChoice;
 import org.fuin.porelo.app.model.NeedCredentials;
@@ -1968,7 +1969,7 @@ public final class TaskLaunch {
         if (options.offer() == Offer.NOBODY) {
             return false;
         }
-        final java.util.List<HostKeys.Offered> offered = HostKeys.offeredBy(context, host);
+        final java.util.List<HostKeys.Offered> offered = HostKeys.offeredBy(context.runner(), host);
         if (offered.isEmpty()) {
             return false;
         }
@@ -2005,7 +2006,10 @@ public final class TaskLaunch {
                                         () -> {
                                             try {
                                                 return HostKeys.trust(
-                                                                context, host, key.fingerprint())
+                                                                context.runner(),
+                                                                context.paths().xdg(),
+                                                                host,
+                                                                key.fingerprint())
                                                         != null;
                                             } catch (final java.io.IOException ex) {
                                                 warn(
@@ -2016,7 +2020,7 @@ public final class TaskLaunch {
                                                 return false;
                                             }
                                         },
-                                        () -> HostKeys.known(context, host)),
+                                        () -> HostKeys.known(context.paths().xdg(), host)),
                                 err);
         return known;
     }
@@ -2081,7 +2085,7 @@ public final class TaskLaunch {
                 || GitCredentialNames.kindOf(url) != GitCredentialNames.Kind.KEY) {
             return finding;
         }
-        final CredentialDeclarations.Check check = new NeedCredentials(context).checkGit(url);
+        final CredentialDeclarations.Check check = CredentialCheck.git(context, url);
         if (check.outcome() == CredentialDeclarations.Outcome.READY
                 || check.outcome() == CredentialDeclarations.Outcome.VAULT_LOCKED
                 || (check.credential() != null

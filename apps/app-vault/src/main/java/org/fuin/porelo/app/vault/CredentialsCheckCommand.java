@@ -7,8 +7,8 @@ import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.account.TerminalQuestions;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.model.CredentialCheck;
 import org.fuin.porelo.app.model.CredentialDeclarations;
-import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.model.VaultGitCredentials;
 import picocli.CommandLine.Command;
@@ -52,7 +52,7 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
     public Integer call() {
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
-        final CredentialDeclarations.Check check = new NeedCredentials(context).checkGit(url);
+        final CredentialDeclarations.Check check = CredentialCheck.git(context, url);
         if (check.outcome() == CredentialDeclarations.Outcome.READY
                 || check.outcome() == CredentialDeclarations.Outcome.NOT_NEEDED) {
             out.println(
@@ -79,7 +79,7 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
                     new java.util.ArrayList<>(java.util.List.of(PoreloBinary.path()));
             command.addAll(store);
             context.exec().applyAsInt(command);
-            final CredentialDeclarations.Check again = new NeedCredentials(context).checkGit(url);
+            final CredentialDeclarations.Check again = CredentialCheck.git(context, url);
             if (again.outcome() == CredentialDeclarations.Outcome.READY) {
                 out.println("ready      " + again.detail());
                 out.flush();

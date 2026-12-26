@@ -218,7 +218,7 @@ class CredentialDeclarationsTest {
                                 Credential.Source.FILE));
 
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context).checkGit("git@forge.example:acme/x.git");
+                CredentialCheck.git(context, "git@forge.example:acme/x.git");
 
         assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.READY);
         assertThat(check.credential().protectedHere()).isFalse();
@@ -244,7 +244,7 @@ class CredentialDeclarationsTest {
                                 Credential.Source.FILE));
 
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context).checkGit("git@forge.example:acme/x.git");
+                CredentialCheck.git(context, "git@forge.example:acme/x.git");
 
         assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.MISSING_VALUE);
         assertThat(check.detail()).contains("cannot be read");
@@ -255,7 +255,7 @@ class CredentialDeclarationsTest {
 
         // Offering to store a credential for a directory would waste somebody's afternoon.
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context(dir)).checkGit(dir.toString());
+                CredentialCheck.git(context(dir), dir.toString());
 
         assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.NOT_NEEDED);
         assertThat(check.storeCommand()).isEmpty();
@@ -301,7 +301,7 @@ class CredentialDeclarationsTest {
                                 "2020-01-01T00:00:00Z"));
 
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context).checkGit("https://forge.example/x.git");
+                CredentialCheck.git(context, "https://forge.example/x.git");
 
         assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.EXPIRED);
         assertThat(check.detail()).contains("nothing here can renew it without you");
@@ -412,7 +412,7 @@ class CredentialDeclarationsTest {
                                 "git.token", VaultEntry.of("plain-test-value")));
 
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context).checkGit("https://evil.example#@forge.example/x");
+                CredentialCheck.git(context, "https://evil.example#@forge.example/x");
 
         assertThat(check.outcome())
                 .as("neither forge.example's token nor the plain one reaches evil.example")
@@ -432,7 +432,7 @@ class CredentialDeclarationsTest {
                                 "git.ssh", VaultEntry.of("plain-test-value")));
 
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context).checkGit("ssh://evil.example#@forge.example/x");
+                CredentialCheck.git(context, "ssh://evil.example#@forge.example/x");
 
         assertThat(check.outcome())
                 .as("no key reaches an address two readers take for two hosts")
@@ -459,7 +459,7 @@ class CredentialDeclarationsTest {
                                 Credential.Source.VAULT));
 
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context).checkGit("https://evil.example#@forge.example/x");
+                CredentialCheck.git(context, "https://evil.example#@forge.example/x");
 
         assertThat(check.outcome())
                 .as("forge.example's record does not reach evil.example")
@@ -470,8 +470,7 @@ class CredentialDeclarationsTest {
     @Test
     void anHttpsAddressWithAUserIsToldItTakesNoImpliedToken(@TempDir final Path dir) {
         final CredentialDeclarations.Check check =
-                new NeedCredentials(holding(dir, Map.of()))
-                        .checkGit("https://someone@forge.example/x.git");
+                CredentialCheck.git(holding(dir, Map.of()), "https://someone@forge.example/x.git");
 
         assertThat(check.outcome())
                 .as("nothing reaches it")

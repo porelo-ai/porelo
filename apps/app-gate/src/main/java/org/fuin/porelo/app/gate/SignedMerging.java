@@ -20,13 +20,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.account.AgentPublicKeys;
+import org.fuin.porelo.app.account.OwnGit;
 import org.fuin.porelo.app.account.RepositoryAddress;
-import org.fuin.porelo.app.base.AgentPublicKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.AnswerSize;
+import org.fuin.porelo.app.model.CredentialCheck;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.GateSupport;
-import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.process.CommandException;
@@ -182,7 +183,7 @@ public final class SignedMerging {
                 context,
                 new Parts(
                         GateSupport.lending(context, "signed-merge"),
-                        address -> new NeedCredentials(context).checkGit(address),
+                        address -> CredentialCheck.git(context, address),
                         organizations,
                         card,
                         judge,
@@ -203,7 +204,7 @@ public final class SignedMerging {
         if (expected != null && !RepositoryAddress.sameUpstream(asked.address(), expected)) {
             throw new MergeRefused.NotTheProjects(asked.address(), expected);
         }
-        final GateSupport.OwnGit git = GateSupport.ownGit(context);
+        final OwnGit git = GateSupport.ownGit(context);
         final Person author = author(git);
         final List<Key> keys = keys(git.signingKey());
         final CredentialDeclarations.Check credential = parts.credential().apply(asked.address());
@@ -386,7 +387,7 @@ public final class SignedMerging {
         }
     }
 
-    private Person author(final GateSupport.OwnGit git) {
+    private Person author(final OwnGit git) {
         if (!git.name().isBlank() && !git.email().isBlank()) {
             return new Person(git.name(), git.email());
         }
@@ -404,7 +405,7 @@ public final class SignedMerging {
         }
         final List<String> served;
         try {
-            served = AgentPublicKeys.all(context);
+            served = AgentPublicKeys.all(context.runner(), context.environment());
         } catch (final CredentialException | CommandException ex) {
             throw noAgent();
         }

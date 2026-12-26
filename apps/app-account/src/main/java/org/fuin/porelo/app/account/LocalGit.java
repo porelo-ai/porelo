@@ -1,12 +1,11 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import java.nio.file.Path;
 import java.util.Objects;
-import org.fuin.porelo.app.account.UnclearAddress;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.LocalRepository;
 import org.fuin.porelo.core.project.RemoteAddress;
-import org.fuin.porelo.gate.LocalRepository;
 import org.jspecify.annotations.Nullable;
 
 /** Git asked about the person's own checkout and settings, never about an organization. */

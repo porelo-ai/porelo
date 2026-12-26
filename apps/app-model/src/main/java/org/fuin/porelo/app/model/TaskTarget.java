@@ -4,9 +4,9 @@ import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.core.process.LocalRepository;
 import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.process.StepLog;
-import org.fuin.porelo.gate.LocalRepository;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.jspecify.annotations.Nullable;
 

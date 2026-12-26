@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -9,10 +9,10 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.account.GitCredentialNames;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -222,19 +222,19 @@ public final class HostKeys {
     /**
      * Returns the keys a host offers right now.
      *
-     * @param context The machine.
+     * @param runner Runs ssh-keyscan.
      * @param host The host as {@link Address#of} reads it, on its port.
      * @return What it offered, empty when it could not be reached.
      * @throws IllegalArgumentException For a host that is no host.
      */
-    public static List<Offered> offeredBy(final PoreloContext context, final String host) {
+    public static List<Offered> offeredBy(final CommandRunner runner, final String host) {
         final Address address = Address.of(host);
         final List<String> scan = new ArrayList<>(List.of("ssh-keyscan", "-T", "10"));
         if (address.port() != Address.SSH) {
             scan.addAll(List.of("-p", String.valueOf(address.port())));
         }
         scan.add(address.host());
-        final CommandResult scanned = context.runner().run(Command.of(scan));
+        final CommandResult scanned = runner.run(Command.of(scan));
         if (!scanned.successful() && scanned.standardOutput().isBlank()) {
             return List.of();
         }
@@ -270,19 +270,23 @@ public final class HostKeys {
      * the host again here is not a second opinion - it is what stops a key that arrived between
      * being shown and being confirmed from being the one that is written.
      *
-     * @param context The machine.
+     * @param runner Runs ssh-keyscan.
+     * @param xdg The account's directories.
      * @param host The host as {@link Address#of} reads it, on its port.
      * @param fingerprint What the person confirmed, {@code SHA256:...}.
      * @return What was recorded, or {@code null} when the host offers no such key now.
      * @throws IOException If the file cannot be written.
      */
     public static @Nullable Offered trust(
-            final PoreloContext context, final String host, final String fingerprint)
+            final CommandRunner runner,
+            final XdgPaths xdg,
+            final String host,
+            final String fingerprint)
             throws IOException {
         final String wanted = fingerprint.strip();
-        for (final Offered candidate : offeredBy(context, host)) {
+        for (final Offered candidate : offeredBy(runner, host)) {
             if (candidate.fingerprint().equals(wanted)) {
-                final Path file = FollowCredential.knownHostsFile(context);
+                final Path file = knownHostsFile(xdg);
                 Directories.create(file.getParent());
                 final String existing =
                         Files.exists(file) ? Files.readString(file, StandardCharsets.UTF_8) : "";
@@ -304,17 +308,17 @@ public final class HostKeys {
     /**
      * Tells whether this machine already remembers a key for a host.
      *
-     * @param context The machine.
+     * @param xdg The account's directories.
      * @param host The host as {@link Address#of} reads it, on its port: a key for port 22 says
      *     nothing about another.
      * @return {@code true} when something is recorded for it.
      */
-    public static boolean known(final PoreloContext context, final String host) {
+    public static boolean known(final XdgPaths xdg, final String host) {
         // In small letters too: ssh records a host so and looks for it so, however it was written.
         final String given = Address.of(host).entry();
         final java.util.Set<String> entries =
                 java.util.Set.copyOf(List.of(given, given.toLowerCase(java.util.Locale.ROOT)));
-        final Path file = FollowCredential.knownHostsFile(context);
+        final Path file = knownHostsFile(xdg);
         if (!Files.isRegularFile(file)) {
             return false;
         }
@@ -331,6 +335,66 @@ public final class HostKeys {
         } catch (final IOException ex) {
             return false;
         }
+    }
+
+    /**
+     * Returns where host keys are remembered, making the directory if it is not there.
+     *
+     * @param xdg The account's directories.
+     * @return The file.
+     */
+    public static Path knownHostsFile(final XdgPaths xdg) {
+        // state() is ALREADY '<XDG_STATE_HOME>/porelo', so resolving 'porelo' onto it wrote
+        // '.../state/porelo/porelo/known_hosts' - a directory nothing creates, so ssh warned
+        // "Failed to add the host to the list of known hosts" on every single fetch and learned
+        // nothing from one fetch to the next. Found by an interface that read the warning instead
+        // of skipping past it.
+        final Path file = xdg.state().resolve("known_hosts");
+        try {
+            Directories.create(file.getParent());
+        } catch (final IOException ex) {
+            // ssh will say it could not write; that is its message to give, not ours to guess at.
+            return file;
+        }
+        return file;
+    }
+
+    /**
+     * Returns what git should run instead of plain ssh.
+     *
+     * <p><strong>This belongs to the destination, not to the credential.</strong> It used to be
+     * built only where a key was lent, so a machine with nothing to lend ran git with no policy at
+     * all - and ssh went looking for {@code ssh-askpass} in a daemon, failed on the host key, and
+     * the answer blamed the vault. An ssh destination needs the policy whether or not anything can
+     * be lent to it.
+     *
+     * <p><strong>Strict, never accept-new.</strong> A host nobody has vouched for stops the work
+     * and is answered as a question - see {@link #offeredBy}.
+     *
+     * @param xdg The account's directories.
+     * @param identityFile A key file to name, or {@code null}.
+     * @return The command for {@code GIT_SSH_COMMAND}.
+     */
+    public static String sshCommand(final XdgPaths xdg, final @Nullable String identityFile) {
+        // Shell quoting and SSH's own path quoting are separate: both must keep the pin whole.
+        final String policy =
+                PinnedHostSsh.options(knownHostsFile(xdg)).stream()
+                        .map(
+                                option ->
+                                        option.startsWith("UserKnownHostsFile=")
+                                                ? word(option)
+                                                : option)
+                        .collect(java.util.stream.Collectors.joining(" "));
+        return "ssh "
+                + policy
+                + (identityFile == null
+                        ? ""
+                        : " -i " + word(identityFile) + " -o IdentitiesOnly=yes");
+    }
+
+    /** One shell word, whatever it holds. */
+    private static String word(final String value) {
+        return "'" + value.replace("'", "'\\''") + "'";
     }
 
     /**

@@ -2,7 +2,6 @@ package org.fuin.porelo.gate;
 
 import java.io.IOException;
 import org.fuin.porelo.core.process.BoundedPrograms;
-import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.wire.LimitFactors;
@@ -24,17 +23,8 @@ public final class HeldGit {
      */
     public static CommandRunner of(final CommandRunner runner, final LimitFactors limits) {
         final BoundedGit git = new BoundedGit(runner, limit(limits));
-        return command -> gitIn(command) == 0 ? git.runAsIs(command) : runner.run(command);
-    }
-
-    /**
-     * Returns where a command names git: a runner that prepares git finds a held one by it.
-     *
-     * @param command The command.
-     * @return The index of {@code git} among its words, or -1 when it runs another program.
-     */
-    public static int gitIn(final Command command) {
-        return BoundedGit.gitIn(command);
+        return command ->
+                BoundedGit.gitIn(command) == 0 ? git.runAsIs(command) : runner.run(command);
     }
 
     /**

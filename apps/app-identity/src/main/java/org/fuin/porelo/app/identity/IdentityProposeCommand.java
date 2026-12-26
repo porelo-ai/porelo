@@ -11,15 +11,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
+import org.fuin.porelo.app.account.HostKeys;
+import org.fuin.porelo.app.account.LocalGit;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.PinnedHostSsh;
 import org.fuin.porelo.app.account.ShellSeconds;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.model.FollowCredential;
 import org.fuin.porelo.app.model.ForgeServices;
-import org.fuin.porelo.app.model.HostKeys;
-import org.fuin.porelo.app.model.LocalGit;
 import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.Command;
@@ -341,7 +340,7 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
                                 "timeout",
                                 ShellSeconds.decimal(machine.limits().machines(SSH_PROBE)) + "s",
                                 "ssh"));
-        arguments.addAll(PinnedHostSsh.options(FollowCredential.knownHostsFile(machine)));
+        arguments.addAll(PinnedHostSsh.options(HostKeys.knownHostsFile(machine.paths().xdg())));
         arguments.addAll(
                 List.of(
                         "-T",

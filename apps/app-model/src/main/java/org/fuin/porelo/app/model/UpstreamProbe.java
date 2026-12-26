@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.fuin.porelo.app.account.GitCredentialNames;
+import org.fuin.porelo.app.account.HostKeys;
+import org.fuin.porelo.app.account.UnattendedGit;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.Command;
@@ -613,7 +615,7 @@ public final class UpstreamProbe {
 
     private static Answer refused(
             final PoreloContext context, final String url, final String host) {
-        final CredentialDeclarations.Check check = new NeedCredentials(context).checkGit(url);
+        final CredentialDeclarations.Check check = CredentialCheck.git(context, url);
         final org.fuin.porelo.core.credential.Credential used = check.credential();
         final boolean overSsh = GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY;
         // Said for every case: the daemon may know no ssh agent, so what works at a terminal may

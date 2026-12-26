@@ -1,10 +1,10 @@
 package org.fuin.porelo.app.task;
 
 import java.io.PrintWriter;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.GateSupport;
-import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.taskstate.TaskRepositories;
@@ -648,7 +648,7 @@ final class WorkspaceSetup {
     static java.nio.file.@org.jspecify.annotations.Nullable Path ownCheckout(
             final ProjectReader projectReader, String project, java.nio.file.Path here) {
         final java.nio.file.Path local =
-                org.fuin.porelo.gate.LocalRepository.topLevel(
+                org.fuin.porelo.core.process.LocalRepository.topLevel(
                         new org.fuin.porelo.core.process.BoundedCommandRunner(), here);
         if (local == null) {
             return null;

@@ -146,11 +146,11 @@ class CredentialRecordUseTest {
         declarations.recordOnly(
                 record("gone", "gone", "https://other.example/", Credential.Source.VAULT, null));
 
-        assertThat(new NeedCredentials(context).checkGit("https://forge.example/x.git").outcome())
+        assertThat(CredentialCheck.git(context, "https://forge.example/x.git").outcome())
                 .as("the record of an adapter that is there is used")
                 .isEqualTo(CredentialDeclarations.Outcome.READY);
         final CredentialDeclarations.Check refused =
-                new NeedCredentials(context).checkGit("https://other.example/x.git");
+                CredentialCheck.git(context, "https://other.example/x.git");
         assertThat(refused.outcome())
                 .as("the record of an adapter that is not there answers nothing")
                 .isEqualTo(CredentialDeclarations.Outcome.NO_CREDENTIAL);

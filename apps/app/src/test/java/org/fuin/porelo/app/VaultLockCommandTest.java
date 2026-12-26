@@ -7,8 +7,8 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Path;
 import java.util.Map;
+import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.vault.VaultLockCommand;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -151,15 +151,17 @@ class VaultLockCommandTest {
         final PoreloContext context = context(dir);
         try {
             VaultShare.keep(
-                    context.paths(), new byte[] {1, 2, 3, 4}, java.time.Duration.ofMinutes(5));
-            assertThat(VaultShare.held(context.paths())).isPresent();
+                    context.paths().vault().vaultShareKeyringKey(),
+                    new byte[] {1, 2, 3, 4},
+                    java.time.Duration.ofMinutes(5));
+            assertThat(VaultShare.held(context.paths().vault().vaultShareKeyringKey())).isPresent();
 
             assertThat(execute(context, "vault", "lock")).isEqualTo(0);
 
-            assertThat(VaultShare.held(context.paths())).isEmpty();
+            assertThat(VaultShare.held(context.paths().vault().vaultShareKeyringKey())).isEmpty();
             assertThat(out.toString()).contains("locked");
         } finally {
-            VaultShare.forget(context.paths());
+            VaultShare.forget(context.paths().vault().vaultShareKeyringKey());
         }
     }
 

@@ -75,8 +75,7 @@ class CredentialVaultReadinessTest {
         final CredentialDeclarations declarations = new CredentialDeclarations(context);
         declarations.recordOnly(credential());
 
-        final var check =
-                new NeedCredentials(context).checkGit("https://forge.example.org/repo.git");
+        final var check = CredentialCheck.git(context, "https://forge.example.org/repo.git");
 
         assertThat(check.outcome())
                 .as("an unread vault proves no entry is missing")
@@ -115,8 +114,7 @@ class CredentialVaultReadinessTest {
         final CredentialDeclarations declarations = new CredentialDeclarations(context);
         declarations.recordOnly(credential());
 
-        final var check =
-                new NeedCredentials(context).checkGit("https://forge.example.org/repo.git");
+        final var check = CredentialCheck.git(context, "https://forge.example.org/repo.git");
 
         assertThat(check.outcome())
                 .as("the owner's share is absent")

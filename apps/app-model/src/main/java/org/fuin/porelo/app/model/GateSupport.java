@@ -1,14 +1,18 @@
 package org.fuin.porelo.app.model;
 
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.OwnGit;
 import org.fuin.porelo.app.account.RepositoryAddress;
+import org.fuin.porelo.app.account.UnattendedGit;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.OwnRepository;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.taskstate.TaskHistory;
+import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.file.ProjectReader;
+import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.wire.RootOwnedFile;
@@ -242,7 +246,7 @@ public final class GateSupport {
         // needed.
         final GitGate gate =
                 new GitGate(
-                                UnattendedGit.runner(context),
+                                unattended(context),
                                 mirror(context, project, repository),
                                 GateMode.of(project.securityClass()),
                                 forwardTo,
@@ -325,14 +329,19 @@ public final class GateSupport {
     }
 
     /**
-     * What the person's own git says of them outside any repository.
-     *
-     * @param name Their name, or "".
-     * @param email Their address, or "".
-     * @param signingKey The public half of the ssh key it signs with, or {@code null} when it signs
-     *     with none this can name.
+     * Returns the unattended git for the gate's work, whose callers take a signer that is not there
+     * as any other failure of the gate.
      */
-    public record OwnGit(String name, String email, @Nullable String signingKey) {}
+    static CommandRunner unattended(final PoreloContext context) {
+        final CommandRunner git = UnattendedGit.runner(context);
+        return command -> {
+            try {
+                return git.run(command);
+            } catch (final UnattendedGit.Unavailable ex) {
+                throw new GateException(String.valueOf(ex.getMessage()), ex);
+            }
+        };
+    }
 
     /**
      * Reads what the person's own git says of them.
@@ -371,7 +380,7 @@ public final class GateSupport {
             final org.fuin.porelo.gate.GitCredentials lending,
             final java.time.Duration limit) {
         return new org.fuin.porelo.gate.SourceRemote(
-                UnattendedGit.runner(context),
+                unattended(context),
                 lending,
                 lent -> bounded(context, lent),
                 context.limits().services(limit));
@@ -392,7 +401,7 @@ public final class GateSupport {
             final Path checkout,
             final java.time.Duration limit) {
         return new org.fuin.porelo.gate.SubtreePull(
-                UnattendedGit.runner(context), remote, checkout, context.limits().machines(limit));
+                unattended(context), remote, checkout, context.limits().machines(limit));
     }
 
     /**

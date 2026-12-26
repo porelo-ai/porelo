@@ -85,6 +85,7 @@ class SharedClassUsersTest {
                                     "CredentialRenewal",
                                     "HostVaultAccess",
                                     "ProjectPaths",
+                                    "UnattendedGit",
                                     "VaultCache",
                                     "VaultPaths",
                                     "VaultPrompt"),
@@ -156,7 +157,6 @@ class SharedClassUsersTest {
                                     "Shown",
                                     "StartStepFile",
                                     "ToolsDraft",
-                                    "UnattendedGit",
                                     "UpstreamRecords",
                                     "VaultGitCredentials"))
                     .flatMap(Set::stream)

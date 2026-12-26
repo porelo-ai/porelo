@@ -11,6 +11,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.account.HostVaultAccess;
 import org.fuin.porelo.app.account.Offer;
+import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.PassphraseSource;
@@ -163,7 +164,8 @@ final class VaultOpening {
         if (passphrase.isPresent() && (!vault().exists() || vault().hasPassphrase())) {
             return Optional.of(VaultFile.Opener.passphrase(passphrase.get()));
         }
-        return VaultShare.held(context.paths()).map(VaultFile.Opener::share);
+        return VaultShare.held(context.paths().vault().vaultShareKeyringKey())
+                .map(VaultFile.Opener::share);
     }
 
     /** As {@link PoreloContext#openerAsking(boolean, PrintWriter)}. */

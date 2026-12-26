@@ -84,10 +84,14 @@ class HostVaultSocketTest {
                             .isInstanceOfSatisfying(
                                     ContractException.class,
                                     ex -> assertThat(ex.error()).isEqualTo("NotAHostVault"));
-                    assertThat(org.fuin.porelo.app.base.VaultShare.held(context.paths())).isEmpty();
+                    assertThat(
+                                    org.fuin.porelo.app.account.VaultShare.held(
+                                            context.paths().vault().vaultShareKeyringKey()))
+                            .isEmpty();
                     assertThat(Files.readAllBytes(context.vault().path())).isEqualTo(before);
                 } finally {
-                    org.fuin.porelo.app.base.VaultShare.forget(context.paths());
+                    org.fuin.porelo.app.account.VaultShare.forget(
+                            context.paths().vault().vaultShareKeyringKey());
                 }
             } finally {
                 server.close();
@@ -146,8 +150,10 @@ class HostVaultSocketTest {
         makeDeviceVault(context);
         if (kind.equals("mixed")) addLegacyHostSlot(context.vault());
         try {
-            org.fuin.porelo.app.base.VaultShare.keep(
-                    context.paths(), new byte[32], java.time.Duration.ofMinutes(1));
+            org.fuin.porelo.app.account.VaultShare.keep(
+                    context.paths().vault().vaultShareKeyringKey(),
+                    new byte[32],
+                    java.time.Duration.ofMinutes(1));
             try (DaemonSocket server =
                     PoreloDaemon.serving(context, context.paths().daemonSocket())) {
                 final Thread serving = Thread.ofPlatform().start(server);
@@ -179,7 +185,8 @@ class HostVaultSocketTest {
                 }
             }
         } finally {
-            org.fuin.porelo.app.base.VaultShare.forget(context.paths());
+            org.fuin.porelo.app.account.VaultShare.forget(
+                    context.paths().vault().vaultShareKeyringKey());
         }
     }
 

@@ -6,9 +6,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.contracts.base.Json;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -76,7 +76,7 @@ public class CredentialsTrustHostCommand implements Callable<Integer>, PoreloFac
         }
 
         if (fingerprint == null) {
-            final List<HostKeys.Offered> offered = HostKeys.offeredBy(context, host);
+            final List<HostKeys.Offered> offered = HostKeys.offeredBy(context.runner(), host);
             if (offered.isEmpty()) {
                 err.println(
                         "porelo: "
@@ -101,7 +101,7 @@ public class CredentialsTrustHostCommand implements Callable<Integer>, PoreloFac
                 final Map<String, Object> answer = new LinkedHashMap<>();
                 answer.put("host", host);
                 answer.put("keys", keys);
-                answer.put("known", HostKeys.known(context, host));
+                answer.put("known", HostKeys.known(context.paths().xdg(), host));
                 out.println(Json.write(answer));
                 out.flush();
                 return 0;
@@ -114,7 +114,7 @@ public class CredentialsTrustHostCommand implements Callable<Integer>, PoreloFac
             out.println("Compare one with what you were told - not with what this screen says,");
             out.println("which is what somebody in the middle would also be showing you. Then:");
             out.println("    porelo credentials trust-host " + host + " --fingerprint <the one>");
-            if (HostKeys.known(context, host)) {
+            if (HostKeys.known(context.paths().xdg(), host)) {
                 out.println();
                 out.println("This machine already remembers a key for " + host + ".");
             }
@@ -124,7 +124,7 @@ public class CredentialsTrustHostCommand implements Callable<Integer>, PoreloFac
 
         final HostKeys.Offered recorded;
         try {
-            recorded = HostKeys.trust(context, host, fingerprint);
+            recorded = HostKeys.trust(context.runner(), context.paths().xdg(), host, fingerprint);
         } catch (final java.io.IOException ex) {
             err.println("porelo: cannot write what this machine remembers: " + ex.getMessage());
             err.flush();

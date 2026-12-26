@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -65,7 +66,7 @@ class HostKeysTest {
 
         hostOffers(ED25519);
 
-        final var offered = HostKeys.offeredBy(context(dir), "forge.example");
+        final var offered = HostKeys.offeredBy(context(dir).runner(), "forge.example");
 
         assertThat(offered)
                 .singleElement()
@@ -85,18 +86,20 @@ class HostKeysTest {
 
         final PoreloContext context = context(dir);
         hostOffers(ED25519, RSA_LIKE);
-        final var offered = HostKeys.offeredBy(context, "forge.example");
+        final var offered = HostKeys.offeredBy(context.runner(), "forge.example");
         final String chosen = offered.get(0).fingerprint();
 
-        final var recorded = HostKeys.trust(context, "forge.example", chosen);
+        final var recorded =
+                HostKeys.trust(context.runner(), context.paths().xdg(), "forge.example", chosen);
 
         assertThat(recorded).isNotNull();
         assertThat(recorded.fingerprint()).isEqualTo(chosen);
         // One line, not both: a person confirmed one key and the other is not theirs to vouch for.
         final String written =
-                Files.readString(FollowCredential.knownHostsFile(context), StandardCharsets.UTF_8);
+                Files.readString(
+                        HostKeys.knownHostsFile(context.paths().xdg()), StandardCharsets.UTF_8);
         assertThat(written).contains(offered.get(0).line()).doesNotContain(offered.get(1).line());
-        assertThat(HostKeys.known(context, "forge.example")).isTrue();
+        assertThat(HostKeys.known(context.paths().xdg(), "forge.example")).isTrue();
     }
 
     @Test
@@ -108,9 +111,15 @@ class HostKeysTest {
         final PoreloContext context = context(dir);
         hostOffers(ED25519);
 
-        assertThat(HostKeys.trust(context, "forge.example", "SHA256:somethingelse")).isNull();
-        assertThat(FollowCredential.knownHostsFile(context)).doesNotExist();
-        assertThat(HostKeys.known(context, "forge.example")).isFalse();
+        assertThat(
+                        HostKeys.trust(
+                                context.runner(),
+                                context.paths().xdg(),
+                                "forge.example",
+                                "SHA256:somethingelse"))
+                .isNull();
+        assertThat(HostKeys.knownHostsFile(context.paths().xdg())).doesNotExist();
+        assertThat(HostKeys.known(context.paths().xdg(), "forge.example")).isFalse();
     }
 
     @Test
@@ -154,9 +163,9 @@ class HostKeysTest {
                 "ssh-keyscan",
                 "[forge.example.org]:7999" + ED25519.substring("forge.example".length()) + "\n");
         final String chosen =
-                HostKeys.offeredBy(context, "forge.example.org:7999").get(0).fingerprint();
+                HostKeys.offeredBy(context.runner(), "forge.example.org:7999").get(0).fingerprint();
 
-        HostKeys.trust(context, "forge.example.org:7999", chosen);
+        HostKeys.trust(context.runner(), context.paths().xdg(), "forge.example.org:7999", chosen);
 
         assertThat(runner.invocations())
                 .allSatisfy(
@@ -166,13 +175,14 @@ class HostKeysTest {
                                         .doesNotContain("forge.example.org:7999"));
         assertThat(
                         Files.readString(
-                                FollowCredential.knownHostsFile(context), StandardCharsets.UTF_8))
+                                HostKeys.knownHostsFile(context.paths().xdg()),
+                                StandardCharsets.UTF_8))
                 .startsWith("[forge.example.org]:7999 ssh-ed25519 ");
-        assertThat(HostKeys.known(context, "forge.example.org:7999")).isTrue();
-        assertThat(HostKeys.known(context, "Forge.Example.org:7999"))
+        assertThat(HostKeys.known(context.paths().xdg(), "forge.example.org:7999")).isTrue();
+        assertThat(HostKeys.known(context.paths().xdg(), "Forge.Example.org:7999"))
                 .as("ssh looks a host up in small letters")
                 .isTrue();
-        assertThat(HostKeys.known(context, "forge.example.org"))
+        assertThat(HostKeys.known(context.paths().xdg(), "forge.example.org"))
                 .as("a key on 7999 says nothing about 22")
                 .isFalse();
     }
@@ -184,16 +194,17 @@ class HostKeysTest {
         hostOffers(ED25519);
 
         HostKeys.trust(
-                context,
+                context.runner(),
+                context.paths().xdg(),
                 "forge.example:22",
-                HostKeys.offeredBy(context, "forge.example").get(0).fingerprint());
+                HostKeys.offeredBy(context.runner(), "forge.example").get(0).fingerprint());
 
         assertThat(runner.invocations())
                 .allSatisfy(scan -> assertThat(scan.arguments()).doesNotContain("-p"));
-        assertThat(HostKeys.known(context, "forge.example"))
+        assertThat(HostKeys.known(context.paths().xdg(), "forge.example"))
                 .as("22 written out is the same as none")
                 .isTrue();
-        assertThat(HostKeys.known(context, "forge.example:2222")).isFalse();
+        assertThat(HostKeys.known(context.paths().xdg(), "forge.example:2222")).isFalse();
     }
 
     @Test

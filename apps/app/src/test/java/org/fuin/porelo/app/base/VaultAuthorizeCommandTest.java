@@ -8,6 +8,7 @@ import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.account.AccountConfig;
 import org.fuin.porelo.app.account.ProjectRegistry;
+import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.CredentialLifetime;
 import org.fuin.porelo.app.model.TaskSecrets;
@@ -367,7 +368,8 @@ class VaultAuthorizeCommandTest {
                         share.clone(),
                         "the laptop",
                         "USER_SCOPED");
-        VaultShare.keep(context.paths(), share, Duration.ofMinutes(5));
+        VaultShare.keep(
+                context.paths().vault().vaultShareKeyringKey(), share, Duration.ofMinutes(5));
         try {
             final VaultAuthorizing.Kept kept =
                     VaultAuthorizing.of(context)
@@ -388,7 +390,7 @@ class VaultAuthorizeCommandTest {
                                     .value())
                     .isEqualTo("rt-1");
         } finally {
-            VaultShare.forget(context.paths());
+            VaultShare.forget(context.paths().vault().vaultShareKeyringKey());
         }
     }
 }

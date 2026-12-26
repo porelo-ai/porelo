@@ -5,8 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Map;
+import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.vault.Keyslots;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -150,7 +150,7 @@ class KeyslotsTest {
                     .as("open, with nothing typed")
                     .hasValueSatisfying(entries -> assertThat(entries).containsKey("forge.token"));
         } finally {
-            VaultShare.forget(context.paths());
+            VaultShare.forget(context.paths().vault().vaultShareKeyringKey());
         }
     }
 
@@ -192,7 +192,7 @@ class KeyslotsTest {
             java.nio.file.Files.setPosixFilePermissions(
                     directory,
                     java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-            VaultShare.forget(context.paths());
+            VaultShare.forget(context.paths().vault().vaultShareKeyringKey());
         }
     }
 
@@ -212,7 +212,7 @@ class KeyslotsTest {
                         "USER_SCOPED");
         new Keyslots(context).unlock(share, 5);
 
-        VaultShare.forget(context.paths());
+        VaultShare.forget(context.paths().vault().vaultShareKeyringKey());
 
         assertThat(context.readableCredentials()).isEmpty();
     }

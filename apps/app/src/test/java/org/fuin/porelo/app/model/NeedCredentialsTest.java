@@ -48,7 +48,7 @@ class NeedCredentialsTest {
     @Test
     void anSshAddressNothingIsDeclaredForNamesTheCommandThatDeclaresOne() {
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context()).checkGit("ssh://me@127.0.0.1:2222/srv/repo.git");
+                CredentialCheck.git(context(), "ssh://me@127.0.0.1:2222/srv/repo.git");
 
         assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.NO_CREDENTIAL);
         assertThat(check.detail())

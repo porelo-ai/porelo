@@ -416,7 +416,7 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
 
     private static @Nullable String fileValue(final String path) {
         try {
-            final String read = FollowCredential.readOnce(java.nio.file.Path.of(path));
+            final String read = NeedCredentials.readOnce(java.nio.file.Path.of(path));
             return read == null ? null : read.strip();
         } catch (final RuntimeException ex) {
             return null;

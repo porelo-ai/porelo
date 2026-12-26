@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.model;
 
 import org.fuin.porelo.app.account.GitCredentialNames;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.account.PinnedHostSsh;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.Command;
@@ -101,7 +102,7 @@ public final class ForgeIdentity {
                         : FollowCredential.open(context, url, label, "git", offered))) {
             final java.util.List<String> command =
                     new java.util.ArrayList<>(java.util.List.of("ssh"));
-            command.addAll(PinnedHostSsh.options(FollowCredential.knownHostsFile(context)));
+            command.addAll(PinnedHostSsh.options(HostKeys.knownHostsFile(context.paths().xdg())));
             command.addAll(java.util.List.of("-o", "ConnectTimeout=10"));
             command.addAll(credential.identityArguments());
             final var selected =

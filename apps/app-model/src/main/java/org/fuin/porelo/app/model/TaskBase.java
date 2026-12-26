@@ -12,12 +12,12 @@ import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.taskstate.TaskHistory;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.LocalRepository;
 import org.fuin.porelo.core.project.BranchScheme;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.gate.GitGate;
-import org.fuin.porelo.gate.LocalRepository;
 import org.jspecify.annotations.Nullable;
 
 /** The branch a task starts from, separate from the branch its work is forwarded to. */

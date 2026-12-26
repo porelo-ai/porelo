@@ -33,7 +33,6 @@ import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -95,13 +94,19 @@ class TokenFetchOnItsOwnPortTest {
         System.clearProperty(PoreloBinary.NAMED);
     }
 
-    @Test
-    void aFetchFromAForgeOnItsOwnPortReachesItWithTheToken(@TempDir Path dir) throws Exception {
+    /**
+     * The second program is the one without a container runtime, on a machine with no {@code
+     * porelo} on the path: git finds the helper by the program's own path alone.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"porelo", "porelo-client"})
+    void aFetchFromAForgeOnItsOwnPortReachesItWithTheToken(final String program, @TempDir Path dir)
+            throws Exception {
         final Path served = dir.resolve("served");
         final String commit = repositoryServedAt(served, dir);
         final PoreloContext context = contextTrustingTheForge(dir);
         ForgeKeyPageFixture.installTokenUser(context);
-        System.setProperty(PoreloBinary.NAMED, ownPorelo(dir).toString());
+        System.setProperty(PoreloBinary.NAMED, ownPorelo(dir, program).toString());
         final Path token = Files.writeString(dir.resolve("token"), TOKEN + "\n");
         new CredentialDeclarations(context)
                 .recordOnly(
@@ -124,7 +129,7 @@ class TokenFetchOnItsOwnPortTest {
                 fetched =
                         git(
                                 clone,
-                                lent.environment(),
+                                withoutPoreloOnThePath(lent.environment()),
                                 lent.arguments(),
                                 "fetch",
                                 "--quiet",
@@ -324,7 +329,11 @@ class TokenFetchOnItsOwnPortTest {
 
     /** This build's own command line, which is what git starts as the helper. */
     private static Path ownPorelo(final Path dir) throws IOException {
-        final Path launcher = dir.resolve("own").resolve("porelo");
+        return ownPorelo(dir, "porelo");
+    }
+
+    private static Path ownPorelo(final Path dir, final String program) throws IOException {
+        final Path launcher = dir.resolve("own").resolve(program);
         Files.createDirectories(launcher.getParent());
         Files.writeString(
                 launcher,
@@ -339,6 +348,17 @@ class TokenFetchOnItsOwnPortTest {
                         + " \"$@\"\n");
         Files.setPosixFilePermissions(launcher, PosixFilePermissions.fromString("rwx------"));
         return launcher;
+    }
+
+    /** The environment with every folder that holds a {@code porelo} taken off the path. */
+    private static Map<String, String> withoutPoreloOnThePath(final Map<String, String> given) {
+        final Map<String, String> environment = new java.util.HashMap<>(given);
+        environment.put(
+                "PATH",
+                java.util.Arrays.stream(String.valueOf(System.getenv("PATH")).split(":"))
+                        .filter(folder -> !Files.exists(Path.of(folder, "porelo")))
+                        .collect(java.util.stream.Collectors.joining(":")));
+        return environment;
     }
 
     /** A forge on loopback serving files only to the token, noting each credential it was sent. */

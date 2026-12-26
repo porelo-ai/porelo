@@ -7,7 +7,7 @@ import java.io.StringWriter;
 import java.nio.file.Path;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TestCredentials;
-import org.fuin.porelo.app.base.AgentPublicKeys;
+import org.fuin.porelo.app.account.AgentPublicKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -116,7 +116,9 @@ class CredentialPushTest {
                                 .answering(
                                         "ssh-add -L",
                                         securityKey + " security\n" + PUBLIC_KEY + " ordinary"));
-        assertThat(AgentPublicKeys.all(context)).as("both identities can be selected").hasSize(2);
+        assertThat(AgentPublicKeys.all(context.runner(), context.environment()))
+                .as("both identities can be selected")
+                .hasSize(2);
     }
 
     @Test

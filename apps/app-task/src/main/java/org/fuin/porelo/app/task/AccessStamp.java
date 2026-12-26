@@ -13,10 +13,10 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.account.AccountPaths;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
-import org.fuin.porelo.app.model.FollowCredential;
 import org.fuin.porelo.app.model.MachineInstallation;
 import org.fuin.porelo.core.net.GitCertificates;
 import org.fuin.porelo.vault.VaultFile;
@@ -92,7 +92,7 @@ public final class AccessStamp {
             final Path vault = context.paths().vault().vaultFile();
             return new Parts(
                     context.paths(),
-                    FollowCredential.knownHostsFile(context),
+                    HostKeys.knownHostsFile(context.paths().xdg()),
                     OrganizationForge.file(context),
                     AccountPaths.packaged(Path.of("/etc/gitconfig")),
                     () -> new VaultFile(vault).isHostVault(),

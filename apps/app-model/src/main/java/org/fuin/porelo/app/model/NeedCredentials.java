@@ -35,6 +35,9 @@ public final class NeedCredentials {
     /** The holder of every credential a person's own git or review use needs. */
     public static final Credential.Holder PERSON = new Credential.Holder("PERSON", null);
 
+    /** The most a token file may hold, in bytes; anything longer is no token. */
+    private static final int FILE_LIMIT = 64 * 1024;
+
     private final PoreloContext context;
 
     private final Supplier<CredentialRegistry> registries;
@@ -635,7 +638,7 @@ public final class NeedCredentials {
                         try {
                             yield location == null
                                     ? null
-                                    : FollowCredential.readOnce(java.nio.file.Path.of(location));
+                                    : readOnce(java.nio.file.Path.of(location));
                         } catch (RuntimeException ex) {
                             yield null;
                         }
@@ -646,42 +649,28 @@ public final class NeedCredentials {
     }
 
     /**
-     * Says whether the credential git needs at an address is ready, without a network call.
-     *
-     * @param url The repository's address.
-     * @return The check, naming what to do when nothing answers or two answer equally.
+     * Reads a token file once: a regular file, not reached through a link, of a size a token has. A
+     * FIFO is never opened, so one with no writer cannot hold the lease.
      */
-    public CredentialDeclarations.Check checkGit(final String url) {
-        final Credential declared;
+    public static @Nullable String readOnce(final java.nio.file.Path file) {
         try {
-            declared = git(url, null);
-        } catch (CredentialRefusal ex) {
-            return new CredentialDeclarations.Check(
-                    CredentialDeclarations.Outcome.NO_CREDENTIAL,
-                    null,
-                    "",
-                    String.valueOf(ex.getMessage()));
+            final java.nio.file.attribute.BasicFileAttributes attributes =
+                    java.nio.file.Files.readAttributes(
+                            file,
+                            java.nio.file.attribute.BasicFileAttributes.class,
+                            java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            if (!attributes.isRegularFile() || attributes.size() > FILE_LIMIT) {
+                return null;
+            }
+            try (java.io.InputStream in = java.nio.file.Files.newInputStream(file)) {
+                final byte[] bytes = in.readNBytes(FILE_LIMIT + 1);
+                return bytes.length > FILE_LIMIT
+                        ? null
+                        : new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+            }
+        } catch (final java.io.IOException | RuntimeException ex) {
+            return null;
         }
-        if (declared != null) {
-            return new CredentialDeclarations(context).checkRecorded(declared, url);
-        }
-        if (GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.NONE) {
-            return new CredentialDeclarations.Check(
-                    CredentialDeclarations.Outcome.NOT_NEEDED,
-                    null,
-                    "",
-                    "nothing authenticates to a local path");
-        }
-        return new CredentialDeclarations.Check(
-                CredentialDeclarations.Outcome.NO_CREDENTIAL,
-                null,
-                "",
-                "nothing here reaches "
-                        + url
-                        + (GitCredentialNames.impliesNoToken(url)
-                                ? " - " + CredentialDeclarations.NO_IMPLIED_TOKEN
-                                : " - declare a credential for it with 'porelo credentials"
-                                        + " declare', or store one"));
     }
 
     /**

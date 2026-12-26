@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.agents.AgentChoice;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -17,7 +18,6 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.HostForgeAddress;
-import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.MirrorFile;
 import org.fuin.porelo.app.model.MissingCredential;
@@ -2120,7 +2120,7 @@ public final class StartCheck {
         if (address == null) {
             return null;
         }
-        return HostKeys.known(context, address.name()) ? null : address.name();
+        return HostKeys.known(context.paths().xdg(), address.name()) ? null : address.name();
     }
 
     private static boolean overSsh(String upstream) {

@@ -46,8 +46,7 @@ class CredentialReadinessTest {
         final CredentialDeclarations declarations = declarations(false);
         declarations.recordOnly(agent());
 
-        final var check =
-                new NeedCredentials(context).checkGit("git@forge.example.org:team/repo.git");
+        final var check = CredentialCheck.git(context, "git@forge.example.org:team/repo.git");
 
         assertThat(check.outcome())
                 .as("no agent can offer a key")
@@ -67,8 +66,7 @@ class CredentialReadinessTest {
         final CredentialDeclarations declarations = declarations(true);
         declarations.recordOnly(agent());
 
-        final var check =
-                new NeedCredentials(context).checkGit("git@forge.example.org:team/repo.git");
+        final var check = CredentialCheck.git(context, "git@forge.example.org:team/repo.git");
 
         assertThat(check.outcome())
                 .as("an identity request with no keys is not ready")
@@ -88,8 +86,7 @@ class CredentialReadinessTest {
         final CredentialDeclarations declarations = declarations(true);
         declarations.recordOnly(agent());
 
-        final var check =
-                new NeedCredentials(context).checkGit("git@forge.example.org:team/repo.git");
+        final var check = CredentialCheck.git(context, "git@forge.example.org:team/repo.git");
 
         assertThat(check.outcome())
                 .as("a failed check cannot establish readiness")

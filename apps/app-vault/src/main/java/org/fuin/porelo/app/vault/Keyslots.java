@@ -6,8 +6,8 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.vault.Keyslot;
 import org.fuin.porelo.vault.VaultException;
 import org.fuin.porelo.vault.VaultFile;
@@ -258,7 +258,7 @@ public final class Keyslots {
             final boolean hostVault = context.vault().isHostVault();
             if (!hostVault) {
                 context.vault().read(bytes);
-                VaultShare.keep(context.paths(), bytes, howLong);
+                VaultShare.keep(context.paths().vault().vaultShareKeyringKey(), bytes, howLong);
             } else {
                 if (minutes != null) {
                     throw new VaultException(

@@ -16,8 +16,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.FollowCredential;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.BoundedPrograms;
 import org.jspecify.annotations.Nullable;
@@ -68,7 +68,7 @@ final class RemoteStart {
         connection.add("-o");
         connection.add(
                 "UserKnownHostsFile=\""
-                        + FollowCredential.knownHostsFile(context)
+                        + HostKeys.knownHostsFile(context.paths().xdg())
                         + "\" ~/.ssh/known_hosts");
         connection.add(host);
         return connection;

@@ -4,8 +4,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.AgentPublicKeys;
 import org.fuin.porelo.app.account.GitCredentialNames;
-import org.fuin.porelo.app.base.AgentPublicKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.process.Command;
@@ -223,7 +223,8 @@ public final class PushCredentialHelp {
             throw new org.fuin.porelo.core.credential.CredentialException(
                     "Name one SSH repository and a source:refs/heads/branch refspec, without force or wildcards.");
         }
-        final String selected = agent ? AgentPublicKeys.select(context, key) : key;
+        final String selected =
+                agent ? AgentPublicKeys.select(context.runner(), context.environment(), key) : key;
         final Credential offered =
                 new Credential(
                         "push-trial",

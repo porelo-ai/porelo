@@ -5,11 +5,11 @@ import java.nio.file.Path;
 import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.LocalRepository;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.RemoteAddress;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.gate.LocalRepository;
 import org.jspecify.annotations.Nullable;
 
 /**

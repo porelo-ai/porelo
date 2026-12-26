@@ -1,9 +1,9 @@
 package org.fuin.porelo.daemon;
 
 import java.util.List;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.HandIns;
-import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.MadeCheckouts;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.StartStep;
@@ -106,8 +106,8 @@ final class TaskAnswers {
      */
     static List<HostKey> hostKeys(
             final PoreloContext context, final PublishedHostKeys.Asking asking, final String host) {
-        final boolean met = HostKeys.known(context, host);
-        return HostKeys.offeredBy(context, host).stream()
+        final boolean met = HostKeys.known(context.paths().xdg(), host);
+        return HostKeys.offeredBy(context.runner(), host).stream()
                 .map(
                         key ->
                                 HostKey.builder()

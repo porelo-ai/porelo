@@ -9,7 +9,7 @@ import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import org.fuin.porelo.app.base.AgentPublicKeys;
+import org.fuin.porelo.app.account.AgentPublicKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.jspecify.annotations.Nullable;
@@ -149,7 +149,7 @@ public final class SshKeys {
     /** Lists files and the agent's public identities using only this machine's context. */
     public List<Key> all(PoreloContext context) {
         final List<Key> keys = new ArrayList<>(all());
-        for (final String line : AgentPublicKeys.all(context)) {
+        for (final String line : AgentPublicKeys.all(context.runner(), context.environment())) {
             final String[] parts = line.strip().split("\\s+", 3);
             final String fingerprint = AgentPublicKeys.fingerprint(line);
             keys.add(

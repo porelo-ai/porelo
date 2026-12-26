@@ -5,13 +5,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.AgentPublicKeys;
 import org.fuin.porelo.app.account.GitCredentialNames;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.account.PinnedHostSsh;
 import org.fuin.porelo.app.account.PoreloBinary;
-import org.fuin.porelo.app.base.AgentPublicKeys;
+import org.fuin.porelo.app.account.UnattendedGit;
+import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;
@@ -50,9 +51,6 @@ public final class FollowCredential implements AutoCloseable {
      * it from here.
      */
     static final String TOKEN = "PORELO_GIT_CREDENTIAL_TOKEN";
-
-    /** The most a token file may hold, in bytes; anything longer is no token. */
-    private static final int FILE_LIMIT = 64 * 1024;
 
     /** Where a wrong passphrase is said, when a command asks for a shut vault. */
     private static final java.io.PrintWriter STDERR =
@@ -559,18 +557,25 @@ public final class FollowCredential implements AutoCloseable {
     private static FollowCredential fromAgent(PoreloContext context, Credential credential) {
         if ((credential.location() == null || credential.location().isBlank())) {
             return new FollowCredential(
-                    Map.of("GIT_SSH_COMMAND", sshCommand(context, null)), null, null, false);
+                    Map.of("GIT_SSH_COMMAND", HostKeys.sshCommand(context.paths().xdg(), null)),
+                    null,
+                    null,
+                    false);
         }
         final String publicKey =
                 AgentPublicKeys.select(
-                        context, java.util.Objects.requireNonNull(credential.location()));
+                        context.runner(),
+                        context.environment(),
+                        java.util.Objects.requireNonNull(credential.location()));
         try {
             final Path directory = context.paths().xdg().runtime().resolve("porelo");
             Directories.create(directory);
             final Path identity = Files.createTempFile(directory, "git-identity-", ".pub");
             Files.writeString(identity, publicKey + "\n", java.nio.charset.StandardCharsets.UTF_8);
             final Map<String, String> environment = new java.util.LinkedHashMap<>();
-            environment.put("GIT_SSH_COMMAND", sshCommand(context, identity.toString()));
+            environment.put(
+                    "GIT_SSH_COMMAND",
+                    HostKeys.sshCommand(context.paths().xdg(), identity.toString()));
             final String socket = context.environment().apply("SSH_AUTH_SOCK");
             if (socket != null) environment.put("SSH_AUTH_SOCK", socket);
             return new FollowCredential(Map.copyOf(environment), null, identity, false);
@@ -598,43 +603,19 @@ public final class FollowCredential implements AutoCloseable {
             return new FollowCredential(
                     Map.of(
                             "GIT_SSH_COMMAND",
-                            sshCommand(
-                                    context,
+                            HostKeys.sshCommand(
+                                    context.paths().xdg(),
                                     java.util.Objects.requireNonNull(credential.location()))),
                     null,
                     null,
                     false);
         }
         final String secret =
-                readOnce(Path.of(java.util.Objects.requireNonNull(credential.location())));
+                NeedCredentials.readOnce(
+                        Path.of(java.util.Objects.requireNonNull(credential.location())));
         return secret == null
                 ? new FollowCredential(Map.of(), null, null, false)
                 : lendToken(context, credential, url, secret);
-    }
-
-    /**
-     * Reads a token file once: a regular file, not reached through a link, of a size a token has. A
-     * FIFO is never opened, so one with no writer cannot hold the lease.
-     */
-    public static @Nullable String readOnce(final Path file) {
-        try {
-            final java.nio.file.attribute.BasicFileAttributes attributes =
-                    Files.readAttributes(
-                            file,
-                            java.nio.file.attribute.BasicFileAttributes.class,
-                            java.nio.file.LinkOption.NOFOLLOW_LINKS);
-            if (!attributes.isRegularFile() || attributes.size() > FILE_LIMIT) {
-                return null;
-            }
-            try (java.io.InputStream in = Files.newInputStream(file)) {
-                final byte[] bytes = in.readNBytes(FILE_LIMIT + 1);
-                return bytes.length > FILE_LIMIT
-                        ? null
-                        : new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
-            }
-        } catch (final IOException | RuntimeException ex) {
-            return null;
-        }
     }
 
     /**
@@ -749,7 +730,8 @@ public final class FollowCredential implements AutoCloseable {
                             "SSH_AUTH_SOCK",
                             where.toString(),
                             "GIT_SSH_COMMAND",
-                            sshCommand(context, null) + " -F /dev/null -o IdentityFile=none"),
+                            HostKeys.sshCommand(context.paths().xdg(), null)
+                                    + " -F /dev/null -o IdentityFile=none"),
                     serving,
                     where,
                     false);
@@ -775,7 +757,8 @@ public final class FollowCredential implements AutoCloseable {
             java.util.Arrays.fill(kept.get(), '\0');
             return false;
         }
-        final java.util.Optional<byte[]> share = VaultShare.held(context.paths());
+        final java.util.Optional<byte[]> share =
+                VaultShare.held(context.paths().vault().vaultShareKeyringKey());
         share.ifPresent(held -> java.util.Arrays.fill(held, (byte) 0));
         return share.isEmpty();
     }
@@ -808,7 +791,7 @@ public final class FollowCredential implements AutoCloseable {
                                 + scope
                                 + ".helper=!"
                                 + account(context)
-                                + word(PoreloBinary.path().toString())
+                                + word(PoreloBinary.itself())
                                 + " vault credential --env "
                                 + word(TOKEN)
                                 + " --username "
@@ -920,39 +903,6 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     /**
-     * Returns what git should run instead of plain ssh.
-     *
-     * <p><strong>This belongs to the destination, not to the credential.</strong> It used to be
-     * built only where a key was lent, so a machine with nothing to lend ran git with no policy at
-     * all - and ssh went looking for {@code ssh-askpass} in a daemon, failed on the host key, and
-     * the answer blamed the vault. An ssh destination needs the policy whether or not anything can
-     * be lent to it.
-     *
-     * <p><strong>Strict, never accept-new.</strong> A host nobody has vouched for stops the work
-     * and is answered as a question - see {@link HostKeys}.
-     *
-     * @param context The machine.
-     * @param identityFile A key file to name, or {@code null}.
-     * @return The command for {@code GIT_SSH_COMMAND}.
-     */
-    static String sshCommand(final PoreloContext context, final @Nullable String identityFile) {
-        // Shell quoting and SSH's own path quoting are separate: both must keep the pin whole.
-        final String policy =
-                PinnedHostSsh.options(knownHosts(context)).stream()
-                        .map(
-                                option ->
-                                        option.startsWith("UserKnownHostsFile=")
-                                                ? word(option)
-                                                : option)
-                        .collect(java.util.stream.Collectors.joining(" "));
-        return "ssh "
-                + policy
-                + (identityFile == null
-                        ? ""
-                        : " -i " + word(identityFile) + " -o IdentitiesOnly=yes");
-    }
-
-    /**
      * The account's directories and vault as variables before the helper's name: paths, never a
      * secret, so they may stand on git's command line.
      */
@@ -991,7 +941,9 @@ public final class FollowCredential implements AutoCloseable {
         final Map<String, String> environment =
                 new java.util.LinkedHashMap<>(
                         GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY
-                                ? Map.of("GIT_SSH_COMMAND", sshCommand(context, null))
+                                ? Map.of(
+                                        "GIT_SSH_COMMAND",
+                                        HostKeys.sshCommand(context.paths().xdg(), null))
                                 : new GitCertificates(context.paths().xdg()).environment(url));
         if (GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY) {
             // The agent that is there now, which need not be the one this process started with.
@@ -1043,32 +995,6 @@ public final class FollowCredential implements AutoCloseable {
 
     /** Names each lend's socket apart from every other's. */
     private static final java.security.SecureRandom LENDS = new java.security.SecureRandom();
-
-    /**
-     * Returns where host keys are remembered, making the directory if it is not there.
-     *
-     * @param context The machine.
-     * @return The file.
-     */
-    public static Path knownHostsFile(final PoreloContext context) {
-        return knownHosts(context);
-    }
-
-    private static Path knownHosts(final PoreloContext context) {
-        // state() is ALREADY '<XDG_STATE_HOME>/porelo', so resolving 'porelo' onto it wrote
-        // '.../state/porelo/porelo/known_hosts' - a directory nothing creates, so ssh warned
-        // "Failed to add the host to the list of known hosts" on every single fetch and learned
-        // nothing from one fetch to the next. Found by an interface that read the warning instead
-        // of skipping past it.
-        final Path file = context.paths().xdg().state().resolve("known_hosts");
-        try {
-            Directories.create(file.getParent());
-        } catch (final IOException ex) {
-            // ssh will say it could not write; that is its message to give, not ours to guess at.
-            return file;
-        }
-        return file;
-    }
 
     @Override
     public void close() {

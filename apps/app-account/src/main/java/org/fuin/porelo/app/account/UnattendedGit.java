@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -6,20 +6,18 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.AgentPublicKeys;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandRunner;
-import org.fuin.porelo.gate.GateException;
-import org.fuin.porelo.gate.HeldGit;
+import org.fuin.porelo.wire.BoundedCommand;
 
 /** Keeps Git from starting credential dialogs or signing prompts when nobody can answer. */
-final class UnattendedGit {
+public final class UnattendedGit {
     private UnattendedGit() {}
 
-    static Map<String, String> environment() {
+    /** Returns the variables that keep git from asking anybody. */
+    public static Map<String, String> environment() {
         return Map.of(
                 "GIT_TERMINAL_PROMPT",
                 "0",
@@ -30,7 +28,7 @@ final class UnattendedGit {
     }
 
     /** An absent unattended signer, kept distinct from a failed Git operation. */
-    static final class Unavailable extends GateException {
+    public static final class Unavailable extends RuntimeException {
         private static final long serialVersionUID = 1L;
 
         Unavailable() {
@@ -40,10 +38,17 @@ final class UnattendedGit {
         }
     }
 
-    static CommandRunner runner(PoreloContext context) {
+    /**
+     * Returns what runs commands where nobody can answer git; the context's own runner where a
+     * person can.
+     *
+     * @param context The machine.
+     * @return The runner.
+     */
+    public static CommandRunner runner(AccountContext context) {
         if (context.input().canPrompt()) return context.runner();
         return given -> {
-            final int at = HeldGit.gitIn(given);
+            final int at = gitIn(given);
             if (at < 0) return context.runner().run(given);
             // What holds git to its limit stays in front of the prepared one.
             final List<String> holding = given.arguments().subList(0, at);
@@ -69,8 +74,14 @@ final class UnattendedGit {
         };
     }
 
+    /** Where a command names git, by itself or behind a limit; -1 when it runs another program. */
+    private static int gitIn(Command command) {
+        final int at = BoundedCommand.programIn(command.arguments());
+        return command.arguments().get(at).equals("git") ? at : -1;
+    }
+
     /** Reads the person's configuration where no repository adds its own. */
-    static GateSupport.OwnGit own(PoreloContext context) {
+    public static OwnGit own(AccountContext context) {
         final Command git = Command.of("git", "-C", "/");
         String key = null;
         if (setting(context, git, git.arguments(), "gpg.format").equals("ssh")) {
@@ -87,7 +98,7 @@ final class UnattendedGit {
                 // No key this can name: none of the agent's is marked as git's own.
             }
         }
-        return new GateSupport.OwnGit(
+        return new OwnGit(
                 setting(context, git, git.arguments(), "user.name"),
                 setting(context, git, git.arguments(), "user.email"),
                 key);
@@ -95,7 +106,7 @@ final class UnattendedGit {
 
     private record Signer(String key, String socket) {}
 
-    private static Signer servedSigningKey(PoreloContext context, Command command) {
+    private static Signer servedSigningKey(AccountContext context, Command command) {
         final String socket = context.environment().apply("SSH_AUTH_SOCK");
         if (!configured(context, command, "gpg.format").equals("ssh")
                 || socket == null
@@ -106,7 +117,7 @@ final class UnattendedGit {
             final String publicKey =
                     publicKey(context, command, configured(context, command, "user.signingkey"));
             final String served =
-                    AgentPublicKeys.all(context).stream()
+                    AgentPublicKeys.all(context.runner(), context.environment()).stream()
                             .map(AgentPublicKeys::validated)
                             .filter(
                                     key ->
@@ -123,7 +134,7 @@ final class UnattendedGit {
         }
     }
 
-    private static String publicKey(PoreloContext context, Command command, String configured)
+    private static String publicKey(AccountContext context, Command command, String configured)
             throws IOException {
         if (configured.startsWith("key::"))
             return AgentPublicKeys.validated(configured.substring(5));
@@ -150,7 +161,7 @@ final class UnattendedGit {
         return AgentPublicKeys.validated(Files.readString(file).strip());
     }
 
-    private static String configured(PoreloContext context, Command command, String property) {
+    private static String configured(AccountContext context, Command command, String property) {
         // Ask in the merge's scratch repository, where includeIf may choose a different signer.
         return setting(
                 context,
@@ -160,7 +171,7 @@ final class UnattendedGit {
     }
 
     private static String setting(
-            PoreloContext context, Command command, List<String> before, String property) {
+            AccountContext context, Command command, List<String> before, String property) {
         final List<String> arguments = new ArrayList<>(before);
         arguments.addAll(List.of("config", "--get", property));
         final var configured =
@@ -178,7 +189,7 @@ final class UnattendedGit {
         return configured.successful() ? configured.trimmedOutput() : "";
     }
 
-    private static Command prepare(PoreloContext context, Command command, boolean signing) {
+    private static Command prepare(AccountContext context, Command command, boolean signing) {
         final List<String> arguments =
                 new ArrayList<>(
                         List.of(
@@ -192,7 +203,7 @@ final class UnattendedGit {
         if (command.inheritsEnvironment()) variables.putAll(System.getenv());
         // Inherited overrides must not replace the checked agent or start an interactive helper.
         variables.keySet().removeIf(UnattendedGit::environmentConfiguration);
-        variables.put("GIT_SSH_COMMAND", FollowCredential.sshCommand(context, null));
+        variables.put("GIT_SSH_COMMAND", HostKeys.sshCommand(context.paths().xdg(), null));
         final String socket = context.environment().apply("SSH_AUTH_SOCK");
         variables.put("SSH_AUTH_SOCK", socket == null ? "" : socket);
         // A lease may supply its own agent, SSH policy or authorization header.

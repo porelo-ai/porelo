@@ -2,9 +2,9 @@ package org.fuin.porelo.app.vault;
 
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.app.base.KernelHostShare;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.wire.LimitFactors;
 
@@ -36,7 +36,7 @@ public final class VaultForgetting {
                                 : KernelKeyring.Forgotten.NOTHING_CACHED,
                 () ->
                         available
-                                ? VaultShare.forget(context.paths())
+                                ? VaultShare.forget(context.paths().vault().vaultShareKeyringKey())
                                 : KernelKeyring.Forgotten.NOTHING_CACHED,
                 new KernelHostShare(context.paths())::forget,
                 context::forgetHostVault,

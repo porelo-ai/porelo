@@ -3,6 +3,7 @@ package org.fuin.porelo.app.model;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -11,8 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Tests for {@link FollowCredential#sshCommand}: git runs it through a shell, so every path in it
- * is one word.
+ * Tests for {@link HostKeys#sshCommand}: git runs it through a shell, so every path in it is one
+ * word.
  */
 class FollowCredentialQuotingTest {
 
@@ -30,7 +31,7 @@ class FollowCredentialQuotingTest {
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         arguments -> 0);
 
-        final String command = FollowCredential.sshCommand(context, "/keys/id;touch x");
+        final String command = HostKeys.sshCommand(context.paths().xdg(), "/keys/id;touch x");
 
         assertThat(command)
                 .contains("UserKnownHostsFile=\"" + state.resolve("porelo"))

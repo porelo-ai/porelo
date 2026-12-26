@@ -17,8 +17,8 @@ import org.fuin.porelo.app.PlacedFixture;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TransportFixture;
 import org.fuin.porelo.app.account.VaultNames;
+import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
@@ -111,7 +111,7 @@ class MachineTransportsTest {
     void forgetWhatTheKeyringHolds() {
         if (used != null && KernelKeyring.available()) {
             new KernelKeyring(used.paths().vault().vaultKeyringKey()).forget();
-            VaultShare.forget(used.paths());
+            VaultShare.forget(used.paths().vault().vaultShareKeyringKey());
         }
     }
 

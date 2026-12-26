@@ -1,10 +1,7 @@
-package org.fuin.porelo.gate;
+package org.fuin.porelo.core.process;
 
 import java.nio.file.Path;
 import java.util.List;
-import org.fuin.porelo.core.process.Command;
-import org.fuin.porelo.core.process.CommandResult;
-import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.RemoteAddress;
 import org.jspecify.annotations.Nullable;
 

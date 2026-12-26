@@ -1,23 +1,24 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.account;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandRunner;
 
 /** Reads only the public identities offered by this account's SSH agent. */
 public final class AgentPublicKeys {
     private AgentPublicKeys() {}
 
     /** Returns public key lines; an unavailable agent is a failure, not an empty agent. */
-    public static List<String> all(PoreloContext context) {
-        final String socket = context.environment().apply("SSH_AUTH_SOCK");
+    public static List<String> all(CommandRunner runner, UnaryOperator<String> environment) {
+        final String socket = environment.apply("SSH_AUTH_SOCK");
         if (socket == null || socket.isBlank()) return List.of();
         final var result =
-                context.runner()
-                        .run(
-                                Command.of("ssh-add", "-L")
-                                        .withEnvironment(Map.of("SSH_AUTH_SOCK", socket)));
+                runner.run(
+                        Command.of("ssh-add", "-L")
+                                .withEnvironment(Map.of("SSH_AUTH_SOCK", socket)));
         if (result.exitCode() == 1) return List.of();
         if (!result.successful())
             throw new CredentialException(
@@ -71,9 +72,10 @@ public final class AgentPublicKeys {
     }
 
     /** Resolves a fingerprint from the agent, or validates an explicitly supplied public half. */
-    public static String select(PoreloContext context, String key) {
+    public static String select(
+            CommandRunner runner, UnaryOperator<String> environment, String key) {
         if (!key.startsWith("SHA256:")) return validated(key);
-        return all(context).stream()
+        return all(runner, environment).stream()
                 .filter(line -> key.equals(fingerprint(line)))
                 .map(AgentPublicKeys::validated)
                 .findFirst()

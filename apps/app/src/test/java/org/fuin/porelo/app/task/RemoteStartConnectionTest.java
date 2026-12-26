@@ -6,9 +6,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
-import org.fuin.porelo.app.model.FollowCredential;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
@@ -50,7 +50,7 @@ class RemoteStartConnectionTest {
         assertThat(understood.lines().filter(line -> line.startsWith("userknownhostsfile")))
                 .singleElement()
                 .asString()
-                .contains(FollowCredential.knownHostsFile(machine).toString())
+                .contains(HostKeys.knownHostsFile(machine.paths().xdg()).toString())
                 .contains(".ssh/known_hosts");
     }
 

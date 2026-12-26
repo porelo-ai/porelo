@@ -18,11 +18,12 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.account.GitCredentialNames;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.CredentialCheck;
 import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.app.model.GateSupport;
-import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.SubtreeSources;
@@ -158,7 +159,7 @@ public final class SourceChecks {
         private static @Nullable MissingCredential lacking(
                 final PoreloContext context, final String address) {
             final NeedCredentials credentials = new NeedCredentials(context);
-            if (credentials.checkGit(address).credential() != null) {
+            if (CredentialCheck.git(context, address).credential() != null) {
                 return null;
             }
             final CredentialNeed need;

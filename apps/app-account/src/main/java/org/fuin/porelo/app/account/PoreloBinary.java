@@ -29,6 +29,9 @@ public final class PoreloBinary {
     /** Name of the CLI, which is also what every helper is started as. */
     private static final String NAME = "porelo";
 
+    /** Name of the daemon, which has no command line of its own. */
+    private static final String DAEMON = "porelod";
+
     /** The system property that names the program outright, for a test. */
     public static final String NAMED = "porelo.binary";
 
@@ -62,6 +65,39 @@ public final class PoreloBinary {
             return beside.toString();
         }
         return onThePath();
+    }
+
+    /**
+     * Returns the program to run for a command that every program of Porelo with a command line
+     * answers itself, such as git's credential helper: the running one, whatever it is installed
+     * as, and the {@code porelo} beside the daemon, which answers no commands. Never one from the
+     * path, which may be missing or another installation's.
+     *
+     * @return Path to the program.
+     */
+    public static String itself() {
+        final String named = System.getProperty(NAMED);
+        if (named != null && !named.isBlank()) {
+            return named;
+        }
+        if (org.fuin.porelo.core.config.RealAccount.refused()) {
+            return onThePath();
+        }
+        return itself(
+                Path.of(
+                        ProcessHandle.current()
+                                .info()
+                                .command()
+                                .orElseThrow(
+                                        () ->
+                                                new IllegalStateException(
+                                                        "cannot tell which program is running"))));
+    }
+
+    static String itself(final Path running) {
+        return DAEMON.equals(String.valueOf(running.getFileName()))
+                ? running.resolveSibling(NAME).toString()
+                : running.toString();
     }
 
     /** In a test's JVM the one on the path is the person's own, and would run on their account. */

@@ -16,8 +16,8 @@ import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TransportFixture;
 import org.fuin.porelo.app.account.VaultNames;
+import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.TransportTestRunner;
 import org.fuin.porelo.app.model.LeftDeployKeys;
@@ -125,7 +125,7 @@ class VaultClearingTest {
         // outlives the test in the developer's account.
         if (used != null && KernelKeyring.available()) {
             new KernelKeyring(used.paths().vault().vaultKeyringKey()).forget();
-            VaultShare.forget(used.paths());
+            VaultShare.forget(used.paths().vault().vaultShareKeyringKey());
         }
     }
 
@@ -278,7 +278,10 @@ class VaultClearingTest {
         final PoreloContext context = unlockedVault();
         Files.writeString(backup(context), "an older copy");
         Files.writeString(lock(context), "");
-        VaultShare.keep(context.paths(), new byte[] {1, 2, 3}, Duration.ofMinutes(5));
+        VaultShare.keep(
+                context.paths().vault().vaultShareKeyringKey(),
+                new byte[] {1, 2, 3},
+                Duration.ofMinutes(5));
 
         final Clearing.Result cleared = new VaultClearing(context).clear(false, false);
 
@@ -288,7 +291,7 @@ class VaultClearingTest {
         assertThat(backup(context)).doesNotExist();
         assertThat(lock(context)).doesNotExist();
         assertThat(new KernelKeyring(context.paths().vault().vaultKeyringKey()).read()).isEmpty();
-        assertThat(VaultShare.held(context.paths())).isEmpty();
+        assertThat(VaultShare.held(context.paths().vault().vaultShareKeyringKey())).isEmpty();
         assertThat(new VaultClearing(context).clear(false, false).items())
                 .as("nothing left to clear")
                 .isEmpty();

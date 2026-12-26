@@ -11,9 +11,9 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.account.VaultNames;
+import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.app.base.KernelHostShare;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.identity.IdentityChange;
 import org.fuin.porelo.app.identity.IdentityOrganization;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
@@ -490,7 +490,8 @@ public final class VaultClearing {
                 items.add(
                         new Clearing.Item("keyring", passphrase, Clearing.Status.WOULD_REMOVE, ""));
             }
-            final Optional<byte[]> held = VaultShare.held(context.paths());
+            final Optional<byte[]> held =
+                    VaultShare.held(context.paths().vault().vaultShareKeyringKey());
             held.ifPresent(value -> java.util.Arrays.fill(value, (byte) 0));
             if (held.isPresent()) {
                 items.add(new Clearing.Item("keyring", share, Clearing.Status.WOULD_REMOVE, ""));
@@ -498,7 +499,7 @@ public final class VaultClearing {
             return forgotten;
         }
         forgotten(passphrase, cached.forget(), items);
-        forgotten(share, VaultShare.forget(context.paths()), items);
+        forgotten(share, VaultShare.forget(context.paths().vault().vaultShareKeyringKey()), items);
         return forgotten;
     }
 

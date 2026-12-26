@@ -30,6 +30,7 @@ import org.fuin.porelo.app.TestAgent;
 import org.fuin.porelo.app.TransportFixture;
 import org.fuin.porelo.app.account.CredentialSecrets;
 import org.fuin.porelo.app.account.EcosystemDetector;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.base.EventLog;
@@ -47,7 +48,6 @@ import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.CredentialSeams;
 import org.fuin.porelo.app.model.DefaultProject;
-import org.fuin.porelo.app.model.FollowCredential;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.ModelChoice;
@@ -12305,7 +12305,7 @@ public class TaskRunCommandTest {
      * created.
      */
     private static void trustForge(final PoreloContext context) throws IOException {
-        final Path known = FollowCredential.knownHostsFile(context);
+        final Path known = HostKeys.knownHostsFile(context.paths().xdg());
         Files.createDirectories(known.getParent());
         Files.writeString(known, "forge.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n");
     }

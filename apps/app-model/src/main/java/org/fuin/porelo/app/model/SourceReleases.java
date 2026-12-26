@@ -198,10 +198,10 @@ public final class SourceReleases {
             final java.util.function.BiConsumer<String, TaskSources.Source> pushed) {
         final SubtreeRelease release =
                 new SubtreeRelease(
-                        HeldGit.of(UnattendedGit.runner(context), context.limits()),
+                        HeldGit.of(GateSupport.unattended(context), context.limits()),
                         mirror,
                         new SourceRemote(
-                                UnattendedGit.runner(context),
+                                GateSupport.unattended(context),
                                 GateSupport.credentials(context, project, repository),
                                 lent -> UpstreamProbe.bounded(lent, context.limits()),
                                 limit));
@@ -223,7 +223,7 @@ public final class SourceReleases {
             final TaskSources sources,
             final String commit) {
         return SubtreeRelease.outside(
-                HeldGit.of(UnattendedGit.runner(context), context.limits()),
+                HeldGit.of(GateSupport.unattended(context), context.limits()),
                 mirror,
                 sources.start(),
                 commit,

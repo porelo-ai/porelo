@@ -82,6 +82,10 @@ class ProcessStartScanTest {
     private static final String GATE =
             "the gate is the one place Porelo reads and serves repositories";
 
+    private static final String CHECKOUT_TOP =
+            "asks which checkout a command was started in, below the gate and the account's own"
+                    + " commands, which both ask it";
+
     private static final String MIRROR = "the mirror: read-only views of the gate's mirror";
 
     private static final String TRANSPORT =
@@ -163,11 +167,15 @@ class ProcessStartScanTest {
                                     + MAIN
                                     + "org/fuin/porelo/core/process/BoundedPrograms.java",
                             BOUNDS),
+                    Map.entry(
+                            "core-process"
+                                    + MAIN
+                                    + "org/fuin/porelo/core/process/LocalRepository.java",
+                            CHECKOUT_TOP),
                     gate("Forwarder"),
                     gate("GitSubprocess"),
                     gate("BoundedGit"),
                     gate("IncomingMerge"),
-                    gate("LocalRepository"),
                     gate("MirrorAccess"),
                     gate("MirrorBackup"),
                     gate("MirrorRepository"),
@@ -186,14 +194,14 @@ class ProcessStartScanTest {
                     Map.entry(app("model", "MirrorFile"), MIRROR),
                     Map.entry(app("model", "MirrorTree"), MIRROR),
                     Map.entry(app("model", "HostGitTransport"), TRANSPORT),
-                    Map.entry(app("model", "UnattendedGit"), TRANSPORT),
+                    Map.entry(app("account", "UnattendedGit"), TRANSPORT),
                     Map.entry(
                             "organization/git-tree"
                                     + MAIN
                                     + "org/fuin/porelo/organization/gittree/TreeRepository.java",
                             ORGANIZATION),
                     Map.entry(app("organization", "OrgFetchCommand"), ORGANIZATION),
-                    Map.entry(app("base", "AgentPublicKeys"), AGENT_KEYS),
+                    Map.entry(app("account", "AgentPublicKeys"), AGENT_KEYS),
                     Map.entry(app("signing", "AllowedSigner"), SIGNATURES),
                     Map.entry(app("task", "OpenSshFloor"), VERSION),
                     Map.entry(app("account", "PinnedHostSsh"), PINNED),
@@ -230,14 +238,13 @@ class ProcessStartScanTest {
     /** The files that start one of the programs today and are not designated: they only go. */
     private static final Set<String> FROZEN =
             Stream.of(
+                            apps("account", "HostKeys", "LocalGit"),
                             apps(
                                     "model",
                                     "CredentialDeclarations",
                                     "ForgeIdentity",
-                                    "HostKeys",
                                     "HostPullRequestReader",
                                     "HostReviewHeads",
-                                    "LocalGit",
                                     "PushCredentialHelp",
                                     "TaskBase",
                                     "UpstreamProbe",

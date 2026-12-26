@@ -12,9 +12,9 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.account.HostVaultAccess;
 import org.fuin.porelo.app.account.StandardInput;
+import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.app.base.HostVaultOwner;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.vault.Keyslots;
 import org.fuin.porelo.contracts.base.Json;
@@ -46,7 +46,9 @@ public class HostVaultKindTest {
                                                     null))
                     .as("an SSH share must never enter the device keyring")
                     .isInstanceOf(org.fuin.porelo.vault.NotAHostVaultException.class);
-            assertThat(VaultShare.held(context.paths())).as("no share was cached").isEmpty();
+            assertThat(VaultShare.held(context.paths().vault().vaultShareKeyringKey()))
+                    .as("no share was cached")
+                    .isEmpty();
             assertThat(Files.readAllBytes(context.vault().path()))
                     .as("a refused unlock never updates last-used or rewrites the vault")
                     .isEqualTo(before);
@@ -64,10 +66,12 @@ public class HostVaultKindTest {
                     .as("the same SSH share receives the named CLI refusal")
                     .isEqualTo(65);
             assertThat(Json.parse(out.toString())).isEqualTo(Map.of("vault", "not-a-host-vault"));
-            assertThat(VaultShare.held(context.paths())).as("the CLI cached no share").isEmpty();
+            assertThat(VaultShare.held(context.paths().vault().vaultShareKeyringKey()))
+                    .as("the CLI cached no share")
+                    .isEmpty();
             assertThat(Files.readAllBytes(context.vault().path())).isEqualTo(before);
         } finally {
-            VaultShare.forget(context.paths());
+            VaultShare.forget(context.paths().vault().vaultShareKeyringKey());
         }
     }
 
@@ -142,7 +146,7 @@ public class HostVaultKindTest {
                     .unlock(java.util.Base64.getEncoder().encodeToString(new byte[32]), null);
             assertThat(marker).as("device shares use the keyring, never the host owner").isFalse();
         } finally {
-            VaultShare.forget(context(dir).paths());
+            VaultShare.forget(context(dir).paths().vault().vaultShareKeyringKey());
         }
     }
 

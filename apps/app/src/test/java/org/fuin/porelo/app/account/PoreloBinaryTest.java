@@ -2,6 +2,7 @@ package org.fuin.porelo.app.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -30,5 +31,20 @@ class PoreloBinaryTest {
                 .as("the program a test falls back to does not exist")
                 .isAbsolute()
                 .doesNotExist();
+    }
+
+    @Test
+    void aProgramAnswersItsOwnHelperUnderWhateverNameItIsInstalled() {
+        assertThat(PoreloBinary.itself(Path.of("/usr/bin/porelo"))).isEqualTo("/usr/bin/porelo");
+        assertThat(PoreloBinary.itself(Path.of("/usr/bin/porelo-client")))
+                .as("no porelo need be installed beside it or on the path")
+                .isEqualTo("/usr/bin/porelo-client");
+    }
+
+    @Test
+    void theDaemonNamesThePoreloBesideItAndNeverOneOnThePath() {
+        assertThat(PoreloBinary.itself(Path.of("/nowhere/bin/porelod")))
+                .as("a missing one is git's to report, not a reason to run another")
+                .isEqualTo("/nowhere/bin/porelo");
     }
 }

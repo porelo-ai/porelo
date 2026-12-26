@@ -305,9 +305,9 @@ public final class MadeCheckouts {
     public static org.fuin.porelo.gate.SubtreeCheckout making(
             final PoreloContext context, final String project, final String repository) {
         return new org.fuin.porelo.gate.SubtreeCheckout(
-                UnattendedGit.runner(context),
+                GateSupport.unattended(context),
                 new org.fuin.porelo.gate.SourceRemote(
-                        UnattendedGit.runner(context),
+                        GateSupport.unattended(context),
                         GateSupport.credentials(context, project, repository),
                         lent -> UpstreamProbe.bounded(lent, context.limits()),
                         context.limits().services(FETCH)));

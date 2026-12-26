@@ -6,10 +6,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.TaskIdentityFixture;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.messaging.HostKinds;
-import org.fuin.porelo.app.model.FollowCredential;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.TaskSecrets;
@@ -1210,7 +1210,7 @@ class StartCheckTest {
                   api:
                     upstream: "ssh://git@forge.example.org:7999/uc/shop-api.git"
                 """);
-        final Path known = FollowCredential.knownHostsFile(context);
+        final Path known = HostKeys.knownHostsFile(context.paths().xdg());
         Files.createDirectories(known.getParent());
         Files.writeString(
                 known, "[forge.example.org]:7999 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n");
@@ -1251,7 +1251,7 @@ class StartCheckTest {
                 .as("https is TLS's")
                 .isEqualTo(READY);
 
-        final Path known = FollowCredential.knownHostsFile(context);
+        final Path known = HostKeys.knownHostsFile(context.paths().xdg());
         Files.createDirectories(known.getParent());
         Files.writeString(
                 known, "forge.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n");
@@ -1280,7 +1280,7 @@ class StartCheckTest {
         // for an upstream on another port, and 'forge:org/repo.git' was not taken for ssh at all -
         // each fell back to a start without a gate.
         final PoreloContext context = context(dir);
-        final Path known = FollowCredential.knownHostsFile(context);
+        final Path known = HostKeys.knownHostsFile(context.paths().xdg());
         Files.createDirectories(known.getParent());
         Files.writeString(
                 known,
@@ -1316,7 +1316,7 @@ class StartCheckTest {
         assertThat(refused.detail())
                 .contains("'porelo credentials trust-host forge.example.org:7999'");
 
-        final Path known = FollowCredential.knownHostsFile(context);
+        final Path known = HostKeys.knownHostsFile(context.paths().xdg());
         Files.createDirectories(known.getParent());
         Files.writeString(
                 known, "[forge.example.org]:7999 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n");
@@ -1345,7 +1345,7 @@ class StartCheckTest {
                 new PoreloContext(runner, plain.paths(), arguments -> 0)
                         .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
         final Path project = upstreams(dir);
-        final Path known = FollowCredential.knownHostsFile(context);
+        final Path known = HostKeys.knownHostsFile(context.paths().xdg());
         Files.createDirectories(known.getParent());
         Files.writeString(
                 known, "forge.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n");

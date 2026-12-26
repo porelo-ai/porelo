@@ -1,10 +1,9 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.account;
 
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Optional;
-import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.vault.KernelKeyring;
 
 /**
@@ -32,17 +31,17 @@ public final class VaultShare {
     /**
      * Holds a share for a while.
      *
-     * @param paths Where this machine keeps things.
+     * @param key The name the kernel keyring keeps the share under.
      * @param share The device's share.
      * @param howLong How long the kernel should keep it.
      */
     public static void keep(
-            final PoreloPaths paths,
+            final String key,
             final byte[] share,
             final @org.jspecify.annotations.Nullable Duration howLong) {
         final char[] encoded = Base64.getEncoder().encodeToString(share).toCharArray();
         try {
-            new KernelKeyring(paths.vault().vaultShareKeyringKey()).store(encoded, howLong);
+            new KernelKeyring(key).store(encoded, howLong);
         } finally {
             Arrays.fill(encoded, '\0');
         }
@@ -51,14 +50,14 @@ public final class VaultShare {
     /**
      * Returns the share this machine is holding, if any.
      *
-     * @param paths Where this machine keeps things.
+     * @param key The name the kernel keyring keeps the share under.
      * @return The share, or empty when no unlock is current.
      */
-    public static Optional<byte[]> held(final PoreloPaths paths) {
+    public static Optional<byte[]> held(final String key) {
         if (!KernelKeyring.available()) {
             return Optional.empty();
         }
-        return new KernelKeyring(paths.vault().vaultShareKeyringKey())
+        return new KernelKeyring(key)
                 .read()
                 .map(
                         encoded -> {
@@ -76,13 +75,13 @@ public final class VaultShare {
     /**
      * Forgets the share, so the vault is shut to devices at once.
      *
-     * @param paths Where this machine keeps things.
+     * @param key The name the kernel keyring keeps the share under.
      * @return What was there.
      */
-    public static KernelKeyring.Forgotten forget(final PoreloPaths paths) {
+    public static KernelKeyring.Forgotten forget(final String key) {
         if (!KernelKeyring.available()) {
             return KernelKeyring.Forgotten.NOTHING_CACHED;
         }
-        return new KernelKeyring(paths.vault().vaultShareKeyringKey()).forget();
+        return new KernelKeyring(key).forget();
     }
 }

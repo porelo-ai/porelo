@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.TreeMap;
 import org.fuin.porelo.app.account.ForgeFactsView;
+import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.LeftDeployKeys;
 import org.fuin.porelo.app.project.Clearing;
@@ -46,7 +46,7 @@ final class VaultRows {
         final Optional<byte[]> held =
                 context.vault().isHostVault()
                         ? context.hostVault().held()
-                        : VaultShare.held(context.paths());
+                        : VaultShare.held(context.paths().vault().vaultShareKeyringKey());
         final boolean self;
         try {
             self =

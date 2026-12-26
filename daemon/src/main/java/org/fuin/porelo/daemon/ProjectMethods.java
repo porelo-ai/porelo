@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.app.account.GitCredentialNames;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.base.BackupRecords;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.BackupRestore;
@@ -26,7 +27,6 @@ import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.DefaultProposal;
 import org.fuin.porelo.app.model.EcosystemLookup;
 import org.fuin.porelo.app.model.GateSupport;
-import org.fuin.porelo.app.model.HostKeys;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.LeftDeployKeys;
 import org.fuin.porelo.app.model.ModelChoice;
@@ -437,7 +437,7 @@ final class ProjectMethods implements ProjectsServer {
         final String host = ProjectAsked.host(call.request().host());
         return HostKeysAnswer.builder()
                 .host(host)
-                .known(HostKeys.known(context, host))
+                .known(HostKeys.known(context.paths().xdg(), host))
                 .keys(TaskAnswers.hostKeys(context, PublishedHostKeys.asking(context), host))
                 .build();
     }
@@ -450,7 +450,12 @@ final class ProjectMethods implements ProjectsServer {
         final String host = ProjectAsked.host(call.request().host());
         final HostKeys.Offered recorded;
         try {
-            recorded = HostKeys.trust(context, host, call.request().fingerprint());
+            recorded =
+                    HostKeys.trust(
+                            context.runner(),
+                            context.paths().xdg(),
+                            host,
+                            call.request().fingerprint());
         } catch (IOException ex) {
             throw ProjectRefusals.failed("the host key of " + host + " cannot be recorded", ex);
         }

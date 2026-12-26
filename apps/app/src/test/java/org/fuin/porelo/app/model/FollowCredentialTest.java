@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.app.SshPolicyFixture;
 import org.fuin.porelo.app.TestCredentials;
+import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -22,11 +23,13 @@ class FollowCredentialTest {
     void aFetchIsolatesSshTrustAndKeepsThePinPathWhole(@TempDir Path dir) throws Exception {
         final PoreloContext machine = context(dir.resolve("my  state"));
         final String effective =
-                SshPolicyFixture.effectiveShell(dir, FollowCredential.sshCommand(machine, null));
+                SshPolicyFixture.effectiveShell(
+                        dir, HostKeys.sshCommand(machine.paths().xdg(), null));
 
         SshPolicyFixture.assertIsolated(effective);
         assertThat(effective.lines().filter(line -> line.startsWith("userknownhostsfile ")))
-                .containsExactly("userknownhostsfile " + FollowCredential.knownHostsFile(machine));
+                .containsExactly(
+                        "userknownhostsfile " + HostKeys.knownHostsFile(machine.paths().xdg()));
     }
 
     @Test
