@@ -40,6 +40,9 @@ print(json.dumps({"Image": "postgres:16-alpine", "Entrypoint": ["sh", "-c"], "Cm
         "$1" "$3" "$4")" | id_of
 }
 
+# compose ARGUMENT... runs docker compose by itself: the image has no docker command.
+compose() { "$(dpkg -L docker-compose-v2 | grep '/docker-compose$')" "$@"; }
+
 begin() { call POST "/containers/$1/start"; }
 
 # port_of ID prints the port of the task that stands for the container's port 8000.

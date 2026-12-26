@@ -139,12 +139,8 @@ final class Containers implements AutoCloseable {
      * @return Its record, which is written.
      */
     ContainerRecord create(final CreateRequest asked, final String wanted) {
-        if (!wanted.isEmpty() && !NAME.matcher(wanted).matches()) {
-            throw new Refused(400, "a container's name holds letters, digits, _, . and - alone");
-        }
-        if (!wanted.isEmpty() && !asked.networks().isEmpty() && !NetworkRequest.alias(wanted)) {
-            throw new Refused(
-                    400, "the name of a container in a network has at most 63 characters");
+        if (!wanted.isEmpty()) {
+            requireName(wanted, !asked.networks().isEmpty());
         }
         return changing(
                 () -> {
@@ -165,17 +161,69 @@ final class Containers implements AutoCloseable {
                 });
     }
 
+    private static void requireName(final String wanted, final boolean inNetwork) {
+        if (!NAME.matcher(wanted).matches()) {
+            throw new Refused(400, "a container's name holds letters, digits, _, . and - alone");
+        }
+        if (inNetwork && !NetworkRequest.alias(wanted)) {
+            throw new Refused(
+                    400, "the name of a container in a network has at most 63 characters");
+        }
+    }
+
+    /**
+     * Gives a container another name, in its record alone: podman has it under a name of Porelo's.
+     *
+     * @param asked What the build calls it now.
+     * @param wanted The name it wants.
+     */
+    void rename(final String asked, final String wanted) {
+        requireName(wanted, false);
+        final String id = records.find(asked).id();
+        changing(() -> locked(id, () -> renamed(look(id).record(), wanted)));
+    }
+
+    /** Under the monitor a new container's name is reserved under, so a name is given once. */
+    private synchronized ContainerRecord renamed(
+            final ContainerRecord record, final String wanted) {
+        final NetworkRecord.Joined network = record.network();
+        requireName(wanted, network != null);
+        if (record.name().equals(wanted)) {
+            throw new Refused(409, "the container has the name '" + wanted + "' already");
+        }
+        requireFree(wanted);
+        if (network != null && !network.aliases().contains(wanted)) {
+            throw new Refused(
+                    403,
+                    "the container "
+                            + record.name()
+                            + " is not renamed to '"
+                            + wanted
+                            + "': in the network "
+                            + network.name()
+                            + " it takes only a name it was given as an alias when it was created");
+        }
+        final ContainerRecord renamed = record.named(wanted);
+        records.put(renamed);
+        return renamed;
+    }
+
+    /** Called under this object's monitor, which the caller keeps until the name is taken. */
+    private void requireFree(final String wanted) {
+        if (making.contains(wanted)
+                || records.all().stream().anyMatch(each -> each.name().equals(wanted))) {
+            throw new Refused(409, "the name '" + wanted + "' is in use by another container");
+        }
+    }
+
     /** An unnamed one counts too, under a text no name has. */
     private synchronized void reserve(final String wanted) {
-        final List<ContainerRecord> there = records.all();
-        if (there.size() + making.size() >= MOST) {
+        if (records.all().size() + making.size() >= MOST) {
             throw new Refused(
                     409, "a task has at most " + MOST + " containers at once: remove one first");
         }
-        if (!wanted.isEmpty()
-                && (making.contains(wanted)
-                        || there.stream().anyMatch(each -> each.name().equals(wanted)))) {
-            throw new Refused(409, "the name '" + wanted + "' is in use by another container");
+        if (!wanted.isEmpty()) {
+            requireFree(wanted);
         }
         making.add(reserved(wanted));
     }

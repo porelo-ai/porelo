@@ -9,7 +9,8 @@ import java.util.List;
 /**
  * Makes a project whose image holds two small Maven builds that start containers, one with
  * Testcontainers and one with the docker-maven-plugin, and all they load, so a task without a
- * network builds them too. Its project file names the one image their containers are made from.
+ * network builds them too, and docker compose. Its project file names the one image their
+ * containers are made from.
  */
 public final class ContainerBuildSteps {
 
@@ -85,7 +86,7 @@ public final class ContainerBuildSteps {
         return """
           run: |
             RUN apt-get update && apt-get install -y --no-install-recommends \
-        maven openjdk-21-jdk-headless && rm -rf /var/lib/apt/lists/*
+        maven openjdk-21-jdk-headless docker-compose-v2 && rm -rf /var/lib/apt/lists/*
             %s
             RUN cd %s/testcontainers && %s test -Dtest=LibrariesTest \
         && cd ../docker-maven-plugin && %s verify -Ddocker.skip -Dit.test=LibrariesTest \

@@ -35,6 +35,7 @@ class CallsTest {
                     "POST /containers/%s/stop",
                     "POST /containers/%s/kill",
                     "POST /containers/%s/wait",
+                    "POST /containers/%s/rename?name=other",
                     "POST /containers/%s/exec",
                     "PUT /containers/%s/archive?path=/",
                     "GET /containers/%s/archive?path=/etc",

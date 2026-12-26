@@ -1119,6 +1119,8 @@ The words reach the build as the answer of its container tool, which prints them
 | To copy a compressed archive | `the archive is refused: it is compressed with gzip, and only a plain one is read` |
 | A second network for a container | `a container joins one network` |
 | To join a running container to a network | `POST /networks/shop/connect is refused: a container joins its network when it is created, and stays in it` |
+| To rename a container to a name in use | `the name 'db' is in use by another container` |
+| To rename a container in a network to a name that is not among its aliases | `the container one is not renamed to 'db': in the network shop it takes only a name it was given as an alias when it was created` |
 | To remove a network with containers in it | `the network shop has containers in it: remove them first` |
 | One network too many | `a task has at most 16 networks at once: remove one first` |
 | A listing filtered by a pattern of names | `filters.name is refused: a name is compared as it is, whole between ^ and $, and no other pattern is read` |
@@ -1149,6 +1151,16 @@ The bounds are in [security](security.md#files-copied-into-and-out-of-a-containe
 An inspect of a container gives the variables the build set, exactly as it set them, and those of its image, as with
 Docker; Spring Boot reads a database's password there. A variable both set has the build's value. A list of containers
 and an inspect of an image give none. Who else can read them is in [security](security.md#the-variables-of-a-container).
+
+### A new name for a container
+
+A build can rename a container, before its start, while it runs and after its end. docker compose does so each time it
+makes a container anew, so a build that uses it can run again in the same task.
+
+- **A name is given once:** the new one is refused while another container of the task has it or is being made with it.
+- **In a network** the new name must be one of the aliases the container was given when it was created, as docker compose
+  gives it, since it is reached there by these alone. Its old name stays an alias in that network until the container is
+  removed.
 
 ### Networks between containers
 

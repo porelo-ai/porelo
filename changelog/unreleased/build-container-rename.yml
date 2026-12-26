@@ -1,0 +1,2 @@
+title: A build in a task can rename a container it made, so one that starts its containers with docker compose runs again in the same task instead of failing with "rename is not served"; the new name must be free in the task and, in a network, one of the container's aliases
+type: fixed

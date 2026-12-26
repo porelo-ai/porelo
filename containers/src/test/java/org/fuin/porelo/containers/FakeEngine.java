@@ -86,6 +86,12 @@ final class FakeEngine implements Engine {
     /** Runs at the beginning of a create. */
     volatile Runnable whenCreating = () -> {};
 
+    /** Runs at the beginning of an inspect. */
+    volatile Runnable whenInspecting = () -> {};
+
+    /** Runs at the beginning of a removal. */
+    volatile Runnable whenRemoving = () -> {};
+
     volatile Map<String, String> imageVariables = Map.of("PATH", "/usr/bin");
 
     /** Runs a program of Porelo's own in the place of a container. */
@@ -301,6 +307,7 @@ final class FakeEngine implements Engine {
 
     @Override
     public Optional<Seen> inspect(final String id) {
+        whenInspecting.run();
         ask("inspect", id);
         final Made made = containers.get(id);
         return made == null
@@ -329,6 +336,7 @@ final class FakeEngine implements Engine {
 
     @Override
     public void remove(final String id) {
+        whenRemoving.run();
         ask("remove", id);
         if (containers.values().stream().anyMatch(each -> id.equals(each.creation.holder()))) {
             throw new EngineException("podman rm failed: a container depends on it");

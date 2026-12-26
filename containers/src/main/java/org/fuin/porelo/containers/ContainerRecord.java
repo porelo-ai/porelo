@@ -126,6 +126,31 @@ public record ContainerRecord(
                 state);
     }
 
+    /** The same container under another name. */
+    ContainerRecord named(final String now) {
+        return new ContainerRecord(
+                id,
+                now,
+                image,
+                imageId,
+                entrypoint,
+                command,
+                user,
+                workingDir,
+                labels,
+                exposed,
+                ports,
+                bound,
+                gvisor,
+                holder,
+                network,
+                waiting,
+                dropped,
+                secrets,
+                created,
+                state);
+    }
+
     Map<String, Object> written() {
         final Map<String, Object> written = new LinkedHashMap<>();
         written.put("id", id);

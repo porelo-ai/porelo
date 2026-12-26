@@ -116,6 +116,7 @@ final class Calls implements AutoCloseable {
                             this::start),
                     Route.of("POST", "/containers/{}/stop", Set.of("t"), NONE, this::stop),
                     Route.of("POST", "/containers/{}/kill", Set.of("signal"), NONE, this::kill),
+                    Route.of("POST", "/containers/{}/rename", Set.of("name"), NONE, this::rename),
                     Route.of("POST", "/containers/{}/wait", Set.of("condition"), NONE, this::await),
                     Route.of(
                             "GET",
@@ -408,6 +409,12 @@ final class Calls implements AutoCloseable {
         if (!containers.stop(name, Duration.ZERO)) {
             throw new Refused(409, "the container is not running");
         }
+        reply.empty(204);
+    }
+
+    private void rename(final Call call, final String name, final Reply reply) throws IOException {
+        call.nothing();
+        containers.rename(name, call.text("name"));
         reply.empty(204);
     }
 

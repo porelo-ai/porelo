@@ -6,9 +6,9 @@ Feature: A build in a task starts the containers its project names
     from no other. What a container may reach, what is refused and what is left afterwards is seen here with a real
     podman, a real network and the tools people use.
 
-    The task's image holds two small Maven builds and all they load, so no task needs a host opened for them. Their
-    build files say nothing of Porelo. In a task, /opt/container-builds/calls.sh runs them, and makes by itself the
-    few calls a scenario needs without a build.
+    The task's image holds two small Maven builds and all they load, and docker compose, so no task needs a host opened
+    for them. Their build files say nothing of Porelo. In a task, /opt/container-builds/calls.sh runs them, and makes by
+    itself the few calls a scenario needs without a build.
 
     Scenario: a build with Testcontainers uses two databases at once in a guarded task
         Given a project called "boxed" of class "guarded" whose builds start containers
@@ -287,6 +287,43 @@ Feature: A build in a task starts the containers its project names
         And its output contains "the stop ended with 0"
         And its output contains "stopped: networks 0"
         And its output contains "stopped: containers 0"
+
+    # docker compose makes a container anew under a name for a while and then gives it its own. The name asked for is the
+    # container's whole one, which is not the service's alias.
+    Scenario: docker compose makes its container anew in one task, and it is reached by its name each time
+        Given a project called "boxed" of class "guarded" whose builds start containers
+        When a task called "again" is started in "boxed" without an agent and left running
+        And the task's container runs:
+            """
+            . /opt/container-builds/calls.sh
+            cat > "$HOME/compose.yaml" <<'YAML'
+            services:
+              db:
+                image: postgres:16-alpine
+                entrypoint: ["nc", "-lk", "-p", "5432", "-e", "true"]
+            YAML
+            up() {
+                compose -p shop -f "$HOME/compose.yaml" up --detach --wait --force-recreate --renew-anon-volumes > "$HOME/up.log" 2>&1
+                echo "the $1 start ended with $?"
+                cat "$HOME/up.log"
+                id=$(call GET /containers/shop-db-1/json | id_of)
+            }
+            reached() { inside "$asks" "for i in 1 2 3 4 5; do nc -z -w 5 shop-db-1 5432 && echo \"after the $1 start: reached\" && exit; sleep 1; done; echo \"after the $1 start: closed\""; }
+            up first
+            first=$id
+            asks=$(make_in shop_default asks asking "exec sleep 3600") && begin "$asks"
+            reached first
+            up second
+            [ -n "$id" ] && [ "$id" != "$first" ] && echo "the container is another one"
+            reached second
+            echo "names: $(call GET '/containers/json?all=1' | python3 -c 'import json,sys; print(sorted(each["Names"][0] for each in json.load(sys.stdin)))')"
+            """
+        Then its output contains "the first start ended with 0"
+        And its output contains "after the first start: reached"
+        And its output contains "the second start ended with 0"
+        And its output contains "the container is another one"
+        And its output contains "after the second start: reached"
+        And its output contains "names: ['/asks', '/shop-db-1']"
 
     # The network between a task and its host can drop the rest of a long answer once the client has closed its half.
     Scenario: long answers arrive whole, many at once, after the client has ended its half
