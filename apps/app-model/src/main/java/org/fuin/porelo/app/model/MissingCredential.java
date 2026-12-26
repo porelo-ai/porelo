@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialNeed;
 import org.jspecify.annotations.Nullable;
@@ -84,8 +85,7 @@ public record MissingCredential(
             final CredentialNeed need,
             final @Nullable Credential found,
             final @Nullable String named) {
-        return CredentialDeclarations.storeArgumentsFor(
-                found != null ? found : proposed(need, named));
+        return CredentialWords.storeArgumentsFor(found != null ? found : proposed(need, named));
     }
 
     /** The record a person declares for a need nothing answers, with an id of the instance's. */

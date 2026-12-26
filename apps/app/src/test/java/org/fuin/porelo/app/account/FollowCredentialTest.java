@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -6,9 +6,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.app.SshPolicyFixture;
 import org.fuin.porelo.app.TestCredentials;
-import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.OldForgeEntries;
+import org.fuin.porelo.app.model.VaultGitCredentials;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.FakeCommandRunner;

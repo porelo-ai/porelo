@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TestCredentials;
+import org.fuin.porelo.app.account.CredentialReadiness;
 import org.fuin.porelo.app.account.HostVaultAccess;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -79,7 +80,7 @@ class CredentialVaultReadinessTest {
 
         assertThat(check.outcome())
                 .as("an unread vault proves no entry is missing")
-                .isEqualTo(CredentialDeclarations.Outcome.VAULT_LOCKED);
+                .isEqualTo(CredentialReadiness.Outcome.VAULT_LOCKED);
         assertThat(check.storeArguments())
                 .as("unlock before judging or replacing the credential")
                 .containsExactly("porelo", "vault", "unlock");
@@ -118,7 +119,7 @@ class CredentialVaultReadinessTest {
 
         assertThat(check.outcome())
                 .as("the owner's share is absent")
-                .isEqualTo(CredentialDeclarations.Outcome.VAULT_LOCKED);
+                .isEqualTo(CredentialReadiness.Outcome.VAULT_LOCKED);
         assertThat(check.storeCommand())
                 .as("the host cannot run an incomplete client command")
                 .isEmpty();

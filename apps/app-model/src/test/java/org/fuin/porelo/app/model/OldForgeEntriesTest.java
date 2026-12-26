@@ -15,7 +15,9 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.fuin.porelo.app.account.CredentialSecrets;
+import org.fuin.porelo.app.account.FollowCredential;
 import org.fuin.porelo.app.account.HostForgeSettings;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.VaultSession;
@@ -362,7 +364,8 @@ class OldForgeEntriesTest {
         answers = true;
         context.requireOpener(() -> Optional.of(PASSPHRASE.clone()));
 
-        final Credential used = declarations().confirm(moved, vault().get(moved.vaultName()));
+        final Credential used =
+                declarations().confirmation().confirm(moved, vault().get(moved.vaultName()));
 
         assertThat(used.confirmed()).isTrue();
         assertThat(used.login()).isEqualTo("alice");
@@ -391,7 +394,11 @@ class OldForgeEntriesTest {
                         null,
                         false);
 
-        assertThatThrownBy(() -> declarations().confirm(named, VaultEntry.of("marker-token")))
+        assertThatThrownBy(
+                        () ->
+                                declarations()
+                                        .confirmation()
+                                        .confirm(named, VaultEntry.of("marker-token")))
                 .isInstanceOf(CredentialAccountDiffers.class)
                 .hasMessageContaining("bobs-token")
                 .hasMessageContaining("alice")
@@ -717,7 +724,7 @@ class OldForgeEntriesTest {
                                                 context,
                                                 "ssh://git@" + HOST + "/team/repo.git",
                                                 "first-use",
-                                                "git")
+                                                () -> new NeedCredentials(context))
                                         .close())
                 .isInstanceOf(CredentialAccountDiffers.class)
                 .hasMessageContaining("bobs-key")
@@ -744,7 +751,11 @@ class OldForgeEntriesTest {
         context.requireOpener(() -> Optional.of(PASSPHRASE.clone()));
         runner.answering("-T", "Hi core!");
 
-        FollowCredential.open(context, "ssh://core@" + HOST + "/team/repo.git", "first-use", "git")
+        FollowCredential.open(
+                        context,
+                        "ssh://core@" + HOST + "/team/repo.git",
+                        "first-use",
+                        () -> new NeedCredentials(context))
                 .close();
 
         assertThat(runner.lines())
@@ -765,7 +776,7 @@ class OldForgeEntriesTest {
         changed.put(moved.vaultName(), CredentialSecrets.bind(moved, "marker-replaced"));
         new VaultFile(context.paths().vault().vaultFile()).write(changed, PASSPHRASE.clone());
 
-        final Credential used = declarations().confirm(moved, asked);
+        final Credential used = declarations().confirmation().confirm(moved, asked);
 
         assertThat(used.confirmed()).as("its secret changed meanwhile").isFalse();
         assertThat(records().get(0).confirmed()).isFalse();
@@ -872,7 +883,7 @@ class OldForgeEntriesTest {
         final CredentialDeclarations records = declarations();
 
         // As a sign-in stores what it was granted: the opening comes inside the lock.
-        records.underRegistryLock(() -> context.opener().isPresent());
+        records.records().underRegistryLock(() -> context.opener().isPresent());
 
         assertThat(vault().keySet()).containsExactly("credential/alice-forge-example-org");
         assertThat(records()).hasSize(1);

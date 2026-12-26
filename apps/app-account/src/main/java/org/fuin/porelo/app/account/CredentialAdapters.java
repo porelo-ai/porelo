@@ -1,7 +1,6 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.account;
 
 import java.util.List;
-import org.fuin.porelo.app.account.ForgeAdapters;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.wire.adapter.AdapterDescription;

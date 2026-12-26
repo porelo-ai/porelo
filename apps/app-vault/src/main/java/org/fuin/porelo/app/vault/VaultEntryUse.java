@@ -4,11 +4,11 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.BuildsNeed;
-import org.fuin.porelo.app.model.NeedCredentials;
 import org.jspecify.annotations.Nullable;
 
 /**

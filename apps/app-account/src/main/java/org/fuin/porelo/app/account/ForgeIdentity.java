@@ -1,9 +1,5 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
-import org.fuin.porelo.app.account.GitCredentialNames;
-import org.fuin.porelo.app.account.HostKeys;
-import org.fuin.porelo.app.account.PinnedHostSsh;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.jspecify.annotations.Nullable;
@@ -48,7 +44,7 @@ public final class ForgeIdentity {
      *     reads as another host than this class does.
      */
     public static @Nullable Answer ask(
-            final PoreloContext context, final String url, final String label) {
+            final AccountContext context, final String url, final String label) {
         return ask(context, url, label, null);
     }
 
@@ -64,7 +60,7 @@ public final class ForgeIdentity {
      * @return What it said, or {@code null} when nothing could be asked.
      */
     public static @Nullable Answer ask(
-            final PoreloContext context,
+            final AccountContext context,
             final String url,
             final String label,
             final org.fuin.porelo.core.credential.@Nullable Credential offered) {
@@ -73,7 +69,7 @@ public final class ForgeIdentity {
 
     /** Asks with a value not yet stored, so a refused account leaves nothing behind. */
     public static @Nullable Answer ask(
-            PoreloContext context,
+            AccountContext context,
             String url,
             String label,
             org.fuin.porelo.core.credential.@Nullable Credential offered,
@@ -172,7 +168,7 @@ public final class ForgeIdentity {
      *     explanation that fails explains nothing and breaks nothing.
      */
     public static @Nullable String of(
-            final PoreloContext context, final String url, final String label) {
+            final AccountContext context, final String url, final String label) {
         final Answer answer = ask(context, url, label);
         return answer == null || answer.refused() ? null : answer.said();
     }

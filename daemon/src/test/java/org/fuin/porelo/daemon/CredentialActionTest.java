@@ -3,7 +3,7 @@ package org.fuin.porelo.daemon;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
-import org.fuin.porelo.app.model.CredentialDeclarations;
+import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.core.credential.Credential;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -28,11 +28,11 @@ class CredentialActionTest {
                         null,
                         false);
 
-        assertThat(CredentialDeclarations.storeCommandFor(credential, "/example/credential"))
+        assertThat(CredentialWords.storeCommandFor(credential, "/example/credential"))
                 .as("the supplied file must not become an interactive request for the value")
                 .contains("--from-file /example/credential")
                 .startsWith("porelo credentials declare --id forge");
-        assertThat(CredentialDeclarations.storeCommandFor(credential))
+        assertThat(CredentialWords.storeCommandFor(credential))
                 .as("without a file the secret is piped in on standard input")
                 .doesNotContain("--from-file");
     }

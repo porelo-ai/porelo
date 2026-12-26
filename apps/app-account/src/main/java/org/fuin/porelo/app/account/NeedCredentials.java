@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import java.time.Duration;
 import java.util.List;
@@ -6,12 +6,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Supplier;
-import org.fuin.porelo.app.account.CredentialRenewal;
-import org.fuin.porelo.app.account.CredentialSecrets;
-import org.fuin.porelo.app.account.ForgeAdapters;
-import org.fuin.porelo.app.account.GitCredentialNames;
-import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.credential.CredentialNeed;
@@ -38,7 +32,7 @@ public final class NeedCredentials {
     /** The most a token file may hold, in bytes; anything longer is no token. */
     private static final int FILE_LIMIT = 64 * 1024;
 
-    private final PoreloContext context;
+    private final AccountContext context;
 
     private final Supplier<CredentialRegistry> registries;
 
@@ -92,7 +86,7 @@ public final class NeedCredentials {
      *
      * @param context The machine.
      */
-    public NeedCredentials(final PoreloContext context) {
+    public NeedCredentials(final AccountContext context) {
         this(context, context::credentialRegistry);
     }
 
@@ -103,7 +97,7 @@ public final class NeedCredentials {
      * @param registries Where the credentials come from.
      */
     public NeedCredentials(
-            final PoreloContext context, final Supplier<CredentialRegistry> registries) {
+            final AccountContext context, final Supplier<CredentialRegistry> registries) {
         this(
                 context,
                 registries,
@@ -114,7 +108,7 @@ public final class NeedCredentials {
 
     /** Constructor with a snapshot source for installed adapter descriptions. */
     public NeedCredentials(
-            final PoreloContext context,
+            final AccountContext context,
             final Supplier<CredentialRegistry> registries,
             final Supplier<List<ForgeAdapters.Described>> descriptionsSource) {
         this.context = context;

@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.app.account.DefaultNames;
 import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.app.account.LocalGit;
@@ -310,7 +311,7 @@ public class ProjectInitCommand extends OrgReading {
                 final org.fuin.porelo.core.credential.Credential record = each.recordAs(id);
                 if (each.offer().typed()) {
                     final List<String> run = new ArrayList<>(List.of(PoreloBinary.path()));
-                    final List<String> arguments = CredentialDeclarations.storeArgumentsFor(record);
+                    final List<String> arguments = CredentialWords.storeArgumentsFor(record);
                     run.addAll(arguments.subList(1, arguments.size()));
                     if (machine.exec().applyAsInt(run) != 0)
                         saying("'" + id + "' was not stored; run the command that stores it again");

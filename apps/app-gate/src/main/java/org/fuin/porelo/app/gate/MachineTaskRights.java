@@ -2,8 +2,8 @@ package org.fuin.porelo.app.gate;
 
 import java.util.Objects;
 import java.util.Optional;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.PlaceUnreadable;

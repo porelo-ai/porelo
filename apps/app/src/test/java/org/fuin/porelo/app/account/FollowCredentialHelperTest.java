@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -12,10 +12,10 @@ import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.TestCredentials;
-import org.fuin.porelo.app.account.GitCredentialNames;
-import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.CredentialDeclarations;
+import org.fuin.porelo.app.model.CredentialSeams;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;
@@ -335,15 +335,15 @@ class FollowCredentialHelperTest {
             throws IOException, InterruptedException {
         final PoreloContext context = contextWithHelperStandIn(dir);
         final Path key = Files.writeString(dir.resolve("a-key-file"), "unused\n");
-        new CredentialDeclarations(context)
-                .recordOnly(
-                        TestCredentials.of(
-                                key.toString(),
-                                "ssh-key",
-                                "ssh://other.example",
-                                null,
-                                "git",
-                                Credential.Source.FILE));
+        CredentialSeams.recordOnly(
+                new CredentialDeclarations(context),
+                TestCredentials.of(
+                        key.toString(),
+                        "ssh-key",
+                        "ssh://other.example",
+                        null,
+                        "git",
+                        Credential.Source.FILE));
         final Path said = dir.resolve("said");
         final Path ssh = dir.resolve("own").resolve("ssh-stand-in");
         Files.writeString(
@@ -415,15 +415,10 @@ class FollowCredentialHelperTest {
     private static String declareFile(final PoreloContext context, final Path dir, final String to)
             throws IOException {
         final Path token = Files.writeString(dir.resolve("token"), "unused\n");
-        new CredentialDeclarations(context)
-                .recordOnly(
-                        TestCredentials.of(
-                                token.toString(),
-                                "token",
-                                to,
-                                "alice",
-                                "git",
-                                Credential.Source.FILE));
+        CredentialSeams.recordOnly(
+                new CredentialDeclarations(context),
+                TestCredentials.of(
+                        token.toString(), "token", to, "alice", "git", Credential.Source.FILE));
         return token.toString();
     }
 

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.app.TestCredentials;
+import org.fuin.porelo.app.account.CredentialReadiness;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -50,7 +51,7 @@ class CredentialReadinessTest {
 
         assertThat(check.outcome())
                 .as("no agent can offer a key")
-                .isNotEqualTo(CredentialDeclarations.Outcome.READY);
+                .isNotEqualTo(CredentialReadiness.Outcome.READY);
         assertThat(check.detail())
                 .as("the person can reconnect the agent")
                 .contains("SSH_AUTH_SOCK");
@@ -70,7 +71,7 @@ class CredentialReadinessTest {
 
         assertThat(check.outcome())
                 .as("an identity request with no keys is not ready")
-                .isNotEqualTo(CredentialDeclarations.Outcome.READY);
+                .isNotEqualTo(CredentialReadiness.Outcome.READY);
         assertThat(check.detail())
                 .as("empty and locked agents are indistinguishable")
                 .contains("locked", "ssh-add")
@@ -90,7 +91,7 @@ class CredentialReadinessTest {
 
         assertThat(check.outcome())
                 .as("a failed check cannot establish readiness")
-                .isNotEqualTo(CredentialDeclarations.Outcome.READY);
+                .isNotEqualTo(CredentialReadiness.Outcome.READY);
         assertThat(check.detail())
                 .as("owned advice replaces tool output")
                 .contains("SSH_AUTH_SOCK")
@@ -105,7 +106,7 @@ class CredentialReadinessTest {
 
         assertThat(check.outcome())
                 .as("a missing checker cannot establish readiness")
-                .isNotEqualTo(CredentialDeclarations.Outcome.READY);
+                .isNotEqualTo(CredentialReadiness.Outcome.READY);
         assertThat(check.detail()).as("the checker is named for inspection").contains("ssh-add");
     }
 
@@ -126,7 +127,7 @@ class CredentialReadinessTest {
 
         assertThat(check.outcome())
                 .as("a readable file does not undo expiration")
-                .isEqualTo(CredentialDeclarations.Outcome.EXPIRED);
+                .isEqualTo(CredentialReadiness.Outcome.EXPIRED);
         assertThat(check.detail())
                 .as("the value must be replaced at its source")
                 .contains("replace", file.toString());

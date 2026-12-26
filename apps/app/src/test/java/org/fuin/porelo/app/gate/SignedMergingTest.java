@@ -16,9 +16,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.account.AgentPublicKeys;
+import org.fuin.porelo.app.account.CredentialReadiness;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
-import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.task.CommitSignatureCheck;
 import org.fuin.porelo.app.task.TaskSignatureCheck;
 import org.fuin.porelo.app.testsupport.TestSshAgent;
@@ -65,7 +65,7 @@ class SignedMergingTest {
 
     private SignedMerging.@Nullable Person card;
 
-    private CredentialDeclarations.Outcome outcome = CredentialDeclarations.Outcome.READY;
+    private CredentialReadiness.Outcome outcome = CredentialReadiness.Outcome.READY;
 
     private Instant now = Instant.parse("2026-01-01T10:00:00Z");
 
@@ -214,8 +214,7 @@ class SignedMergingTest {
                 context(),
                 new SignedMerging.Parts(
                         lending,
-                        address ->
-                                new CredentialDeclarations.Check(outcome, null, "", "declare one"),
+                        address -> new CredentialReadiness.Check(outcome, null, "", "declare one"),
                         project -> expected,
                         () -> card,
                         SignedMergingTest::judged,
@@ -400,7 +399,7 @@ class SignedMergingTest {
     @Test
     void withoutAnAgentOrAKeyOrAnAuthorOrACredentialNothingIsFetched() throws IOException {
         final SignedMerging.Asked asked = asked(ADDRESS);
-        outcome = CredentialDeclarations.Outcome.VAULT_LOCKED;
+        outcome = CredentialReadiness.Outcome.VAULT_LOCKED;
         assertThatThrownBy(() -> merging().prepare(asked))
                 .isInstanceOfSatisfying(
                         MergeRefused.NoCredential.class,

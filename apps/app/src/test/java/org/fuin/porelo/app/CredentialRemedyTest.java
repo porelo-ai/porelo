@@ -2,8 +2,8 @@ package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.fuin.porelo.app.account.CredentialReadiness;
 import org.fuin.porelo.app.account.Offer;
-import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.vault.CredentialsCheckCommand;
 import org.fuin.porelo.core.credential.Credential;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -13,10 +13,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 class CredentialRemedyTest {
     @ParameterizedTest
     @EnumSource(
-            value = CredentialDeclarations.Outcome.class,
+            value = CredentialReadiness.Outcome.class,
             names = {"VAULT_LOCKED", "NO_VAULT", "KEY_REFUSED"})
-    void onlyAMissingOrExpiredVaultValueIsOfferedForStorage(
-            CredentialDeclarations.Outcome outcome) {
+    void onlyAMissingOrExpiredVaultValueIsOfferedForStorage(CredentialReadiness.Outcome outcome) {
         final Credential credential =
                 TestCredentials.of(
                         "forge",
@@ -26,10 +25,10 @@ class CredentialRemedyTest {
                         "git",
                         Credential.Source.VAULT);
         final var check =
-                new CredentialDeclarations.Check(
+                new CredentialReadiness.Check(
                         outcome,
                         credential,
-                        outcome == CredentialDeclarations.Outcome.VAULT_LOCKED
+                        outcome == CredentialReadiness.Outcome.VAULT_LOCKED
                                 ? "porelo vault unlock"
                                 : "porelo credentials list",
                         "not ready");
@@ -49,8 +48,8 @@ class CredentialRemedyTest {
                 TestCredentials.of(
                         "forge", "token", "https://forge.example.org", null, "git", source);
         final var check =
-                new CredentialDeclarations.Check(
-                        CredentialDeclarations.Outcome.MISSING_VALUE,
+                new CredentialReadiness.Check(
+                        CredentialReadiness.Outcome.MISSING_VALUE,
                         credential,
                         "ssh-add -l",
                         "not ready");

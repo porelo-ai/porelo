@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.account.CredentialSecrets;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.VaultPrompt;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ReviewStandIns;

@@ -7,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.fuin.porelo.app.account.CredentialReadiness;
+import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.app.account.GitCredentialNames;
 import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.account.UnattendedGit;
@@ -615,7 +617,7 @@ public final class UpstreamProbe {
 
     private static Answer refused(
             final PoreloContext context, final String url, final String host) {
-        final CredentialDeclarations.Check check = CredentialCheck.git(context, url);
+        final CredentialReadiness.Check check = CredentialCheck.git(context, url);
         final org.fuin.porelo.core.credential.Credential used = check.credential();
         final boolean overSsh = GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY;
         // Said for every case: the daemon may know no ssh agent, so what works at a terminal may
@@ -626,13 +628,13 @@ public final class UpstreamProbe {
                                 + " one your ssh agent serves only where your systemd user"
                                 + " environment names that agent in SSH_AUTH_SOCK."
                         : "";
-        if (check.outcome() == CredentialDeclarations.Outcome.VAULT_LOCKED) {
+        if (check.outcome() == CredentialReadiness.Outcome.VAULT_LOCKED) {
             return new Answer(
                     Cause.KEY_REFUSED,
                     host + " refused this machine: " + check.detail(),
                     check.storeCommand());
         }
-        if (used != null && check.outcome() != CredentialDeclarations.Outcome.READY) {
+        if (used != null && check.outcome() != CredentialReadiness.Outcome.READY) {
             return new Answer(
                     Cause.KEY_REFUSED,
                     host + " refused this machine: " + check.detail(),
@@ -647,7 +649,7 @@ public final class UpstreamProbe {
                                     + " ssh agent"
                             : GitCredentialNames.impliesNoToken(url)
                                     ? "no token was offered, since "
-                                            + CredentialDeclarations.NO_IMPLIED_TOKEN
+                                            + CredentialWords.NO_IMPLIED_TOKEN
                                     : "nothing is stored for it, so no token was offered";
             return new Answer(
                     Cause.KEY_REFUSED,
@@ -671,9 +673,9 @@ public final class UpstreamProbe {
                                 ? ". Add its public half to your account there, or replace the key at its declared source."
                                 : ". The token or sign-in may be expired, revoked or missing access to this repository. Check its rights with the repository owner, or replace it at its declared source.")
                         + daemon,
-                CredentialDeclarations.storeCommandFor(used).isEmpty()
+                CredentialWords.storeCommandFor(used).isEmpty()
                         ? "porelo credentials list"
-                        : CredentialDeclarations.storeCommandFor(used));
+                        : CredentialWords.storeCommandFor(used));
     }
 
     /**

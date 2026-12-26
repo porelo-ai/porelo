@@ -8,14 +8,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.fuin.porelo.app.account.CredentialAdapters;
+import org.fuin.porelo.app.account.CredentialConfirmation;
 import org.fuin.porelo.app.account.CredentialSecrets;
 import org.fuin.porelo.app.account.ForgeAdapters;
-import org.fuin.porelo.app.base.CredentialAdapters;
+import org.fuin.porelo.app.account.NeedCredentials;
+import org.fuin.porelo.app.account.ReviewAdapter;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.CredentialIds;
-import org.fuin.porelo.app.model.NeedCredentials;
-import org.fuin.porelo.app.model.ReviewAdapter;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.build.api.SignInGrant;
@@ -98,7 +99,7 @@ final class CredentialSignIn {
 
     private final Forge forge;
 
-    private final CredentialDeclarations.@Nullable AccountProbe accounts;
+    private final CredentialConfirmation.@Nullable AccountProbe accounts;
 
     private final org.fuin.porelo.forge.http.Http http;
 
@@ -147,7 +148,7 @@ final class CredentialSignIn {
     CredentialSignIn(
             final PoreloContext context,
             final Forge forge,
-            final CredentialDeclarations.@Nullable AccountProbe accounts,
+            final CredentialConfirmation.@Nullable AccountProbe accounts,
             final org.fuin.porelo.forge.http.Http http) {
         this.context = context;
         this.forge = forge;
@@ -291,22 +292,26 @@ final class CredentialSignIn {
             // The id is chosen under the registry's lock the store takes, so none that appears
             // meanwhile is taken twice.
             final CredentialDeclarations.Stored stored =
-                    declarations.underRegistryLock(
-                            () -> {
-                                final String named =
-                                        id != null
-                                                ? id
-                                                : CredentialIds.fresh(
-                                                        whose.login(),
-                                                        host(where),
-                                                        existing().stream()
-                                                                .map(Credential::id)
-                                                                .collect(Collectors.toSet()));
-                                return declarations.store(
-                                        draft(where, named, expected, parameters, lasts),
-                                        secret,
-                                        false);
-                            });
+                    declarations
+                            .records()
+                            .underRegistryLock(
+                                    () -> {
+                                        final String named =
+                                                id != null
+                                                        ? id
+                                                        : CredentialIds.fresh(
+                                                                whose.login(),
+                                                                host(where),
+                                                                existing().stream()
+                                                                        .map(Credential::id)
+                                                                        .collect(
+                                                                                Collectors
+                                                                                        .toSet()));
+                                        return declarations.store(
+                                                draft(where, named, expected, parameters, lasts),
+                                                secret,
+                                                false);
+                                    });
             if (!stored.recorded()) {
                 throw new Stop(
                         REFUSED,
@@ -547,10 +552,10 @@ final class CredentialSignIn {
      * account named.
      */
     private Credential.Account whose(final Credential asked, final Object secret) {
-        final CredentialDeclarations.AccountProbe probe =
+        final CredentialConfirmation.AccountProbe probe =
                 accounts != null
                         ? accounts
-                        : reading.apply(new CredentialDeclarations(context))::asked;
+                        : reading.apply(new CredentialDeclarations(context)).confirmation()::asked;
         final Credential.@Nullable Account answer;
         try {
             answer = probe.ask(asked, CredentialSecrets.bind(asked, secret));

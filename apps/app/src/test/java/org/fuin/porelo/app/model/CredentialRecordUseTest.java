@@ -16,16 +16,14 @@ import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
+import org.fuin.porelo.app.account.CredentialReadiness;
 import org.fuin.porelo.app.account.CredentialSecrets;
+import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.vault.CredentialChange;
-import org.fuin.porelo.build.api.BuildReaderException;
-import org.fuin.porelo.build.api.ForgeReviewRefused;
-import org.fuin.porelo.build.api.ReviewAccount;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
-import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.BeforeEach;
@@ -148,12 +146,12 @@ class CredentialRecordUseTest {
 
         assertThat(CredentialCheck.git(context, "https://forge.example/x.git").outcome())
                 .as("the record of an adapter that is there is used")
-                .isEqualTo(CredentialDeclarations.Outcome.READY);
-        final CredentialDeclarations.Check refused =
+                .isEqualTo(CredentialReadiness.Outcome.READY);
+        final CredentialReadiness.Check refused =
                 CredentialCheck.git(context, "https://other.example/x.git");
         assertThat(refused.outcome())
                 .as("the record of an adapter that is not there answers nothing")
-                .isEqualTo(CredentialDeclarations.Outcome.NO_CREDENTIAL);
+                .isEqualTo(CredentialReadiness.Outcome.NO_CREDENTIAL);
         assertThat(refused.detail()).contains("nothing here reaches");
     }
 
@@ -232,61 +230,6 @@ class CredentialRecordUseTest {
     }
 
     @Test
-    void aTokenTheInstanceRefusesIsRefusedAndAnInstanceThatCannotBeAskedIsNot() {
-        final Throwable refused =
-                catchThrowableOfType(
-                        CredentialRefusal.class,
-                        () ->
-                                CredentialDeclarations.accountFrom(
-                                        () -> {
-                                            throw new ForgeReviewRefused(
-                                                    ForgeReviewRefused.Reason.CREDENTIAL_REFUSED);
-                                        }));
-        assertThat(refused)
-                .as("a refused token is never stored as one that is merely not confirmed")
-                .isInstanceOf(CredentialRefusal.class)
-                .extracting(ex -> ((CredentialRefusal) ex).outcome())
-                .isEqualTo("KEY_REFUSED");
-        assertThat(
-                        CredentialDeclarations.accountFrom(
-                                () -> {
-                                    throw new ForgeReviewRefused(
-                                            ForgeReviewRefused.Reason.UNREACHABLE);
-                                }))
-                .as("an unreachable instance cannot say")
-                .isNull();
-        assertThat(
-                        CredentialDeclarations.accountFrom(
-                                () -> {
-                                    throw ForgeReviewRefused.rateLimited(5);
-                                }))
-                .as("nor can one that limits the asking")
-                .isNull();
-        assertThat(
-                        CredentialDeclarations.accountFrom(
-                                () -> {
-                                    throw new BuildReaderException("no reader");
-                                }))
-                .as("nor one whose reader cannot be run")
-                .isNull();
-        assertThat(CredentialDeclarations.accountFrom(() -> new ReviewAccount("7", "robin")))
-                .as("the answer is the account")
-                .isEqualTo(new Credential.Account("7", "robin"));
-    }
-
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(ints = {77, 75, 69})
-    void aWithheldLoanLeavesTheAccountUnconfirmed(final int code) {
-        assertThat(
-                        CredentialDeclarations.accountFrom(
-                                () -> {
-                                    throw new org.fuin.porelo.build.api.LendingRefused(
-                                            "the forge loan is withheld", code);
-                                }))
-                .isNull();
-    }
-
-    @Test
     void anSshKeyAtAPlainGitHostIsNotRefusedForAUserThatWasOnlyGuessed() throws IOException {
         final Path key = Files.writeString(dir.resolve("key"), "marker-not-a-key");
         final FakeCommandRunner runner =
@@ -322,30 +265,6 @@ class CredentialRecordUseTest {
     }
 
     @Test
-    void anSshKeyAtAForgeIsAskedAtTheInstancesSshHost() {
-        assertThat(
-                        CredentialDeclarations.sshAddress(
-                                record(
-                                        "key",
-                                        "forge",
-                                        "https://forge.example:8443/",
-                                        Credential.Source.AGENT,
-                                        null)))
-                .as("the web address names the host, not its port")
-                .isEqualTo("ssh://forge.example/");
-        assertThat(
-                        CredentialDeclarations.sshAddress(
-                                record(
-                                        "key",
-                                        "git",
-                                        "ssh://forge.example:7999/",
-                                        Credential.Source.AGENT,
-                                        null)))
-                .as("an ssh address is asked as it is")
-                .isEqualTo("ssh://forge.example:7999/");
-    }
-
-    @Test
     void theStdinTheStoreCommandExpectsIsSaidOneWay() {
         final Credential token =
                 record("t", "git", "https://forge.example/", Credential.Source.VAULT, null);
@@ -365,21 +284,21 @@ class CredentialRecordUseTest {
                         false);
         final List<String> command = List.of("porelo", "credentials", "declare");
 
-        assertThat(CredentialDeclarations.stdinFor(token, command)).isEqualTo("the secret alone");
-        assertThat(CredentialDeclarations.stdinFor(key, command)).isEqualTo("the private key file");
-        assertThat(CredentialDeclarations.stdinFor(token, List.of()))
+        assertThat(CredentialWords.stdinFor(token, command)).isEqualTo("the secret alone");
+        assertThat(CredentialWords.stdinFor(key, command)).isEqualTo("the private key file");
+        assertThat(CredentialWords.stdinFor(token, List.of()))
                 .as("nothing to store, nothing on standard input")
                 .isEmpty();
         assertThat(
-                        CredentialDeclarations.stdinFor(
+                        CredentialWords.stdinFor(
                                 token, List.of("porelo", "--from-file", "/example/key")))
                 .as("a file is named, so nothing is piped")
                 .isEmpty();
         assertThat(
-                        new CredentialDeclarations.Check(
-                                        CredentialDeclarations.Outcome.MISSING_VALUE,
+                        new CredentialReadiness.Check(
+                                        CredentialReadiness.Outcome.MISSING_VALUE,
                                         token,
-                                        CredentialDeclarations.storeCommandFor(token),
+                                        CredentialWords.storeCommandFor(token),
                                         "")
                                 .storeStdin())
                 .as("a check says what a declaration says")

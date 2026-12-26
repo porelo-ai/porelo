@@ -18,12 +18,12 @@ import org.fuin.porelo.app.InstalledForges;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.TestOrganization;
+import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.StandardInput;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.identity.IdentityRun;
 import org.fuin.porelo.app.identity.IdentityStore;
-import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.build.api.DirectoryProtocol;
 import org.fuin.porelo.build.api.RawForgeAdapter;
 import org.fuin.porelo.build.stub.StubReader;
@@ -440,6 +440,28 @@ class OrgCreateCheckTest {
 
     @Test
     void noTokenNamesHowToDeclareOne() {
+        token = new TokenAccount(TokenState.NONE, null);
+
+        says(
+                "token",
+                "missing",
+                "porelo vault init && porelo credentials declare --id central-forge --instance"
+                        + " git@https://forge.example/ --holder PERSON --kind token");
+    }
+
+    @Test
+    void aModelProviderNamedLikeTheForgesAdapterHidesNoMissingVault() throws Exception {
+        final Path providers =
+                Files.createDirectories(
+                        registry.context().paths().xdg().data().resolve("providers"));
+        Files.writeString(
+                providers.resolve("git.yaml"),
+                """
+                name: git
+                upstream: https://provider.example.org
+                dialects: {dialect-a: ""}
+                token_env: {_default: EXAMPLE_API_KEY}
+                """);
         token = new TokenAccount(TokenState.NONE, null);
 
         says(
@@ -1092,7 +1114,7 @@ class OrgCreateCheckTest {
         checked(machine);
         assertThat(need("token").get("state")).as("%s", need("token")).isEqualTo("missing");
         final List<String> step =
-                CredentialDeclarations.argumentsOf(String.valueOf(need("token").get("next")));
+                CredentialWords.argumentsOf(String.valueOf(need("token").get("next")));
         assertThat(step).as("one command of this program").startsWith("porelo", "credentials");
 
         assertThat(typed(machine, GOOD, step.subList(1, step.size())))
@@ -1133,7 +1155,7 @@ class OrgCreateCheckTest {
         loginHere(machine);
         checked(machine);
         final List<String> step =
-                CredentialDeclarations.argumentsOf(String.valueOf(need("token").get("next")));
+                CredentialWords.argumentsOf(String.valueOf(need("token").get("next")));
         assertThat(typed(machine, GOOD, step.subList(1, step.size())))
                 .as("%s: %s", step, registry.err)
                 .isZero();

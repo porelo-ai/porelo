@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.account.CredentialSecrets;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.account.ReviewLendingAt;

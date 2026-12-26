@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.OfferedCredentials;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialException;

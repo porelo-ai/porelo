@@ -1,19 +1,10 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.account.AgentPublicKeys;
-import org.fuin.porelo.app.account.GitCredentialNames;
-import org.fuin.porelo.app.account.HostKeys;
-import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.account.PoreloBinary;
-import org.fuin.porelo.app.account.UnattendedGit;
-import org.fuin.porelo.app.account.VaultShare;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.net.GitCertificates;
@@ -223,12 +214,12 @@ public final class FollowCredential implements AutoCloseable {
      *     public destination and is never an error here - the command decides that.
      */
     static FollowCredential open(
-            final PoreloContext context, final String url, final String label) {
+            final AccountContext context, final String url, final String label) {
         return open(context, url, label, "git");
     }
 
     /**
-     * Lends as {@link #open(PoreloContext, String, String)} does, chosen among the credentials the
+     * Lends as {@link #open(AccountContext, String, String)} does, chosen among the credentials the
      * caller finds.
      *
      * @param context The machine.
@@ -237,8 +228,8 @@ public final class FollowCredential implements AutoCloseable {
      * @param needs Finds the credential, made anew for each look.
      * @return Something to close.
      */
-    static FollowCredential open(
-            final PoreloContext context,
+    public static FollowCredential open(
+            final AccountContext context,
             final String url,
             final String label,
             final java.util.function.Supplier<NeedCredentials> needs) {
@@ -254,7 +245,7 @@ public final class FollowCredential implements AutoCloseable {
      * @return The credential's id, or {@code null} when the address takes no key or no key in the
      *     vault is declared for it.
      */
-    public static @Nullable String sshKeyFor(final PoreloContext context, final String url) {
+    public static @Nullable String sshKeyFor(final AccountContext context, final String url) {
         if (GitCredentialNames.kindOf(url) != GitCredentialNames.Kind.KEY) {
             return null;
         }
@@ -277,7 +268,7 @@ public final class FollowCredential implements AutoCloseable {
      * @return Something to close.
      */
     static FollowCredential open(
-            final PoreloContext context,
+            final AccountContext context,
             final String url,
             final String label,
             final String purpose) {
@@ -295,7 +286,7 @@ public final class FollowCredential implements AutoCloseable {
      * @return The lease, or {@code null} when the organization's token does not reach the target.
      */
     public static @Nullable FollowCredential openForOrganization(
-            final PoreloContext context, final String target, final OrganizationForge read) {
+            final AccountContext context, final String target, final OrganizationForge read) {
         final org.fuin.porelo.organization.ForgeAddress organization = read.address();
         if (!organization.url().startsWith("https://") || !target.startsWith("https://")) {
             return null;
@@ -319,6 +310,72 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     /**
+     * Lends the credential the caller's records name for git's own use of a URL.
+     *
+     * @param context The machine.
+     * @param url Where it is about to connect.
+     * @param label Names the socket.
+     * @param needs Finds the credential.
+     * @param function What git does there: {@code fetch} or {@code push}.
+     * @return Something to close.
+     * @throws CredentialRefusal When two credentials answer equally, or one is refused.
+     */
+    public static FollowCredential openDeclared(
+            final AccountContext context,
+            final String url,
+            final String label,
+            final NeedCredentials needs,
+            final String function) {
+        return open(context, url, label, "git", needs.git(url, function));
+    }
+
+    /**
+     * An ssh key a person is trying, and its lease.
+     *
+     * @param key The key, which is in no record.
+     * @param lease What lends it.
+     */
+    public record KeyOnTrial(Credential key, FollowCredential lease) implements AutoCloseable {
+        @Override
+        public void close() {
+            lease.close();
+        }
+    }
+
+    /**
+     * Lends one ssh key a person is trying before they declare it.
+     *
+     * @param context The machine.
+     * @param url The repository, over ssh.
+     * @param agent Whether the person's agent holds the key.
+     * @param key The private key's file, or the agent's key.
+     * @return The lease.
+     * @throws CredentialRefusal When no such key can open the address.
+     */
+    public static KeyOnTrial openKeyOnTrial(
+            final AccountContext context, final String url, final boolean agent, final String key) {
+        final Credential offered =
+                new Credential(
+                        "push-trial",
+                        Credential.Instance.at("git", url),
+                        null,
+                        new Credential.Holder("PERSON", null),
+                        null,
+                        "ssh-key",
+                        Map.of(),
+                        Map.of(),
+                        agent ? Credential.Source.AGENT : Credential.Source.FILE,
+                        agent
+                                ? AgentPublicKeys.select(
+                                        context.runner(), context.environment(), key)
+                                : key,
+                        null,
+                        false);
+        CredentialWords.checkPossible(offered);
+        return new KeyOnTrial(offered, open(context, url, "push-trial", "git", offered));
+    }
+
+    /**
      * Lends a credential that has not been recorded yet.
      *
      * @param context The machine.
@@ -332,7 +389,7 @@ public final class FollowCredential implements AutoCloseable {
      * @return The lease.
      */
     static FollowCredential open(
-            final PoreloContext context,
+            final AccountContext context,
             final String url,
             final String label,
             final String purpose,
@@ -341,7 +398,7 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     private static FollowCredential lending(
-            final PoreloContext context,
+            final AccountContext context,
             final String url,
             final String label,
             final @Nullable Credential offered,
@@ -362,7 +419,7 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     private static FollowCredential credentialFor(
-            final PoreloContext context,
+            final AccountContext context,
             final String url,
             final String label,
             final @Nullable Credential offered,
@@ -418,7 +475,7 @@ public final class FollowCredential implements AutoCloseable {
      *     {@link Token.None} for an address that is not https, names more than one host, or takes a
      *     key.
      */
-    public static Token tokenFor(final PoreloContext context, final String url) {
+    public static Token tokenFor(final AccountContext context, final String url) {
         if (GitCredentialNames.kindOf(url) != GitCredentialNames.Kind.TOKEN
                 || !GitCredentialNames.namesOneHost(url)
                 || GitCredentialNames.helperScopeOf(url) == null
@@ -453,7 +510,7 @@ public final class FollowCredential implements AutoCloseable {
      * @throws CredentialRefusal When the credential states none and no adapter there declares one.
      */
     public static String userFor(
-            final PoreloContext context, final Credential credential, final String url) {
+            final AccountContext context, final Credential credential, final String url) {
         final String stated = userOf(context, credential);
         if (stated != null) {
             return stated;
@@ -471,7 +528,7 @@ public final class FollowCredential implements AutoCloseable {
      * @throws CredentialRefusal When no adapter, or more than one, is at the address, or the one
      *     there declares none.
      */
-    public static String userAt(final PoreloContext context, final String url) {
+    public static String userAt(final AccountContext context, final String url) {
         final String adapter;
         try {
             adapter =
@@ -491,7 +548,7 @@ public final class FollowCredential implements AutoCloseable {
         return declaredBy(context, adapter);
     }
 
-    private static String declaredBy(final PoreloContext context, final String adapter) {
+    private static String declaredBy(final AccountContext context, final String adapter) {
         return org.fuin.porelo.app.account.ForgeFactsView.of(context)
                 .gitUserName(adapter)
                 .orElseThrow(
@@ -506,7 +563,7 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     /** Whether the vault exists and nothing at hand opens it. */
-    private static boolean vaultShut(final PoreloContext context) {
+    private static boolean vaultShut(final AccountContext context) {
         return context.vault().exists() && context.opener().isEmpty();
     }
 
@@ -515,7 +572,7 @@ public final class FollowCredential implements AutoCloseable {
      * moved its old forge entries. A shut vault stays shut and nobody is asked.
      */
     private static Token chosen(
-            final PoreloContext context,
+            final AccountContext context,
             final String url,
             final java.util.function.Supplier<NeedCredentials> needs) {
         final Credential declared = needs.get().git(url, null);
@@ -542,7 +599,7 @@ public final class FollowCredential implements AutoCloseable {
      * @return The lease.
      */
     private static FollowCredential lend(
-            final PoreloContext context,
+            final AccountContext context,
             final Credential credential,
             final String url,
             final String label) {
@@ -554,7 +611,7 @@ public final class FollowCredential implements AutoCloseable {
         };
     }
 
-    private static FollowCredential fromAgent(PoreloContext context, Credential credential) {
+    private static FollowCredential fromAgent(AccountContext context, Credential credential) {
         if ((credential.location() == null || credential.location().isBlank())) {
             return new FollowCredential(
                     Map.of("GIT_SSH_COMMAND", HostKeys.sshCommand(context.paths().xdg(), null)),
@@ -592,7 +649,7 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     private static FollowCredential fromFile(
-            final PoreloContext context, final Credential credential, final String url) {
+            final AccountContext context, final Credential credential, final String url) {
         if (!Files.isReadable(Path.of(java.util.Objects.requireNonNull(credential.location())))) {
             return new FollowCredential(Map.of(), null, null, false);
         }
@@ -624,7 +681,7 @@ public final class FollowCredential implements AutoCloseable {
      * lent.
      */
     private static FollowCredential lendToken(
-            final PoreloContext context,
+            final AccountContext context,
             final Credential credential,
             final String url,
             final String secret) {
@@ -645,7 +702,7 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     private static FollowCredential fromEnvironment(
-            final PoreloContext context, final Credential credential, final String url) {
+            final AccountContext context, final Credential credential, final String url) {
         // Asked of the machine: the helper git starts reads the same variable, which a caller
         // running git in an environment of its own passes on.
         final String declared =
@@ -663,7 +720,7 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     private static FollowCredential fromVault(
-            final PoreloContext context,
+            final AccountContext context,
             final Credential credential,
             final String url,
             final String label) {
@@ -689,7 +746,7 @@ public final class FollowCredential implements AutoCloseable {
             // A credential moved from an old entry, or one whose instance could not be asked,
             // is asked at its first use; another account refuses it by name.
             try {
-                use = new CredentialDeclarations(context).confirm(credential, held, url);
+                use = new CredentialConfirmation(context).confirm(credential, held, url);
             } catch (IOException ex) {
                 // The check is left for the next use.
             }
@@ -699,7 +756,7 @@ public final class FollowCredential implements AutoCloseable {
 
     /** Lends a proposed secret in memory while its account is checked before storage. */
     static FollowCredential fromEntry(
-            PoreloContext context,
+            AccountContext context,
             Credential credential,
             String url,
             String label,
@@ -744,7 +801,7 @@ public final class FollowCredential implements AutoCloseable {
      * Says whether the vault opens in this process alone: by a passphrase typed here, with nothing
      * in the keyring and no device share another process would find.
      */
-    private static boolean opensOnlyHere(final PoreloContext context) {
+    private static boolean opensOnlyHere(final AccountContext context) {
         if (context.vault().isHostVault()) {
             return false;
         }
@@ -783,7 +840,7 @@ public final class FollowCredential implements AutoCloseable {
      * so that libcurl reads no {@code .netrc} of it, still lends the account's token.
      */
     private static FollowCredential helper(
-            final PoreloContext context, final String scope, final String user) {
+            final AccountContext context, final String scope, final String user) {
         return new FollowCredential(
                 Map.of(
                         "PORELO_GIT_CREDENTIAL_CONFIG",
@@ -819,7 +876,7 @@ public final class FollowCredential implements AutoCloseable {
      * @param url Where git is about to connect.
      * @return The variables.
      */
-    Map<String, String> environmentFor(final PoreloContext context, final String url) {
+    Map<String, String> environmentFor(final AccountContext context, final String url) {
         // Every lease comes from open(), which already put this destination's policy in.
         return environment();
     }
@@ -866,7 +923,7 @@ public final class FollowCredential implements AutoCloseable {
      *
      * @return {@code true} when git was given an agent.
      */
-    boolean lent() {
+    public boolean lent() {
         return lending;
     }
 
@@ -876,7 +933,7 @@ public final class FollowCredential implements AutoCloseable {
      *
      * @return Whether it does.
      */
-    boolean traced() {
+    public boolean traced() {
         return traced;
     }
 
@@ -906,7 +963,7 @@ public final class FollowCredential implements AutoCloseable {
      * The account's directories and vault as variables before the helper's name: paths, never a
      * secret, so they may stand on git's command line.
      */
-    private static String account(final PoreloContext context) {
+    private static String account(final AccountContext context) {
         final org.fuin.porelo.core.config.XdgPaths xdg = context.paths().xdg();
         return "HOME="
                 + word(xdg.home().toString())
@@ -919,7 +976,7 @@ public final class FollowCredential implements AutoCloseable {
                 + " XDG_RUNTIME_DIR="
                 + word(String.valueOf(xdg.runtime().getParent()))
                 + " "
-                + PoreloPaths.VAULT_VARIABLE
+                + AccountPaths.VAULT_VARIABLE
                 + "="
                 + word(context.vault().path().toAbsolutePath().toString())
                 + " ";
@@ -937,7 +994,7 @@ public final class FollowCredential implements AutoCloseable {
      * @param url Where git is about to connect.
      * @return The destination's SSH or TLS policy.
      */
-    static Map<String, String> policyFor(final PoreloContext context, final String url) {
+    static Map<String, String> policyFor(final AccountContext context, final String url) {
         final Map<String, String> environment =
                 new java.util.LinkedHashMap<>(
                         GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY
@@ -967,7 +1024,7 @@ public final class FollowCredential implements AutoCloseable {
      * @return The username, or {@code null} when there is none or the variable is not set.
      */
     private static @Nullable String userOf(
-            final PoreloContext context, final Credential credential) {
+            final AccountContext context, final Credential credential) {
         final String said = credential.login();
         if (said == null || said.isBlank()) {
             return null;
@@ -979,7 +1036,7 @@ public final class FollowCredential implements AutoCloseable {
         return value == null || value.isBlank() ? null : value;
     }
 
-    static Path socketFor(final PoreloContext context, final String label) {
+    static Path socketFor(final AccountContext context, final String label) {
         // In the runtime directory, because a unix socket path is short by nature and a state
         // directory nested under a home directory runs out of room at 108 characters. One of its
         // own per lend: under the label alone, a lend removed what another lent there a moment

@@ -4,10 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
-import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.organization.ForgeAddress;

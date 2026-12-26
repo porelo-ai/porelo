@@ -5,6 +5,7 @@ import java.util.List;
 import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.app.account.AccountConfig;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.CredentialAdapters;
 import org.fuin.porelo.app.account.CredentialSecrets;
 import org.fuin.porelo.app.account.HostVaultAccess;
 import org.fuin.porelo.app.account.HostVaultConnection;
@@ -998,6 +999,7 @@ public record PoreloContext(
      *
      * @return An opener, or empty when the vault is shut.
      */
+    @Override
     public java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> openerWithoutMoving() {
         return new VaultOpening(this).openerWithoutMoving();
     }

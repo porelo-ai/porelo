@@ -5049,7 +5049,7 @@ class PoreloDaemonTest {
                             org.fuin.porelo.core.credential.Credential.Instance.at(
                                     "forgejo", "http://127.0.0.1:3001/"),
                             null,
-                            org.fuin.porelo.app.model.NeedCredentials.PERSON,
+                            org.fuin.porelo.app.account.NeedCredentials.PERSON,
                             null,
                             "token",
                             Map.of(),

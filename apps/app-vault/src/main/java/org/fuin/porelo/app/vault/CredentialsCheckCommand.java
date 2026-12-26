@@ -2,13 +2,14 @@ package org.fuin.porelo.app.vault;
 
 import java.io.PrintWriter;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.account.CredentialReadiness;
+import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.account.TerminalQuestions;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.model.CredentialCheck;
-import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.model.VaultGitCredentials;
 import picocli.CommandLine.Command;
@@ -52,9 +53,9 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
     public Integer call() {
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
-        final CredentialDeclarations.Check check = CredentialCheck.git(context, url);
-        if (check.outcome() == CredentialDeclarations.Outcome.READY
-                || check.outcome() == CredentialDeclarations.Outcome.NOT_NEEDED) {
+        final CredentialReadiness.Check check = CredentialCheck.git(context, url);
+        if (check.outcome() == CredentialReadiness.Outcome.READY
+                || check.outcome() == CredentialReadiness.Outcome.NOT_NEEDED) {
             out.println(
                     check.outcome().name().toLowerCase(java.util.Locale.ROOT)
                             + "      "
@@ -79,8 +80,8 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
                     new java.util.ArrayList<>(java.util.List.of(PoreloBinary.path()));
             command.addAll(store);
             context.exec().applyAsInt(command);
-            final CredentialDeclarations.Check again = CredentialCheck.git(context, url);
-            if (again.outcome() == CredentialDeclarations.Outcome.READY) {
+            final CredentialReadiness.Check again = CredentialCheck.git(context, url);
+            if (again.outcome() == CredentialReadiness.Outcome.READY) {
                 out.println("ready      " + again.detail());
                 out.flush();
                 return read(out, err);
@@ -95,13 +96,13 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
 
     /** Public for the tests that use it, which live in another package. */
     public static java.util.@org.jspecify.annotations.Nullable List<String> store(
-            final CredentialDeclarations.Check check, final Offer offer) {
+            final CredentialReadiness.Check check, final Offer offer) {
         final var credential = check.credential();
         return credential == null
                         || credential.source()
                                 != org.fuin.porelo.core.credential.Credential.Source.VAULT
-                        || (check.outcome() != CredentialDeclarations.Outcome.MISSING_VALUE
-                                && check.outcome() != CredentialDeclarations.Outcome.EXPIRED)
+                        || (check.outcome() != CredentialReadiness.Outcome.MISSING_VALUE
+                                && check.outcome() != CredentialReadiness.Outcome.EXPIRED)
                         || check.storeCommand().isEmpty()
                 ? null
                 : store(credential, offer);
@@ -156,14 +157,11 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
                     offer.text(
                             "'" + id + "' has no key in the vault",
                             "Path of the private key to store:",
-                            CredentialDeclarations.storeCommandFor(credential, "<path>"));
+                            CredentialWords.storeCommandFor(credential, "<path>"));
             return path == null
                     ? null
-                    : CredentialDeclarations.storeArgumentsFor(credential, path)
-                            .subList(
-                                    1,
-                                    CredentialDeclarations.storeArgumentsFor(credential, path)
-                                            .size());
+                    : CredentialWords.storeArgumentsFor(credential, path)
+                            .subList(1, CredentialWords.storeArgumentsFor(credential, path).size());
         }
         if (!offer.confirm(
                 "'" + id + "' has no value in the vault",
@@ -172,7 +170,7 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
                 false)) {
             return null;
         }
-        final java.util.List<String> all = CredentialDeclarations.storeArgumentsFor(credential);
+        final java.util.List<String> all = CredentialWords.storeArgumentsFor(credential);
         return all.subList(1, all.size());
     }
 }

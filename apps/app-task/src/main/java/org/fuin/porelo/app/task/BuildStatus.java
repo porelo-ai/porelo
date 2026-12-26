@@ -9,20 +9,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.GitCredentialNames;
 import org.fuin.porelo.app.account.LocalGit;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.BuildsNeed;
-import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.MissingCredential;
-import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.WorkOrigin;
 import org.fuin.porelo.build.api.Build;
@@ -501,7 +501,7 @@ public record BuildStatus(
                                 : "replace the value of '"
                                         + credential.id()
                                         + "' with '"
-                                        + CredentialDeclarations.storeCommandFor(credential)
+                                        + CredentialWords.storeCommandFor(credential)
                                         + "', then retry";
             }
             case NO_SUCH_REPOSITORY -> {

@@ -16,6 +16,7 @@ import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.account.HostForgeReviewLending;
 import org.fuin.porelo.app.account.HostForgeSettings;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.PoreloContext;

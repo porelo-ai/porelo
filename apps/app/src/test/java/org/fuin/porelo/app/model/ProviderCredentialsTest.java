@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import org.fuin.porelo.agent.api.ProviderDefinition;
+import org.fuin.porelo.app.account.CredentialRecords;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -326,8 +328,8 @@ class ProviderCredentialsTest {
     }
 
     /** Does something at one step of a credential write, and nothing at the others. */
-    static Consumer<CredentialDeclarations.Step> at(
-            final CredentialDeclarations.Step at, final CredentialDeclarations.Doing what) {
+    static Consumer<CredentialRecords.Step> at(
+            final CredentialRecords.Step at, final CredentialRecords.Doing what) {
         return step -> {
             if (step == at) {
                 try {
@@ -357,7 +359,7 @@ class ProviderCredentialsTest {
                                             new CredentialDeclarations(context)
                                                     .steppingThrough(
                                                             at(
-                                                                    CredentialDeclarations.Step
+                                                                    CredentialRecords.Step
                                                                             .VAULT_HELD,
                                                                     () -> occupy(vault, aside)))))
                     .as("forgetting fails with the vault's reason")
@@ -393,7 +395,7 @@ class ProviderCredentialsTest {
                                             new CredentialDeclarations(context)
                                                     .steppingThrough(
                                                             at(
-                                                                    CredentialDeclarations.Step
+                                                                    CredentialRecords.Step
                                                                             .VAULT_WRITTEN,
                                                                     () ->
                                                                             occupy(

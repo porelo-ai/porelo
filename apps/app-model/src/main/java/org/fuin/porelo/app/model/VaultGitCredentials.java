@@ -2,7 +2,9 @@ package org.fuin.porelo.app.model;
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.FollowCredential;
 import org.fuin.porelo.app.account.GitCredentialNames;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.gate.GitCredentials;
 
@@ -71,7 +73,9 @@ public final class VaultGitCredentials implements GitCredentials {
                     declared) {
         final FollowCredential lent;
         try {
-            lent = FollowCredential.open(context, url, label, "git", declared);
+            lent =
+                    FollowCredential.openDeclared(
+                            context, url, label, needs(), push ? "push" : "fetch");
         } catch (org.fuin.porelo.core.credential.CredentialException ex) {
             if (push && GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY) {
                 throw PushCredentialHelp.refused(context, url, declared, "KEY_UNAVAILABLE", null);

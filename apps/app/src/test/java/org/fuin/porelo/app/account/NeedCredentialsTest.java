@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,10 +9,11 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.TestCredentials;
-import org.fuin.porelo.app.account.ForgeAdapters;
-import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.CredentialCheck;
+import org.fuin.porelo.app.model.CredentialDeclarations;
+import org.fuin.porelo.app.model.CredentialSeams;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialNeed;
@@ -47,10 +48,10 @@ class NeedCredentialsTest {
 
     @Test
     void anSshAddressNothingIsDeclaredForNamesTheCommandThatDeclaresOne() {
-        final CredentialDeclarations.Check check =
+        final CredentialReadiness.Check check =
                 CredentialCheck.git(context(), "ssh://me@127.0.0.1:2222/srv/repo.git");
 
-        assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.NO_CREDENTIAL);
+        assertThat(check.outcome()).isEqualTo(CredentialReadiness.Outcome.NO_CREDENTIAL);
         assertThat(check.detail())
                 .as("a person is told what to run, not only that something must be declared")
                 .contains("porelo credentials declare");
@@ -60,8 +61,8 @@ class NeedCredentialsTest {
     void twoCredentialsOfOneNarrownessAreRefusedByNameBeforeAnySecretIsRead() throws Exception {
         final PoreloContext context = context();
         final CredentialDeclarations declarations = new CredentialDeclarations(context);
-        declarations.recordOnly(token("VAR_ONE", "https://forge.example/", "any"));
-        declarations.recordOnly(token("VAR_TWO", "https://forge.example/", "any"));
+        CredentialSeams.recordOnly(declarations, token("VAR_ONE", "https://forge.example/", "any"));
+        CredentialSeams.recordOnly(declarations, token("VAR_TWO", "https://forge.example/", "any"));
 
         // No secret exists anywhere here: the refusal comes from the records alone.
         assertThatThrownBy(
@@ -91,7 +92,7 @@ class NeedCredentialsTest {
                         null,
                         false);
         final PoreloContext only = context();
-        new CredentialDeclarations(only).recordOnly(fetchOnly);
+        CredentialSeams.recordOnly(new CredentialDeclarations(only), fetchOnly);
 
         final NeedCredentials needs = new NeedCredentials(only);
         assertThat(needs.git("https://forge.example/team/r.git", "fetch")).isNotNull();
@@ -118,7 +119,7 @@ class NeedCredentialsTest {
                         "VAR_TASK",
                         null,
                         false);
-        new CredentialDeclarations(context).recordOnly(task);
+        CredentialSeams.recordOnly(new CredentialDeclarations(context), task);
 
         assertThat(new NeedCredentials(context).git("https://forge.example/team/r.git", "fetch"))
                 .isNull();
@@ -127,15 +128,15 @@ class NeedCredentialsTest {
     @Test
     void anSshKeyAnswersAnSshAddressAndNeverAnHttpsOne() throws Exception {
         final PoreloContext context = context();
-        new CredentialDeclarations(context)
-                .recordOnly(
-                        TestCredentials.of(
-                                "VAR_KEY",
-                                "ssh-key",
-                                "ssh://forge.example/",
-                                null,
-                                "any",
-                                Credential.Source.AGENT));
+        CredentialSeams.recordOnly(
+                new CredentialDeclarations(context),
+                TestCredentials.of(
+                        "VAR_KEY",
+                        "ssh-key",
+                        "ssh://forge.example/",
+                        null,
+                        "any",
+                        Credential.Source.AGENT));
 
         final NeedCredentials needs = new NeedCredentials(context);
         assertThat(needs.git("git@forge.example:team/r.git", "push")).isNotNull();
@@ -145,8 +146,9 @@ class NeedCredentialsTest {
     @Test
     void aProjectNamingACredentialThatDoesNotFitTheNeedIsRefused() throws Exception {
         final PoreloContext context = context();
-        new CredentialDeclarations(context)
-                .recordOnly(token("VAR_OTHER", "https://other.example/", "any"));
+        CredentialSeams.recordOnly(
+                new CredentialDeclarations(context),
+                token("VAR_OTHER", "https://other.example/", "any"));
         final NeedCredentials needs = new NeedCredentials(context);
         final CredentialNeed need = needs.gitNeed("https://forge.example/team/r.git", "fetch");
 
@@ -240,15 +242,15 @@ class NeedCredentialsTest {
                         new ForgeAdapters.Described("forge-b", false, other, null));
         for (final String host : List.of("192.0.2.10:3443", "forge.example")) {
             final String id = "git-" + host.replaceAll("[^a-z0-9]", "-");
-            new CredentialDeclarations(context)
-                    .recordOnly(
-                            TestCredentials.of(
-                                    "VAR_" + id.replace('-', '_'),
-                                    "token",
-                                    "https://" + host + "/",
-                                    null,
-                                    "any",
-                                    Credential.Source.ENVIRONMENT));
+            CredentialSeams.recordOnly(
+                    new CredentialDeclarations(context),
+                    TestCredentials.of(
+                            "VAR_" + id.replace('-', '_'),
+                            "token",
+                            "https://" + host + "/",
+                            null,
+                            "any",
+                            Credential.Source.ENVIRONMENT));
             final Credential found =
                     new NeedCredentials(context)
                             .describedBy(rows)
@@ -600,7 +602,7 @@ class NeedCredentialsTest {
                 "adapter: git\nsettings:\n  repository: "
                         + CENTRAL
                         + "\n  forge_adapter: forge-b\n");
-        new CredentialDeclarations(context).recordOnly(held("forge-b"));
+        CredentialSeams.recordOnly(new CredentialDeclarations(context), held("forge-b"));
 
         final var answer =
                 new org.fuin.porelo.app.vault.CredentialNeeds(context)

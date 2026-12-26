@@ -5,7 +5,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.account.AgentPublicKeys;
+import org.fuin.porelo.app.account.CredentialWords;
+import org.fuin.porelo.app.account.FollowCredential;
 import org.fuin.porelo.app.account.GitCredentialNames;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.process.Command;
@@ -143,7 +146,7 @@ public final class PushCredentialHelp {
             return null;
         }
         final String fix = answer.fix().isBlank() ? "porelo credentials list" : answer.fix();
-        final List<String> command = CredentialDeclarations.argumentsOf(fix);
+        final List<String> command = CredentialWords.argumentsOf(fix);
         final String explanation =
                 "The push was refused: "
                         + answer.detail()
@@ -223,25 +226,9 @@ public final class PushCredentialHelp {
             throw new org.fuin.porelo.core.credential.CredentialException(
                     "Name one SSH repository and a source:refs/heads/branch refspec, without force or wildcards.");
         }
-        final String selected =
-                agent ? AgentPublicKeys.select(context.runner(), context.environment(), key) : key;
-        final Credential offered =
-                new Credential(
-                        "push-trial",
-                        Credential.Instance.at("git", url),
-                        null,
-                        new Credential.Holder("PERSON", null),
-                        null,
-                        "ssh-key",
-                        Map.of(),
-                        Map.of(),
-                        agent ? Credential.Source.AGENT : Credential.Source.FILE,
-                        selected,
-                        null,
-                        false);
-        CredentialDeclarations.checkPossible(offered);
-        try (FollowCredential lease =
-                FollowCredential.open(context, url, "push-trial", "git", offered)) {
+        try (FollowCredential.KeyOnTrial trial =
+                FollowCredential.openKeyOnTrial(context, url, agent, key)) {
+            final FollowCredential lease = trial.lease();
             if (!lease.lent())
                 throw new org.fuin.porelo.core.credential.CredentialException(
                         "The selected key cannot be used.");
@@ -264,12 +251,12 @@ public final class PushCredentialHelp {
                     "accepted",
                     result.successful(),
                     "fingerprint",
-                    fingerprint(context, offered),
+                    fingerprint(context, trial.key()),
                     "message",
                     result.successful()
                             ? "The dry run succeeded; no work was pushed and no credential was saved."
                             : "The dry run was refused. "
-                                    + failure(context, url, result.standardError(), offered));
+                                    + failure(context, url, result.standardError(), trial.key()));
         }
     }
 }

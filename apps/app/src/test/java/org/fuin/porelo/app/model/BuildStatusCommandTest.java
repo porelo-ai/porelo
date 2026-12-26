@@ -14,6 +14,7 @@ import java.util.Map;
 import org.fuin.porelo.app.PlacedFixture;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.account.CredentialSecrets;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.ProjectRegistry;
 import org.fuin.porelo.app.account.VaultPrompt;

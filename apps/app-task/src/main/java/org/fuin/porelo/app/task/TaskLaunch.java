@@ -5,9 +5,12 @@ import java.nio.file.Path;
 import java.util.function.IntUnaryOperator;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
+import org.fuin.porelo.app.account.CredentialReadiness;
+import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.GitCredentialNames;
 import org.fuin.porelo.app.account.HostKeys;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.PoreloBinary;
@@ -32,14 +35,12 @@ import org.fuin.porelo.app.messaging.TaskCertificateRecords;
 import org.fuin.porelo.app.messaging.TaskConversations;
 import org.fuin.porelo.app.messaging.TaskGuideText;
 import org.fuin.porelo.app.model.CredentialCheck;
-import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.HostForgeAddress;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.ModelChoice;
-import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
@@ -2085,9 +2086,9 @@ public final class TaskLaunch {
                 || GitCredentialNames.kindOf(url) != GitCredentialNames.Kind.KEY) {
             return finding;
         }
-        final CredentialDeclarations.Check check = CredentialCheck.git(context, url);
-        if (check.outcome() == CredentialDeclarations.Outcome.READY
-                || check.outcome() == CredentialDeclarations.Outcome.VAULT_LOCKED
+        final CredentialReadiness.Check check = CredentialCheck.git(context, url);
+        if (check.outcome() == CredentialReadiness.Outcome.READY
+                || check.outcome() == CredentialReadiness.Outcome.VAULT_LOCKED
                 || (check.credential() != null
                         && check.credential().source()
                                 != org.fuin.porelo.core.credential.Credential.Source.VAULT)) {
@@ -2107,15 +2108,14 @@ public final class TaskLaunch {
                                 "Path of a private key to store as '"
                                         + entry
                                         + "' for it ('porelo credentials keys' lists this account's):",
-                                CredentialDeclarations.storeCommandFor(
-                                        record, "<the private key file>"));
+                                CredentialWords.storeCommandFor(record, "<the private key file>"));
         if (path == null) {
             return finding;
         }
         // The command's own code, on this terminal: it asks for the vault's passphrase where it has
         // to.
         final java.util.List<String> declare =
-                new java.util.ArrayList<>(CredentialDeclarations.storeArgumentsFor(record, path));
+                new java.util.ArrayList<>(CredentialWords.storeArgumentsFor(record, path));
         declare.set(0, PoreloBinary.path());
         context.exec().applyAsInt(declare);
         return upstreamFinding(project);

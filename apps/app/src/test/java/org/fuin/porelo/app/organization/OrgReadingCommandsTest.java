@@ -2086,7 +2086,7 @@ class OrgReadingCommandsTest {
                                     new org.fuin.porelo.core.credential.Credential.Instance(
                                             "forge-" + each, "https://forge.example/", null),
                                     null,
-                                    org.fuin.porelo.app.model.NeedCredentials.PERSON,
+                                    org.fuin.porelo.app.account.NeedCredentials.PERSON,
                                     null,
                                     "token",
                                     Map.of(),

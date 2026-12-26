@@ -6,10 +6,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.CredentialReadiness;
+import org.fuin.porelo.app.account.CredentialWords;
+import org.fuin.porelo.app.account.ForgeIdentity;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.CredentialDeclarations;
-import org.fuin.porelo.app.model.ForgeIdentity;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -47,7 +49,7 @@ class CredentialDryRunTest {
         final PoreloContext context = context(dir);
         final CredentialDeclarations declarations = new CredentialDeclarations(context);
 
-        final CredentialDeclarations.Check would =
+        final CredentialReadiness.Check would =
                 declarations.wouldDeclare(
                         TestCredentials.of(
                                 "k",
@@ -85,7 +87,7 @@ class CredentialDryRunTest {
                                     false, new java.io.PrintWriter(new java.io.StringWriter())))
                     .as("the fixture is open before asking whether an entry is missing")
                     .isPresent();
-            final CredentialDeclarations.Check would =
+            final CredentialReadiness.Check would =
                     new CredentialDeclarations(context)
                             .wouldDeclare(
                                     TestCredentials.of(
@@ -96,7 +98,7 @@ class CredentialDryRunTest {
                                             "git",
                                             Credential.Source.VAULT));
 
-            assertThat(would.outcome()).isEqualTo(CredentialDeclarations.Outcome.MISSING_VALUE);
+            assertThat(would.outcome()).isEqualTo(CredentialReadiness.Outcome.MISSING_VALUE);
             // The command a person runs to store it: the secret alone on its standard input.
             assertThat(would.storeCommand())
                     .isEqualTo(
@@ -126,9 +128,7 @@ class CredentialDryRunTest {
                         "git",
                         Credential.Source.VAULT);
 
-        assertThat(
-                        CredentialDeclarations.storeCommandFor(
-                                CredentialDeclarations.named(declared), key.toString()))
+        assertThat(CredentialWords.storeCommandFor(CredentialWords.named(declared), key.toString()))
                 .isEqualTo(
                         "porelo credentials declare --id forge-key --instance"
                                 + " git@ssh://forge.example/ --holder PERSON --kind ssh-key"
@@ -136,7 +136,7 @@ class CredentialDryRunTest {
                                 + key
                                 + " --json");
         // And without it, the form whose secret is piped in on standard input.
-        assertThat(CredentialDeclarations.storeCommandFor(CredentialDeclarations.named(declared)))
+        assertThat(CredentialWords.storeCommandFor(CredentialWords.named(declared)))
                 .doesNotContain("--from-file")
                 .endsWith("--kind ssh-key --service git --json");
     }
@@ -158,7 +158,7 @@ class CredentialDryRunTest {
         // Two different things to do first. A wizard told MISSING_VALUE sends somebody to 'vault
         // put', which fails at its last step on a machine that has no vault at all. Found on an
         // account that had never made one.
-        final CredentialDeclarations.Check would =
+        final CredentialReadiness.Check would =
                 new CredentialDeclarations(context(dir))
                         .wouldDeclare(
                                 TestCredentials.of(
@@ -169,7 +169,7 @@ class CredentialDryRunTest {
                                         "git",
                                         Credential.Source.VAULT));
 
-        assertThat(would.outcome()).isEqualTo(CredentialDeclarations.Outcome.NO_VAULT);
+        assertThat(would.outcome()).isEqualTo(CredentialReadiness.Outcome.NO_VAULT);
         assertThat(would.detail()).contains("no vault");
         assertThat(would.storeCommand()).isEqualTo("porelo vault init");
     }

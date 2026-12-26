@@ -59,6 +59,14 @@ public interface AccountContext {
     Optional<VaultFile.Opener> opener();
 
     /**
+     * Returns what {@link #opener()} does, without what a first opening moves in the vault: for a
+     * run that writes nothing.
+     *
+     * @return An opener, or empty when the vault is shut.
+     */
+    Optional<VaultFile.Opener> openerWithoutMoving();
+
+    /**
      * Asks a person for the vault's passphrase when it is needed, shut and there is one to ask.
      *
      * @param needed Whether the caller needs the vault.

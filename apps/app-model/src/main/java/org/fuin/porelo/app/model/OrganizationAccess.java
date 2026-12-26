@@ -8,7 +8,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
+import org.fuin.porelo.app.account.CredentialReadiness;
+import org.fuin.porelo.app.account.CredentialWords;
+import org.fuin.porelo.app.account.FollowCredential;
 import org.fuin.porelo.app.account.ForgeToken;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.credential.Credential;
@@ -398,12 +402,12 @@ public final class OrganizationAccess {
                                     : held.exception(),
                             null);
         }
-        final String declare = CredentialDeclarations.storeCommandFor(declared);
-        final CredentialDeclarations.Check would =
-                new CredentialDeclarations(context).wouldDeclare(declared);
+        final String declare = CredentialWords.storeCommandFor(declared);
+        final CredentialReadiness.Check would =
+                CredentialReadiness.overForges(context).wouldDeclare(declared);
         return new TokenStep(
                 true,
-                would.outcome() == CredentialDeclarations.Outcome.NO_VAULT
+                would.outcome() == CredentialReadiness.Outcome.NO_VAULT
                         ? would.storeCommand() + " && " + declare
                         : declare);
     }

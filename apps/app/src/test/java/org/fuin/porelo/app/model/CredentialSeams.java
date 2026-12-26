@@ -27,19 +27,6 @@ public final class CredentialSeams {
     }
 
     /**
-     * Gives the credential needs the adapters' descriptions instead of asking the installed
-     * adapters.
-     *
-     * @param needs The needs under test.
-     * @param rows What the adapters describe.
-     * @return The needs.
-     */
-    static NeedCredentials describedBy(
-            final NeedCredentials needs, final List<ForgeAdapters.Described> rows) {
-        return needs.describedBy(rows);
-    }
-
-    /**
      * Writes a record as it is, with no value, account or collision check.
      *
      * @param declarations Where it is written.

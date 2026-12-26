@@ -1,12 +1,12 @@
 package org.fuin.porelo.app.task;
 
 import org.fuin.porelo.app.account.ForgeFactsView;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.BuildsNeed;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.app.model.MissingCredential;
-import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.build.api.ReviewAddress;

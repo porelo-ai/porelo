@@ -21,12 +21,12 @@ import java.util.concurrent.Semaphore;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.account.AgentPublicKeys;
+import org.fuin.porelo.app.account.CredentialReadiness;
 import org.fuin.porelo.app.account.OwnGit;
 import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.AnswerSize;
 import org.fuin.porelo.app.model.CredentialCheck;
-import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.core.credential.CredentialException;
@@ -141,7 +141,7 @@ public final class SignedMerging {
      */
     record Parts(
             GitCredentials lending,
-            Function<String, CredentialDeclarations.Check> credential,
+            Function<String, CredentialReadiness.Check> credential,
             Function<String, @Nullable String> organizations,
             Supplier<@Nullable Person> card,
             IncomingMerge.Judge judge,
@@ -207,9 +207,9 @@ public final class SignedMerging {
         final OwnGit git = GateSupport.ownGit(context);
         final Person author = author(git);
         final List<Key> keys = keys(git.signingKey());
-        final CredentialDeclarations.Check credential = parts.credential().apply(asked.address());
-        if (credential.outcome() != CredentialDeclarations.Outcome.READY
-                && credential.outcome() != CredentialDeclarations.Outcome.NOT_NEEDED) {
+        final CredentialReadiness.Check credential = parts.credential().apply(asked.address());
+        if (credential.outcome() != CredentialReadiness.Outcome.READY
+                && credential.outcome() != CredentialReadiness.Outcome.NOT_NEEDED) {
             throw new MergeRefused.NoCredential(credential.outcome().name(), credential.detail());
         }
         final Path folder = folder();
@@ -521,10 +521,10 @@ public final class SignedMerging {
             try {
                 return lease.get();
             } catch (final CredentialException ex) {
-                final CredentialDeclarations.Check now = parts.credential().apply(address);
+                final CredentialReadiness.Check now = parts.credential().apply(address);
                 throw new MergeRefused.NoCredential(
-                        now.outcome() == CredentialDeclarations.Outcome.READY
-                                ? CredentialDeclarations.Outcome.MISSING_VALUE.name()
+                        now.outcome() == CredentialReadiness.Outcome.READY
+                                ? CredentialReadiness.Outcome.MISSING_VALUE.name()
                                 : now.outcome().name(),
                         "the credential for " + address + " could not be taken out: check it");
             }

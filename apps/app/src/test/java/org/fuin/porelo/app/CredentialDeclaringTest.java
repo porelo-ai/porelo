@@ -219,7 +219,7 @@ class CredentialDeclaringTest {
         assertThat(org.fuin.porelo.app.model.OrganizationAccess.adminToken(context, address))
                 .as("and the organization's admin lookup finds that record")
                 .isEqualTo("marker");
-        final var needs = new org.fuin.porelo.app.model.NeedCredentials(context);
+        final var needs = new org.fuin.porelo.app.account.NeedCredentials(context);
         final String url = "https://forge.example/acme/o.git";
         assertThat(needs.git(url, "push")).as("an admin token is never a push's").isNull();
         assertThat(needs.git(url, "fetch")).as("nor a fetch's").isNull();

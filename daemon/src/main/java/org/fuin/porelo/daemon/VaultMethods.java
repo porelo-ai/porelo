@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.CredentialLifetime;
@@ -586,11 +587,11 @@ final class VaultMethods implements VaultServer {
     /** Says what a declaration found, in the contract's shape; nothing in it is a secret. */
     static CredentialDeclareAnswer declared(
             final PoreloContext context, final CredentialDeclaring.Result result) {
-        final List<String> storeCommand = CredentialDeclarations.argumentsOf(result.storeCommand());
+        final List<String> storeCommand = CredentialWords.argumentsOf(result.storeCommand());
         return CredentialDeclareAnswer.builder()
                 .record(VaultRows.record(context, result.record()))
                 .storeCommand(storeCommand)
-                .storeStdin(CredentialDeclarations.stdinFor(result.record(), storeCommand))
+                .storeStdin(CredentialWords.stdinFor(result.record(), storeCommand))
                 .replaced(result.replaced())
                 .recorded(result.recorded())
                 .outcome(result.outcome())

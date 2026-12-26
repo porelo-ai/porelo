@@ -14,8 +14,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.TestCredentials;
+import org.fuin.porelo.app.account.CredentialConfirmation;
+import org.fuin.porelo.app.account.CredentialReadiness;
+import org.fuin.porelo.app.account.CredentialRecords;
 import org.fuin.porelo.app.account.CredentialSecrets;
 import org.fuin.porelo.app.account.ForgeAdapters;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.build.api.ForgeContracts;
@@ -217,10 +221,10 @@ class CredentialDeclarationsTest {
                                 "git",
                                 Credential.Source.FILE));
 
-        final CredentialDeclarations.Check check =
+        final CredentialReadiness.Check check =
                 CredentialCheck.git(context, "git@forge.example:acme/x.git");
 
-        assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.READY);
+        assertThat(check.outcome()).isEqualTo(CredentialReadiness.Outcome.READY);
         assertThat(check.credential().protectedHere()).isFalse();
         assertThat(check.detail()).contains("does not protect it");
         // And nothing is offered to store: telling somebody to store it would be telling them to
@@ -243,10 +247,10 @@ class CredentialDeclarationsTest {
                                 "git",
                                 Credential.Source.FILE));
 
-        final CredentialDeclarations.Check check =
+        final CredentialReadiness.Check check =
                 CredentialCheck.git(context, "git@forge.example:acme/x.git");
 
-        assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.MISSING_VALUE);
+        assertThat(check.outcome()).isEqualTo(CredentialReadiness.Outcome.MISSING_VALUE);
         assertThat(check.detail()).contains("cannot be read");
     }
 
@@ -254,10 +258,9 @@ class CredentialDeclarationsTest {
     void aPathOnThisMachineNeedsNothingAndIsToldSo(@TempDir final Path dir) {
 
         // Offering to store a credential for a directory would waste somebody's afternoon.
-        final CredentialDeclarations.Check check =
-                CredentialCheck.git(context(dir), dir.toString());
+        final CredentialReadiness.Check check = CredentialCheck.git(context(dir), dir.toString());
 
-        assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.NOT_NEEDED);
+        assertThat(check.outcome()).isEqualTo(CredentialReadiness.Outcome.NOT_NEEDED);
         assertThat(check.storeCommand()).isEmpty();
     }
 
@@ -300,10 +303,10 @@ class CredentialDeclarationsTest {
                                 Credential.Source.VAULT,
                                 "2020-01-01T00:00:00Z"));
 
-        final CredentialDeclarations.Check check =
+        final CredentialReadiness.Check check =
                 CredentialCheck.git(context, "https://forge.example/x.git");
 
-        assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.EXPIRED);
+        assertThat(check.outcome()).isEqualTo(CredentialReadiness.Outcome.EXPIRED);
         assertThat(check.detail()).contains("nothing here can renew it without you");
     }
 
@@ -411,12 +414,12 @@ class CredentialDeclarationsTest {
                                 "git.token.forge.example", VaultEntry.of("forge-test-value"),
                                 "git.token", VaultEntry.of("plain-test-value")));
 
-        final CredentialDeclarations.Check check =
+        final CredentialReadiness.Check check =
                 CredentialCheck.git(context, "https://evil.example#@forge.example/x");
 
         assertThat(check.outcome())
                 .as("neither forge.example's token nor the plain one reaches evil.example")
-                .isNotEqualTo(CredentialDeclarations.Outcome.READY);
+                .isNotEqualTo(CredentialReadiness.Outcome.READY);
         assertThat(check.credential()).as("no entry is chosen for it").isNull();
     }
 
@@ -431,12 +434,12 @@ class CredentialDeclarationsTest {
                                 "git.ssh.forge.example", VaultEntry.of("forge-test-value"),
                                 "git.ssh", VaultEntry.of("plain-test-value")));
 
-        final CredentialDeclarations.Check check =
+        final CredentialReadiness.Check check =
                 CredentialCheck.git(context, "ssh://evil.example#@forge.example/x");
 
         assertThat(check.outcome())
                 .as("no key reaches an address two readers take for two hosts")
-                .isNotEqualTo(CredentialDeclarations.Outcome.READY);
+                .isNotEqualTo(CredentialReadiness.Outcome.READY);
         assertThat(check.credential()).as("no entry is chosen for it").isNull();
         assertThat(check.storeCommand()).as("nothing to store for it").isEmpty();
     }
@@ -458,23 +461,23 @@ class CredentialDeclarationsTest {
                                 "git",
                                 Credential.Source.VAULT));
 
-        final CredentialDeclarations.Check check =
+        final CredentialReadiness.Check check =
                 CredentialCheck.git(context, "https://evil.example#@forge.example/x");
 
         assertThat(check.outcome())
                 .as("forge.example's record does not reach evil.example")
-                .isNotEqualTo(CredentialDeclarations.Outcome.READY);
+                .isNotEqualTo(CredentialReadiness.Outcome.READY);
         assertThat(check.credential()).as("no record is chosen for it").isNull();
     }
 
     @Test
     void anHttpsAddressWithAUserIsToldItTakesNoImpliedToken(@TempDir final Path dir) {
-        final CredentialDeclarations.Check check =
+        final CredentialReadiness.Check check =
                 CredentialCheck.git(holding(dir, Map.of()), "https://someone@forge.example/x.git");
 
         assertThat(check.outcome())
                 .as("nothing reaches it")
-                .isEqualTo(CredentialDeclarations.Outcome.NO_CREDENTIAL);
+                .isEqualTo(CredentialReadiness.Outcome.NO_CREDENTIAL);
         assertThat(check.detail())
                 .as("the fix that works, not a name that implies nothing")
                 .contains("holding an '@' takes no implied token")
@@ -498,7 +501,7 @@ class CredentialDeclarationsTest {
 
     /** Declarations whose instance answers as the probe does. */
     private static CredentialDeclarations asking(
-            final PoreloContext context, final CredentialDeclarations.AccountProbe probe) {
+            final PoreloContext context, final CredentialConfirmation.AccountProbe probe) {
         return new CredentialDeclarations(context, probe).describedBy(GIT);
     }
 
@@ -572,7 +575,7 @@ class CredentialDeclarationsTest {
                                     asking(context, (credential, value) -> null)
                                             .steppingThrough(
                                                     ProviderCredentialsTest.at(
-                                                            CredentialDeclarations.Step.VAULT_HELD,
+                                                            CredentialRecords.Step.VAULT_HELD,
                                                             () ->
                                                                     ProviderCredentialsTest.occupy(
                                                                             vault, aside)))
@@ -687,8 +690,7 @@ class CredentialDeclarationsTest {
                                     asking(context, (credential, value) -> null)
                                             .steppingThrough(
                                                     ProviderCredentialsTest.at(
-                                                            CredentialDeclarations.Step
-                                                                    .VAULT_WRITTEN,
+                                                            CredentialRecords.Step.VAULT_WRITTEN,
                                                             () -> {
                                                                 ProviderCredentialsTest.occupy(
                                                                         registry, aside);
@@ -725,8 +727,7 @@ class CredentialDeclarationsTest {
                                     asking(context, (credential, value) -> null)
                                             .steppingThrough(
                                                     ProviderCredentialsTest.at(
-                                                            CredentialDeclarations.Step
-                                                                    .VAULT_WRITTEN,
+                                                            CredentialRecords.Step.VAULT_WRITTEN,
                                                             () -> {
                                                                 put(
                                                                         context,
@@ -780,10 +781,11 @@ class CredentialDeclarationsTest {
                                                             new Credential.Account("42", "robin"))
                                             .steppingThrough(
                                                     ProviderCredentialsTest.at(
-                                                            CredentialDeclarations.Step.VAULT_HELD,
+                                                            CredentialRecords.Step.VAULT_HELD,
                                                             () ->
                                                                     ProviderCredentialsTest.occupy(
                                                                             vault, aside)))
+                                            .confirmation()
                                             .confirm(old, value))
                     .isInstanceOf(VaultException.class)
                     .hasMessageContaining("Cannot write " + vault);
@@ -816,11 +818,11 @@ class CredentialDeclarationsTest {
                                                             new Credential.Account("42", "robin"))
                                             .steppingThrough(
                                                     ProviderCredentialsTest.at(
-                                                            CredentialDeclarations.Step
-                                                                    .VAULT_WRITTEN,
+                                                            CredentialRecords.Step.VAULT_WRITTEN,
                                                             () ->
                                                                     ProviderCredentialsTest.occupy(
                                                                             registry, aside)))
+                                            .confirmation()
                                             .confirm(old, value))
                     .as("nothing is answered as confirmed; the registry's own failure is thrown")
                     .isInstanceOf(IOException.class);
@@ -850,8 +852,7 @@ class CredentialDeclarationsTest {
                                     asking(context, (credential, value) -> null)
                                             .steppingThrough(
                                                     ProviderCredentialsTest.at(
-                                                            CredentialDeclarations.Step
-                                                                    .VAULT_WRITTEN,
+                                                            CredentialRecords.Step.VAULT_WRITTEN,
                                                             () -> {
                                                                 put(
                                                                         context,
@@ -895,8 +896,7 @@ class CredentialDeclarationsTest {
                                     asking(context, (credential, value) -> null)
                                             .steppingThrough(
                                                     ProviderCredentialsTest.at(
-                                                            CredentialDeclarations.Step
-                                                                    .VAULT_WRITTEN,
+                                                            CredentialRecords.Step.VAULT_WRITTEN,
                                                             () -> {
                                                                 put(
                                                                         context,
@@ -939,6 +939,7 @@ class CredentialDeclarationsTest {
 
         final Credential answered =
                 asking(context, (credential, secret) -> new Credential.Account("42", "robin"))
+                        .confirmation()
                         .confirm(old, value);
 
         assertThat(answered.confirmed()).as("nothing is confirmed for another secret").isFalse();
@@ -961,6 +962,7 @@ class CredentialDeclarationsTest {
                                                         Thread.currentThread().interrupt();
                                                         return null;
                                                     })
+                                            .confirmation()
                                             .confirm(old, value))
                     .isInstanceOf(org.fuin.porelo.core.process.CalledOff.class);
         } finally {
@@ -972,6 +974,7 @@ class CredentialDeclarationsTest {
                                         context,
                                         (credential, secret) ->
                                                 new Credential.Account("42", "robin"))
+                                .confirmation()
                                 .confirm(old, value)
                                 .confirmed())
                 .isTrue();
@@ -990,8 +993,8 @@ class CredentialDeclarationsTest {
                     asking(context, (credential, secret) -> new Credential.Account("42", "robin"))
                             .steppingThrough(
                                     ProviderCredentialsTest.at(
-                                            CredentialDeclarations.Step.VAULT_HELD,
-                                            asking::interrupt))
+                                            CredentialRecords.Step.VAULT_HELD, asking::interrupt))
+                            .confirmation()
                             .confirm(old, value);
             assertThat(confirmed.confirmed()).isTrue();
         } finally {

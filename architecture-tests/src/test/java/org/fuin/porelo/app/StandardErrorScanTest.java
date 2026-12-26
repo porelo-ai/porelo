@@ -69,7 +69,7 @@ class StandardErrorScanTest {
                             "apps/app-messaging" + TO + "app/messaging/TransportRun.java",
                             new Allowed(1, PERSON)),
                     Map.entry(
-                            "apps/app-model" + TO + "app/model/FollowCredential.java",
+                            "apps/app-account" + TO + "app/account/FollowCredential.java",
                             new Allowed(1, PERSON)),
                     Map.entry(
                             "apps/app-organization" + TO + "app/organization/OrgCreateCommand.java",

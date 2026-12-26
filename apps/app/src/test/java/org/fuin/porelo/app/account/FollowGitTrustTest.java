@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -18,9 +18,11 @@ import java.util.concurrent.TimeUnit;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import org.fuin.porelo.app.TestCredentials;
-import org.fuin.porelo.app.account.CredentialSecrets;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.CredentialDeclarations;
+import org.fuin.porelo.app.model.CredentialSeams;
+import org.fuin.porelo.app.model.VaultGitCredentials;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.net.GitCertificates;
@@ -140,15 +142,15 @@ class FollowGitTrustTest {
         final PoreloContext context = trustedContext(dir);
         final String url = "https://forge.example/r.git";
         final Path token = Files.writeString(dir.resolve("token"), "test-token");
-        new CredentialDeclarations(context)
-                .recordOnly(
-                        TestCredentials.of(
-                                token.toString(),
-                                "token",
-                                "https://forge.example",
-                                "alice",
-                                "git",
-                                Credential.Source.FILE));
+        CredentialSeams.recordOnly(
+                new CredentialDeclarations(context),
+                TestCredentials.of(
+                        token.toString(),
+                        "token",
+                        "https://forge.example",
+                        "alice",
+                        "git",
+                        Credential.Source.FILE));
         try (FollowCredential credential = FollowCredential.open(context, url, "test")) {
             assertThat(credential.lent()).as("this path must exercise the token helper").isTrue();
             assertThat(credential.arguments())

@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.TaskIdentityFixture;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;

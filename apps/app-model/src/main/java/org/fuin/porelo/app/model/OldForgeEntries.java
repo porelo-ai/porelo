@@ -20,12 +20,13 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.fuin.porelo.app.account.CredentialAdapters;
 import org.fuin.porelo.app.account.CredentialSecrets;
+import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.app.account.ForgeAdapters;
 import org.fuin.porelo.app.account.HostForgeSettings;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.VaultNames;
-import org.fuin.porelo.app.base.CredentialAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.core.credential.Credential;
@@ -357,7 +358,7 @@ public final class OldForgeEntries {
             final Placed first = placed.get(0);
             final Credential draft = draft(each.getKey());
             try {
-                CredentialDeclarations.checkPossible(draft);
+                CredentialWords.checkPossible(draft);
                 final @Nullable AdapterDescription description =
                         describing(described, draft.instance().adapter());
                 if (description != null) {
@@ -372,7 +373,8 @@ public final class OldForgeEntries {
                                         one.name, "it cannot be a credential: " + ex.getMessage()));
                 continue;
             }
-            final Credential.@Nullable Account account = declarations.asked(draft, first.entry);
+            final Credential.@Nullable Account account =
+                    declarations.confirmation().asked(draft, first.entry);
             plan.moves.add(
                     new Move(
                             placed.stream().map(Placed::name).sorted().toList(),
@@ -503,61 +505,67 @@ public final class OldForgeEntries {
 
     private void apply(final VaultFile.Opener opener, final Plan plan) throws IOException {
         final List<String> said = new ArrayList<>();
-        declarations.toTheEndUnderRegistryLock(
-                () -> {
-                    final Path file = context.paths().vault().credentialRegistry();
-                    // Read under the lock: whatever was written meanwhile is what is built upon.
-                    final List<Credential> before =
-                            List.copyOf(CredentialRegistry.read(file).all());
-                    final List<Credential> next = new ArrayList<>(before);
-                    final List<String> created = new ArrayList<>();
-                    // The vault first and the records second, so that a record never appears
-                    // without its secret; a crash between leaves secrets no record names yet.
-                    context.vault()
-                            .update(
-                                    opener,
-                                    entries -> {
-                                        changed(plan, entries);
-                                        said.clear();
-                                        created.clear();
-                                        next.clear();
-                                        next.addAll(before);
-                                        for (final Move move : plan.moves) {
-                                            write(move, next, entries, said, created);
-                                        }
-                                        plan.deletions.forEach(
-                                                (name, why) -> {
-                                                    entries.remove(name);
-                                                    said.add(
-                                                            "vault entry '"
-                                                                    + name
-                                                                    + "' deleted: "
-                                                                    + why);
-                                                });
-                                        return entries;
-                                    });
-                    if (next.equals(before)) {
-                        return;
-                    }
-                    try {
-                        declarations.write(next);
-                    } catch (IOException | RuntimeException ex) {
-                        // The records were not written: the vault goes back to what it held.
-                        try {
+        declarations
+                .records()
+                .toTheEndUnderRegistryLock(
+                        () -> {
+                            final Path file = context.paths().vault().credentialRegistry();
+                            // Read under the lock: whatever was written meanwhile is what is built
+                            // upon.
+                            final List<Credential> before =
+                                    List.copyOf(CredentialRegistry.read(file).all());
+                            final List<Credential> next = new ArrayList<>(before);
+                            final List<String> created = new ArrayList<>();
+                            // The vault first and the records second, so that a record never
+                            // appears
+                            // without its secret; a crash between leaves secrets no record names
+                            // yet.
                             context.vault()
                                     .update(
                                             opener,
                                             entries -> {
-                                                plan.snapshot.forEach(entries::put);
-                                                created.forEach(entries::remove);
+                                                changed(plan, entries);
+                                                said.clear();
+                                                created.clear();
+                                                next.clear();
+                                                next.addAll(before);
+                                                for (final Move move : plan.moves) {
+                                                    write(move, next, entries, said, created);
+                                                }
+                                                plan.deletions.forEach(
+                                                        (name, why) -> {
+                                                            entries.remove(name);
+                                                            said.add(
+                                                                    "vault entry '"
+                                                                            + name
+                                                                            + "' deleted: "
+                                                                            + why);
+                                                        });
                                                 return entries;
                                             });
-                        } catch (RuntimeException failed) {
-                            ex.addSuppressed(failed);
-                        }
-                        throw ex;
-                    }
-                });
+                            if (next.equals(before)) {
+                                return;
+                            }
+                            try {
+                                declarations.records().write(next);
+                            } catch (IOException | RuntimeException ex) {
+                                // The records were not written: the vault goes back to what it
+                                // held.
+                                try {
+                                    context.vault()
+                                            .update(
+                                                    opener,
+                                                    entries -> {
+                                                        plan.snapshot.forEach(entries::put);
+                                                        created.forEach(entries::remove);
+                                                        return entries;
+                                                    });
+                                } catch (RuntimeException failed) {
+                                    ex.addSuppressed(failed);
+                                }
+                                throw ex;
+                            }
+                        });
         said.forEach(log);
     }
 

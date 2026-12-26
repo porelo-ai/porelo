@@ -238,11 +238,14 @@ class ProcessStartScanTest {
     /** The files that start one of the programs today and are not designated: they only go. */
     private static final Set<String> FROZEN =
             Stream.of(
-                            apps("account", "HostKeys", "LocalGit"),
+                            apps(
+                                    "account",
+                                    "CredentialReadiness",
+                                    "ForgeIdentity",
+                                    "HostKeys",
+                                    "LocalGit"),
                             apps(
                                     "model",
-                                    "CredentialDeclarations",
-                                    "ForgeIdentity",
                                     "HostPullRequestReader",
                                     "HostReviewHeads",
                                     "PushCredentialHelp",

@@ -2,10 +2,11 @@ package org.fuin.porelo.app.vault;
 
 import java.util.List;
 import java.util.Set;
+import org.fuin.porelo.app.account.CredentialReadiness;
 import org.fuin.porelo.app.account.GitCredentialNames;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.CredentialDeclarations;
-import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.Credential.Instance;
 import org.fuin.porelo.core.credential.CredentialNeed;
@@ -159,7 +160,7 @@ public final class CredentialNeeds {
                     outcome,
                     String.valueOf(ex.getMessage()));
         }
-        final CredentialDeclarations.Check check =
+        final CredentialReadiness.Check check =
                 new CredentialDeclarations(context).wouldDeclare(found);
         return new Answer(
                 check.outcome().name(),

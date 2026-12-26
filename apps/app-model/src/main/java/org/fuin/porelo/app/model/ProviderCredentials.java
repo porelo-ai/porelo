@@ -10,7 +10,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.agent.api.ProviderDefinition;
+import org.fuin.porelo.app.account.CredentialRecords;
 import org.fuin.porelo.app.account.CredentialSecrets;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
 import org.fuin.porelo.core.credential.Credential;
@@ -462,133 +464,143 @@ public final class ProviderCredentials {
                 new java.util.concurrent.atomic.AtomicReference<>();
         final java.util.concurrent.atomic.AtomicReference<List<Credential>> records =
                 new java.util.concurrent.atomic.AtomicReference<>();
-        declarations.underRegistryLockDoing(
-                () -> {
-                    final List<Credential> now =
-                            CredentialRegistry.read(context.paths().vault().credentialRegistry())
-                                    .all();
-                    final Credential held =
-                            now.stream()
-                                    .filter(each -> each.id().equals(record.id()))
-                                    .findFirst()
-                                    .orElse(null);
-                    if (held == null || !held.checksum().equals(record.checksum())) {
-                        failed.set(
-                                new CredentialRefusal(
-                                        "FIELDS_CHANGED",
-                                        "the record "
-                                                + record.id()
-                                                + " is no longer the one renewed"));
-                        return;
-                    }
-                    context.vault()
-                            .update(
-                                    way,
-                                    entries -> {
-                                        final VaultEntry stored = entries.get(held.vaultName());
-                                        if (stored == null) {
-                                            failed.set(
-                                                    new CredentialRefusal(
-                                                            "MISSING_VALUE",
-                                                            "the vault holds no secret for "
-                                                                    + held.id()));
-                                            return entries;
-                                        }
-                                        final ProviderViews.Lent before;
-                                        try {
-                                            before =
-                                                    ProviderViews.parts(
-                                                            CredentialSecrets.release(
-                                                                    held, stored));
-                                        } catch (CredentialRefusal ex) {
-                                            failed.set(ex);
-                                            return entries;
-                                        }
-                                        final Instant ends =
-                                                held.expires() == null
-                                                        ? null
-                                                        : Instant.parse(held.expires());
-                                        if (ends != null && ends.isAfter(usableAt)) {
-                                            result.set(new Renewed(before, ends, false));
-                                            return entries;
-                                        }
-                                        final Renewal renewal;
-                                        try {
-                                            renewal = renewer.renew(before);
-                                        } catch (Exception ex) {
-                                            failed.set(ex);
-                                            return entries;
-                                        }
-                                        if (renewal.token().isBlank()) {
-                                            failed.set(
-                                                    new CredentialRefusal(
-                                                            "MISSING_VALUE",
-                                                            "a renewal brings a token"));
-                                            return entries;
-                                        }
-                                        final Credential next =
-                                                new Credential(
-                                                        held.id(),
-                                                        held.instance(),
-                                                        held.exception(),
-                                                        held.holder(),
-                                                        held.account(),
-                                                        held.kind(),
-                                                        held.parameters(),
-                                                        held.carried(),
-                                                        held.source(),
-                                                        held.location(),
-                                                        renewal.ends().toString(),
-                                                        held.confirmed());
-                                        final String refresh =
-                                                renewal.refreshToken() != null
-                                                        ? renewal.refreshToken()
-                                                        : before.refreshToken();
-                                        final Map<String, String> secret = new LinkedHashMap<>();
-                                        secret.put(TOKEN, renewal.token());
-                                        if (refresh != null) {
-                                            secret.put(REFRESH, refresh);
-                                        }
-                                        if (before.clientSecret() != null) {
-                                            secret.put(CLIENT_SECRET, before.clientSecret());
-                                        }
-                                        secret.putAll(before.carried());
-                                        final List<Credential> all = new ArrayList<>();
-                                        for (final Credential each : now) {
-                                            all.add(each.id().equals(held.id()) ? next : each);
-                                        }
-                                        records.set(all);
-                                        entries.put(
-                                                held.vaultName(),
-                                                CredentialSecrets.bind(next, secret));
-                                        result.set(
-                                                new Renewed(
-                                                        new ProviderViews.Lent(
-                                                                renewal.token(),
-                                                                refresh,
-                                                                before.clientSecret(),
-                                                                before.carried()),
-                                                        renewal.ends(),
-                                                        true));
-                                        return entries;
-                                    });
-                    // Only once the vault holds the renewal does the record say its new end.
-                    final List<Credential> renewed = records.get();
-                    if (renewed != null) {
-                        try {
-                            declarations.write(renewed);
-                        } catch (IOException ex) {
-                            throw new IOException(
-                                    "the vault holds the renewal of "
-                                            + held.id()
-                                            + ", but the registry "
-                                            + context.paths().vault().credentialRegistry()
-                                            + " could not be written; the next call renews again"
-                                            + " with the refresh token the vault holds",
-                                    ex);
-                        }
-                    }
-                });
+        declarations
+                .records()
+                .underRegistryLockDoing(
+                        () -> {
+                            final List<Credential> now =
+                                    CredentialRegistry.read(
+                                                    context.paths().vault().credentialRegistry())
+                                            .all();
+                            final Credential held =
+                                    now.stream()
+                                            .filter(each -> each.id().equals(record.id()))
+                                            .findFirst()
+                                            .orElse(null);
+                            if (held == null || !held.checksum().equals(record.checksum())) {
+                                failed.set(
+                                        new CredentialRefusal(
+                                                "FIELDS_CHANGED",
+                                                "the record "
+                                                        + record.id()
+                                                        + " is no longer the one renewed"));
+                                return;
+                            }
+                            context.vault()
+                                    .update(
+                                            way,
+                                            entries -> {
+                                                final VaultEntry stored =
+                                                        entries.get(held.vaultName());
+                                                if (stored == null) {
+                                                    failed.set(
+                                                            new CredentialRefusal(
+                                                                    "MISSING_VALUE",
+                                                                    "the vault holds no secret for "
+                                                                            + held.id()));
+                                                    return entries;
+                                                }
+                                                final ProviderViews.Lent before;
+                                                try {
+                                                    before =
+                                                            ProviderViews.parts(
+                                                                    CredentialSecrets.release(
+                                                                            held, stored));
+                                                } catch (CredentialRefusal ex) {
+                                                    failed.set(ex);
+                                                    return entries;
+                                                }
+                                                final Instant ends =
+                                                        held.expires() == null
+                                                                ? null
+                                                                : Instant.parse(held.expires());
+                                                if (ends != null && ends.isAfter(usableAt)) {
+                                                    result.set(new Renewed(before, ends, false));
+                                                    return entries;
+                                                }
+                                                final Renewal renewal;
+                                                try {
+                                                    renewal = renewer.renew(before);
+                                                } catch (Exception ex) {
+                                                    failed.set(ex);
+                                                    return entries;
+                                                }
+                                                if (renewal.token().isBlank()) {
+                                                    failed.set(
+                                                            new CredentialRefusal(
+                                                                    "MISSING_VALUE",
+                                                                    "a renewal brings a token"));
+                                                    return entries;
+                                                }
+                                                final Credential next =
+                                                        new Credential(
+                                                                held.id(),
+                                                                held.instance(),
+                                                                held.exception(),
+                                                                held.holder(),
+                                                                held.account(),
+                                                                held.kind(),
+                                                                held.parameters(),
+                                                                held.carried(),
+                                                                held.source(),
+                                                                held.location(),
+                                                                renewal.ends().toString(),
+                                                                held.confirmed());
+                                                final String refresh =
+                                                        renewal.refreshToken() != null
+                                                                ? renewal.refreshToken()
+                                                                : before.refreshToken();
+                                                final Map<String, String> secret =
+                                                        new LinkedHashMap<>();
+                                                secret.put(TOKEN, renewal.token());
+                                                if (refresh != null) {
+                                                    secret.put(REFRESH, refresh);
+                                                }
+                                                if (before.clientSecret() != null) {
+                                                    secret.put(
+                                                            CLIENT_SECRET, before.clientSecret());
+                                                }
+                                                secret.putAll(before.carried());
+                                                final List<Credential> all = new ArrayList<>();
+                                                for (final Credential each : now) {
+                                                    all.add(
+                                                            each.id().equals(held.id())
+                                                                    ? next
+                                                                    : each);
+                                                }
+                                                records.set(all);
+                                                entries.put(
+                                                        held.vaultName(),
+                                                        CredentialSecrets.bind(next, secret));
+                                                result.set(
+                                                        new Renewed(
+                                                                new ProviderViews.Lent(
+                                                                        renewal.token(),
+                                                                        refresh,
+                                                                        before.clientSecret(),
+                                                                        before.carried()),
+                                                                renewal.ends(),
+                                                                true));
+                                                return entries;
+                                            });
+                            // Only once the vault holds the renewal does the record say its new
+                            // end.
+                            final List<Credential> renewed = records.get();
+                            if (renewed != null) {
+                                try {
+                                    declarations.records().write(renewed);
+                                } catch (IOException ex) {
+                                    throw new IOException(
+                                            "the vault holds the renewal of "
+                                                    + held.id()
+                                                    + ", but the registry "
+                                                    + context.paths().vault().credentialRegistry()
+                                                    + " could not be written; the next call renews again"
+                                                    + " with the refresh token the vault holds",
+                                            ex);
+                                }
+                            }
+                        });
         final Exception refused = failed.get();
         if (refused != null) {
             if (refused instanceof RuntimeException unchecked) {
@@ -716,30 +728,45 @@ public final class ProviderCredentials {
             final CredentialDeclarations declarations)
             throws IOException {
         final int[] forgotten = {0};
-        declarations.underRegistryLockDoing(
-                () -> {
-                    final List<Credential> now =
-                            CredentialRegistry.read(context.paths().vault().credentialRegistry())
-                                    .all();
-                    final List<Credential> gone =
-                            now.stream().filter(each -> ProviderViews.of(provider, each)).toList();
-                    if (gone.isEmpty()) {
-                        return;
-                    }
-                    // The secrets first and the records second: a record left without its secret
-                    // is forgotten again, where a secret no record names would be found by nothing.
-                    context.vault()
-                            .update(
-                                    way,
-                                    entries -> {
-                                        declarations.step(CredentialDeclarations.Step.VAULT_HELD);
-                                        gone.forEach(each -> entries.remove(each.vaultName()));
-                                        return entries;
-                                    });
-                    declarations.step(CredentialDeclarations.Step.VAULT_WRITTEN);
-                    declarations.write(now.stream().filter(each -> !gone.contains(each)).toList());
-                    forgotten[0] = gone.size();
-                });
+        declarations
+                .records()
+                .underRegistryLockDoing(
+                        () -> {
+                            final List<Credential> now =
+                                    CredentialRegistry.read(
+                                                    context.paths().vault().credentialRegistry())
+                                            .all();
+                            final List<Credential> gone =
+                                    now.stream()
+                                            .filter(each -> ProviderViews.of(provider, each))
+                                            .toList();
+                            if (gone.isEmpty()) {
+                                return;
+                            }
+                            // The secrets first and the records second: a record left without its
+                            // secret
+                            // is forgotten again, where a secret no record names would be found by
+                            // nothing.
+                            context.vault()
+                                    .update(
+                                            way,
+                                            entries -> {
+                                                declarations
+                                                        .records()
+                                                        .step(CredentialRecords.Step.VAULT_HELD);
+                                                gone.forEach(
+                                                        each -> entries.remove(each.vaultName()));
+                                                return entries;
+                                            });
+                            declarations.records().step(CredentialRecords.Step.VAULT_WRITTEN);
+                            declarations
+                                    .records()
+                                    .write(
+                                            now.stream()
+                                                    .filter(each -> !gone.contains(each))
+                                                    .toList());
+                            forgotten[0] = gone.size();
+                        });
         return forgotten[0];
     }
 

@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -23,10 +23,10 @@ import javax.net.ssl.SSLContext;
 import org.fuin.porelo.app.ForgeKeyPageFixture;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TestCredentials;
-import org.fuin.porelo.app.account.CredentialSecrets;
-import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.CredentialDeclarations;
+import org.fuin.porelo.app.model.CredentialSeams;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -108,15 +108,15 @@ class TokenFetchOnItsOwnPortTest {
         ForgeKeyPageFixture.installTokenUser(context);
         System.setProperty(PoreloBinary.NAMED, ownPorelo(dir, program).toString());
         final Path token = Files.writeString(dir.resolve("token"), TOKEN + "\n");
-        new CredentialDeclarations(context)
-                .recordOnly(
-                        TestCredentials.of(
-                                token.toString(),
-                                "token",
-                                "https://127.0.0.1",
-                                null,
-                                "git",
-                                Credential.Source.FILE));
+        CredentialSeams.recordOnly(
+                new CredentialDeclarations(context),
+                TestCredentials.of(
+                        token.toString(),
+                        "token",
+                        "https://127.0.0.1",
+                        null,
+                        "git",
+                        Credential.Source.FILE));
         final List<String> seen = new CopyOnWriteArrayList<>();
         final HttpsServer forge = forge(served, seen);
         try {
@@ -169,15 +169,15 @@ class TokenFetchOnItsOwnPortTest {
         final KernelKeyring keyring = new KernelKeyring(context.paths().vault().vaultKeyringKey());
         if (held.equals("declared-file")) {
             final Path token = Files.writeString(dir.resolve("token"), TOKEN + "\n");
-            new CredentialDeclarations(context)
-                    .recordOnly(
-                            TestCredentials.of(
-                                    token.toString(),
-                                    "token",
-                                    "https://127.0.0.1",
-                                    null,
-                                    "git",
-                                    Credential.Source.FILE));
+            CredentialSeams.recordOnly(
+                    new CredentialDeclarations(context),
+                    TestCredentials.of(
+                            token.toString(),
+                            "token",
+                            "https://127.0.0.1",
+                            null,
+                            "git",
+                            Credential.Source.FILE));
         } else {
             Files.createDirectories(context.vault().path().getParent());
             final Credential record =
@@ -188,7 +188,7 @@ class TokenFetchOnItsOwnPortTest {
                             null,
                             "git",
                             Credential.Source.VAULT);
-            new CredentialDeclarations(context).recordOnly(record);
+            CredentialSeams.recordOnly(new CredentialDeclarations(context), record);
             final Credential recorded =
                     context.credentialRegistry().all().stream()
                             .filter(each -> each.id().equals("forge-token"))

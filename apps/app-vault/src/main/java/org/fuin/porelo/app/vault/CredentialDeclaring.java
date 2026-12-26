@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.vault;
 
 import java.io.IOException;
+import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.core.credential.Credential;
@@ -62,7 +63,7 @@ public final class CredentialDeclaring {
             final String command =
                     stored.storeCommand().isEmpty()
                             ? ""
-                            : CredentialDeclarations.storeCommandFor(proposed, fromFile);
+                            : CredentialWords.storeCommandFor(proposed, fromFile);
             return new Result(
                     stored.record(),
                     stored.outcome(),
