@@ -910,6 +910,37 @@ class TaskStopSurvivorsTest {
         assertThat(helper.isAlive()).as("the helper was not killed").isTrue();
     }
 
+    @Test
+    void aStopWaitsForTheHelperThatStillRemovesWhatABuildStarted(@TempDir Path dir)
+            throws IOException {
+        // Harm: a stop that cleaned everything up ends as a failed one and names a process that
+        // is gone a moment later.
+        final PoreloContext context = context(dir);
+        final Process helper =
+                new ProcessBuilder(
+                                "sh",
+                                "-c",
+                                "trap 'for i in $(seq 60); do sleep 0.1; done; exit 0' TERM;"
+                                        + " echo ready; exec > /dev/null 2>&1;"
+                                        + " while :; do sleep 0.1; done")
+                        .redirectErrorStream(true)
+                        .start();
+        started.add(helper.toHandle());
+        try (BufferedReader reader =
+                new BufferedReader(new InputStreamReader(helper.getInputStream()))) {
+            assertThat(reader.readLine()).as("the helper traps SIGTERM").isEqualTo("ready");
+        }
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        HelperPid.record(state.resolve("containers.pid"), helper.toHandle());
+
+        final TaskControl.Stopped result = new TaskControl(context).stop(CONTAINER);
+
+        assertThat(result.surviving())
+                .as("a helper that ends once its removal is done is no survivor")
+                .isEmpty();
+        assertThat(result.clean()).as("the stop succeeded").isTrue();
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void aHelperThatOnlyWaitsToBeReapedCountsAsStopped(boolean purge, @TempDir Path dir)

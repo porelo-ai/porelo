@@ -240,7 +240,8 @@ Feature: A build in a task starts the containers its project names
             id=$(podman container inspect --format '{{.Id}}' {task})
             networks() { echo "$1: networks $(podman network ls --quiet --filter "label=org.fuin.porelo.beside=$id" | wc -l)"; }
             networks running
-            porelo task stop {task} > /dev/null 2>&1; echo "the stop ended with $?"
+            said=$(porelo task stop {task} 2>&1); echo "the stop ended with $?"
+            printf '%s\n' "$said"
             networks stopped
             echo "stopped: containers $(podman ps --all --quiet --filter "label=org.fuin.porelo.beside=$id" | wc -l)"
             """
@@ -355,7 +356,8 @@ Feature: A build in a task starts the containers its project names
             . ~/boxed-left.sh
             fill; left filled
             echo "filled: in the slice: $(some "$(sliced)")"
-            porelo task stop {task} > /dev/null 2>&1; echo "the stop ended with $?"
+            said=$(porelo task stop {task} 2>&1); echo "the stop ended with $?"
+            printf '%s\n' "$said"
             settled stopped; other stopped
             echo "stopped: in the slice: $(some "$(sliced)")"
             """

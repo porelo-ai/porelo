@@ -596,6 +596,11 @@ final class TaskStopper {
         // Counted first: stopping the container fires the poststop hook, which reaps the helpers
         // and deletes their pid files, leaving nothing to count afterwards.
         final List<ProcessHandle> helpers = TaskLifecycle.running(state);
+        final List<ProcessHandle> removing =
+                org.fuin.porelo.wire.HelperPid.verified(
+                                state.resolve(ContainerService.HELPER + ".pid"))
+                        .stream()
+                        .toList();
         // What they started, taken before the stop as the stop takes it: a child whose parent is
         // gone is no longer its descendant, and a forced removal kills those that outlive SIGTERM.
         final java.util.Set<ProcessHandle> started = new java.util.LinkedHashSet<>();
@@ -674,18 +679,21 @@ final class TaskStopper {
             signalled.addAll(started);
             signalled.addAll(helpers);
         }
-        awaitEnd(signalled, context.limits());
+        awaitEnd(signalled, END_WAIT, context.limits());
         if (force) {
             // What ignored SIGTERM gets SIGKILL, which it cannot ignore.
             final List<ProcessHandle> stubborn =
                     signalled.stream().filter(TaskLifecycle::living).toList();
             stubborn.forEach(ProcessHandle::destroyForcibly);
-            awaitEnd(stubborn, context.limits());
+            awaitEnd(stubborn, END_WAIT, context.limits());
         }
         final List<String> surviving = new ArrayList<>();
         final String left = ended ? ContainerService.clean(context, container) : null;
         if (left != null) {
             surviving.add(left);
+        } else if (ended) {
+            // It removed the same beside this and ends once it finds nothing left.
+            awaitEnd(removing, BUILD_WAIT, context.limits());
         }
         signalled.stream()
                 .filter(TaskLifecycle::living)
@@ -1023,6 +1031,9 @@ final class TaskStopper {
     /** How long a stop waits for the processes it signalled to end. */
     static final java.time.Duration END_WAIT = java.time.Duration.ofSeconds(2);
 
+    /** How long the helper that removes what builds started has once all of that is gone. */
+    static final java.time.Duration BUILD_WAIT = java.time.Duration.ofSeconds(10);
+
     /** How often a removal or a stop looks whether what it waits for is gone. */
     static final java.time.Duration LOOK = java.time.Duration.ofMillis(100);
 
@@ -1072,12 +1083,14 @@ final class TaskStopper {
     }
 
     /**
-     * Waits up to {@link #END_WAIT}, under the account's factors, until none of the processes is
-     * living. A zombie counts as ended.
+     * Waits up to a limit, under the account's factors, until none of the processes is living. A
+     * zombie counts as ended.
      */
     private static void awaitEnd(
-            List<ProcessHandle> processes, org.fuin.porelo.wire.LimitFactors limits) {
-        final long deadline = System.nanoTime() + limits.machines(END_WAIT).toNanos();
+            List<ProcessHandle> processes,
+            java.time.Duration wait,
+            org.fuin.porelo.wire.LimitFactors limits) {
+        final long deadline = System.nanoTime() + limits.machines(wait).toNanos();
         final java.time.Duration look = limits.polling(END_LOOK);
         while (processes.stream().anyMatch(TaskLifecycle::living) && System.nanoTime() < deadline) {
             try {
