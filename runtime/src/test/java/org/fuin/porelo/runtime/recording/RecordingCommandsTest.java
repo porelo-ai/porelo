@@ -27,6 +27,7 @@ class RecordingCommandsTest extends TaskCommandsContract {
     @Override
     protected TaskCommands given(final Map<String, Answer> answers) {
         final RecordingRuntime.Task task = new RecordingRuntime.Task(TASK, ID);
+        task.running = true;
         answers.forEach(
                 (word, answer) ->
                         task.answers.put(
@@ -35,6 +36,26 @@ class RecordingCommandsTest extends TaskCommandsContract {
                                         answer.exit(), answer.output(), answer.duration())));
         runtime.state().tasks.put(TASK, task);
         return runtime.commands();
+    }
+
+    @Override
+    protected void meanwhile(final Meanwhile happens) {
+        final RecordingRuntime.State state = runtime.state();
+        final RecordingRuntime.Task task = state.tasks.get(TASK);
+        task.meanwhile =
+                () -> {
+                    switch (happens) {
+                        case REMOVED -> state.tasks.remove(TASK);
+                        case STARTED_AGAIN -> {
+                            runtime.containers().stop(TASK);
+                            runtime.containers().start(TASK);
+                        }
+                        case SILENT -> {
+                            state.refusing.put("ask", "no answer");
+                            state.refusing.put("markOf", "no answer");
+                        }
+                    }
+                };
     }
 
     @Override

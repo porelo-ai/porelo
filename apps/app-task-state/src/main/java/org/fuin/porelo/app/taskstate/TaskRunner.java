@@ -645,10 +645,10 @@ public class TaskRunner {
      * @param environment Variables for the run; phantom tokens only.
      * @param logFile Where the agent's raw output goes.
      * @param timeout How long the agent may run.
-     * @return Exit code of the agent.
+     * @return What became of the agent.
      * @throws AgentBinary.Refusal If the agent's command starts with another program.
      */
-    public int runAgent(
+    public org.fuin.porelo.runtime.container.CommandOutcome runAgent(
             org.fuin.porelo.agent.api.InstalledAgent agent,
             AgentBinary.Pinned binary,
             String container,
@@ -675,10 +675,10 @@ public class TaskRunner {
      * @param logFile Where the agent's raw output goes.
      * @param timeout How long the agent may run.
      * @param client What its client leaves for whoever settles the run, or {@code null}.
-     * @return Exit code of the agent.
+     * @return What became of the agent.
      * @throws AgentBinary.Refusal If the agent's command starts with another program.
      */
-    public int runAgent(
+    public org.fuin.porelo.runtime.container.CommandOutcome runAgent(
             org.fuin.porelo.agent.api.InstalledAgent agent,
             AgentBinary.Pinned binary,
             String container,
@@ -789,9 +789,9 @@ public class TaskRunner {
      * @param command Program and arguments.
      * @param log File the output goes to.
      * @param timeout How long it may run.
-     * @return Exit code.
+     * @return What became of the command.
      */
-    public int execute(
+    public org.fuin.porelo.runtime.container.CommandOutcome execute(
             String container,
             java.util.Map<String, String> environment,
             java.util.List<String> command,

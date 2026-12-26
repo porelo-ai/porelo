@@ -6,10 +6,15 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.ProgramSpan;
+import org.fuin.porelo.runtime.container.CommandOutcome;
+import org.fuin.porelo.runtime.container.RunAnswer;
 import org.fuin.porelo.runtime.container.RunClient;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskCommands;
 import org.jspecify.annotations.Nullable;
 
@@ -24,6 +29,9 @@ final class PodmanCommands implements TaskCommands {
     /** Wraps an agent's start into the task profile, as it does the sessions' starts. */
     private final Podman podman;
 
+    /** Tells whether a task goes on, where a command's code leaves it open. */
+    private final PodmanContainers containers;
+
     /**
      * Constructor with the settings of the runtime it runs for.
      *
@@ -32,6 +40,7 @@ final class PodmanCommands implements TaskCommands {
     PodmanCommands(final PodmanSettings settings) {
         this.settings = settings;
         this.podman = new Podman(settings);
+        this.containers = new PodmanContainers(settings);
     }
 
     /**
@@ -213,11 +222,11 @@ final class PodmanCommands implements TaskCommands {
      * @param output File to write standard output and error into.
      * @param timeout How long the command may run.
      * @param client What the client leaves, or {@code null} for one that is its starter's alone.
-     * @return Exit code of the command.
+     * @return What became of the command.
      * @throws ContainerException If the command cannot be started.
      */
     @Override
-    public int execute(
+    public CommandOutcome execute(
             final String container,
             final Map<String, String> environment,
             final List<String> command,
@@ -240,6 +249,9 @@ final class PodmanCommands implements TaskCommands {
             arguments.set(0, named);
         }
 
+        // Read before the command starts, so that a task started again meanwhile is not this one.
+        final Supplier<RunAnswer> task =
+                client == null ? () -> now(container) : sameRun(container, client);
         try {
             final ProcessBuilder builder =
                     new ProcessBuilder(
@@ -251,14 +263,48 @@ final class PodmanCommands implements TaskCommands {
                             .redirectOutput(output.toFile());
             // Where the values go, since the arguments above carry only the names.
             builder.environment().putAll(environment);
-            return ProgramSpan.around(
-                    recorded, container, span -> exited(builder, timeout, client, span));
+            final int code =
+                    ProgramSpan.around(
+                            recorded, container, span -> exited(builder, timeout, client, span));
+            return client == null
+                    ? CommandOutcome.of(code, task)
+                    : CommandOutcome.ofRun(code, task, client.mayRun());
         } catch (IOException ex) {
             throw new ContainerException("Cannot run the agent in " + container, ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new ContainerException("Interrupted while running the agent", ex);
         }
+    }
+
+    /** Asks whether a task runs at all, for a command nothing was read of before. */
+    private RunAnswer now(final String container) {
+        try {
+            return containers.markOf(container).isPresent() ? RunAnswer.RUNS : RunAnswer.ENDED;
+        } catch (RuntimeUnreachable ex) {
+            return RunAnswer.UNANSWERED;
+        }
+    }
+
+    /** Asks whether the run of the task that goes on now is over. */
+    private Supplier<RunAnswer> sameRun(final String container, final RunClient client) {
+        final Optional<RunMark> mark;
+        try {
+            mark = containers.markOf(container);
+        } catch (RuntimeUnreachable ex) {
+            // Which run the command began in is not known, so no later answer is about it.
+            return () -> RunAnswer.UNANSWERED;
+        }
+        return () -> {
+            final RunAnswer answer =
+                    mark.isEmpty() ? RunAnswer.ENDED : containers.ask(mark.orElseThrow());
+            // Stopped and started between the mark and the command, the task holds it all the same.
+            return answer == RunAnswer.ENDED
+                            && now(container) != RunAnswer.ENDED
+                            && client.mayRun().getAsBoolean()
+                    ? RunAnswer.UNANSWERED
+                    : answer;
+        };
     }
 
     private static int exited(

@@ -1175,7 +1175,7 @@ class PodmanTest {
         final List<ProcessHandle> clients = new java.util.ArrayList<>();
         System.setProperty(Podman.NAMED, podman.toString());
         try {
-            final int code =
+            final org.fuin.porelo.runtime.container.CommandOutcome outcome =
                     new Podman(runner)
                             .commands()
                             .execute(
@@ -1185,9 +1185,11 @@ class PodmanTest {
                                     directory.resolve("task.log"),
                                     java.time.Duration.ofSeconds(30),
                                     new org.fuin.porelo.runtime.container.RunClient(
-                                            exit, clients::add));
+                                            exit, clients::add, () -> false));
 
-            assertThat(code).as("the waiter's code").isEqualTo(7);
+            assertThat(outcome)
+                    .as("the waiter's code")
+                    .isEqualTo(new org.fuin.porelo.runtime.container.CommandOutcome.Ended(7));
         } finally {
             System.clearProperty(Podman.NAMED);
         }
@@ -1203,7 +1205,7 @@ class PodmanTest {
                                 "porelo-p-fake",
                                 Map.of("TOKEN", "s3cret"),
                                 new org.fuin.porelo.runtime.container.RunClient(
-                                        directory.resolve("exit"), process -> {}),
+                                        directory.resolve("exit"), process -> {}, () -> false),
                                 commands(podman)
                                         .executeArguments(
                                                 "porelo-p-fake",
@@ -1221,7 +1223,7 @@ class PodmanTest {
                                 "porelo-p-fake",
                                 Map.of("A.B", "x"),
                                 new org.fuin.porelo.runtime.container.RunClient(
-                                        directory.resolve("exit"), process -> {}),
+                                        directory.resolve("exit"), process -> {}, () -> false),
                                 List.of("podman", "exec")))
                 .containsExactly("podman", "exec");
     }
@@ -1246,7 +1248,7 @@ class PodmanTest {
                                                     directory.resolve("task.log"),
                                                     java.time.Duration.ofSeconds(2),
                                                     new org.fuin.porelo.runtime.container.RunClient(
-                                                            exit, process -> {})))
+                                                            exit, process -> {}, () -> false)))
                     .isInstanceOf(RunTimedOut.class);
         } finally {
             System.clearProperty(Podman.NAMED);

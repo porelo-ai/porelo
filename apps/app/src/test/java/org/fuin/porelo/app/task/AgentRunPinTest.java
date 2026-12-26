@@ -25,6 +25,7 @@ import org.fuin.porelo.app.taskstate.AgentBinary;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.runtime.PinnedBinary;
 import org.fuin.porelo.runtime.RunTimedOut;
+import org.fuin.porelo.runtime.container.CommandOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -48,10 +49,39 @@ class AgentRunPinTest {
     private final StoppingCommandRunner runner = new StoppingCommandRunner();
 
     /** A runner that checks a binary as installed and has its agent run past its limit. */
-    private final class PastItsLimit extends TaskRunner {
+    private final class PastItsLimit extends Answering {
 
         PastItsLimit(final PoreloContext context) {
+            super(
+                    context,
+                    timeout -> {
+                        throw new RunTimedOut(timeout);
+                    });
+        }
+    }
+
+    /** A runner that checks a binary as installed and answers what became of its agent. */
+    private class Answering extends TaskRunner {
+
+        private final java.util.function.BiFunction<
+                        Duration, org.fuin.porelo.runtime.container.RunClient, CommandOutcome>
+                answer;
+
+        Answering(
+                final PoreloContext context,
+                final java.util.function.Function<Duration, CommandOutcome> answer) {
+            this(context, (timeout, client) -> answer.apply(timeout));
+        }
+
+        Answering(
+                final PoreloContext context,
+                final java.util.function.BiFunction<
+                                Duration,
+                                org.fuin.porelo.runtime.container.RunClient,
+                                CommandOutcome>
+                        answer) {
             super(runner, context.paths(), new org.fuin.porelo.runtime.Podman(runner));
+            this.answer = answer;
         }
 
         @Override
@@ -63,7 +93,7 @@ class AgentRunPinTest {
         }
 
         @Override
-        public int runAgent(
+        public CommandOutcome runAgent(
                 final InstalledAgent agent,
                 final AgentBinary.Pinned binary,
                 final String container,
@@ -74,7 +104,7 @@ class AgentRunPinTest {
                 final Duration timeout,
                 final org.fuin.porelo.runtime.container.@org.jspecify.annotations.Nullable RunClient
                         client) {
-            throw new RunTimedOut(timeout);
+            return answer.apply(timeout, java.util.Objects.requireNonNull(client));
         }
     }
 
@@ -164,6 +194,110 @@ class AgentRunPinTest {
         assertThat(err.toString())
                 .as("what the killed run managed to say")
                 .isEqualTo("porelo: The agent did not finish within 60 seconds\n");
+    }
+
+    private StartResult ran(
+            final PoreloContext context, final Path dir, final CommandOutcome outcome)
+            throws Exception {
+        return ran(context, dir, client -> outcome);
+    }
+
+    private StartResult ran(
+            final PoreloContext context,
+            final Path dir,
+            final java.util.function.Function<
+                            org.fuin.porelo.runtime.container.RunClient, CommandOutcome>
+                    outcome)
+            throws Exception {
+        StartRunPinTest.installStub(context);
+        runsAsPreview(context);
+        TaskIdentityFixture.record(context.paths(), CONTAINER, "acme", "t1", ID);
+        Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+        runner.answering("systemctl is-system-running", "running\n");
+        new TaskRunRecords(context)
+                .started(CONTAINER, "acme", null, Map.of(), FixtureAgent.name(), null, "default");
+        final Path file = StartRunPinTest.projectFile(dir, StartRunPinTest.MINIMAL);
+        final TaskLaunch launch =
+                launcher(context, StartRunPinTest.request(file).prompt("echo marker").build());
+        return withStub(
+                context,
+                stub ->
+                        launch.runAgent(
+                                new Answering(context, (timeout, client) -> outcome.apply(client)),
+                                stub,
+                                CONTAINER,
+                                Map.of(),
+                                notices()));
+    }
+
+    private static Map<String, Object> record(final PoreloContext context) throws IOException {
+        return new TaskRunRecords(context).since("acme", java.time.Instant.EPOCH).getFirst();
+    }
+
+    // Harm: a lost connection is told as a failed run, and the agent that goes on loses its limit.
+    @Test
+    void aRunNobodyKnowsTheEndOfStaysOpenUntilItIsSettled(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+
+        final StartResult ran =
+                ran(context, dir, new CommandOutcome.Unknown(137, "it may go on in the task"));
+
+        assertThat(ran).isEqualTo(new StartResult.Started(124));
+        assertThat(record(context).get("endedAt")).as("its record stays open").isNull();
+        assertThat(RunLimit.open(context.paths().tasks().containerState(CONTAINER)))
+                .as("its limit stays")
+                .isNotNull();
+        assertThat(err.toString())
+                .contains("how the agent's run ended is not known: it may go on in the task");
+    }
+
+    // Harm: the run of an agent that goes on is closed, and nothing ends it at its limit any more.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "node /usr/local/bin/preview, true",
+        "sleep infinity, false"
+    })
+    void aKilledClientsRunIsOpenOnlyWhileTheTaskShowsItsAgent(
+            final String process, final boolean open, @TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        runner.answering("podman top", "COMMAND\n" + process + "\n");
+
+        ran(
+                context,
+                dir,
+                client ->
+                        CommandOutcome.ofRun(
+                                137,
+                                () -> org.fuin.porelo.runtime.container.RunAnswer.RUNS,
+                                client.mayRun()));
+
+        assertThat(RunLimit.open(context.paths().tasks().containerState(CONTAINER)) != null)
+                .as("said: %s, asked: %s", err, runner.invocations())
+                .isEqualTo(open);
+        assertThat(record(context).get("end")).isEqualTo(open ? null : "failed");
+    }
+
+    // Harm: a task that was stopped or lost is told as an agent that failed.
+    @Test
+    void aRunWhoseTaskIsGoneIsRecordedAsStoppedAndNotAsFailed(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+
+        final StartResult ran = ran(context, dir, new CommandOutcome.TaskGone(137));
+
+        assertThat(ran).isEqualTo(new StartResult.Started(137));
+        assertThat(record(context)).containsEntry("end", "stopped");
+        assertThat(RunLimit.open(context.paths().tasks().containerState(CONTAINER))).isNull();
+    }
+
+    @Test
+    void aRunThatEndedKeepsItsCode(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+
+        assertThat(ran(context, dir, new CommandOutcome.Ended(137)))
+                .isEqualTo(new StartResult.Started(137));
+        assertThat(record(context)).containsEntry("end", "failed");
     }
 
     @Test

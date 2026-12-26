@@ -334,14 +334,20 @@ final class NetworkProbe implements TaskNetwork {
      * @return The probe.
      */
     static NetworkProbe of(final PodmanSettings settings) {
-        final PodmanCommands commands = new PodmanCommands(settings);
         return new NetworkProbe(
-                (container, command, output, limit) ->
-                        commands.execute(container, Map.of(), command, output, limit, null),
+                through(new PodmanCommands(settings)),
                 NetworkProbe::resolvesOnHost,
                 settings.limits().get().machines(DEADLINE),
                 ProbeListener::open,
                 NetworkProbe::globalV6);
+    }
+
+    /** Runs the probe as a command of the task. */
+    static Exec through(final org.fuin.porelo.runtime.container.TaskCommands commands) {
+        // A probe that did not end is no failure to run it: what a listener saw arrive stays told,
+        // and no code but 0 is read as held.
+        return (container, command, output, limit) ->
+                commands.execute(container, Map.of(), command, output, limit, null).code();
     }
 
     @Override

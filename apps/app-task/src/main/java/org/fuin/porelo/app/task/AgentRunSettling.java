@@ -117,15 +117,24 @@ final class AgentRunSettling {
         }
     }
 
-    /** Keeps which memory bound ended a run, before anything reads how it ended. */
+    /**
+     * Keeps which memory bound ended a run, before anything reads how it ended.
+     *
+     * @param gone Whether the whole task ended with it, so that its code says nothing.
+     */
     void keepMemoryEnd(
             final MemoryEnding memory,
             final String container,
             final String run,
             final int code,
+            final boolean gone,
             final StartNotices notices) {
         try {
-            memory.runEnded(container, run, code, null);
+            if (gone) {
+                memory.taskGone(container, run, null);
+            } else {
+                memory.runEnded(container, run, code, null);
+            }
         } catch (java.io.IOException ex) {
             TaskLaunch.warn(
                     notices,

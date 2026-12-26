@@ -165,7 +165,13 @@ class RunSettlingTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"0, done, true", "3, failed, true", "0, done, false", "143, failed, false"})
+    @CsvSource({
+        "0, done, true",
+        "3, failed, true",
+        "0, done, false",
+        "1, failed, false",
+        "143, stopped, false"
+    })
     void aRunThatKeptItsExitCodeGetsThatEnd(final int code, final String end, final boolean running)
             throws IOException {
         // porelod restarted during the run: nothing was left that read the code.
@@ -359,7 +365,7 @@ class RunSettlingTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"137", "refused"})
+    @ValueSource(strings = {"1", "137", "refused"})
     void aFailedClientWhoseAgentMayGoOnKeepsItsLimit(final String last) throws IOException {
         // The client alone was killed, or the agent hangs after its last word.
         final RunLimitWatch watch = task(RUN, true);
@@ -376,6 +382,62 @@ class RunSettlingTest {
         now = now.plusSeconds(7200);
         watch.passOnce();
         assertThat(ended).as("ended at its limit").containsExactly(TASK);
+    }
+
+    // Harm: a run that went on without its client and finished is told as failed.
+    @ParameterizedTest
+    @ValueSource(ints = {1, 137})
+    void aRunThatFinishedAfterItsClientWasEndedIsDone(final int code) throws IOException {
+        final RunLimitWatch watch = task(RUN, false);
+        exit(code);
+        log("finished\n", 60);
+
+        watch.passOnce();
+
+        assertThat(record()).containsEntry("end", "done");
+    }
+
+    // Harm: a run whose connection was lost is told as failed once its agent has ended.
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "137", "none"})
+    void aRunThatWentOnWithoutItsClientIsNotToldAsFailedAtItsEnd(final String kept)
+            throws IOException {
+        final RunLimitWatch watch = task(RUN, true);
+        RunLimit.client(state(), RUN.id(), CLIENT);
+        if (!"none".equals(kept)) {
+            exit(Integer.parseInt(kept));
+        }
+        watch.passOnce();
+        assertThat(open()).as("open while its agent may go on").isTrue();
+        runner.answering(
+                "ps",
+                TASK
+                        + "\tExited (0) 2 seconds ago\t1700000000\t0\tuc\tguarded\t\t\t"
+                        + ID
+                        + "\tall\n");
+
+        watch.passOnce();
+
+        assertThat(record()).containsEntry("end", "stopped");
+        assertThat(open()).isFalse();
+        assertThat(said)
+                .contains(
+                        TASK
+                                + ": the connection to its run was lost, and how the run ended is"
+                                + " not known");
+    }
+
+    // Harm: a run that failed by itself holds its task until the limit, which then stops it.
+    @Test
+    void aRunWhoseAgentSaidThatItFailedIsOverAlthoughAnotherAgentMayRun() throws IOException {
+        final RunLimitWatch watch = task(RUN, true);
+        exit(1);
+        log("refused\n", 60);
+
+        watch.passOnce();
+
+        assertThat(record()).containsEntry("end", "failed");
+        assertThat(open()).isFalse();
     }
 
     @Test

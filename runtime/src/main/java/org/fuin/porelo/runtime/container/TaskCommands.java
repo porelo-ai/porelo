@@ -95,9 +95,9 @@ public interface TaskCommands {
     int asUserDetached(String container, String user, List<String> command);
 
     /**
-     * Runs an unattended command as the agent, its output written to a file. A runtime refusal
-     * answers its exit code; a runtime that cannot be run throws {@link
-     * org.fuin.porelo.runtime.ContainerException}.
+     * Runs an unattended command as the agent, its output written to a file. A runtime that cannot
+     * be run throws {@link org.fuin.porelo.runtime.ContainerException}; how the command ended, that
+     * its whole task is gone, or that neither can be said is the outcome, never a number alone.
      *
      * <p>At the time limit only the client is ended; the command goes on in the container until the
      * caller stops it.
@@ -108,10 +108,10 @@ public interface TaskCommands {
      * @param output File to write standard output and error into.
      * @param timeout How long the command may run.
      * @param client What a run's client leaves for whoever settles the run, or {@code null}.
-     * @return Exit code of the command.
+     * @return What became of the command.
      * @throws RunTimedOut If the command outlasts the limit.
      */
-    int execute(
+    CommandOutcome execute(
             String container,
             Map<String, String> environment,
             List<String> command,

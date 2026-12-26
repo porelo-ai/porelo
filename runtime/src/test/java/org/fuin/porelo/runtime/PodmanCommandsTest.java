@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.runtime.container.TaskCommands;
 import org.fuin.porelo.runtime.container.TaskCommandsContract;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -25,6 +27,8 @@ class PodmanCommandsTest extends TaskCommandsContract {
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
     private @Nullable StandInPodman standIn;
+
+    private @Nullable Meanwhile happens;
 
     @Override
     protected TaskCommands given(final Map<String, Answer> answers) {
@@ -52,7 +56,31 @@ class PodmanCommandsTest extends TaskCommandsContract {
                 });
         standIn = new StandInPodman(directory, ID, arms);
         standIn.named();
-        return new Podman(runner).recognizing(Map.of(TASK, ID)::get).commands();
+        happens = null;
+        return new Podman(this::answered)
+                .recognizing(Map.of(TASK, ID)::get)
+                .startedBy(pid -> Optional.of(100L))
+                .commands();
+    }
+
+    @Override
+    protected void meanwhile(final Meanwhile happens) {
+        this.happens = happens;
+    }
+
+    /** Answers which process the task has, as podman does before and after the command ran. */
+    private CommandResult answered(final Command command) {
+        if (!command.describe().contains("State.Pid")) {
+            return runner.run(command);
+        }
+        final Meanwhile now = standIn == null || standIn.calls().isEmpty() ? null : happens;
+        return switch (now) {
+            case null -> new CommandResult(command, 0, "4711 " + ID + "\n", "");
+            case STARTED_AGAIN -> new CommandResult(command, 0, "4812 " + ID + "\n", "");
+            case REMOVED ->
+                    new CommandResult(command, 125, "", "Error: no such container " + ID + "\n");
+            case SILENT -> new CommandResult(command, 125, "", "Error: connection refused\n");
+        };
     }
 
     @Test

@@ -79,7 +79,7 @@ class TaskWithoutImagesOrHostTest {
                         .wiring(TaskWiring.none())
                         .out(new PrintWriter(said, true))
                         .build());
-        final int exit =
+        final org.fuin.porelo.runtime.container.CommandOutcome outcome =
                 runner.execute(
                         CONTAINER,
                         Map.of(),
@@ -96,7 +96,7 @@ class TaskWithoutImagesOrHostTest {
                 .as("made from the project's image, as it is")
                 .singleElement()
                 .satisfies(made -> assertThat(made.image()).isEqualTo("porelo/shop"));
-        assertThat(exit).isZero();
+        assertThat(outcome.done()).isTrue();
         assertThat(runtime.state().tasks.get(CONTAINER).runs)
                 .extracting(run -> run.command())
                 .contains(List.of("echo", "marker"));

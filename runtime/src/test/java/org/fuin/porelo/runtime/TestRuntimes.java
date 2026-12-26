@@ -253,7 +253,7 @@ public final class TestRuntimes {
         }
 
         @Override
-        public int execute(
+        public org.fuin.porelo.runtime.container.CommandOutcome execute(
                 final String container,
                 final Map<String, String> environment,
                 final List<String> command,

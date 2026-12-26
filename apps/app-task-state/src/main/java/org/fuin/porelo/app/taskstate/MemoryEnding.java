@@ -270,6 +270,20 @@ public final class MemoryEnding {
     }
 
     /**
+     * Keeps which bound ended a run that ended with its whole task, when one did.
+     *
+     * @param container The task.
+     * @param run The run that ended.
+     * @param at When it ended, or {@code null} for now.
+     * @throws IOException If it cannot be kept.
+     */
+    public void taskGone(final String container, final String run, final @Nullable Instant at)
+            throws IOException {
+        // Its client's code says nothing of the task, which is asked for its end itself.
+        runEnded(container, run, KILLED, at);
+    }
+
+    /**
      * Looks at a task's counts while it goes on, so that an end is explained only by a rise close
      * to it, and keeps which bound ended the agent of a task's session, when one did. Cheap to ask
      * on every listing: the container is asked only once the kernel ended a process of it, at most

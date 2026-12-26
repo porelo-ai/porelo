@@ -1030,7 +1030,7 @@ answer a project's records, oldest first:
 | `work` | A list of `issue` and `phase`, in the order given; a record kept with one pair is answered as a list of one. |
 | `agent`, `model`, `modelFrom`, `effort` | Agent and model settings; effort is null until a start has an effort setting. |
 | `startedAt`, `endedAt` | Start and end times. |
-| `end` | `done` or `failed` by a run's exit code, else `stopped` or `removed`, whichever came first since its last run. |
+| `end` | `done` or `failed` by a run's exit code, `stopped` where the whole task ended with its run or its agent went on after the connection was lost and never said that it finished, else `stopped` or `removed`, whichever came first since its last run. |
 | `totals` | As `Usage` answers them. |
 | `agentEnded`, `ended`, `landed` | As a task's row answers them, kept at a run's end and at the task's removal, so a reader that comes after the task left the list still reads how its run ended, what its task declared and where its work landed; absent where the record kept none, and in older records. |
 | `toolCallsAsked` | `ASKED`, `CANNOT_SAY` for an agent that cannot say or a run some of whose calls may be missing, or `DID_NOT_ASK` where no unattended run was read. `CANNOT_SAY` is never read as no tool having run. |

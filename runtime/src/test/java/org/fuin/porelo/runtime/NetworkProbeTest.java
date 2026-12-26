@@ -88,6 +88,30 @@ class NetworkProbeTest {
     /** Every listener of Porelo's own a probe opened, as the probe got it. */
     private final List<ProbeListener> kept = new ArrayList<>();
 
+    // Harm: a probe the task killed hides that the listener saw it arrive.
+    @Test
+    void aProbeNobodyKnowsTheEndOfStillAnswersItsCode(@TempDir final Path dir) {
+        final var commands =
+                (org.fuin.porelo.runtime.container.TaskCommands)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                getClass().getClassLoader(),
+                                new Class<?>[] {
+                                    org.fuin.porelo.runtime.container.TaskCommands.class
+                                },
+                                (proxy, method, arguments) ->
+                                        new org.fuin.porelo.runtime.container.CommandOutcome
+                                                .Unknown(137, "it may go on in the task"));
+
+        assertThat(
+                        NetworkProbe.through(commands)
+                                .run(
+                                        "porelo-acme-t1",
+                                        List.of("true"),
+                                        dir.resolve("out"),
+                                        Duration.ofSeconds(1)))
+                .isEqualTo(137);
+    }
+
     @Test
     void anAnswerWhoseEveryCheckHeldHolds() {
         assertThat(probe(answering(0, HOLDING))).isEqualTo(new ProbeResult.Holds());

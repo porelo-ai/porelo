@@ -4349,7 +4349,9 @@ public class TaskRunCommandTest {
 
         runner.answering(" top ", NO_AGENT_RUNS);
         assertThat(settling.settle(container, true)).as("nothing of it runs").isTrue();
-        assertThat(workRecord(context)).containsEntry("end", "failed");
+        assertThat(workRecord(context))
+                .as("nobody saw how it ended, and its log does not say")
+                .containsEntry("end", "stopped");
     }
 
     private static java.util.Map<String, Object> workRecord(PoreloContext context)

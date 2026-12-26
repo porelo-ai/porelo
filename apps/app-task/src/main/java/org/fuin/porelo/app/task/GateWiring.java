@@ -729,20 +729,25 @@ final class GateWiring {
      * connect. Cheap to check, so it is checked.
      *
      * @param container Container name.
-     * @return {@code null} if the gate is reachable, otherwise a message saying why not.
+     * @return {@code null} if the gate is reachable, otherwise a message saying why not, or why
+     *     that is not known.
      */
     @Nullable String gateReachability(TaskRunner runner, String container) {
         try {
             final java.nio.file.Path out = java.nio.file.Files.createTempFile("porelo-hosts", "");
             try {
-                final int code =
+                final org.fuin.porelo.runtime.container.CommandOutcome outcome =
                         runner.execute(
                                 container,
                                 java.util.Map.of(),
                                 java.util.List.of("cat", "/etc/hosts"),
                                 out,
                                 context.limits().machines(REACHABILITY_PATIENCE));
-                if (code != 0) {
+                if (outcome.notEnded() != null) {
+                    return "whether the task reaches the git gate could not be read"
+                            + WorkspaceSetup.unended(outcome);
+                }
+                if (!outcome.done()) {
                     return null;
                 }
                 return TaskWorkspace.verify(java.nio.file.Files.readString(out), "git gate");

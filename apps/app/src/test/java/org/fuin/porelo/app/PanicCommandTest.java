@@ -196,7 +196,7 @@ class PanicCommandTest {
         final PoreloContext context = restartedTask(dir);
         final var records = new org.fuin.porelo.app.task.TaskRunRecords(context);
         records.runStarted("porelo-uc-shell-1");
-        records.runSettled("porelo-uc-shell-1", 0);
+        records.runSettled("porelo-uc-shell-1", 0, false);
 
         assertThat(execute(context, "panic")).isZero();
 

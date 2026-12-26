@@ -191,6 +191,9 @@ public final class RecordingRuntime implements ContainerRuntime {
         /** How a command answers, by its program's name; any other answers nothing with 0. */
         public final Map<String, Reply> answers = new LinkedHashMap<>();
 
+        /** What happens to the task while a command of an unattended run goes on, or nothing. */
+        public @Nullable Runnable meanwhile;
+
         /** The commands that reached it, in order. */
         public final List<Run> runs = new ArrayList<>();
 

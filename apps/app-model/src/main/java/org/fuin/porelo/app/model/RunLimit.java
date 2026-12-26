@@ -33,6 +33,9 @@ public final class RunLimit {
     /** Begins the name of the file a run's client writes its exit code to; the run's id ends it. */
     private static final String EXIT = "run-exit-";
 
+    /** The start of the file that says that a run was seen to go on without its client. */
+    private static final String LOST = "run-lost-";
+
     /** In a closed run's record, while its clean-up is still to come. */
     private static final String CLEAN_UP = "cleanUp";
 
@@ -486,12 +489,39 @@ public final class RunLimit {
         }
     }
 
+    /**
+     * Records that a run may have gone on after its client ended, so that nothing the client left
+     * says how the agent ended.
+     *
+     * @param state The task's state directory.
+     * @param run The run.
+     * @throws IOException If it cannot be written.
+     */
+    public static void lost(Path state, String run) throws IOException {
+        try {
+            Files.writeString(state.resolve(LOST + run), "");
+        } catch (java.nio.file.NoSuchFileException ex) {
+            // The task was removed meanwhile: no run is left to settle.
+        }
+    }
+
+    /**
+     * Says whether a run was seen to go on without its client.
+     *
+     * @param state The task's state directory.
+     * @param run The run.
+     * @return {@code true} when it was.
+     */
+    public static boolean wasLost(Path state, String run) {
+        return Files.exists(state.resolve(LOST + run));
+    }
+
     private static void forgetExits(Path state) throws IOException {
         if (!Files.isDirectory(state)) {
             return;
         }
         try (java.nio.file.DirectoryStream<Path> exits =
-                Files.newDirectoryStream(state, "{" + EXIT + "," + CLIENT + "}*")) {
+                Files.newDirectoryStream(state, "{" + EXIT + "," + CLIENT + "," + LOST + "}*")) {
             for (final Path exit : exits) {
                 Files.deleteIfExists(exit);
             }

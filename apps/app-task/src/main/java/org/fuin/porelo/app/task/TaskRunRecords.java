@@ -382,7 +382,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
      */
     public void runEnded(final String container, final ToolCalls calls, final int exitCode)
             throws IOException {
-        runEnded(container, calls, exitCode, true);
+        runEnded(container, calls, exitCode, true, false);
     }
 
     /**
@@ -394,10 +394,15 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
      * @param exitCode The run's exit code.
      * @param over Whether the agent is known to be gone; otherwise a line it wrote just now is not
      *     read as its end.
+     * @param gone Whether the whole task ended with the run, which is a stop and no failure.
      * @throws IOException If it cannot be written.
      */
     void runEnded(
-            final String container, final ToolCalls calls, final int exitCode, final boolean over)
+            final String container,
+            final ToolCalls calls,
+            final int exitCode,
+            final boolean over,
+            final boolean gone)
             throws IOException {
         final Seen seen = seen(container, over ? reader::rowAtEnd : reader::row);
         final TaskLife life = new TaskLife(container);
@@ -419,14 +424,14 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                     record.put(
                             "toolCallsAsked", asked(record.get("toolCallsAsked"), calls.asked()));
                     record.put("endedAt", Instant.now().toString());
-                    record.put("end", exitCode == 0 ? DONE : FAILED);
+                    record.put("end", end(exitCode, gone));
                     final UsageSums.Summary usage = usage(record, container);
                     kept(record, seen, true);
-                    // A run that was ended for its caller has no code of its agent's.
+                    // A run ended for its caller, or with its task, has no code of its agent's.
                     life.runEnded(
                             record,
-                            exitCode == 0 ? DONE : FAILED,
-                            over ? Integer.valueOf(exitCode) : null,
+                            end(exitCode, gone),
+                            over && !gone ? Integer.valueOf(exitCode) : null,
                             ToolCalls.ASKED.equals(calls.asked()) ? made.size() : null,
                             record.get("endedAt"),
                             usage);
@@ -441,9 +446,11 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
      *
      * @param container Its container name.
      * @param exitCode The run's exit code.
+     * @param gone Whether the whole task ended with the run, which is a stop and no failure.
      * @throws IOException If it cannot be written.
      */
-    public void runSettled(final String container, final int exitCode) throws IOException {
+    public void runSettled(final String container, final int exitCode, final boolean gone)
+            throws IOException {
         final Seen seen = seen(container, reader::rowAtEnd);
         final TaskLife life = new TaskLife(container);
         update(
@@ -455,14 +462,24 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                     record.put("runs", Long.valueOf(count(record.get("runs")) + 1));
                     record.put("toolCallsAsked", ToolCalls.CANNOT_SAY);
                     record.put("endedAt", Instant.now().toString());
-                    record.put("end", exitCode == 0 ? DONE : FAILED);
+                    record.put("end", end(exitCode, gone));
                     final UsageSums.Summary usage = usage(record, container);
                     kept(record, seen, true);
                     // Its end is when it was found here; when it really ended nobody saw.
                     life.runEnded(
-                            record, exitCode == 0 ? DONE : FAILED, exitCode, null, null, usage);
+                            record,
+                            end(exitCode, gone),
+                            gone ? null : Integer.valueOf(exitCode),
+                            null,
+                            null,
+                            usage);
                 });
         life.tell(context);
+    }
+
+    /** How a run ended, for its record. */
+    static String end(final int exitCode, final boolean gone) {
+        return gone ? STOPPED : exitCode == 0 ? DONE : FAILED;
     }
 
     /**

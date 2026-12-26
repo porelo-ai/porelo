@@ -681,7 +681,7 @@ final class WorkspaceSetup {
 
         final java.nio.file.Path log =
                 context.paths().tasks().containerState(container).resolve("workspace.log");
-        final int code =
+        final org.fuin.porelo.runtime.container.CommandOutcome outcome =
                 runner.execute(
                         container,
                         environment,
@@ -700,21 +700,32 @@ final class WorkspaceSetup {
         } catch (java.io.IOException ex) {
             // Unread, nothing is said about the fetch; the outcome below still is.
         }
-        startedFrom = code == 0 ? TaskWorkspace.startedFrom(said) : null;
+        startedFrom = outcome.done() ? TaskWorkspace.startedFrom(said) : null;
         if (problem != null) {
             err.println("porelo: the workspace starts without its remote: " + problem);
             err.flush();
         }
-        if (code == 0) {
+        if (outcome.done()) {
             out.println("workspace " + TaskWorkspace.MOUNT + " ready");
         } else {
             err.println(
                     CredentialWiring.commandLogEnd(
-                            context, "porelo: could not prepare the workspace", log, environment));
+                            context,
+                            "porelo: could not prepare the workspace" + unended(outcome),
+                            log,
+                            environment));
             err.flush();
         }
         out.flush();
-        return code == 0;
+        return outcome.done();
+    }
+
+    /**
+     * What a failure's line adds where a command did not end: its task is gone, or nobody knows.
+     */
+    static String unended(final org.fuin.porelo.runtime.container.CommandOutcome outcome) {
+        final String why = outcome.notEnded();
+        return why == null ? "" : ": " + why;
     }
 
     private @Nullable String startedFrom;

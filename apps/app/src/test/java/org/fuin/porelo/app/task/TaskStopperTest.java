@@ -161,7 +161,7 @@ class TaskStopperTest {
         restartedWithOpenRecord(context);
         final TaskRunRecords records = new TaskRunRecords(context);
         records.runStarted(CONTAINER);
-        records.runSettled(CONTAINER, 0);
+        records.runSettled(CONTAINER, 0, false);
         assertThat(record(context)).containsEntry("end", "done");
 
         stopper(context).stop(CONTAINER);

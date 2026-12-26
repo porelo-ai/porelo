@@ -121,7 +121,7 @@ class TaskRecordKeepsEndTest {
         final Fake fake = new Fake();
         fake.row = row();
         final TaskRunRecords records = started(context(), fake);
-        records.runSettled(CONTAINER, 0);
+        records.runSettled(CONTAINER, 0, false);
         assertThat(only(records))
                 .containsEntry("agentEnded", AGENT_ENDED)
                 .containsEntry("ended", ENDED)

@@ -162,7 +162,7 @@ class TaskRecordEndAtOnceTest {
     void aRunSettledRightAfterItsAgentsLastLineSaysHowItsAgentEnded() throws IOException {
         final TaskRunRecords records = started();
 
-        records.runSettled(ENDS, 0);
+        records.runSettled(ENDS, 0, false);
 
         assertSaysTheEnd(records);
     }
@@ -173,7 +173,7 @@ class TaskRecordEndAtOnceTest {
         // A refusal the agent is about to try again would stand in the record for good.
         final TaskRunRecords records = started();
 
-        records.runEnded(ENDS, new ToolCalls(ENDS, new CommandMask(List.of())), 124, false);
+        records.runEnded(ENDS, new ToolCalls(ENDS, new CommandMask(List.of())), 124, false, false);
 
         assertThat(records.since("uc", Instant.parse("2026-01-01T00:00:00Z")).getFirst())
                 .as("a run whose stop did not go through")

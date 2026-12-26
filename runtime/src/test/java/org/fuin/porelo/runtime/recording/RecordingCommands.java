@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -13,7 +14,10 @@ import org.fuin.porelo.runtime.ContainerException;
 import org.fuin.porelo.runtime.ForwarderSockets;
 import org.fuin.porelo.runtime.PinnedBinary;
 import org.fuin.porelo.runtime.RunTimedOut;
+import org.fuin.porelo.runtime.container.CommandOutcome;
+import org.fuin.porelo.runtime.container.RunAnswer;
 import org.fuin.porelo.runtime.container.RunClient;
+import org.fuin.porelo.runtime.container.RunMark;
 import org.fuin.porelo.runtime.container.TaskCommands;
 import org.jspecify.annotations.Nullable;
 
@@ -113,10 +117,11 @@ public final class RecordingCommands implements TaskCommands {
 
     /**
      * Writes what the command answers into the log and reports a timeout when its recorded duration
-     * exceeds the limit, without waiting. The run's client is not used, as no process starts.
+     * exceeds the limit, without waiting. No process starts, so a run's client is told none; what
+     * became of the command is read by the rule every runtime shares.
      */
     @Override
-    public int execute(
+    public CommandOutcome execute(
             final String container,
             final Map<String, String> environment,
             final List<String> command,
@@ -124,6 +129,10 @@ public final class RecordingCommands implements TaskCommands {
             final Duration timeout,
             final @Nullable RunClient client) {
         state.ask("execute " + container);
+        final RecordingContainers containers = new RecordingContainers(state);
+        final RecordingRuntime.Task task = HeldTasks.of(state, container);
+        final Optional<RunMark> mark =
+                client == null ? Optional.empty() : containers.markOf(container);
         final RecordingRuntime.Reply reply =
                 run(container, AGENT, command, environment, null, false);
         if (reply.duration().compareTo(timeout) > 0) {
@@ -134,7 +143,15 @@ public final class RecordingCommands implements TaskCommands {
         } catch (final IOException ex) {
             throw new ContainerException("Cannot write the log " + output, ex);
         }
-        return reply.exit();
+        if (task.meanwhile != null) {
+            task.meanwhile.run();
+        }
+        return client == null
+                ? CommandOutcome.of(reply.exit(), () -> containers.runs(container))
+                : CommandOutcome.ofRun(
+                        reply.exit(),
+                        () -> mark.map(containers::ask).orElse(RunAnswer.ENDED),
+                        client.mayRun());
     }
 
     /**

@@ -28,6 +28,7 @@ import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.contracts.daemon.taskcontrol.TaskEndedBy;
 import org.fuin.porelo.runtime.PinnedBinary;
 import org.fuin.porelo.runtime.container.AgentExit;
+import org.fuin.porelo.runtime.container.CommandOutcome;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Sidecar;
@@ -119,10 +120,13 @@ class MemoryEndToldTest {
     /** Its agent answers one code, once it did what the test says. */
     private final class Ending extends TaskRunner {
 
+        private final CommandOutcome outcome;
+
         private final int code;
 
-        Ending(final int code) {
+        Ending(final CommandOutcome outcome, final int code) {
             super(runner, context.paths(), runtime);
+            this.outcome = outcome;
             this.code = code;
         }
 
@@ -136,7 +140,7 @@ class MemoryEndToldTest {
         }
 
         @Override
-        public int runAgent(
+        public CommandOutcome runAgent(
                 final InstalledAgent agent,
                 final AgentBinary.Pinned binary,
                 final String container,
@@ -154,11 +158,15 @@ class MemoryEndToldTest {
             } catch (IOException ex) {
                 throw new java.io.UncheckedIOException(ex);
             }
-            return code;
+            return outcome;
         }
     }
 
     private void run(final int code) throws IOException {
+        run(new CommandOutcome.Ended(code), code);
+    }
+
+    private void run(final CommandOutcome outcome, final int code) throws IOException {
         final Path file = StartRunPinTest.projectFile(dir, StartRunPinTest.MINIMAL);
         final TaskLaunch launch =
                 new TaskLaunch(
@@ -166,7 +174,7 @@ class MemoryEndToldTest {
         try (InstalledAgents agents = context.agents()) {
             final StartResult ran =
                     launch.runAgent(
-                            new Ending(code),
+                            new Ending(outcome, code),
                             agents.find(FixtureAgent.name()).orElseThrow(),
                             TASK,
                             Map.of(),
@@ -189,6 +197,17 @@ class MemoryEndToldTest {
         run(3);
 
         assertThat(row()).as("an old reason for a new end").doesNotContainKey("endedBy");
+    }
+
+    // Harm: a task ended whole for memory reads as one a person stopped.
+    @Test
+    void aRunWhoseWholeTaskEndedAtItsLimitSaysSoWhateverItsClientAnswered() throws IOException {
+        StartRunPinTest.installStub(context);
+        mode(TaskMode.UNATTENDED);
+
+        run(new CommandOutcome.TaskGone(255), 255);
+
+        saysTheLimit(row());
     }
 
     @Test

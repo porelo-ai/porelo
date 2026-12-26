@@ -2534,7 +2534,7 @@ class TaskResumerTest {
         final PoreloContext context = task("Up 4 minutes");
         final TaskRunRecords records = new TaskRunRecords(context);
         records.started(CONTAINER, "uc", null, Map.of(), "an-agent", null, "default");
-        records.runSettled(CONTAINER, 0);
+        records.runSettled(CONTAINER, 0, false);
 
         assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
                 .isEqualTo(TaskControl.Outcome.ALREADY_RUNNING);

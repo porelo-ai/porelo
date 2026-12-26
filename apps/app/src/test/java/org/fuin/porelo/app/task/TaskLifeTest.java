@@ -181,8 +181,8 @@ class TaskLifeTest {
     void aRunSettledLaterIsToldOnceAndItsToolCallsAreNotKnown() throws Exception {
         final TaskRunRecords records = started();
 
-        records.runSettled(TASK, 3);
-        records.runSettled(TASK, 3);
+        records.runSettled(TASK, 3, false);
+        records.runSettled(TASK, 3, false);
         records.runEnded(TASK, calls(1), 0);
 
         assertThat(kinds())

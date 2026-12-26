@@ -14,6 +14,7 @@ import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
+import org.fuin.porelo.runtime.container.CommandOutcome;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -361,9 +362,10 @@ final class AgentRun {
         int ending = 1;
         try {
             int code;
+            boolean gone = false;
             org.fuin.porelo.runtime.ContainerException killed = null;
             try {
-                code =
+                final CommandOutcome outcome =
                         runner.runAgent(
                                 selected,
                                 binary,
@@ -377,15 +379,33 @@ final class AgentRun {
                                         RunLimit.exitFile(state, run),
                                         process ->
                                                 AgentRunSettling.recordClient(
-                                                        state, run, process, notices)));
+                                                        state, run, process, notices),
+                                        () ->
+                                                RunEndedReading.agentMayRunIn(
+                                                        context,
+                                                        installedAgents,
+                                                        container,
+                                                        selected.definition().name())));
+                code = outcome.code();
+                gone = outcome instanceof CommandOutcome.TaskGone;
                 ports.leftOpen(
                         MachineBoot.endedByShutdown(
                                 context.runner(), state, code, RunLimit.exitCode(state, run)));
+                if (!ports.leftOpen() && outcome instanceof CommandOutcome.Unknown unknown) {
+                    // As a wait that was interrupted: the agent may go on, so nothing says it
+                    // ended.
+                    ports.leftOpen(true);
+                    lost(state, run, notices);
+                    code = TaskLaunch.TIMED_OUT;
+                    killed =
+                            new org.fuin.porelo.runtime.ContainerException(
+                                    "how the agent's run ended is not known: " + unknown.why());
+                }
                 unended = ports.leftOpen();
                 settled = !ports.leftOpen();
                 if (settled) {
                     // At once: whatever reaches a bound later would be read as this run's reason.
-                    settling.keepMemoryEnd(memory, container, run, code, notices);
+                    settling.keepMemoryEnd(memory, container, run, code, gone, notices);
                 }
             } catch (org.fuin.porelo.runtime.RunTimedOut ex) {
                 killed = ex;
@@ -418,7 +438,7 @@ final class AgentRun {
                 }
                 if (!unended) {
                     // A stop at the limit that did not go through leaves the agent running.
-                    records.runEnded(container, calls, code, killed == null);
+                    records.runEnded(container, calls, code, killed == null, gone);
                 }
             } catch (java.io.IOException ex) {
                 // Left to what settles a run nothing waits on.
@@ -452,6 +472,19 @@ final class AgentRun {
             } finally {
                 settling.settleLimit(container, run, settled, ending, answered, notices);
             }
+        }
+    }
+
+    /** Keeps that the run may go on without its client, whose code then says nothing of its end. */
+    private static void lost(final Path state, final String run, final StartNotices notices) {
+        try {
+            RunLimit.lost(state, run);
+        } catch (java.io.IOException ex) {
+            TaskLaunch.warn(
+                    notices,
+                    StartLines.PREFIX
+                            + "could not record that this run lost its connection: "
+                            + ex.getMessage());
         }
     }
 

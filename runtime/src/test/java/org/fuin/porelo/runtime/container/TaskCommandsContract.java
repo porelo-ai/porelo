@@ -16,6 +16,8 @@ import org.fuin.porelo.runtime.RunTimedOut;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * What every {@link TaskCommands} does for the same task: written against the interface alone, so
@@ -75,6 +77,24 @@ public abstract class TaskCommandsContract {
      * @return The commands.
      */
     protected abstract List<Ran> ran();
+
+    /** What happens to the task while an unattended command runs in it. */
+    protected enum Meanwhile {
+        /** The task is removed, and the command with it. */
+        REMOVED,
+        /** The task is stopped and started again. */
+        STARTED_AGAIN,
+        /** The runtime stops answering. */
+        SILENT
+    }
+
+    /**
+     * Has something happen to {@link #TASK} while the next unattended command runs, after {@link
+     * #given}.
+     *
+     * @param happens What.
+     */
+    protected abstract void meanwhile(Meanwhile happens);
 
     @TempDir protected Path directory;
 
@@ -178,7 +198,7 @@ public abstract class TaskCommandsContract {
     void runsAnUnattendedCommandAsTheAgentIntoItsLog() throws IOException {
         final Path log = directory.resolve("task.log");
 
-        final int exit =
+        final CommandOutcome outcome =
                 given(Map.of("echo", new Answer(3, "marker\n")))
                         .execute(
                                 TASK,
@@ -188,9 +208,91 @@ public abstract class TaskCommandsContract {
                                 Duration.ofSeconds(30),
                                 null);
 
-        assertThat(exit).isEqualTo(3);
+        assertThat(outcome).isEqualTo(new CommandOutcome.Ended(3));
         assertThat(log).content().isEqualTo("marker\n");
         assertThat(ran()).containsExactly(new Ran("agent", List.of("echo", "marker"), null, false));
+    }
+
+    private CommandOutcome run(
+            final int code, final @Nullable Meanwhile happens, final boolean mayRun) {
+        final TaskCommands commands = given(Map.of("echo", new Answer(code, "marker\n")));
+        if (happens != null) {
+            meanwhile(happens);
+        }
+        return commands.execute(
+                TASK,
+                Map.of(),
+                List.of("echo", "marker"),
+                directory.resolve("task.log"),
+                Duration.ofSeconds(30),
+                new RunClient(directory.resolve("exit"), process -> {}, () -> mayRun));
+    }
+
+    // Harm: a run whose connection was lost is recorded as failed, and its agent loses its limit.
+    @ParameterizedTest
+    @ValueSource(ints = {1, 125, 129, 137, 255})
+    void aClientThatEndedWhileItsCommandMayGoOnIsUnknownAndKeepsItsCode(final int code) {
+        assertThat(run(code, null, true))
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Unknown.class,
+                        unknown -> assertThat(unknown.code()).isEqualTo(code));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 7, 125, 126, 127, 137})
+    void aRunsCommandThatNoLongerRunsInARunningTaskEndedWithItsCode(final int code) {
+        assertThat(run(code, null, false)).isEqualTo(new CommandOutcome.Ended(code));
+    }
+
+    // Harm: a task a person stopped or the kernel ended is told as an agent that failed.
+    @ParameterizedTest
+    @ValueSource(ints = {125, 137, 255})
+    void aTaskRemovedDuringARunIsGone(final int code) {
+        assertThat(run(code, Meanwhile.REMOVED, true)).isEqualTo(new CommandOutcome.TaskGone(code));
+    }
+
+    @Test
+    void aRunThatFailedByItselfRightBeforeItsTaskWentKeepsItsCode() {
+        assertThat(run(1, Meanwhile.REMOVED, true)).isEqualTo(new CommandOutcome.Ended(1));
+    }
+
+    @Test
+    void aTaskStartedAgainDuringARunIsNotTheOneItBeganIn() {
+        assertThat(run(137, Meanwhile.STARTED_AGAIN, false))
+                .isEqualTo(new CommandOutcome.TaskGone(137));
+    }
+
+    @Test
+    void aRuntimeThatDoesNotAnswerLeavesARunUnknown() {
+        assertThat(run(137, Meanwhile.SILENT, false))
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Unknown.class,
+                        unknown -> assertThat(unknown.code()).isEqualTo(137));
+    }
+
+    // Harm: a set-up step that lost its connection is taken for one that was done or refused.
+    @Test
+    void aCommandNobodyWatchesIsUnknownWhileItsTaskRunsAndGoneWithIt() {
+        assertThat(watchedByNobody(137, null)).isInstanceOf(CommandOutcome.Unknown.class);
+        assertThat(watchedByNobody(137, Meanwhile.REMOVED))
+                .isEqualTo(new CommandOutcome.TaskGone(137));
+        assertThat(watchedByNobody(137, Meanwhile.SILENT))
+                .isInstanceOf(CommandOutcome.Unknown.class);
+        assertThat(watchedByNobody(1, null)).isEqualTo(new CommandOutcome.Ended(1));
+    }
+
+    private CommandOutcome watchedByNobody(final int code, final @Nullable Meanwhile happens) {
+        final TaskCommands commands = given(Map.of("echo", new Answer(code, "marker\n")));
+        if (happens != null) {
+            meanwhile(happens);
+        }
+        return commands.execute(
+                TASK,
+                Map.of(),
+                List.of("echo", "marker"),
+                directory.resolve("task.log"),
+                Duration.ofSeconds(30),
+                null);
     }
 
     @Test

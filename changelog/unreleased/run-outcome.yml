@@ -1,0 +1,2 @@
+title: A run whose connection to its task was lost stays open until its agent has ended, and one whose whole task ended is recorded as stopped, instead of both as failed
+type: changed

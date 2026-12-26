@@ -5909,22 +5909,25 @@ public final class TaskLaunch {
         }
         final Path log =
                 context.paths().tasks().containerState(container).resolve("workspace-pinned.log");
-        int code;
+        boolean moved;
+        String unended = "";
         try {
             // What an earlier run left is not what this one says, should the command not begin.
             java.nio.file.Files.deleteIfExists(log);
-            code =
+            final org.fuin.porelo.runtime.container.CommandOutcome outcome =
                     runner.execute(
                             container,
                             environment,
                             TaskWorkspace.pinnedHeadCommand(),
                             log,
                             context.limits().services(java.time.Duration.ofMinutes(2)));
+            moved = outcome.done();
+            unended = WorkspaceSetup.unended(outcome);
         } catch (java.io.IOException | RuntimeException ex) {
             // A runtime that could not run it, or a fetch past its time, leaves the head unreached.
-            code = -1;
+            moved = false;
         }
-        return code == 0
+        return moved
                 ? null
                 // Not the log's name: a task that only reads goes with it.
                 : CredentialWiring.commandLogEnd(
@@ -5933,7 +5936,8 @@ public final class TaskLaunch {
                                 + TaskWorkspace.MOUNT
                                 + " of "
                                 + container
-                                + " could not be moved to the head its run was pinned to",
+                                + " could not be moved to the head its run was pinned to"
+                                + unended,
                         log,
                         environment);
     }
