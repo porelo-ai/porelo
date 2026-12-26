@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.FileLocks;
+import org.fuin.porelo.app.account.HostForgeReviewLending;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.Teardown;
@@ -17,7 +18,6 @@ import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.model.BuildsNeed;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.HostCentral;
-import org.fuin.porelo.app.model.HostForgeLending;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskSources;
@@ -291,7 +291,7 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
         // removes its socket, which a signal to this helper alone would leave behind.
         // The review service of the same adapter opens the pull request, started at the first
         // opening: an adapter that serves builds alone is still watched.
-        final Lending lending = HostForgeLending.forReview(context);
+        final Lending lending = HostForgeReviewLending.forReview(context);
         final ReviewSide review =
                 new ReviewSide(
                         () -> new ReviewAdapter(catalog, forge),
@@ -462,7 +462,7 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
                         () -> new ReviewAdapter(catalog, instance.adapter()),
                         state.resolve("review.sock"),
                         context.limits(),
-                        HostForgeLending.forReview(context))) {
+                        HostForgeReviewLending.forReview(context))) {
             return openedThrough(
                     side::opening,
                     () -> BuildTarget.pullRequest(context, upstream, instance),

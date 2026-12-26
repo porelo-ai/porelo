@@ -47,7 +47,7 @@ class OutgoingHttpScanTest {
      */
     private static final Set<String> NAMES_A_SERVICE =
             Set.of(
-                    "org.fuin.porelo.app.model.CredentialRenewal",
+                    "org.fuin.porelo.app.account.CredentialRenewal",
                     "org.fuin.porelo.app.model.EntryService",
                     "org.fuin.porelo.app.vault.AgentLogin",
                     "org.fuin.porelo.app.vault.CredentialSignIn",

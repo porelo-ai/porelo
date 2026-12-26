@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.model.OrganizationForge;
+import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.task.OrganizationHostPin.Listed;
 import org.fuin.porelo.app.task.OrganizationHostPin.Pin;
 import org.fuin.porelo.organization.Organization;

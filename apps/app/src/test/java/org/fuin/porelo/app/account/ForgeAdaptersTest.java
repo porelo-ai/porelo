@@ -1,4 +1,4 @@
-package org.fuin.porelo.app;
+package org.fuin.porelo.app.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,7 +9,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
-import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

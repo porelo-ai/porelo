@@ -16,8 +16,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.app.account.CredentialRenewal;
 import org.fuin.porelo.app.account.CredentialSecrets;
-import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.account.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.build.api.ForgeContracts;
@@ -29,6 +30,7 @@ import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -141,6 +143,12 @@ class CredentialRenewalTest {
         return VaultFile.Opener.passphrase(PASSPHRASE.clone());
     }
 
+    /** Everything a lent entry hands to its user. */
+    private static String everythingIn(final @Nullable VaultEntry lent) {
+        assertThat(lent).as("something is lent").isNotNull();
+        return lent.value() + " " + lent.type() + " " + lent.settings();
+    }
+
     private Map<String, String> heldParts() {
         return CredentialSecrets.parts(context.vault().read(PASSPHRASE).get(record.vaultName()));
     }
@@ -153,6 +161,9 @@ class CredentialRenewalTest {
         final VaultEntry lent = new NeedCredentials(context).secretOf(record, opener);
 
         assertThat(lent).as("something is lent").isNotNull();
+        assertThat(everythingIn(lent))
+                .as("neither the spent nor the new refresh token leaves the renewal")
+                .doesNotContain("old-refresh", "new-refresh");
         assertThat(lent.value())
                 .as("the renewed token, and only the token")
                 .isEqualTo("new-access");
@@ -186,6 +197,10 @@ class CredentialRenewalTest {
         assertThat(new NeedCredentials(context).value(record, opener))
                 .as("the token as it is held")
                 .isEqualTo("old-access");
+        assertThat(everythingIn(new NeedCredentials(context).secretOf(record, opener)))
+                .as("the refresh token beside it stays in the vault")
+                .contains("old-access")
+                .doesNotContain("old-refresh");
         assertThat(forms).as("nobody was asked").isEmpty();
     }
 

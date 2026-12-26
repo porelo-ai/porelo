@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import java.io.IOException;
 import java.net.URI;
@@ -13,8 +13,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import org.fuin.porelo.app.base.ForgeAdapters;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.core.project.AddressInstance;
 import org.fuin.porelo.organization.ForgeAddress;
@@ -52,7 +50,7 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
      * @throws Refused {@code usage} when the settings do not read or name no forge repository.
      * @throws IOException When they cannot be read.
      */
-    public static Optional<OrganizationForge> stated(final PoreloContext context)
+    public static Optional<OrganizationForge> stated(final AccountContext context)
             throws IOException {
         final Path file = file(context);
         return Files.exists(file, LinkOption.NOFOLLOW_LINKS)
@@ -70,7 +68,7 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
      * @param context The machine.
      * @return The file, there or not.
      */
-    public static Path file(final PoreloContext context) {
+    public static Path file(final AccountContext context) {
         return context.paths().xdg().config().resolve("organization.yml");
     }
 
@@ -81,7 +79,7 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
      * @return It, or {@code null} when this machine has no organization.
      * @throws Refused When the settings do not read: nothing says then which adapter is meant.
      */
-    static @Nullable OrganizationForge here(final PoreloContext context) {
+    public static @Nullable OrganizationForge here(final AccountContext context) {
         try {
             return stated(context).orElse(null);
         } catch (IOException ex) {
@@ -139,7 +137,7 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
      * @return It, still without an adapter when none installed fits.
      * @throws Refused {@code several-forge-adapters} when several fit, naming them.
      */
-    public OrganizationForge settled(final PoreloContext context) {
+    public OrganizationForge settled(final AccountContext context) {
         if (adapter != null) {
             return this;
         }
@@ -162,7 +160,7 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
      * @throws Refused {@code usage} when the adapter is none for the address.
      */
     public static OrganizationForge naming(
-            final PoreloContext context, final String repository, final String adapter) {
+            final AccountContext context, final String repository, final String adapter) {
         final List<AdapterDescription> named =
                 installed(context).stream().filter(each -> each.adapter().equals(adapter)).toList();
         if (named.isEmpty()) {
@@ -185,7 +183,7 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
      * @return Whether it is; {@code false} when none is named.
      * @throws Refused When the installed adapters cannot be listed.
      */
-    public boolean served(final PoreloContext context) {
+    public boolean served(final AccountContext context) {
         return AddressInstance.of(
                         hosting(
                                 installed(context).stream()
@@ -202,7 +200,7 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
      * @return Their names.
      * @throws Refused When the installed adapters cannot be listed.
      */
-    public List<String> fitting(final PoreloContext context) {
+    public List<String> fitting(final AccountContext context) {
         return AddressInstance.of(hosting(installed(context)), repository).candidates();
     }
 
@@ -212,7 +210,7 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
      * @param why Why it cannot, after its name.
      * @return The words.
      */
-    String unserved(final String why) {
+    public String unserved(final String why) {
         return "the forge adapter "
                 + adapter
                 + ", which the organization's settings name, "
@@ -283,7 +281,7 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
      * @param adapters The adapters that fit.
      * @return The refusal, with the command that names one.
      */
-    Refused several(final List<String> adapters) {
+    public Refused several(final List<String> adapters) {
         return several(
                 adapters,
                 "name one with porelo setup --organization "
@@ -309,7 +307,22 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
                 adapters);
     }
 
-    private static List<AdapterDescription> installed(final PoreloContext context) {
+    /**
+     * Returns the instance address of the organization's forge: its https origin, host and port.
+     *
+     * @param address The organization's address.
+     * @return {@code https://<host>[:<port>]/}, in lower case.
+     */
+    public static String instance(final ForgeAddress address) {
+        final URI forge = address.forge();
+        // https means 443 when it names no port: one instance, written one way.
+        return "https://"
+                + forge.getHost().toLowerCase(java.util.Locale.ROOT)
+                + (forge.getPort() == -1 || forge.getPort() == 443 ? "" : ":" + forge.getPort())
+                + "/";
+    }
+
+    private static List<AdapterDescription> installed(final AccountContext context) {
         try {
             return described(ForgeAdapters.of(context).described(DESCRIBE_WAIT));
         } catch (BuildReaderException ex) {
@@ -321,7 +334,7 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
     }
 
     /** What the installed forge adapters among these describe, Porelo's own left out. */
-    static List<AdapterDescription> described(final List<ForgeAdapters.Described> every) {
+    public static List<AdapterDescription> described(final List<ForgeAdapters.Described> every) {
         return every.stream()
                 .filter(each -> !each.builtIn() && each.servesForge())
                 .map(ForgeAdapters.Described::description)
@@ -330,7 +343,7 @@ public record OrganizationForge(String repository, @Nullable String adapter) {
     }
 
     /** Each adapter's git address forms, as AddressInstance reads them. */
-    static List<AddressInstance.Hosting> hosting(final List<AdapterDescription> described) {
+    public static List<AddressInstance.Hosting> hosting(final List<AdapterDescription> described) {
         return described.stream()
                 .map(each -> new AddressInstance.Hosting(each.adapter(), each.gitAddresses()))
                 .toList();

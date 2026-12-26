@@ -5,7 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.HostForgeSettings;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.wire.RootOwnedFile;
@@ -44,7 +45,7 @@ public final class HostForgeAddress {
      *
      * @param context The machine.
      */
-    public HostForgeAddress(final PoreloContext context) {
+    public HostForgeAddress(final AccountContext context) {
         this(
                 context.paths().hostDirectory().resolve("forge.conf"),
                 context.paths().hostDirectory().resolve("organization/projects"));

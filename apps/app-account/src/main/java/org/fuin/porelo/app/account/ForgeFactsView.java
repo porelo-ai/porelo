@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.account;
 
 import java.net.URI;
 import java.time.Duration;
@@ -89,7 +89,7 @@ public final class ForgeFactsView {
      * @throws org.fuin.porelo.build.api.BuildReaderException When the adapter directories cannot be
      *     read.
      */
-    public static ForgeFactsView of(final PoreloContext context) {
+    public static ForgeFactsView of(final AccountContext context) {
         final List<AdapterDescription> usable = new ArrayList<>();
         final List<String> lost = new ArrayList<>();
         for (final ForgeAdapters.Described each : ForgeAdapters.of(context).described(WAIT)) {
@@ -113,14 +113,14 @@ public final class ForgeFactsView {
     private static final long KEPT_NANOS = Duration.ofSeconds(30).toNanos();
 
     /**
-     * Reads the describes as {@link #of(PoreloContext)} does, but keeps them for thirty seconds per
-     * set of adapter directories, so a process that answers many calls starts no adapter for each
-     * one.
+     * Reads the describes as {@link #of(AccountContext)} does, but keeps them for thirty seconds
+     * per set of adapter directories, so a process that answers many calls starts no adapter for
+     * each one.
      *
      * @param context The machine.
      * @return The view, possibly read up to thirty seconds ago.
      */
-    public static ForgeFactsView reused(final PoreloContext context) {
+    public static ForgeFactsView reused(final AccountContext context) {
         final List<java.nio.file.Path> roots = context.paths().adapterRoots();
         final long now = System.nanoTime();
         final Kept kept = KEPT.get(roots);
@@ -133,13 +133,13 @@ public final class ForgeFactsView {
     }
 
     /**
-     * Reads the describes as {@link #of(PoreloContext)} does, but takes an unreadable adapter
+     * Reads the describes as {@link #of(AccountContext)} does, but takes an unreadable adapter
      * directory as no adapter, for a place that only shows a fact and never decides by it.
      *
      * @param context The machine.
      * @return The view.
      */
-    public static ForgeFactsView shown(final PoreloContext context) {
+    public static ForgeFactsView shown(final AccountContext context) {
         try {
             return of(context);
         } catch (RuntimeException ex) {

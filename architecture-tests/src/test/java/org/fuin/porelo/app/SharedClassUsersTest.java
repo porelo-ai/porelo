@@ -82,6 +82,7 @@ class SharedClassUsersTest {
                             frozen(
                                     "app-account",
                                     "AccountConfig",
+                                    "CredentialRenewal",
                                     "HostVaultAccess",
                                     "ProjectPaths",
                                     "VaultCache",
@@ -122,7 +123,6 @@ class SharedClassUsersTest {
                                     "CheckoutProject",
                                     "CredentialIds",
                                     "CredentialLifetime",
-                                    "CredentialRenewal",
                                     "EcosystemLookup",
                                     "ForgeIdentity",
                                     "HostCentralStateCommand",

@@ -1,9 +1,10 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.project.ServiceInstance;
 import org.fuin.porelo.wire.adapter.AdapterDescription;

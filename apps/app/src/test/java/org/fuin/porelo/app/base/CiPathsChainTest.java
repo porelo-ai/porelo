@@ -3,6 +3,7 @@ package org.fuin.porelo.app.base;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import org.fuin.porelo.app.account.ForgeFactsView;
 import org.fuin.porelo.core.project.ServiceInstance;
 import org.fuin.porelo.gate.ReviewRanking;
 import org.fuin.porelo.wire.adapter.AdapterDescription;

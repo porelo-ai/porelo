@@ -58,7 +58,7 @@ class ContextAccessorCallersTest {
                     "org.fuin.porelo.app.messaging.MessageSigners",
                     "org.fuin.porelo.app.messaging.TaskRoomSweep",
                     "org.fuin.porelo.app.model.CredentialDeclarations",
-                    "org.fuin.porelo.app.model.CredentialRenewal",
+                    "org.fuin.porelo.app.account.CredentialRenewal",
                     "org.fuin.porelo.app.model.FollowCredential",
                     "org.fuin.porelo.app.model.LeftDeployKeys",
                     "org.fuin.porelo.app.model.LoginCredentials",

@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.account.GitCredentialNames;
+import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.PinnedHostSsh;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.base.AgentPublicKeys;
@@ -493,7 +494,7 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     private static String declaredBy(final PoreloContext context, final String adapter) {
-        return org.fuin.porelo.app.base.ForgeFactsView.of(context)
+        return org.fuin.porelo.app.account.ForgeFactsView.of(context)
                 .gitUserName(adapter)
                 .orElseThrow(
                         () ->

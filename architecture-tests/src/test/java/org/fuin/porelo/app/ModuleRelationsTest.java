@@ -264,6 +264,10 @@ class ModuleRelationsTest {
                                     "porelo-wire-adapter",
                                     "porelo-vault",
                                     "porelo-organization-access",
+                                    "porelo-host-files",
+                                    "porelo-organization-api",
+                                    "porelo-build-api",
+                                    "porelo-forge-http",
                                     "porelo-ecosystem-api")),
                     Map.entry(
                             "org.fuin.porelo.app.agents..",

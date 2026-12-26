@@ -4,9 +4,9 @@ import java.io.IOException;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OrganizationAccess;
-import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.model.ReviewAdapter;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -72,7 +72,7 @@ abstract class OrgProposing extends OrgReading {
                     organization.adapter() != null
                             ? String.valueOf(ex.getMessage())
                             : "no single forge adapter answers for "
-                                    + OrganizationAccess.instance(organization.address())
+                                    + OrganizationForge.instance(organization.address())
                                     + ": install the forge's adapter, then ask again",
                     null);
         }

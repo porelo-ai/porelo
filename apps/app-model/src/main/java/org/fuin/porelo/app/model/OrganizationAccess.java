@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.app.account.ForgeToken;
+import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.organization.ForgeAddress;
@@ -597,7 +598,7 @@ public final class OrganizationAccess {
         if (token == null) {
             return null;
         }
-        final String origin = instance(address);
+        final String origin = OrganizationForge.instance(address);
         final org.fuin.porelo.core.project.ServiceInstance instance =
                 needs.forgeInstance(java.net.URI.create(origin));
         if (!origin.equals(instance.address().toLowerCase(java.util.Locale.ROOT))) {
@@ -607,25 +608,6 @@ public final class OrganizationAccess {
         }
         return new ForgeReach(
                 instance.adapter(), new org.fuin.porelo.build.api.ForgeAccess(origin, token));
-    }
-
-    /**
-     * Returns the instance address of the organization's forge: its https origin, host and port.
-     *
-     * @param address The organization's address.
-     * @return {@code https://<host>[:<port>]/}, in lower case.
-     */
-    public static String instance(final ForgeAddress address) {
-        final java.net.URI forge = address.forge();
-        // https means 443 when it names no port: one instance, written one way.
-        return NeedCredentials.origin(
-                java.net.URI.create(
-                        "https://"
-                                + forge.getHost()
-                                + (forge.getPort() == -1 || forge.getPort() == 443
-                                        ? ""
-                                        : ":" + forge.getPort())
-                                + "/"));
     }
 
     /**

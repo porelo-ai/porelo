@@ -10,6 +10,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Map;
+import org.fuin.porelo.app.account.ReviewLendingAt;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.InstalledAdminWriter;
 import org.fuin.porelo.build.api.InstalledBuildReader;
@@ -152,7 +153,7 @@ class HostForgeReaderLendingTest {
     }
 
     private Lending lending(final RootOwnedFile.Attributes attributes) {
-        return HostForgeLending.forReview(conf, locks, attributes);
+        return ReviewLendingAt.files(conf, locks, attributes);
     }
 
     private static Map<String, Object> roots(final Path path) throws IOException {

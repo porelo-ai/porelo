@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.regex.Pattern;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.access.OrganizationKeeping;
@@ -92,7 +92,7 @@ public final class RepositorySettingsSignature {
      * @throws ProjectException When the history cannot be read or judged.
      */
     public static void check(
-            final PoreloContext context,
+            final AccountContext context,
             final String project,
             final String repository,
             final Path mirror,
@@ -183,7 +183,7 @@ public final class RepositorySettingsSignature {
 
     /** Where the last commit taken of one repository's file is kept. */
     private static Path takenFile(
-            final PoreloContext context, final String project, final String repository) {
+            final AccountContext context, final String project, final String repository) {
         if (!NAME.matcher(project).matches() || !NAME.matcher(repository).matches()) {
             throw new ProjectException(
                     "not a name a file may carry: " + project + "/" + repository);

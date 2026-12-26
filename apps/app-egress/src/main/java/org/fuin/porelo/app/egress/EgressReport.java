@@ -2,7 +2,7 @@ package org.fuin.porelo.app.egress;
 
 import java.io.PrintWriter;
 import org.fuin.porelo.agent.api.InstalledAgent;
-import org.fuin.porelo.app.base.ForgeFactsView;
+import org.fuin.porelo.app.account.ForgeFactsView;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;

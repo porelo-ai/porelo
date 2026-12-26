@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -7,8 +7,6 @@ import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
-import org.fuin.porelo.app.account.CredentialSecrets;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialFieldsChanged;
 import org.fuin.porelo.core.credential.CredentialRefusal;
@@ -33,17 +31,17 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>What leaves is the token alone, as a one-value secret; the refresh token never does.
  */
-final class CredentialRenewal {
+public final class CredentialRenewal {
 
-    private final PoreloContext context;
+    private final AccountContext context;
 
     private final Clock clock;
 
-    CredentialRenewal(final PoreloContext context) {
+    public CredentialRenewal(final AccountContext context) {
         this(context, Clock.systemUTC());
     }
 
-    CredentialRenewal(final PoreloContext context, final Clock clock) {
+    public CredentialRenewal(final AccountContext context, final Clock clock) {
         this.context = context;
         this.clock = clock;
     }
@@ -61,7 +59,7 @@ final class CredentialRenewal {
      *     sign-in, naming the credential and what the person does; {@code CREDENTIAL_UNAVAILABLE}
      *     when the renewal could not be made now and the token has ended.
      */
-    VaultEntry usable(
+    public VaultEntry usable(
             final Credential credential, final VaultEntry held, final VaultFile.Opener opener) {
         if (!CredentialSecrets.isParts(held)) {
             return held;

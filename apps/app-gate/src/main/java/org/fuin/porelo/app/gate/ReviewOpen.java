@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.account.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.GateSupport;

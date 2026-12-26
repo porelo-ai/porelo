@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,7 +37,7 @@ class HostForgeReviewLendingTest {
     }
 
     private Lending lending() {
-        return HostForgeLending.forReview(conf, locks, HostForgeReviewLendingTest::roots);
+        return HostForgeReviewLending.forReview(conf, locks, HostForgeReviewLendingTest::roots);
     }
 
     private static Map<String, Object> roots(final Path path) throws IOException {
@@ -102,7 +102,7 @@ class HostForgeReviewLendingTest {
     void aMissingLockNeverReadsThePortOrLends() throws IOException {
         Files.delete(locks.lockFile("forge"));
         final Lending lending =
-                HostForgeLending.forReview(
+                HostForgeReviewLending.forReview(
                         conf,
                         locks,
                         path -> {
@@ -161,7 +161,11 @@ class HostForgeReviewLendingTest {
                                         | 0022);
                     return actual;
                 };
-        refused(HostForgeLending.forReview(conf, locks, attributes), API, 77, "no token is lent");
+        refused(
+                HostForgeReviewLending.forReview(conf, locks, attributes),
+                API,
+                77,
+                "no token is lent");
         assertReleased();
     }
 
@@ -178,7 +182,7 @@ class HostForgeReviewLendingTest {
             throws Exception {
         final AtomicInteger reads = new AtomicInteger();
         final Lending lending =
-                HostForgeLending.forReview(
+                HostForgeReviewLending.forReview(
                         conf,
                         locks,
                         path -> {
@@ -204,7 +208,7 @@ class HostForgeReviewLendingTest {
     @Test
     void removalRefusesBeforeTheForgeFileIsRead() throws Exception {
         final Lending lending =
-                HostForgeLending.forReview(
+                HostForgeReviewLending.forReview(
                         conf,
                         locks,
                         path -> {
@@ -226,7 +230,7 @@ class HostForgeReviewLendingTest {
     void anUnreadableLockKeepsItsUnavailableReason() throws IOException {
         final Path notDirectory = Files.createFile(directory.resolve("not-directory"));
         refused(
-                HostForgeLending.forReview(
+                HostForgeReviewLending.forReview(
                         conf, FeatureLocks.at(notDirectory), HostForgeReviewLendingTest::roots),
                 API,
                 69,
@@ -239,7 +243,7 @@ class HostForgeReviewLendingTest {
             throws Exception {
         final FeatureLocks.Taken removal = (FeatureLocks.Taken) locks.take("forge");
         final Lending lending =
-                HostForgeLending.forReview(
+                HostForgeReviewLending.forReview(
                         conf,
                         locks,
                         path -> {

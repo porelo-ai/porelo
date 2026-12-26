@@ -3,7 +3,7 @@ package org.fuin.porelo.app.gate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.account.ForgeAdapters;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.junit.jupiter.api.Test;
 

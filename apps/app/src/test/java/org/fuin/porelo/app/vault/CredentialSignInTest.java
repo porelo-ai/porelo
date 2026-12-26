@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.app.account.AccountConfig;
 import org.fuin.porelo.app.account.CredentialSecrets;
-import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.account.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.CredentialDeclarations;

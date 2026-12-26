@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.file.RepositorySettings.Asked;
 import org.fuin.porelo.wire.Directories;
@@ -46,7 +46,7 @@ public final class RepositoryAllowance {
      *
      * @param context This machine.
      */
-    public RepositoryAllowance(final PoreloContext context) {
+    public RepositoryAllowance(final AccountContext context) {
         this(context, DefaultProject.NAME);
     }
 
@@ -57,7 +57,7 @@ public final class RepositoryAllowance {
      * @param project The project's name.
      * @throws IllegalArgumentException When the name is no directory's.
      */
-    public RepositoryAllowance(final PoreloContext context, final String project) {
+    public RepositoryAllowance(final AccountContext context, final String project) {
         if (!NAME.matcher(project).matches()) {
             throw new IllegalArgumentException("not a project's name: " + project);
         }

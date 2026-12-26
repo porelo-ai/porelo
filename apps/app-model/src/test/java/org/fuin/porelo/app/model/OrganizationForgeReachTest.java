@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -113,7 +114,7 @@ class OrganizationForgeReachTest {
     @Test
     void httpsOwnPortIsNoPortOfItsOwn() {
         final ForgeAddress https = ForgeAddress.of("https://forge.example:443/acme/org");
-        assertThat(OrganizationAccess.instance(https)).isEqualTo("https://forge.example/");
+        assertThat(OrganizationForge.instance(https)).isEqualTo("https://forge.example/");
         assertThat(
                         java.util.Objects.requireNonNull(
                                         OrganizationAccess.reach(
@@ -127,7 +128,7 @@ class OrganizationForgeReachTest {
     @Test
     void anHttpsOrganizationWithAPortIsAskedAtThatPortAlone() {
         final ForgeAddress https = ForgeAddress.of("https://forge.example:8443/acme/organization");
-        assertThat(OrganizationAccess.instance(https)).isEqualTo("https://forge.example:8443/");
+        assertThat(OrganizationForge.instance(https)).isEqualTo("https://forge.example:8443/");
         assertThat(
                         java.util.Objects.requireNonNull(
                                         OrganizationAccess.reach(

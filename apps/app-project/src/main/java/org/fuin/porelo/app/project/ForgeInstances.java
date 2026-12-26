@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
-import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.account.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.app.model.MissingCredential;

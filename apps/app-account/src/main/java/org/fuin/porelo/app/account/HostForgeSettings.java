@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -6,8 +6,6 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import org.fuin.porelo.app.base.ForgeFactsView;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialNeed;
@@ -91,7 +89,7 @@ public record HostForgeSettings(
      * @return Its name.
      * @throws CredentialRefusal When they do not read or name none.
      */
-    static String adapterOf(final Path file) {
+    public static String adapterOf(final Path file) {
         String named = "";
         try {
             named = parsed(Files.readString(file)).adapter();
@@ -114,7 +112,7 @@ public record HostForgeSettings(
      * @throws CredentialRefusal When the settings name no adapter, the adapters cannot be read, or
      *     that adapter is not usable here or declares no user name.
      */
-    public static String tokenUser(final PoreloContext context, final Path file) {
+    public static String tokenUser(final AccountContext context, final Path file) {
         final String adapter = adapterOf(file);
         final ForgeFactsView facts;
         try {
@@ -213,7 +211,7 @@ public record HostForgeSettings(
      */
     public CredentialNeed personNeed(final String service, final @Nullable String function) {
         return new CredentialNeed(
-                instance(), service, function, NeedCredentials.PERSON, null, null);
+                instance(), service, function, new Credential.Holder("PERSON", null), null, null);
     }
 
     /**

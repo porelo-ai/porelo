@@ -2,7 +2,7 @@ package org.fuin.porelo.app;
 
 import java.io.PrintWriter;
 import java.util.concurrent.Callable;
-import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.account.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.cli.PoreloVersion;

@@ -5,7 +5,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.TreeMap;
-import org.fuin.porelo.app.base.ForgeFactsView;
+import org.fuin.porelo.app.account.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.VaultShare;
 import org.fuin.porelo.app.model.CredentialDeclarations;

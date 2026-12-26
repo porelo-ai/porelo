@@ -9,8 +9,8 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Objects;
 import java.util.Optional;
+import org.fuin.porelo.app.account.HostForgeReviewLending;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.HostForgeLending;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeAccess;
@@ -108,7 +108,7 @@ public final class OwnPullRequests {
                                 directory.resolve("review.sock"),
                                 context.limits(),
                                 AdapterCalls.to(name),
-                                HostForgeLending.forReview(context))) {
+                                HostForgeReviewLending.forReview(context))) {
                     return Optional.ofNullable(
                                     reader.pullRequestOf(
                                             new ForgeAccess(api, credential.token()),

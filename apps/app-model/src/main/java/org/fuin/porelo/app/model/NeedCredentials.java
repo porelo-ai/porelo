@@ -6,9 +6,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.account.CredentialRenewal;
 import org.fuin.porelo.app.account.CredentialSecrets;
+import org.fuin.porelo.app.account.ForgeAdapters;
 import org.fuin.porelo.app.account.GitCredentialNames;
-import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialException;
@@ -220,7 +222,7 @@ public final class NeedCredentials {
                 url.replaceFirst("^[a-zA-Z][a-zA-Z0-9+.-]*://", "")
                         .replaceFirst("^[^/:]*(:[0-9]+/|[/:])", "");
         return new Credential.Instance(
-                adapter, OrganizationAccess.instance(at.address()), path.isEmpty() ? null : path);
+                adapter, OrganizationForge.instance(at.address()), path.isEmpty() ? null : path);
     }
 
     private static Credential.Instance instance(final AddressInstance.Found found) {

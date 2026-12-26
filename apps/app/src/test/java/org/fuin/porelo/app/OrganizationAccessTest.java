@@ -303,7 +303,7 @@ class OrganizationAccessTest {
                 () -> new CredentialRegistry(java.util.List.of(records)),
                 () ->
                         java.util.List.of(
-                                new org.fuin.porelo.app.base.ForgeAdapters.Described(
+                                new org.fuin.porelo.app.account.ForgeAdapters.Described(
                                         "forge-a", false, forge, null)));
     }
 

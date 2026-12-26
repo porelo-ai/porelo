@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.account;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -37,7 +37,7 @@ public final class ForgeAdapters {
      * @param context The machine.
      * @return Them.
      */
-    public static ForgeAdapters of(final PoreloContext context) {
+    public static ForgeAdapters of(final AccountContext context) {
         return new ForgeAdapters(context.paths().adapterRoots());
     }
 

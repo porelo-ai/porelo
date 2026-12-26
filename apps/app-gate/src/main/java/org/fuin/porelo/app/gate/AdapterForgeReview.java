@@ -9,9 +9,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.account.ForgeAdapters;
+import org.fuin.porelo.app.account.HostForgeReviewLending;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.HostForgeLending;
 import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ConversationPage;
@@ -392,7 +392,7 @@ public final class AdapterForgeReview implements ForgeReview {
                             directory.resolve("review.sock"),
                             context.limits(),
                             AdapterCalls.to(adapter),
-                            HostForgeLending.forReview(context));
+                            HostForgeReviewLending.forReview(context));
         } catch (RuntimeException ex) {
             removed(directory);
             throw ex;

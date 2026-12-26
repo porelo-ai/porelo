@@ -52,8 +52,8 @@ class EgressReportTest {
     }
 
     /** One adapter declaring a forge, its raw-content host labeled. */
-    private static final org.fuin.porelo.app.base.ForgeFactsView FACTS =
-            org.fuin.porelo.app.base.ForgeFactsView.of(
+    private static final org.fuin.porelo.app.account.ForgeFactsView FACTS =
+            org.fuin.porelo.app.account.ForgeFactsView.of(
                     List.of(
                             new org.fuin.porelo.wire.adapter.AdapterDescription(
                                             "acme", List.of(), List.of("https://forge.example/"))

@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.account.CredentialSecrets;
+import org.fuin.porelo.app.account.ReviewLendingAt;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.task.ProjectTaking;
@@ -257,7 +258,7 @@ class HostPullRequestReaderTest {
                 conf,
                 HostPullRequestReaderTest::roots,
                 review,
-                HostForgeLending.forReview(
+                ReviewLendingAt.files(
                         conf, FeatureLocks.at(features()), HostPullRequestReaderTest::roots));
     }
 

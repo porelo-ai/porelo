@@ -1,6 +1,6 @@
 package org.fuin.porelo.app.task;
 
-import org.fuin.porelo.app.base.ForgeFactsView;
+import org.fuin.porelo.app.account.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.BuildsNeed;
 import org.fuin.porelo.app.model.GateSupport;

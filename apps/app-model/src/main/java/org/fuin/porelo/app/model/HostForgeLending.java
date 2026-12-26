@@ -4,18 +4,16 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ForgeToken;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.build.api.Lending;
-import org.fuin.porelo.build.api.LendingRefused;
-import org.fuin.porelo.build.api.ReviewAddress;
+import org.fuin.porelo.app.account.HostForgeReviewLending;
+import org.fuin.porelo.app.account.HostForgeSettings;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.gate.GitCredentials;
-import org.fuin.porelo.wire.RootOwnedFile;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -42,7 +40,7 @@ public final class HostForgeLending implements GitCredentials {
 
     private static final Pattern ONE_TOKEN = Pattern.compile("\\S+");
 
-    private final PoreloContext context;
+    private final AccountContext context;
 
     private final GitCredentials otherwise;
 
@@ -60,7 +58,7 @@ public final class HostForgeLending implements GitCredentials {
      *     context's host directory, which alone decides whether the host program is asked.
      */
     HostForgeLending(
-            final PoreloContext context, final GitCredentials otherwise, final Path forgeConf) {
+            final AccountContext context, final GitCredentials otherwise, final Path forgeConf) {
         this(
                 context,
                 otherwise,
@@ -70,7 +68,7 @@ public final class HostForgeLending implements GitCredentials {
 
     /** Public for the tests that use it, which live in another package. */
     public HostForgeLending(
-            final PoreloContext context,
+            final AccountContext context,
             final GitCredentials otherwise,
             final Path forgeConf,
             final java.util.function.BooleanSupplier installed) {
@@ -78,7 +76,7 @@ public final class HostForgeLending implements GitCredentials {
     }
 
     HostForgeLending(
-            final PoreloContext context,
+            final AccountContext context,
             final GitCredentials otherwise,
             final Path forgeConf,
             final java.util.function.BooleanSupplier installed,
@@ -168,111 +166,6 @@ public final class HostForgeLending implements GitCredentials {
     }
 
     /**
-     * Returns what holds the destination of each call of a forge reader, and of a review head's
-     * fetch, on this machine. The public API and https hold nothing; plain http requires the
-     * installed forge's lock and its root-owned port file.
-     *
-     * @param context The machine.
-     * @return The lending check for every call that lends a token.
-     */
-    public static Lending forReview(final PoreloContext context) {
-        return forReview(
-                context.paths().hostDirectory().resolve("forge.conf"),
-                org.fuin.porelo.core.feature.FeatureLocks.system(),
-                path ->
-                        java.nio.file.Files.readAttributes(
-                                path, "unix:uid,mode", java.nio.file.LinkOption.NOFOLLOW_LINKS));
-    }
-
-    /** The same check with the machine's files and file attributes supplied by a local test. */
-    static Lending forReview(
-            final Path forgeConf,
-            final org.fuin.porelo.core.feature.FeatureLocks locks,
-            final RootOwnedFile.Attributes attributes) {
-        return address -> heldForReview(address, forgeConf, locks, attributes);
-    }
-
-    private static Lending.Held heldForReview(
-            final String address,
-            final Path forgeConf,
-            final org.fuin.porelo.core.feature.FeatureLocks locks,
-            final RootOwnedFile.Attributes attributes) {
-        if (address.isEmpty()
-                || ReviewAddress.origin(address) != null && !ReviewAddress.isLoopback(address)) {
-            return () -> {};
-        }
-        if (!ReviewAddress.isLoopback(address)) throw addressRefused(address);
-        final org.fuin.porelo.core.feature.FeatureLocks.RequestOutcome outcome;
-        try {
-            outcome = locks.forRequest(org.fuin.porelo.core.feature.Features.FORGE);
-        } catch (java.io.IOException ex) {
-            throw new LendingRefused(
-                    "whether this host's forge is being taken out cannot be checked: "
-                            + ex.getMessage(),
-                    69);
-        }
-        final AutoCloseable held =
-                switch (outcome) {
-                    case org.fuin.porelo.core.feature.FeatureLocks.ForRequest request ->
-                            request.lock();
-                    case org.fuin.porelo.core.feature.FeatureLocks.NotInstalled _ ->
-                            throw addressRefused(address);
-                    case org.fuin.porelo.core.feature.FeatureLocks.BeingTakenOut _ ->
-                            throw new LendingRefused(
-                                    "this host's forge is being taken out, so no token of it is"
-                                            + " lent; try again once that removal has ended",
-                                    75);
-                };
-        try {
-            // Hold first: removal cannot replace the port between this reading and the call.
-            final HostForgeSettings settings = HostForgeSettings.read(forgeConf, attributes);
-            if (settings == null
-                    || !settings.validPort()
-                    || !("http://127.0.0.1:" + settings.port())
-                            .equals(ReviewAddress.origin(address))) {
-                throw addressRefused(address);
-            }
-            return () -> letGo(held);
-        } catch (RuntimeException | Error ex) {
-            letGo(held);
-            throw ex;
-        }
-    }
-
-    private static LendingRefused addressRefused(final String address) {
-        return new LendingRefused(
-                "no token is lent to "
-                        + withoutUserInformation(address)
-                        + ": over plain http only this host's own forge, at the port its"
-                        + " forge file names, is lent one",
-                77);
-    }
-
-    /**
-     * Returns an address as its words may show it: whatever stands before the last {@code @} of its
-     * authority, a name and a password among it, is left out.
-     */
-    private static String withoutUserInformation(final String address) {
-        final int colon = address.indexOf(':');
-        if (colon < 0) {
-            return address;
-        }
-        int start = colon + 1;
-        while (start < address.length() && address.charAt(start) == '/') {
-            start++;
-        }
-        int end = address.length();
-        for (final char stop : new char[] {'/', '?', '#'}) {
-            final int at = address.indexOf(stop, start);
-            if (at >= 0 && at < end) {
-                end = at;
-            }
-        }
-        final int at = address.lastIndexOf('@', end - 1);
-        return at < start ? address : address.substring(0, start) + address.substring(at + 1);
-    }
-
-    /**
      * Returns what lends a person's token for their host's own forge, the rest as {@code otherwise}
      * does, the forge's port named by the context's host directory.
      *
@@ -281,18 +174,9 @@ public final class HostForgeLending implements GitCredentials {
      * @return The credentials.
      */
     public static HostForgeLending around(
-            final PoreloContext context, final GitCredentials otherwise) {
+            final AccountContext context, final GitCredentials otherwise) {
         return new HostForgeLending(
                 context, otherwise, context.paths().hostDirectory().resolve("forge.conf"));
-    }
-
-    /** Lets a held forge go; closing the descriptor lets the lock go whatever it says. */
-    static void letGo(final AutoCloseable held) {
-        try {
-            held.close();
-        } catch (final Exception ex) {
-            // The descriptor is closed: the kernel let the lock go.
-        }
     }
 
     @Override
@@ -323,13 +207,13 @@ public final class HostForgeLending implements GitCredentials {
         try {
             final String token = token();
             if (token == null) {
-                letGo(held);
+                HostForgeReviewLending.letGo(held);
                 return otherwise.forUrl(url);
             }
             return lease(held, port, new ForgeToken(user, token));
         } catch (final RuntimeException | Error ex) {
             // Every way out but the lease lets the forge go: the lease does so when it closes.
-            letGo(held);
+            HostForgeReviewLending.letGo(held);
             throw ex;
         }
     }
@@ -360,7 +244,7 @@ public final class HostForgeLending implements GitCredentials {
 
             @Override
             public void close() {
-                letGo(held);
+                HostForgeReviewLending.letGo(held);
             }
         };
     }

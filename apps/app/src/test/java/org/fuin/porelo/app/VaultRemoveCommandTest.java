@@ -301,8 +301,8 @@ class VaultRemoveCommandTest {
     @Test
     void namesWhereTheForgesAdapterSaysATokenIsRevoked() {
         final String tokenUrl = "https://forge.example/login/token";
-        final org.fuin.porelo.app.base.ForgeFactsView facts =
-                org.fuin.porelo.app.base.ForgeFactsView.of(
+        final org.fuin.porelo.app.account.ForgeFactsView facts =
+                org.fuin.porelo.app.account.ForgeFactsView.of(
                         java.util.List.of(
                                 new org.fuin.porelo.wire.adapter.AdapterDescription(
                                                 "acme",
@@ -337,7 +337,7 @@ class VaultRemoveCommandTest {
         assertThat(
                         VaultRemoveCommand.revokedWhere(
                                 entry("Iv1.abc", tokenUrl),
-                                org.fuin.porelo.app.base.ForgeFactsView.NONE))
+                                org.fuin.porelo.app.account.ForgeFactsView.NONE))
                 .isEqualTo(
                         "in the service's own settings for authorized applications, at"
                                 + " forge.example");

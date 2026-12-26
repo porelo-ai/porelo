@@ -14,7 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.core.project.Project;
@@ -184,7 +184,7 @@ public final class OrganizationProjects {
      * @param context The machine.
      * @return Them.
      */
-    public static OrganizationProjects of(final PoreloContext context) {
+    public static OrganizationProjects of(final AccountContext context) {
         return new OrganizationProjects(
                 context.paths().projects().organizationProjects(),
                 context.paths().hostDirectory().resolve("organization/projects"));

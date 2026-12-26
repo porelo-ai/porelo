@@ -2,9 +2,9 @@ package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.account.HostForgeReviewLending;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.model.HostForgeLending;
 import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.BuildReader;
 import org.fuin.porelo.build.api.InstalledBuildReader;
@@ -157,7 +157,7 @@ public class BuildStatusCommand implements Callable<Integer>, PoreloFactory.Cont
                         socket,
                         context.limits(),
                         AdapterCalls.to(forge),
-                        HostForgeLending.forReview(context)));
+                        HostForgeReviewLending.forReview(context)));
     }
 
     private record Installed(InstalledBuildReader reader) implements Reader {

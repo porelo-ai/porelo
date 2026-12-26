@@ -14,6 +14,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.app.account.FileLocks;
+import org.fuin.porelo.app.account.HostForgeReviewLending;
+import org.fuin.porelo.app.account.HostForgeSettings;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.build.api.Lending;
 import org.fuin.porelo.build.api.LendingRefused;
@@ -210,7 +212,7 @@ public final class HostPullRequestReader {
                 HostCentral.ATTRIBUTES,
                 HostReview.installed(
                         context, context.paths().hostDirectory().resolve("forge.conf")),
-                HostForgeLending.forReview(context));
+                HostForgeReviewLending.forReview(context));
     }
 
     /** With the machine's files, the adapter and what holds the forge supplied by a local test. */

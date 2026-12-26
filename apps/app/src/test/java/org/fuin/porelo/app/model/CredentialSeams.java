@@ -2,7 +2,7 @@ package org.fuin.porelo.app.model;
 
 import java.io.IOException;
 import java.util.List;
-import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.account.ForgeAdapters;
 import org.fuin.porelo.core.credential.Credential;
 
 /**

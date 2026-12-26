@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.account.ForgeToken;
+import org.fuin.porelo.app.account.ReviewLendingAt;
 import org.fuin.porelo.build.api.Lending;
 import org.fuin.porelo.build.api.LendingRefused;
 import org.fuin.porelo.core.feature.FeatureLocks;
@@ -192,7 +193,7 @@ class HostReviewHeadsTest {
     }
 
     private Lending lending(final FeatureLocks locks) {
-        return HostForgeLending.forReview(
+        return ReviewLendingAt.files(
                 directory.resolve("forge.conf"),
                 locks,
                 path -> Map.of("uid", 0, "mode", Files.isDirectory(path) ? 0040755 : 0100644));

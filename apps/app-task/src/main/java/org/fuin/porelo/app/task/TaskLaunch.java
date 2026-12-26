@@ -3632,7 +3632,7 @@ public final class TaskLaunch {
                                                                 project)
                                                         .egress()
                                                         .hostServices(),
-                                                org.fuin.porelo.app.base.ForgeFactsView.shown(
+                                                org.fuin.porelo.app.account.ForgeFactsView.shown(
                                                         context),
                                                 reporter.out());
                                     }
@@ -5246,7 +5246,7 @@ public final class TaskLaunch {
                                                 origins,
                                                 refusals,
                                                 hostServices,
-                                                org.fuin.porelo.app.base.ForgeFactsView.shown(
+                                                org.fuin.porelo.app.account.ForgeFactsView.shown(
                                                         context),
                                                 out);
                                     }

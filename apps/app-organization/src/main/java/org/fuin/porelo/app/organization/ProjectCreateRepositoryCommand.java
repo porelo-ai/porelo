@@ -5,9 +5,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
+import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OrganizationAccess;
-import org.fuin.porelo.app.model.OrganizationForge;
 import org.fuin.porelo.app.model.ReviewAdapter;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.ForgeAddress;
@@ -256,7 +256,7 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
                     organization.adapter() != null
                             ? String.valueOf(ex.getMessage())
                             : "no single forge adapter answers for "
-                                    + OrganizationAccess.instance(origin)
+                                    + OrganizationForge.instance(origin)
                                     + ": install the forge's adapter, then ask again with the"
                                     + " same --id",
                     null);
