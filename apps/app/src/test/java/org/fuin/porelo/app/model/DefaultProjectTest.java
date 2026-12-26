@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import org.fuin.porelo.app.NoTasks;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.TransportFixture;
+import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -700,13 +702,13 @@ class DefaultProjectTest {
                 LeftDeployKeysTest.earlierKey(
                         context, "default", "app", "git@forge.example:you/app.git", false);
 
-        assertThat(project.remove("app"))
+        assertThat(new DefaultProjectUpkeep(context).remove("app"))
                 .as("the person is told which earlier key to remove at the forge")
                 .containsExactly(made);
         assertThat(context.vault().read(passphrase))
                 .as("removing the repository forgets its private half")
                 .doesNotContainKey(made.entry());
-        assertThat(project.remove("app")).as("no longer there").isNull();
+        assertThat(new DefaultProjectUpkeep(context).remove("app")).as("no longer there").isNull();
     }
 
     // Harm: an address confirmed for a checkout stayed, and counted as confirmed for whatever lies
@@ -724,7 +726,7 @@ class DefaultProjectTest {
         sources.keep(app, lib);
         sources.keep(other, lib);
 
-        assertThat(project.remove("app")).isNotNull();
+        assertThat(new DefaultProjectUpkeep(context).remove("app")).isNotNull();
 
         assertThat(sources.kept(app, "lib")).isNull();
         assertThat(sources.kept(other, "lib")).isEqualTo(lib);
@@ -755,7 +757,7 @@ class DefaultProjectTest {
         final SubtreeSources.Kept lib =
                 new SubtreeSources.Kept("lib", "/srv/lib.git", "main", false, null);
         sources.keep(place.apply("web"), lib);
-        assertThat(project.remove("web")).isNotNull();
+        assertThat(new DefaultProjectUpkeep(context).remove("web")).isNotNull();
         assertThat(sources.kept(place.apply("web"), "lib")).isNull();
     }
 
@@ -769,7 +771,8 @@ class DefaultProjectTest {
         Files.createDirectories(record.getParent());
         Files.writeString(record, "broken");
 
-        assertThatThrownBy(() -> project.remove("app")).isInstanceOf(SubtreeSources.Unusable.class);
+        assertThatThrownBy(() -> new DefaultProjectUpkeep(context).remove("app"))
+                .isInstanceOf(SubtreeSources.Unusable.class);
 
         assertThat(project.entries()).hasSize(1);
     }
@@ -912,7 +915,7 @@ class DefaultProjectTest {
                 .anySatisfy(project -> assertThat(project.name()).isEqualTo(DefaultProject.NAME));
         assertThat(new DefaultProject(context).entries()).hasSize(1);
 
-        new DefaultProject(context).remove(sectionWriting());
+        new DefaultProjectUpkeep(context).remove(sectionWriting());
 
         assertThat(new DefaultProject(context).entries()).isEmpty();
     }
@@ -974,7 +977,7 @@ class DefaultProjectTest {
         assertThat(project.repositoryNames()).containsExactly(DefaultProject.NAME, "good");
         assertThat(project.mail().conversations()).isEmpty();
 
-        new DefaultProject(context).remove("app");
+        new DefaultProjectUpkeep(context).remove("app");
 
         assertThat(new DefaultProject(context).entries())
                 .extracting(DefaultProject.Entry::name)

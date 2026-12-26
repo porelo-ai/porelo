@@ -8,6 +8,7 @@ import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.ProjectPaths;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;

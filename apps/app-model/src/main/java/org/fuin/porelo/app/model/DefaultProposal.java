@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;

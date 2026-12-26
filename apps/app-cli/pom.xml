@@ -14,7 +14,7 @@
     <artifactId>porelo-app-cli</artifactId>
     <name>Porelo App - Command line</name>
     <description>Porelo - what the command line's areas share at the terminal: the error lines, the version, the
-        console's text and input. It depends on app-kernel only among the app modules.</description>
+        console's text and input. It depends on app-account only among the app modules.</description>
 
     <properties>
         <!-- Its native test asks for the version in an image; picocli creates the provider on its behalf. -->
@@ -25,7 +25,7 @@
     <dependencies>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-app-kernel</artifactId>
+            <artifactId>porelo-app-account</artifactId>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>

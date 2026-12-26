@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.DoctorCommand;
 import org.fuin.porelo.app.PlacedFixture;
+import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;

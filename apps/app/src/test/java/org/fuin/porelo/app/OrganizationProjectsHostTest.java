@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.model.OrganizationProjects;
+import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Builds;
 import org.junit.jupiter.api.Test;

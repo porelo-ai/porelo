@@ -47,6 +47,12 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-client</artifactId>
+            <version>${porelo.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-host</artifactId>
             <version>${porelo.version}</version>
             <scope>test</scope>

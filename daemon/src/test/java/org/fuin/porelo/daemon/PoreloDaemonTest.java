@@ -4986,7 +4986,7 @@ class PoreloDaemonTest {
                         projectFile(dir),
                         true,
                         true,
-                        new org.fuin.porelo.app.model.OrganizationProjects(
+                        new org.fuin.porelo.app.account.OrganizationProjects(
                                 context.paths().projects().organizationProjects(), hosted),
                         null);
         assertThat(reply.outcome())
@@ -5001,7 +5001,7 @@ class PoreloDaemonTest {
         // Asking for a token that no build reader could use would rotate it needlessly.
         final PoreloContext context = context(dir);
         final var projects =
-                new org.fuin.porelo.app.model.OrganizationProjects(
+                new org.fuin.porelo.app.account.OrganizationProjects(
                         context.paths().projects().organizationProjects(), dir.resolve("hosted"));
         final var ready =
                 new org.fuin.porelo.app.task.StartCheck.Result(
@@ -5111,7 +5111,7 @@ class PoreloDaemonTest {
                     project,
                     true,
                     onHost,
-                    new org.fuin.porelo.app.model.OrganizationProjects(
+                    new org.fuin.porelo.app.account.OrganizationProjects(
                             context.paths().projects().organizationProjects(), hosted),
                     null,
                     // The forge settings are root's on a host; a test's are its own.
@@ -5253,7 +5253,7 @@ class PoreloDaemonTest {
         Files.writeString(checkout.resolve("README.md"), "app\n");
         in.accept(checkout, new String[] {"add", "."});
         in.accept(checkout, new String[] {"commit", "-q", "-m", "start"});
-        new org.fuin.porelo.app.model.DefaultProject(context)
+        new org.fuin.porelo.app.account.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
         final org.fuin.porelo.core.project.Project project =
                 org.fuin.porelo.app.model.GateSupport.byName(context, "default");
@@ -5580,7 +5580,7 @@ class PoreloDaemonTest {
         Files.write(checkout.resolve("binary.dat"), new byte[] {0, 1});
         in.accept(checkout, new String[] {"add", "."});
         in.accept(checkout, new String[] {"commit", "-q", "-m", "start"});
-        new org.fuin.porelo.app.model.DefaultProject(context)
+        new org.fuin.porelo.app.account.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
         final org.fuin.porelo.core.project.Project project =
                 org.fuin.porelo.app.model.GateSupport.byName(context, "default");
@@ -5728,7 +5728,7 @@ class PoreloDaemonTest {
                         .standardOutput()
                         .strip();
         in.accept(checkout, new String[] {"checkout", "-q", "main"});
-        new org.fuin.porelo.app.model.DefaultProject(context)
+        new org.fuin.porelo.app.account.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
         final org.fuin.porelo.core.project.Project project =
                 org.fuin.porelo.app.model.GateSupport.byName(context, "default");
@@ -5834,7 +5834,7 @@ class PoreloDaemonTest {
         Files.writeString(checkout.resolve("README.md"), "app\n");
         in.accept(checkout, new String[] {"add", "."});
         in.accept(checkout, new String[] {"commit", "-q", "-m", "start"});
-        new org.fuin.porelo.app.model.DefaultProject(context)
+        new org.fuin.porelo.app.account.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
         final org.fuin.porelo.core.project.Project project =
                 org.fuin.porelo.app.model.GateSupport.byName(context, "default");
@@ -6395,7 +6395,7 @@ class PoreloDaemonTest {
                         "--allow-empty",
                         "-m",
                         "start"));
-        new org.fuin.porelo.app.model.DefaultProject(context)
+        new org.fuin.porelo.app.account.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
         runner.answering("podman version", "5.8.1");
 
@@ -6661,9 +6661,9 @@ class PoreloDaemonTest {
     void aProjectTheOrganizationPlacedAndTheBuiltInOneAreNotRemovedHere(@TempDir Path dir)
             throws Exception {
         final PoreloContext context = context(dir);
-        org.fuin.porelo.app.model.OrganizationProjects.of(context)
+        org.fuin.porelo.app.account.OrganizationProjects.of(context)
                 .write(
-                        new org.fuin.porelo.app.model.OrganizationProjects.Placed(
+                        new org.fuin.porelo.app.account.OrganizationProjects.Placed(
                                 "placed",
                                 "c0",
                                 "https://forge.example/placed.git",
@@ -6817,7 +6817,7 @@ class PoreloDaemonTest {
         assertThat(runner.lines())
                 .as("nothing cloned or fetched")
                 .noneMatch(line -> line.startsWith("git"));
-        assertThat(org.fuin.porelo.app.model.OrganizationProjects.of(context).names())
+        assertThat(org.fuin.porelo.app.account.OrganizationProjects.of(context).names())
                 .as("nothing recorded")
                 .isEmpty();
         assertThat(context.paths().projects().organizationClone("not-here-yet"))
@@ -6868,7 +6868,7 @@ class PoreloDaemonTest {
         assertThat(runner.lines())
                 .as("nothing cloned, fetched or scanned: %s", runner.lines())
                 .noneMatch(line -> line.startsWith("git") || line.contains("ssh-keyscan"));
-        assertThat(org.fuin.porelo.app.model.OrganizationProjects.of(context).names())
+        assertThat(org.fuin.porelo.app.account.OrganizationProjects.of(context).names())
                 .as("nothing recorded")
                 .isEmpty();
         assertThat(context.paths().projects().organizationClone("not-here-yet"))
@@ -6918,9 +6918,9 @@ class PoreloDaemonTest {
                         image:
                           from: "ubuntu:24.04"
                         """);
-        org.fuin.porelo.app.model.OrganizationProjects.of(machine)
+        org.fuin.porelo.app.account.OrganizationProjects.of(machine)
                 .write(
-                        new org.fuin.porelo.app.model.OrganizationProjects.Placed(
+                        new org.fuin.porelo.app.account.OrganizationProjects.Placed(
                                 "demo",
                                 "0".repeat(40),
                                 "https://forge.example.org/acme/demo.git",

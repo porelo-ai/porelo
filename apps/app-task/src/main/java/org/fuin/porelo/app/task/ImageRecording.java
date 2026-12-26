@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import org.fuin.porelo.agent.api.InstalledAgent;
-import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.core.project.ImageSource;
 import org.fuin.porelo.core.project.Project;

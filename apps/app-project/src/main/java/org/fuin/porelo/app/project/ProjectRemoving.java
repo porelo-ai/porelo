@@ -4,11 +4,11 @@ import java.io.IOException;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.LeftDeployKeys;
-import org.fuin.porelo.app.model.OrganizationProjects;
 
 /** Removes a local project and then forgets its captured deploy-key records. */
 public final class ProjectRemoving {

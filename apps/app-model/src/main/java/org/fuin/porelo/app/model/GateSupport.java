@@ -1,7 +1,9 @@
 package org.fuin.porelo.app.model;
 
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.OwnGit;
+import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.account.UnattendedGit;
 import org.fuin.porelo.app.base.PoreloContext;

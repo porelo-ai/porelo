@@ -29,10 +29,13 @@ import org.fuin.porelo.app.TaskIdentityFixture;
 import org.fuin.porelo.app.TestAgent;
 import org.fuin.porelo.app.TransportFixture;
 import org.fuin.porelo.app.account.CredentialSecrets;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.account.Offer;
+import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.PoreloBinary;
+import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -47,13 +50,11 @@ import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.CredentialSeams;
-import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.model.DefaultProjectUpkeep;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.ModelChoice;
 import org.fuin.porelo.app.model.NeedCredentials;
-import org.fuin.porelo.app.model.OrganizationProjects;
-import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RunLimit;
@@ -3142,11 +3143,12 @@ public class TaskRunCommandTest {
 
     private DefaultProject.Proposal shopsProposal(final Path dir) throws IOException {
         final DefaultProject defaults = new DefaultProject(context(dir, true));
-        return defaults.proposal(
-                defaults.entries().stream()
-                        .filter(each -> each.name().equals("shop"))
-                        .findFirst()
-                        .orElseThrow());
+        return new DefaultProjectUpkeep(context(dir, true))
+                .proposal(
+                        defaults.entries().stream()
+                                .filter(each -> each.name().equals("shop"))
+                                .findFirst()
+                                .orElseThrow());
     }
 
     @Test

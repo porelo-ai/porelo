@@ -45,6 +45,7 @@ class StandardErrorScanTest {
                     Map.entry(
                             "ecosystems/api" + TO + "ecosystem/api/EcosystemMain.java",
                             new Allowed(2, OWN_MAIN)),
+                    Map.entry("client" + TO + "client/PoreloClient.java", new Allowed(1, OWN_MAIN)),
                     Map.entry("daemon" + TO + "daemon/PoreloDaemon.java", new Allowed(1, OWN_MAIN)),
                     Map.entry("hooks" + TO + "hooks/NftHook.java", new Allowed(1, HOST)),
                     Map.entry("hooks" + TO + "hooks/ReaderHook.java", new Allowed(1, HOST)),
@@ -78,7 +79,7 @@ class StandardErrorScanTest {
                             new Allowed(4, "where the log's lines are printed")));
 
     /** The sum of the list, which may only fall. */
-    private static final int BOUND = 27;
+    private static final int BOUND = 28;
 
     private static final Pattern PRINT =
             Pattern.compile(

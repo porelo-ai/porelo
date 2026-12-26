@@ -235,7 +235,8 @@ class FirstStartMethodsTest {
                     assertThat(Files.readString(checkout.resolve("porelo.yml")))
                             .isEqualTo(asked.get("file"));
                     assertThat(checkout.resolve("project.yml")).doesNotExist();
-                    final Path file = new org.fuin.porelo.app.model.DefaultProject(context).file();
+                    final Path file =
+                            new org.fuin.porelo.app.account.DefaultProject(context).file();
                     final var project = ProjectReader.plain().read(file);
                     final var found =
                             org.fuin.porelo.app.model.RepositoryOwnSettings.of(

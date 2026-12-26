@@ -790,7 +790,7 @@ class CertifiedAheadStartTest {
                         new PrintWriter(new StringWriter())),
                 new HostPerson(context),
                 null,
-                org.fuin.porelo.app.model.OrganizationProjects.of(context),
+                org.fuin.porelo.app.account.OrganizationProjects.of(context),
                 context::agents,
                 LaunchOptions.builder(launchRequest).keyedBy(key).certifiedAhead(purpose).build());
     }

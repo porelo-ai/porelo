@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -10,11 +10,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.account.AccountPaths;
-import org.fuin.porelo.app.account.FileLocks;
-import org.fuin.porelo.app.account.RepositoryAddress;
-import org.fuin.porelo.app.account.UnclearAddress;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Repository;
@@ -179,37 +174,20 @@ public final class DefaultProject {
         }
     }
 
-    /** The local record and the actions used when a repository is removed or proposed. */
+    /** The local record and the reader of the file written from it. */
     public record Parts(
             java.util.function.Supplier<AccountPaths> paths,
-            java.util.function.BiFunction<
-                            org.fuin.porelo.core.project.Project, String, List<LeftDeployKeys.Key>>
-                    forgetKeys,
-            java.util.function.Predicate<Entry> configured,
-            java.util.function.Supplier<ProjectReader> projectReader,
-            java.util.function.Consumer<Entry> forgetSources) {
+            java.util.function.Supplier<ProjectReader> projectReader) {
 
         /** Requires each dependency at the composition boundary without reading it. */
         public Parts {
             java.util.Objects.requireNonNull(paths, "paths");
-            java.util.Objects.requireNonNull(forgetKeys, "forgetKeys");
-            java.util.Objects.requireNonNull(configured, "configured");
             java.util.Objects.requireNonNull(projectReader, "projectReader");
-            java.util.Objects.requireNonNull(forgetSources, "forgetSources");
         }
 
         /** Composes the built-in project's dependencies for a machine. */
-        public static Parts of(final PoreloContext context) {
-            return new Parts(
-                    context::paths,
-                    (project, repository) -> LeftDeployKeys.forget(context, project, repository),
-                    entry ->
-                            !RepositoryOwnSettings.ownFiles(context, entry).isEmpty()
-                                    || WorkOrigin.placedNaming(context, entry.upstream()) != null,
-                    context::projectReader,
-                    entry ->
-                            new SubtreeSources(context)
-                                    .forgetAll(SubtreeSources.place(context, entry)));
+        public static Parts of(final AccountContext context) {
+            return new Parts(context::paths, context::projectReader);
         }
     }
 
@@ -220,11 +198,11 @@ public final class DefaultProject {
      *
      * @param context This machine.
      */
-    public DefaultProject(final PoreloContext context) {
+    public DefaultProject(final AccountContext context) {
         this(Parts.of(context));
     }
 
-    /** Creates the built-in project from its record and repository actions. */
+    /** Creates the built-in project from its record and the reader of its file. */
     public DefaultProject(final Parts parts) {
         this.parts = parts;
     }
@@ -440,27 +418,35 @@ public final class DefaultProject {
     }
 
     /**
-     * Takes a repository out. The mirror of its work stays, so nothing reviewed or waiting is lost
-     * by it; this machine's deploy key for it goes, and is answered, so whoever registered it at
-     * the forge removes it there. Where its subtrees come from is forgotten too.
+     * Takes a repository out, together with what the caller forgets of it.
      *
      * @param name The repository.
-     * @return The deploy keys forgotten, or {@code null} when it was not there.
+     * @param forgetSources Forgets where its subtrees come from.
+     * @param forgetKeys Forgets this machine's keys for it, found by the project's file.
+     * @param <K> What was forgotten.
+     * @return What {@code forgetKeys} answers, or {@code null} when the repository was not there.
      */
-    public @Nullable List<LeftDeployKeys.Key> remove(final String name) {
-        return locked(() -> removeHeld(name));
+    public <K> @Nullable K remove(
+            final String name,
+            final java.util.function.Consumer<Entry> forgetSources,
+            final java.util.function.BiFunction<org.fuin.porelo.core.project.Project, String, K>
+                    forgetKeys) {
+        return locked(() -> removeHeld(name, forgetSources, forgetKeys));
     }
 
-    private @Nullable List<LeftDeployKeys.Key> removeHeld(final String name) {
+    private <K> @Nullable K removeHeld(
+            final String name,
+            final java.util.function.Consumer<Entry> forgetSources,
+            final java.util.function.BiFunction<org.fuin.porelo.core.project.Project, String, K>
+                    forgetKeys) {
         final List<Entry> entries = new ArrayList<>(entries());
         if (entries.stream().noneMatch(entry -> entry.name().equals(name))) {
             return null;
         }
         // First: a record that does not read stops the removal while nothing is changed yet.
-        entries.stream().filter(entry -> entry.name().equals(name)).forEach(parts.forgetSources());
+        entries.stream().filter(entry -> entry.name().equals(name)).forEach(forgetSources);
         // While the repository is still in the file the key is found by.
-        final List<LeftDeployKeys.Key> forgotten =
-                parts.forgetKeys().apply(parts.projectReader().get().read(file()), name);
+        final K forgotten = forgetKeys.apply(parts.projectReader().get().read(file()), name);
         entries.removeIf(entry -> entry.name().equals(name));
         write(entries);
         return forgotten;
@@ -660,22 +646,6 @@ public final class DefaultProject {
                     }
                     return null;
                 });
-    }
-
-    /**
-     * Returns whether a proposal is still to be offered for a repository: {@link
-     * Proposal#CONFIGURED} when it has a {@code porelo.yml} or {@code .porelo.yml} where its image
-     * reads them ({@link RepositoryOwnSettings#ownFiles}), or a placed project names it; else what
-     * is recorded.
-     *
-     * @param entry The repository.
-     * @return Its state, worked out now.
-     */
-    public Proposal proposal(final Entry entry) {
-        if (parts.configured().test(entry)) {
-            return Proposal.CONFIGURED;
-        }
-        return entry.proposal();
     }
 
     private static String unused(final String wanted, final List<Entry> entries) {

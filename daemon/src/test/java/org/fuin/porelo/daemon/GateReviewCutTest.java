@@ -652,7 +652,7 @@ class GateReviewCutTest {
         Files.writeString(checkout.resolve("README.md"), "app\n");
         in(checkout, "add", ".");
         in(checkout, "commit", "-q", "-m", "start");
-        new org.fuin.porelo.app.model.DefaultProject(context)
+        new org.fuin.porelo.app.account.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
         if (!"default".equals(named)) {
             // Its own file: the default project's is written anew at each reading.
@@ -661,7 +661,7 @@ class GateReviewCutTest {
             Files.writeString(
                     file,
                     Files.readString(
-                                            org.fuin.porelo.app.model.ProjectSource.require(
+                                            org.fuin.porelo.app.account.ProjectSource.require(
                                                     context, "default"))
                                     .replaceFirst(
                                             "(?m)^( *name: *)\"?default\"?$", "$1\"" + named + "\"")

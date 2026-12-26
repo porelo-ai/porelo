@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.account.AccountPaths;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine;
@@ -244,7 +244,7 @@ public final class CliErrors {
      *
      * @return A handler that says what went wrong and nothing about how.
      */
-    public static picocli.CommandLine.IExecutionExceptionHandler failures(PoreloPaths paths) {
+    public static picocli.CommandLine.IExecutionExceptionHandler failures(AccountPaths paths) {
         return (Exception ex, CommandLine command, picocli.CommandLine.ParseResult parsed) -> {
             final PrintWriter err = command.getErr();
             final String message = ex.getMessage();
@@ -288,7 +288,7 @@ public final class CliErrors {
      * @return The file, or {@code null} when it could not be written.
      */
     private static @org.jspecify.annotations.Nullable Path record(
-            PoreloPaths paths,
+            AccountPaths paths,
             picocli.CommandLine.@org.jspecify.annotations.Nullable ParseResult parsed,
             Exception ex) {
         try {

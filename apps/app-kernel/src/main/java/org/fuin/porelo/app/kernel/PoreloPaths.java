@@ -213,19 +213,6 @@ public record PoreloPaths(
      * @return The directory.
      */
     /**
-     * Returns the file unhandled failures are appended to.
-     *
-     * <p>Under the state directory, which is where logs and audit trails live and which {@code
-     * doctor} already prints - so somebody told a command failed has one place to look and was
-     * already shown it.
-     *
-     * @return The failure log.
-     */
-    public Path failureLog() {
-        return xdg.state().resolve("failures.log");
-    }
-
-    /**
      * Returns the additional authorities trusted by Porelo's host clients only.
      *
      * @return The PEM file, which need not exist.

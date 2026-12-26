@@ -6,12 +6,29 @@ import java.util.Properties;
 import picocli.CommandLine.IVersionProvider;
 
 /**
- * Supplies the version shown by {@code porelo --version}.
+ * Supplies the version shown by {@code porelo --version}, and by another program of this build
+ * under its own name.
  *
  * <p>Read from a filtered resource rather than from the manifest, which a native image does not
  * carry.
  */
 public class PoreloVersion implements IVersionProvider {
+
+    private final String program;
+
+    /** Constructor for {@code porelo} itself. */
+    public PoreloVersion() {
+        this("porelo");
+    }
+
+    /**
+     * Constructor for a program of this build.
+     *
+     * @param program The program's name, which stands before the version.
+     */
+    protected PoreloVersion(final String program) {
+        this.program = program;
+    }
 
     /**
      * Returns the version this build was made from.
@@ -41,10 +58,10 @@ public class PoreloVersion implements IVersionProvider {
         final Properties properties = new Properties();
         try (InputStream in = getClass().getResourceAsStream("/porelo-version.properties")) {
             if (in == null) {
-                return new String[] {"porelo (version unknown)"};
+                return new String[] {program + " (version unknown)"};
             }
             properties.load(in);
         }
-        return new String[] {"porelo " + properties.getProperty("version", "unknown")};
+        return new String[] {program + " " + properties.getProperty("version", "unknown")};
     }
 }

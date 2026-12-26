@@ -972,9 +972,9 @@ class StartRunPinTest {
         final Path clone =
                 Files.createDirectories(context.paths().projects().organizationClone("acme"));
         Files.writeString(clone.resolve("project.yml"), MINIMAL + "credentials: " + credentials);
-        org.fuin.porelo.app.model.OrganizationProjects.of(context)
+        org.fuin.porelo.app.account.OrganizationProjects.of(context)
                 .write(
-                        new org.fuin.porelo.app.model.OrganizationProjects.Placed(
+                        new org.fuin.porelo.app.account.OrganizationProjects.Placed(
                                 "acme",
                                 "0123456789abcdef0123456789abcdef01234567",
                                 "https://central.example/acme.git",

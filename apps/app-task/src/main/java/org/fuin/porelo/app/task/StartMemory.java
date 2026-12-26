@@ -1,8 +1,8 @@
 package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.core.process.PersonMemory;
 import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.ProjectException;

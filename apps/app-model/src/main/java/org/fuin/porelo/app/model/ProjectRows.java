@@ -5,6 +5,8 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.ProjectRegistry;
 import org.jspecify.annotations.Nullable;
 

@@ -317,7 +317,7 @@ class ModuleRelationsTest {
                                     "apps/app-cli",
                                     "porelo-app-cli",
                                     "porelo-contracts-base",
-                                    "porelo-app-kernel",
+                                    "porelo-app-account",
                                     "porelo-wire")),
                     Map.entry(
                             "org.fuin.porelo.app.egress..",
@@ -793,6 +793,16 @@ class ModuleRelationsTest {
                                     "porelo-hooks",
                                     "porelo-contracts-base",
                                     "porelo-wire")),
+                    Map.entry(
+                            "org.fuin.porelo.client..",
+                            module(
+                                    "client",
+                                    "porelo-client",
+                                    "porelo-app-account",
+                                    "porelo-app-cli",
+                                    "porelo-core",
+                                    "porelo-core-process",
+                                    "porelo-wire-adapter")),
                     Map.entry(
                             "org.fuin.porelo.host..",
                             module(
@@ -1917,6 +1927,17 @@ class ModuleRelationsTest {
                                 ImportOption.Predefined.DO_NOT_INCLUDE_TESTS.includes(location)
                                         || location.contains(file))
                 .importPackages(PREFIX);
+    }
+
+    /** Each module's direct dependencies by artifact, as {@code MODULES} holds them to the poms. */
+    static Map<String, Set<String>> directDependencies() {
+        final Map<String, Set<String>> direct = new HashMap<>();
+        for (final Module module : MODULES.values()) {
+            direct.put(
+                    module.artifact(),
+                    module.dependencies().stream().map(Artifact::id).collect(Collectors.toSet()));
+        }
+        return direct;
     }
 
     private static Artifact jar(final String id) {

@@ -181,7 +181,7 @@ class TaskWithoutImagesOrHostTest {
                                 + " role, which this machine's runtime does not have: it builds"
                                 + " and holds no images of its own\n");
         assertThat(commands.lines()).as("nothing cloned or fetched").isEmpty();
-        assertThat(org.fuin.porelo.app.model.OrganizationProjects.of(context).names())
+        assertThat(org.fuin.porelo.app.account.OrganizationProjects.of(context).names())
                 .as("nothing recorded")
                 .isEmpty();
         assertThat(context.paths().projects().organizationClone("not-here-yet"))

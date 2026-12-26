@@ -5,8 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
+import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.wire.Directories;
 
 /** An organization's project as a start would have placed it, for a test with no forge. */

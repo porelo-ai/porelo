@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.jspecify.annotations.Nullable;
 
@@ -157,7 +158,7 @@ public final class DefaultNamed {
             return new Removal.InUse(repository, working);
         }
         final @Nullable Named named = naming(context, entry);
-        final List<LeftDeployKeys.Key> keys = project.remove(repository);
+        final List<LeftDeployKeys.Key> keys = new DefaultProjectUpkeep(context).remove(repository);
         if (keys == null) {
             return new Removal.NotThere(repository);
         }

@@ -11,6 +11,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -244,7 +245,7 @@ class ToolsDraftTest {
                     .as(each.toString())
                     .isEqualTo("rwx------");
         }
-        assertThat(new DefaultProject(context).proposal(entry))
+        assertThat(new DefaultProjectUpkeep(context).proposal(entry))
                 .as("a repository with its draft has settings of its own")
                 .isEqualTo(DefaultProject.Proposal.CONFIGURED);
         assertThatThrownBy(() -> proposed().write(context, entry))

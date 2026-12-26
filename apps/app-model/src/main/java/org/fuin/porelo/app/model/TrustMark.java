@@ -2,6 +2,8 @@ package org.fuin.porelo.app.model;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.jspecify.annotations.Nullable;
 

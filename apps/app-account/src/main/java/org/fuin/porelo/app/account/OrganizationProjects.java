@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import java.io.IOException;
 import java.net.URI;
@@ -14,7 +14,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.core.project.Project;
@@ -37,6 +36,9 @@ import org.jspecify.annotations.Nullable;
  * file per person naming their projects, since the projects' directory cannot be listed.
  */
 public final class OrganizationProjects {
+
+    /** A name on the host's forge: no leading dot or dash, so never {@code ..} or an option. */
+    private static final String SEGMENT = "[A-Za-z0-9_][A-Za-z0-9._-]*";
 
     /** Where root writes a project's file on a host; a fixed path, as no setting names it. */
     public static final Path HOST_FILES = Path.of("/etc/porelo-host/organization/projects");
@@ -159,7 +161,7 @@ public final class OrganizationProjects {
                 return true;
             }
             return (repositories.isEmpty() || repositories.contains(repository.name()))
-                    && HostForgeAddress.copyOf(of.name(), repository.central()) != null;
+                    && copyOf(of.name(), repository.central()) != null;
         }
     }
 
@@ -570,5 +572,25 @@ public final class OrganizationProjects {
 
     private static @Nullable String optional(final Map<?, ?> map, final String name) {
         return map.get(name) instanceof String value ? value : null;
+    }
+
+    /**
+     * Returns the copy a host's forge keeps of a repository, {@code <project>/<name>}: the name is
+     * the last part of its central address (or of the address it was placed at, which ends the
+     * same), as the host's follow names the copy it makes.
+     *
+     * @param project The project's name.
+     * @param central The repository's central address, or {@code null}.
+     * @return The copy, or {@code null} when the address names no usable repository.
+     */
+    public static @Nullable String copyOf(final String project, final @Nullable String central) {
+        if (central == null) {
+            return null;
+        }
+        final String stripped = central.strip().replaceAll("/+$", "").replaceAll("\\.git$", "");
+        final String name =
+                stripped.substring(
+                        Math.max(stripped.lastIndexOf('/'), stripped.lastIndexOf(':')) + 1);
+        return name.matches(SEGMENT) ? project + "/" + name : null;
     }
 }

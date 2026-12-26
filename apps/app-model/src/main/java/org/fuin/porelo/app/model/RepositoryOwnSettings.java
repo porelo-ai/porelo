@@ -11,6 +11,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.ImageSource;
 import org.fuin.porelo.core.project.Project;

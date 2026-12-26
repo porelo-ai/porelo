@@ -3,8 +3,11 @@ package org.fuin.porelo.app.task;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.app.account.Offer;
+import org.fuin.porelo.app.account.OrganizationProjects;
+import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.account.TerminalQuestions;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
@@ -13,13 +16,11 @@ import org.fuin.porelo.app.cli.CliErrors;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.kernel.ConversationName;
 import org.fuin.porelo.app.messaging.HostPerson;
-import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.model.DefaultProjectUpkeep;
 import org.fuin.porelo.app.model.DefaultProposal;
 import org.fuin.porelo.app.model.EcosystemLookup;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.NoAgent;
-import org.fuin.porelo.app.model.OrganizationProjects;
-import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
@@ -1372,7 +1373,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         .findFirst()
                         .orElse(null);
         if (entry == null
-                || defaults.proposal(entry) != DefaultProject.Proposal.UNASKED
+                || new DefaultProjectUpkeep(context).proposal(entry)
+                        != DefaultProject.Proposal.UNASKED
                 // A task brought back keeps the image it was made with.
                 || exists(project)) {
             return;
@@ -1618,7 +1620,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         }
         if (newCheckout != null && projectName == null) {
             // The checkout stood in says nothing of one that is made of other repositories.
-            projectName = org.fuin.porelo.app.model.DefaultProject.NAME;
+            projectName = org.fuin.porelo.app.account.DefaultProject.NAME;
         }
 
         final String unclearUpstream = LaunchRequest.upstreamRefusal(upstream);

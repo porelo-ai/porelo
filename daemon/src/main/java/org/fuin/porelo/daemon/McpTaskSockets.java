@@ -258,7 +258,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         try {
             final Optional<McpEndpoint> allowed =
                     ProjectReader.endpoint(
-                            org.fuin.porelo.app.model.ProjectSource.require(context, project));
+                            org.fuin.porelo.app.account.ProjectSource.require(context, project));
             if (allowed.isEmpty()) {
                 close(task);
                 return Optional.empty();

@@ -1,9 +1,9 @@
 package org.fuin.porelo.app.task;
 
 import java.util.List;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.agents.AgentChoice;
-import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RepositorySettingsText;

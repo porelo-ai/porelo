@@ -61,6 +61,19 @@ public interface AccountPaths {
     }
 
     /**
+     * Returns the file unhandled failures are appended to.
+     *
+     * <p>Under the state directory, which is where logs and audit trails live and which {@code
+     * doctor} already prints - so somebody told a command failed has one place to look and was
+     * already shown it.
+     *
+     * @return The failure log.
+     */
+    default Path failureLog() {
+        return xdg().state().resolve("failures.log");
+    }
+
+    /**
      * Returns the socket the daemon serves on.
      *
      * <p>Named here rather than in the daemon, because the CLI has to find the same file: it is

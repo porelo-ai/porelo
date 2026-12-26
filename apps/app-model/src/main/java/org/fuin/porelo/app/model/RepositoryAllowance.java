@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.file.RepositorySettings.Asked;
 import org.fuin.porelo.wire.Directories;

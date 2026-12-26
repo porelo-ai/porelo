@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.agent.api.ProviderDirectory;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.ModelDefault;
 import org.fuin.porelo.core.project.Project;

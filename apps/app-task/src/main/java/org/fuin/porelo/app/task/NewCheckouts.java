@@ -10,10 +10,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.account.UnclearAddress;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.model.DefaultProjectUpkeep;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.MadeCheckouts;
 import org.fuin.porelo.app.model.SubtreeSources;
@@ -526,7 +527,7 @@ final class NewCheckouts {
         final DefaultProject.Entry entry = project.withUpstream(made.path());
         // An entry under another name is the person's own.
         if (entry != null && entry.name().equals(made.repository())) {
-            project.remove(entry.name());
+            new DefaultProjectUpkeep(context).remove(entry.name());
         }
     }
 }

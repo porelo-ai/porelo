@@ -5,9 +5,11 @@ import java.nio.file.Path;
 import java.util.function.IntUnaryOperator;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.GitCredentialNames;
 import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.account.Offer;
+import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.account.ProjectRegistry;
 import org.fuin.porelo.app.agents.AgentChoice;
@@ -32,14 +34,12 @@ import org.fuin.porelo.app.messaging.TaskGuideText;
 import org.fuin.porelo.app.model.CredentialCheck;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.DefaultNamed;
-import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.HostForgeAddress;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.ModelChoice;
 import org.fuin.porelo.app.model.NeedCredentials;
-import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
@@ -7407,7 +7407,7 @@ public final class TaskLaunch {
             Project project, org.fuin.porelo.core.project.Repository repository) {
         // Before a certified gate is made the start refused a row without a central on a host.
         final String copy =
-                HostForgeAddress.copyOf(
+                OrganizationProjects.copyOf(
                         project.name(),
                         repository.central() != null
                                 ? repository.central()

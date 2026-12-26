@@ -166,6 +166,7 @@
         <module>build</module>
         <module>ecosystems</module>
         <module>apps</module>
+        <module>client</module>
         <module>daemon</module>
         <module>host</module>
         <module>hooks</module>

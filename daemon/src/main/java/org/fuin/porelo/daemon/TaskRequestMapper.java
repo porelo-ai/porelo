@@ -2,8 +2,8 @@ package org.fuin.porelo.daemon;
 
 import java.nio.file.Path;
 import java.util.Objects;
+import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.StartAsked;
 import org.fuin.porelo.app.task.StartAsks;

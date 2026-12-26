@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.HostForgeSettings;
+import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.wire.RootOwnedFile;
@@ -25,9 +26,6 @@ import org.jspecify.annotations.Nullable;
  * a forge too, and no project is on it: there each project stays as its file says.
  */
 public final class HostForgeAddress {
-
-    /** A name on the host's forge: no leading dot or dash, so never {@code ..} or an option. */
-    private static final String SEGMENT = "[A-Za-z0-9_][A-Za-z0-9._-]*";
 
     private final Path forgeConf;
 
@@ -208,28 +206,8 @@ public final class HostForgeAddress {
 
     private static @Nullable String address(
             final String project, final @Nullable String central, final String port) {
-        final String copy = copyOf(project, central);
+        final String copy = OrganizationProjects.copyOf(project, central);
         return copy == null ? null : "http://127.0.0.1:" + port + "/" + copy + ".git";
-    }
-
-    /**
-     * Returns the copy a host's forge keeps of a repository, {@code <project>/<name>}: the name is
-     * the last part of its central address (or of the address it was placed at, which ends the
-     * same), as the host's follow names the copy it makes.
-     *
-     * @param project The project's name.
-     * @param central The repository's central address, or {@code null}.
-     * @return The copy, or {@code null} when the address names no usable repository.
-     */
-    public static @Nullable String copyOf(final String project, final @Nullable String central) {
-        if (central == null) {
-            return null;
-        }
-        final String stripped = central.strip().replaceAll("/+$", "").replaceAll("\\.git$", "");
-        final String name =
-                stripped.substring(
-                        Math.max(stripped.lastIndexOf('/'), stripped.lastIndexOf(':')) + 1);
-        return name.matches(SEGMENT) ? project + "/" + name : null;
     }
 
     /**

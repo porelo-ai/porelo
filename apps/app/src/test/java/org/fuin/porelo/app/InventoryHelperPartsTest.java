@@ -11,10 +11,11 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.kernel.PoreloPaths;
-import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.model.DefaultProjectUpkeep;
 import org.fuin.porelo.app.model.HandIns;
-import org.fuin.porelo.app.model.ProjectSource;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
@@ -30,8 +31,11 @@ class InventoryHelperPartsTest {
         final List<DefaultProject.Entry> sources = new java.util.ArrayList<>();
         final DefaultProject project =
                 new DefaultProject(
-                        new DefaultProject.Parts(
-                                () -> paths(dir),
+                        new DefaultProject.Parts(() -> paths(dir), ProjectReader::plain));
+        final DefaultProjectUpkeep upkeep =
+                new DefaultProjectUpkeep(
+                        project,
+                        new DefaultProjectUpkeep.Parts(
                                 (model, repository) -> {
                                     assertThat(model.name()).isEqualTo("default");
                                     assertThat(repository).isEqualTo("app");
@@ -42,16 +46,15 @@ class InventoryHelperPartsTest {
                                     proposals.incrementAndGet();
                                     return true;
                                 },
-                                ProjectReader::plain,
                                 sources::add));
         final var entry = project.add("https://forge.example/app.git", "app", "");
 
         assertThat(project.entries()).containsExactly(entry);
-        assertThat(project.proposal(entry)).isEqualTo(DefaultProject.Proposal.CONFIGURED);
+        assertThat(upkeep.proposal(entry)).isEqualTo(DefaultProject.Proposal.CONFIGURED);
         assertThat(ProjectReader.plain().read(project.file()).allRepositories())
                 .extracting(repository -> repository.name())
                 .contains("app");
-        assertThat(project.remove("app")).isEmpty();
+        assertThat(upkeep.remove("app")).isEmpty();
         assertThat(project.entries()).isEmpty();
         assertThat(proposals).hasValue(1);
         assertThat(forgotten).hasValue(1);

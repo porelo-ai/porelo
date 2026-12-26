@@ -2,8 +2,8 @@ package org.fuin.porelo.app.task;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.model.HostCentral;
-import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.jspecify.annotations.Nullable;

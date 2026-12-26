@@ -1,12 +1,8 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import org.fuin.porelo.app.account.AccountPaths;
-import org.fuin.porelo.app.account.Offer;
-import org.fuin.porelo.app.account.ProjectRegistry;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -34,7 +30,7 @@ public final class ProjectSource {
         }
 
         /** Composes the source readers for a machine. */
-        public static Parts of(final PoreloContext context) {
+        public static Parts of(final AccountContext context) {
             final DefaultProject defaults = new DefaultProject(DefaultProject.Parts.of(context));
             return new Parts(context::paths, defaults::file);
         }
@@ -85,7 +81,7 @@ public final class ProjectSource {
      * @param name The project's name.
      * @return What was found.
      */
-    public static Found resolve(final PoreloContext context, final String name) {
+    public static Found resolve(final AccountContext context, final String name) {
         return resolve(Parts.of(context), name);
     }
 
@@ -143,7 +139,7 @@ public final class ProjectSource {
      * @param name The project's name; one that is no name is not read.
      * @return The file, or {@code null} when none is there.
      */
-    private static @Nullable Path written(final PoreloContext context, final String name) {
+    private static @Nullable Path written(final AccountContext context, final String name) {
         return written(context.paths(), name);
     }
 
@@ -177,7 +173,7 @@ public final class ProjectSource {
      * @param context The machine.
      * @return Their names, sorted.
      */
-    public static java.util.List<String> writtenNames(final PoreloContext context) {
+    public static java.util.List<String> writtenNames(final AccountContext context) {
         return writtenNames(context.paths());
     }
 
@@ -207,7 +203,7 @@ public final class ProjectSource {
      * @throws org.fuin.porelo.core.project.ProjectException When there is no such project. The
      *     message names what there is.
      */
-    public static Path require(final PoreloContext context, final String name) {
+    public static Path require(final AccountContext context, final String name) {
         final Found found = resolve(context, name);
         if (found.file() != null && found.file().equals(written(context, name))) {
             refuseAnotherName(found.file(), name);
@@ -233,7 +229,7 @@ public final class ProjectSource {
      * @param context The machine.
      * @return Names, without duplicates.
      */
-    public static java.util.List<String> names(final PoreloContext context) {
+    public static java.util.List<String> names(final AccountContext context) {
         final java.util.Set<String> all = new java.util.LinkedHashSet<>();
         all.add(DefaultProject.NAME);
         try {
@@ -269,7 +265,7 @@ public final class ProjectSource {
      * @return The project chosen, or {@code null} when nobody chose one - the refusal stands.
      */
     public static @org.jspecify.annotations.Nullable String chosen(
-            final PoreloContext context, final Offer offer, final String command) {
+            final AccountContext context, final Offer offer, final String command) {
         if (offer == Offer.NOBODY) {
             return null;
         }

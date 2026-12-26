@@ -16,6 +16,8 @@ import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.account.HostForgeReviewLending;
 import org.fuin.porelo.app.account.HostForgeSettings;
+import org.fuin.porelo.app.account.OrganizationProjects;
+import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.build.api.Lending;
 import org.fuin.porelo.build.api.LendingRefused;
@@ -514,7 +516,7 @@ public final class HostPullRequestReader {
                     repository.name().equals(project.name())
                             ? project.upstream()
                             : repository.central();
-            final String copy = HostForgeAddress.copyOf(project.name(), central);
+            final String copy = OrganizationProjects.copyOf(project.name(), central);
             if (copy == null) continue;
             result.put(repository.name(), api(settings, copy));
         }

@@ -181,6 +181,7 @@ What each Maven module is, in a few sentences of its own:
   build readers and ecosystem adapters are written against
 - [apps](apps/README.md) - the `porelo` command line, area by area
 - [build](build/README.md) - the native-image checks built and published with Porelo
+- [client](client/README.md) - `porelo-client`, the organization's and the person's answers without a container runtime
 - [daemon](daemon/README.md), [hooks](hooks/README.md) - `porelod` and the OCI hooks
 - [host](host/README.md) - the host's own privileged `porelo-host` program
 - [acceptance](acceptance/README.md) - scenarios at a real terminal; [legs](acceptance/legs/README.md) builds and runs them on a rented machine (with `-Ptools`)
