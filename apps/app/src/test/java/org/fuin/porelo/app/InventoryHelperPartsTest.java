@@ -14,10 +14,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.kernel.PoreloPaths;
-import org.fuin.porelo.app.model.DefaultProjectUpkeep;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -26,37 +26,30 @@ class InventoryHelperPartsTest {
 
     @Test
     void defaultProjectUsesSuppliedPathsAndRepositoryActions(@TempDir Path dir) throws Exception {
-        final AtomicInteger proposals = new AtomicInteger();
         final AtomicInteger forgotten = new AtomicInteger();
         final List<DefaultProject.Entry> sources = new java.util.ArrayList<>();
         final DefaultProject project =
                 new DefaultProject(
                         new DefaultProject.Parts(() -> paths(dir), ProjectReader::plain));
-        final DefaultProjectUpkeep upkeep =
-                new DefaultProjectUpkeep(
-                        project,
-                        new DefaultProjectUpkeep.Parts(
-                                (model, repository) -> {
-                                    assertThat(model.name()).isEqualTo("default");
-                                    assertThat(repository).isEqualTo("app");
-                                    forgotten.incrementAndGet();
-                                    return List.of();
-                                },
-                                entry -> {
-                                    proposals.incrementAndGet();
-                                    return true;
-                                },
-                                sources::add));
         final var entry = project.add("https://forge.example/app.git", "app", "");
 
         assertThat(project.entries()).containsExactly(entry);
-        assertThat(upkeep.proposal(entry)).isEqualTo(DefaultProject.Proposal.CONFIGURED);
         assertThat(ProjectReader.plain().read(project.file()).allRepositories())
                 .extracting(repository -> repository.name())
                 .contains("app");
-        assertThat(upkeep.remove("app")).isEmpty();
+        final @Nullable List<String> removed =
+                project.remove(
+                        "app",
+                        sources::add,
+                        (model, repository) -> {
+                            assertThat(model.name()).isEqualTo("default");
+                            assertThat(repository).isEqualTo("app");
+                            forgotten.incrementAndGet();
+                            return List.<String>of();
+                        });
+
+        assertThat(removed).isEmpty();
         assertThat(project.entries()).isEmpty();
-        assertThat(proposals).hasValue(1);
         assertThat(forgotten).hasValue(1);
         assertThat(sources).containsExactly(entry);
     }

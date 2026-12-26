@@ -27,7 +27,6 @@ import org.fuin.porelo.app.base.BackupRecords;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.BackupRestore;
 import org.fuin.porelo.app.model.DefaultNamed;
-import org.fuin.porelo.app.model.DefaultProjectUpkeep;
 import org.fuin.porelo.app.model.DefaultProposal;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ImageChoice;
@@ -504,7 +503,7 @@ final class ProjectMethods implements ProjectsServer {
                 .source(entry.source().name())
                 .remote(entry.remote())
                 .claimedBy(claimedBy)
-                .proposal(new DefaultProjectUpkeep(context).proposal(entry).name())
+                .proposal(DefaultNamed.proposal(context, entry).name())
                 .build();
     }
 
@@ -590,7 +589,7 @@ final class ProjectMethods implements ProjectsServer {
     public RemoveFromDefaultAnswer removeFromDefault(final Call<RemoveFromDefaultRequest> call)
             throws IOException {
         final List<LeftDeployKeys.Key> forgotten =
-                new DefaultProjectUpkeep(context).remove(call.request().name());
+                DefaultNamed.forget(context, call.request().name());
         return RemoveFromDefaultAnswer.builder()
                 .removed(forgotten != null)
                 .keys(forgotten == null ? List.of() : keys(forgotten))

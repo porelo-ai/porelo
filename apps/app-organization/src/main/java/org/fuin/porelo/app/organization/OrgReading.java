@@ -100,7 +100,7 @@ public abstract class OrgReading implements Callable<Integer>, PoreloFactory.Con
                 log, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
         final ProcessBuilder process =
                 new ProcessBuilder(
-                        PoreloBinary.path(),
+                        PoreloBinary.itself(),
                         "org",
                         "refresh-view",
                         "--repository",

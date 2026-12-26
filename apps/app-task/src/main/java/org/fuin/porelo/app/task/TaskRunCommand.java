@@ -17,7 +17,7 @@ import org.fuin.porelo.app.cli.CliErrors;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.kernel.ConversationName;
 import org.fuin.porelo.app.messaging.HostPerson;
-import org.fuin.porelo.app.model.DefaultProjectUpkeep;
+import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.app.model.DefaultProposal;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.NoAgent;
@@ -1373,8 +1373,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         .findFirst()
                         .orElse(null);
         if (entry == null
-                || new DefaultProjectUpkeep(context).proposal(entry)
-                        != DefaultProject.Proposal.UNASKED
+                || DefaultNamed.proposal(context, entry) != DefaultProject.Proposal.UNASKED
                 // A task brought back keeps the image it was made with.
                 || exists(project)) {
             return;

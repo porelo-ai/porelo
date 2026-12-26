@@ -398,9 +398,7 @@ class DefaultProjectTest {
                 .as("the others stay usable")
                 .containsExactly(DefaultProject.NAME, "good");
 
-        assertThat(new DefaultProjectUpkeep(context).remove("app"))
-                .as("it can be taken out")
-                .isNotNull();
+        assertThat(DefaultNamed.forget(context, "app")).as("it can be taken out").isNotNull();
         assertThat(holdingTheMark(checkout)).isEmpty();
         assertThat(WorkOrigin.fromCheckout(context, checkout).repository()).isEqualTo("app");
     }
@@ -717,13 +715,13 @@ class DefaultProjectTest {
                 LeftDeployKeysTest.earlierKey(
                         context, "default", "app", "git@forge.example:you/app.git", false);
 
-        assertThat(new DefaultProjectUpkeep(context).remove("app"))
+        assertThat(DefaultNamed.forget(context, "app"))
                 .as("the person is told which earlier key to remove at the forge")
                 .containsExactly(made);
         assertThat(context.vault().read(passphrase))
                 .as("removing the repository forgets its private half")
                 .doesNotContainKey(made.entry());
-        assertThat(new DefaultProjectUpkeep(context).remove("app")).as("no longer there").isNull();
+        assertThat(DefaultNamed.forget(context, "app")).as("no longer there").isNull();
     }
 
     // Harm: an address confirmed for a checkout stayed, and counted as confirmed for whatever lies
@@ -741,7 +739,7 @@ class DefaultProjectTest {
         sources.keep(app, lib);
         sources.keep(other, lib);
 
-        assertThat(new DefaultProjectUpkeep(context).remove("app")).isNotNull();
+        assertThat(DefaultNamed.forget(context, "app")).isNotNull();
 
         assertThat(sources.kept(app, "lib")).isNull();
         assertThat(sources.kept(other, "lib")).isEqualTo(lib);
@@ -772,7 +770,7 @@ class DefaultProjectTest {
         final SubtreeSources.Kept lib =
                 new SubtreeSources.Kept("lib", "/srv/lib.git", "main", false, null);
         sources.keep(place.apply("web"), lib);
-        assertThat(new DefaultProjectUpkeep(context).remove("web")).isNotNull();
+        assertThat(DefaultNamed.forget(context, "web")).isNotNull();
         assertThat(sources.kept(place.apply("web"), "lib")).isNull();
     }
 
@@ -786,7 +784,7 @@ class DefaultProjectTest {
         Files.createDirectories(record.getParent());
         Files.writeString(record, "broken");
 
-        assertThatThrownBy(() -> new DefaultProjectUpkeep(context).remove("app"))
+        assertThatThrownBy(() -> DefaultNamed.forget(context, "app"))
                 .isInstanceOf(SubtreeSources.Unusable.class);
 
         assertThat(project.entries()).hasSize(1);
@@ -930,7 +928,7 @@ class DefaultProjectTest {
                 .anySatisfy(project -> assertThat(project.name()).isEqualTo(DefaultProject.NAME));
         assertThat(new DefaultProject(context).entries()).hasSize(1);
 
-        new DefaultProjectUpkeep(context).remove(sectionWriting());
+        DefaultNamed.forget(context, sectionWriting());
 
         assertThat(new DefaultProject(context).entries()).isEmpty();
     }
@@ -992,7 +990,7 @@ class DefaultProjectTest {
         assertThat(project.repositoryNames()).containsExactly(DefaultProject.NAME, "good");
         assertThat(project.mail().conversations()).isEmpty();
 
-        new DefaultProjectUpkeep(context).remove("app");
+        DefaultNamed.forget(context, "app");
 
         assertThat(new DefaultProject(context).entries())
                 .extracting(DefaultProject.Entry::name)

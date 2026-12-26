@@ -19,6 +19,7 @@ import org.fuin.porelo.app.gate.ReviewCommand;
 import org.fuin.porelo.app.gate.ScannerImportWorker;
 import org.fuin.porelo.app.gate.TaskReviewReplies;
 import org.fuin.porelo.app.identity.IdentityCommand;
+import org.fuin.porelo.app.messaging.LentTransports;
 import org.fuin.porelo.app.messaging.TalkCommand;
 import org.fuin.porelo.app.messaging.TalkPassCommand;
 import org.fuin.porelo.app.model.OldForgeEntries;
@@ -182,12 +183,17 @@ public class PoreloCli implements Callable<Integer> {
                 // the vault's area does not reach.
                 .addSubcommand(HostStartsCommands.Hold.class)
                 .addSubcommand(HostStartsCommands.Release.class);
+        // What a project's transports are lent is the messaging area's to say, which the
+        // organization's does not depend on.
+        final ProjectShowCommand show =
+                new ProjectShowCommand(read -> LentTransports.lent(read, context));
+        show.setContext(context);
         // A project's new verbs answer from the organization, which the project's area does not
         // read.
         java.util.Objects.requireNonNull(
                         line.getSubcommands().get("project"), "the project group is named above")
                 .addSubcommand(ProjectListCommand.class)
-                .addSubcommand(ProjectShowCommand.class)
+                .addSubcommand(show)
                 .addSubcommand(ProjectMemberCommand.class)
                 .addSubcommand(ProjectAddressCommand.class)
                 .addSubcommand(ProjectRepositoryCommand.class)

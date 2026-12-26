@@ -1,0 +1,78 @@
+package org.fuin.porelo.client;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.app.account.AccountConfig;
+import org.fuin.porelo.app.account.HostVaultConnection;
+import org.fuin.porelo.app.account.StandardInput;
+import org.fuin.porelo.app.account.VaultMemory;
+import org.fuin.porelo.app.account.VaultPrompt;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.vault.VaultEntry;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** How the program's commands open the account's vault. */
+class ClientContextTest {
+
+    private static final String TYPED = "correct horse";
+
+    @TempDir Path directory;
+
+    private final StringWriter said = new StringWriter();
+
+    private ClientContext context(final VaultPrompt prompt) {
+        final ClientPaths paths =
+                new ClientPaths(
+                        XdgPaths.of(name -> null, directory),
+                        directory.resolve("adapters"),
+                        directory.resolve("porelo-host"),
+                        directory.resolve("host"));
+        return new ClientContext(
+                command -> {
+                    throw new AssertionError("no command runs here");
+                },
+                paths,
+                arguments -> 0,
+                name -> null,
+                StandardInput.real(),
+                prompt,
+                new HostVaultConnection(paths.daemonSocket(), paths.vault().vaultFile()),
+                AccountConfig.once(paths.xdg().config().resolve(AccountConfig.FILE)),
+                new VaultMemory());
+    }
+
+    @Test
+    void aTypedPassphraseIsAskedForOnceAndOpensTheVaultAfterwards() {
+        final AtomicInteger asked = new AtomicInteger();
+        final ClientContext context =
+                context(
+                        shown -> {
+                            asked.incrementAndGet();
+                            return TYPED.toCharArray();
+                        });
+        context.vault().write(Map.of("a", VaultEntry.of("one")), TYPED.toCharArray());
+
+        context.openIfShut(true, false, new PrintWriter(said, true));
+        context.openIfShut(true, false, new PrintWriter(said, true));
+
+        assertThat(context.vault().read(context.opener().orElseThrow())).containsOnlyKeys("a");
+        assertThat(asked).hasValue(1);
+        assertThat(said.toString()).isEmpty();
+    }
+
+    @Test
+    void theVaultStaysShutWhenNobodyCanBeAsked() {
+        final ClientContext context = context(VaultPrompt.NOBODY);
+        context.vault().write(Map.of("a", VaultEntry.of("one")), TYPED.toCharArray());
+
+        context.openIfShut(true, false, new PrintWriter(said, true));
+
+        assertThat(context.opener()).isEmpty();
+    }
+}

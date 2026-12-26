@@ -53,7 +53,7 @@ class ContextAccessorCallersTest {
                     "org.fuin.porelo.app.base.ProviderViews",
                     "org.fuin.porelo.app.taskstate.TaskReservations",
                     "org.fuin.porelo.app.taskstate.TaskRunner",
-                    "org.fuin.porelo.app.base.VaultOpening",
+                    "org.fuin.porelo.app.account.VaultOpening",
                     "org.fuin.porelo.app.gate.RunPlaceCheck",
                     "org.fuin.porelo.app.messaging.MessageSigners",
                     "org.fuin.porelo.app.messaging.TaskRoomSweep",

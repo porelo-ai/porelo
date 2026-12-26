@@ -26,13 +26,13 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.messaging.Chat;
+import org.fuin.porelo.app.messaging.LentTransports;
 import org.fuin.porelo.app.messaging.TalkCommand;
 import org.fuin.porelo.app.messaging.TransportDescription;
 import org.fuin.porelo.app.messaging.TransportInput;
 import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.app.messaging.TransportSettingsCheck;
 import org.fuin.porelo.app.messaging.TransportTestRunner;
-import org.fuin.porelo.app.organization.ProjectShowCommand;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
@@ -993,7 +993,7 @@ class TransportLentTest {
                         "project.yml");
         final PoreloContext context = open(fake, Map.of(ENTRY, TOKEN));
         transport(context, described(",\"lent\":[\"setup\"]"));
-        assertThat(ProjectShowCommand.lent(read, context))
+        assertThat(LentTransports.lent(read, context))
                 .isEqualTo(Map.of("chat", Map.of(NAME, "chat@https://chat.example/")));
 
         lifecycle(context).setup("chat", new Chat("p", "plan-1"), settings);
@@ -1026,7 +1026,7 @@ class TransportLentTest {
         final PoreloContext context = open(fake, Map.of());
         transport(context, described(",\"lent\":[\"setup\"]"));
 
-        assertThat(ProjectShowCommand.lent(read, context))
+        assertThat(LentTransports.lent(read, context))
                 .as("what the project shows for %s", homeserver)
                 .isEmpty();
     }
@@ -1053,7 +1053,7 @@ class TransportLentTest {
         final PoreloContext context = open(fake, Map.of());
         transport(context, described(",\"lent\":[\"setup\"]"));
         final String shown = "chat@http://localhost:8008/";
-        assertThat(ProjectShowCommand.lent(read, context))
+        assertThat(LentTransports.lent(read, context))
                 .as("what the project shows")
                 .isEqualTo(Map.of("chat", Map.of(NAME, "chat@http://localhost:8008/")));
         new CredentialDeclarations(context, (record, value) -> null)

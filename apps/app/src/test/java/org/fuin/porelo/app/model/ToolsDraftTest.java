@@ -246,7 +246,7 @@ class ToolsDraftTest {
                     .as(each.toString())
                     .isEqualTo("rwx------");
         }
-        assertThat(new DefaultProjectUpkeep(context).proposal(entry))
+        assertThat(DefaultNamed.proposal(context, entry))
                 .as("a repository with its draft has settings of its own")
                 .isEqualTo(DefaultProject.Proposal.CONFIGURED);
         assertThatThrownBy(() -> proposed().write(context, entry))

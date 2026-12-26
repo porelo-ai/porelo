@@ -196,7 +196,7 @@ class AreaLayersTest {
                 .whereLayer("Kernel")
                 .mayOnlyAccessLayers("Account")
                 .whereLayer("Cli")
-                .mayOnlyAccessLayers("Kernel")
+                .mayOnlyAccessLayers("Account")
                 .whereLayer("Signing")
                 .mayOnlyAccessLayers("Account")
                 .whereLayer("Mailbox")
@@ -265,8 +265,7 @@ class AreaLayersTest {
                         "Model",
                         "Messaging")
                 .whereLayer("Organization")
-                .mayOnlyAccessLayers(
-                        "Account", "Kernel", "Mailbox", "Cli", "Base", "Model", "Messaging")
+                .mayOnlyAccessLayers("Account", "Kernel", "Cli", "Base", "Model")
                 .because("an area uses only the areas its module declares in its pom.xml");
     }
 

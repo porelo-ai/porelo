@@ -158,12 +158,53 @@ public final class DefaultNamed {
             return new Removal.InUse(repository, working);
         }
         final @Nullable Named named = naming(context, entry);
-        final List<LeftDeployKeys.Key> keys = new DefaultProjectUpkeep(context).remove(repository);
+        final List<LeftDeployKeys.Key> keys = forget(context, repository);
         if (keys == null) {
             return new Removal.NotThere(repository);
         }
         forgetAllowance(context, repository);
         return new Removal.Removed(entry, named, keys);
+    }
+
+    /**
+     * Takes a repository out of the built-in project. The mirror of its work stays, so nothing
+     * reviewed or waiting is lost by it; this machine's deploy key for it goes, and is answered, so
+     * whoever registered it at the forge removes it there. Where its subtrees come from is
+     * forgotten too.
+     *
+     * @param context This machine.
+     * @param name The repository.
+     * @return The deploy keys forgotten, or {@code null} when it was not there.
+     */
+    public static @Nullable List<LeftDeployKeys.Key> forget(
+            final PoreloContext context, final String name) {
+        return new DefaultProject(context)
+                .remove(
+                        name,
+                        entry ->
+                                new SubtreeSources(context)
+                                        .forgetAll(SubtreeSources.place(context, entry)),
+                        (project, repository) ->
+                                LeftDeployKeys.forget(context, project, repository));
+    }
+
+    /**
+     * Returns whether a proposal is still to be offered for a repository: {@link
+     * DefaultProject.Proposal#CONFIGURED} when it has a {@code porelo.yml} or {@code .porelo.yml}
+     * where its image reads them ({@link RepositoryOwnSettings#ownFiles}), or a placed project
+     * names it; else what is recorded.
+     *
+     * @param context This machine.
+     * @param entry The repository.
+     * @return Its state, worked out now.
+     */
+    public static DefaultProject.Proposal proposal(
+            final PoreloContext context, final DefaultProject.Entry entry) {
+        if (!RepositoryOwnSettings.ownFiles(context, entry).isEmpty()
+                || WorkOrigin.placedNaming(context, entry.upstream()) != null) {
+            return DefaultProject.Proposal.CONFIGURED;
+        }
+        return entry.proposal();
     }
 
     /**

@@ -3,6 +3,7 @@ package org.fuin.porelo.app.account;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,7 +12,10 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
@@ -125,6 +129,29 @@ public record AccountConfig(
         if (checkouts != null && !checkouts.isAbsolute()) {
             throw new IllegalArgumentException("checkouts.dir is no absolute path");
         }
+    }
+
+    /**
+     * Returns what reads the settings once, when first asked, so a command that needs none never
+     * fails on the file.
+     *
+     * @param file The settings file.
+     * @return The settings' reader.
+     */
+    public static Supplier<AccountConfig> once(final Path file) {
+        final AtomicReference<@Nullable AccountConfig> read = new AtomicReference<>();
+        return () -> {
+            final AccountConfig known = read.get();
+            if (known != null) {
+                return known;
+            }
+            try {
+                read.compareAndSet(null, AccountConfig.read(file));
+            } catch (IOException ex) {
+                throw new UncheckedIOException("Cannot read " + file, ex);
+            }
+            return Objects.requireNonNull(read.get(), "set just above");
+        };
     }
 
     /**

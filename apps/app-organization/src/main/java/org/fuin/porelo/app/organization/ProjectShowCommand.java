@@ -8,9 +8,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
@@ -32,6 +32,25 @@ import picocli.CommandLine.Parameters;
         exitCodeOnInvalidInput = 64,
         description = "Answers a project of the organization, for its members, or of this machine.")
 public class ProjectShowCommand extends OrgReading {
+
+    /** Says what each transport of a project is lent, or {@code null} where there are none. */
+    private final @Nullable Function<Project, Map<String, Map<String, String>>> transports;
+
+    /** Constructor for a program without transports: its answer leaves their part out. */
+    public ProjectShowCommand() {
+        this(null);
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param transports Says what each transport of a project is lent, or {@code null} for a
+     *     program without transports.
+     */
+    public ProjectShowCommand(
+            final @Nullable Function<Project, Map<String, Map<String, String>>> transports) {
+        this.transports = transports;
+    }
 
     @Option(
             names = "--refresh",
@@ -195,7 +214,7 @@ public class ProjectShowCommand extends OrgReading {
                         .toList());
         if (!held.filed()) {
             answer.put("repositories", repositories("not-opened", project, List.of()));
-            answer.put("lent", Map.of());
+            putLent(answer, null);
             return answer;
         }
         // Keys read earlier may be of someone removed since: they judge nothing fresh.
@@ -212,7 +231,7 @@ public class ProjectShowCommand extends OrgReading {
                             + project
                             + " --refresh' reads the repositories");
             answer.put("repositories", unread);
-            answer.put("lent", Map.of());
+            putLent(answer, null);
             return answer;
         }
         final List<OrganizationQuestions.SigningKey> keys = state.signingKeys(project);
@@ -238,7 +257,7 @@ public class ProjectShowCommand extends OrgReading {
             repositories.put("why", read.why());
         }
         answer.put("repositories", repositories);
-        answer.put("lent", file == null ? Map.of() : lent(file, machine));
+        putLent(answer, file);
         return answer;
     }
 
@@ -284,47 +303,15 @@ public class ProjectShowCommand extends OrgReading {
                         names(read));
         repositories.put("review", read.review());
         answer.put("repositories", repositories);
-        answer.put("lent", lent(read, machine));
+        putLent(answer, read);
         return answer;
     }
 
-    /**
-     * Names, for each transport the project gives settings, the instances a credential is lent at,
-     * as the installed transport says when asked its settings. A transport that is not installed,
-     * offers no settings or names none lends nothing and is left out. Public for the tests that use
-     * it, which live in another package.
-     *
-     * @param read The project file.
-     * @param context The machine.
-     * @return Transport name to what it is lent, each by the name its describe gives, as the
-     *     credential's instance {@code <transport>@<instance>}; sorted.
-     */
-    public static Map<String, Map<String, String>> lent(
-            final Project read, final org.fuin.porelo.app.base.PoreloContext context) {
-        final Map<String, Map<String, String>> shown = new java.util.TreeMap<>();
-        final org.fuin.porelo.app.messaging.TransportLifecycle lifecycle =
-                new org.fuin.porelo.app.messaging.TransportLifecycle(
-                        context, TransportDirectory.of(context.paths().messaging()));
-        for (final Map.Entry<String, Object> each : read.mail().transports().entrySet()) {
-            final Map<String, Object> settings = new LinkedHashMap<>();
-            if (each.getValue() instanceof Map<?, ?> declared) {
-                declared.forEach((key, value) -> settings.put(String.valueOf(key), value));
-            }
-            try {
-                final var said = lifecycle.settings(each.getKey(), settings);
-                if (said != null && !said.lent().isEmpty()) {
-                    final Map<String, String> instances = new java.util.TreeMap<>();
-                    said.lent()
-                            .forEach(
-                                    (name, address) ->
-                                            instances.put(name, each.getKey() + "@" + address));
-                    shown.put(each.getKey(), instances);
-                }
-            } catch (final org.fuin.porelo.app.messaging.TransportLifecycle.Refused ex) {
-                // Said where the settings are checked; here only what is lent is shown.
-            }
+    /** Adds what the project's transports are lent, nothing while its file is not read. */
+    private void putLent(final Map<String, @Nullable Object> answer, final @Nullable Project read) {
+        if (transports != null) {
+            answer.put("lent", read == null ? Map.of() : transports.apply(read));
         }
-        return shown;
     }
 
     /** A project of one repository names it as its own upstream, with no list of them. */

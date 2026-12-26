@@ -11,6 +11,7 @@ import org.fuin.porelo.app.account.HostVaultAccess;
 import org.fuin.porelo.app.account.HostVaultConnection;
 import org.fuin.porelo.app.account.MachineName;
 import org.fuin.porelo.app.account.StandardInput;
+import org.fuin.porelo.app.account.TerminalPrograms;
 import org.fuin.porelo.app.account.VaultCache;
 import org.fuin.porelo.app.account.VaultEntries;
 import org.fuin.porelo.app.account.VaultNames;
@@ -23,7 +24,6 @@ import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.HookInstaller;
 import org.fuin.porelo.runtime.container.ExecWays;
 import org.fuin.porelo.runtime.container.RuntimeFactory;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Everything a command needs that touches the machine.
@@ -780,50 +780,6 @@ public record PoreloContext(
     }
 
     /**
-     * Runs a command with this process's terminal and returns its exit code.
-     *
-     * <p>Waits rather than replacing this process. Replacing it left nothing behind to remove the
-     * container afterwards, so every interactive task leaked one while promising the opposite.
-     *
-     * @param arguments Command and arguments.
-     * @return Exit code, or 130 when interrupted.
-     */
-    private static int runInTerminal(List<String> arguments) {
-        try {
-            return waitInTerminal(new ProcessBuilder(arguments).inheritIO().start());
-        } catch (java.io.IOException ex) {
-            throw new org.fuin.porelo.core.process.CommandException(
-                    org.fuin.porelo.core.process.Command.of(arguments), ex);
-        }
-    }
-
-    /**
-     * Waits until a terminal's child has exited, terminating it on interruption so it cannot keep
-     * reading or writing after its caller restores the terminal.
-     *
-     * @param process The child with inherited terminal I/O.
-     * @return Its exit code, or 130 when interrupted.
-     */
-    public static int waitInTerminal(final Process process) {
-        boolean interrupted = false;
-        try {
-            while (true) {
-                try {
-                    final int code = process.waitFor();
-                    return interrupted ? 130 : code;
-                } catch (InterruptedException ex) {
-                    interrupted = true;
-                    process.destroyForcibly();
-                }
-            }
-        } finally {
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
-    }
-
-    /**
      * Returns the context of the real machine with no container runtime: what a test's JVM gets
      * refused as.
      *
@@ -868,7 +824,7 @@ public record PoreloContext(
         return new PoreloContext(
                         programs(),
                         paths,
-                        PoreloContext::runInTerminal,
+                        TerminalPrograms::run,
                         System::getenv,
                         REAL_RECOGNIZES_TASKS,
                         VaultPrompt.terminal(),
@@ -886,21 +842,7 @@ public record PoreloContext(
     /** Public for the tests that use it, which live in another package. */
     public PoreloContext readingAccount() {
         final Path file = paths.xdg().config().resolve(AccountConfig.FILE);
-        final java.util.concurrent.atomic.AtomicReference<@Nullable AccountConfig> read =
-                new java.util.concurrent.atomic.AtomicReference<>();
-        final java.util.function.Supplier<AccountConfig> settings =
-                () -> {
-                    final AccountConfig known = read.get();
-                    if (known != null) {
-                        return known;
-                    }
-                    try {
-                        read.compareAndSet(null, AccountConfig.read(file));
-                    } catch (java.io.IOException ex) {
-                        throw new java.io.UncheckedIOException("Cannot read " + file, ex);
-                    }
-                    return java.util.Objects.requireNonNull(read.get(), "set just above");
-                };
+        final java.util.function.Supplier<AccountConfig> settings = AccountConfig.once(file);
         return copy(
                 recognizesTasks,
                 prompt,
@@ -965,7 +907,7 @@ public record PoreloContext(
      * @throws org.fuin.porelo.vault.VaultException If only shares can open it.
      */
     public void requirePassphraseSlot() {
-        new VaultOpening(this).requirePassphraseSlot();
+        vaultSession.openingOf(this).requirePassphraseSlot();
     }
 
     /**
@@ -977,7 +919,7 @@ public record PoreloContext(
      */
     public org.fuin.porelo.vault.VaultFile.Opener requireOpener(
             final org.fuin.porelo.vault.PassphraseSource... sources) {
-        return new VaultOpening(this).requireOpener(sources);
+        return vaultSession.openingOf(this).requireOpener(sources);
     }
 
     /**
@@ -990,7 +932,7 @@ public record PoreloContext(
      */
     @Override
     public java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opener() {
-        return new VaultOpening(this).opener();
+        return vaultSession.openingOf(this).opener();
     }
 
     /**
@@ -1001,7 +943,7 @@ public record PoreloContext(
      */
     @Override
     public java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> openerWithoutMoving() {
-        return new VaultOpening(this).openerWithoutMoving();
+        return vaultSession.openingOf(this).openerWithoutMoving();
     }
 
     /**
@@ -1041,7 +983,7 @@ public record PoreloContext(
      */
     public java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> openerAsking(
             final boolean unlock, final java.io.PrintWriter err) {
-        return new VaultOpening(this).openerAsking(unlock, err);
+        return vaultSession.openingOf(this).openerAsking(unlock, err);
     }
 
     /**
@@ -1057,12 +999,12 @@ public record PoreloContext(
     @Override
     public void openIfShut(
             final boolean needed, final boolean unlock, final java.io.PrintWriter err) {
-        new VaultOpening(this).openIfShut(needed, unlock, err);
+        vaultSession.openingOf(this).openIfShut(needed, unlock, err);
     }
 
     /** Forgets the passphrase typed in this session for this vault, once it no longer opens it. */
     public void forgetTyped() {
-        new VaultOpening(this).forgetTyped();
+        vaultSession.openingOf(this).forgetTyped();
     }
 
     /**

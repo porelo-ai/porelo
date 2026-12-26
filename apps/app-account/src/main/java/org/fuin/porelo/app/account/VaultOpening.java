@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.base;
+package org.fuin.porelo.app.account;
 
 import java.io.PrintWriter;
 import java.nio.file.Path;
@@ -9,22 +9,20 @@ import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import org.fuin.porelo.app.account.HostVaultAccess;
-import org.fuin.porelo.app.account.Offer;
-import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.PassphraseSource;
 import org.fuin.porelo.vault.PassphraseTiers;
 import org.fuin.porelo.vault.VaultException;
 import org.fuin.porelo.vault.VaultFile;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Opens a context's vault: built per call, it takes the prompt, the paths and the host vault from
- * the context and what this process knows from the context's {@link VaultSession}, so a copy of the
- * context with another prompt or host vault owner keeps what was typed.
+ * Opens a context's vault: built per call, with the prompt, the host vault's owner and what this
+ * process remembers from its caller, so a copy of a context with another prompt or host vault owner
+ * keeps what was typed.
  */
-final class VaultOpening {
+public final class VaultOpening {
 
     /**
      * How often a wrong passphrase is asked again before the command refuses as it would without a
@@ -33,17 +31,44 @@ final class VaultOpening {
     static final int TRIES = 3;
 
     /** The context whose vault is opened. */
-    private final PoreloContext context;
+    private final AccountContext context;
 
-    /** What the context's process knows. */
-    private final VaultSession session;
+    /** Asks the person. */
+    private final VaultPrompt prompt;
+
+    /** Who holds a host vault's share. */
+    private final HostVaultAccess hostVault;
+
+    /** What the context's process remembers. */
+    private final VaultMemory session;
+
+    /** What runs when the vault is opened and says whether it is done, or {@code null}. */
+    private final @Nullable Predicate<VaultFile.Opener> hook;
 
     /** The vault file, by its absolute path, as the session knows it. */
     private final Path file;
 
-    VaultOpening(final PoreloContext context) {
+    /**
+     * Constructor.
+     *
+     * @param context The context whose vault is opened.
+     * @param prompt Asks the person.
+     * @param hostVault Who holds a host vault's share.
+     * @param session What the context's process remembers.
+     * @param hook What runs when the vault is opened and says whether it is done, or {@code null}
+     *     for nothing.
+     */
+    public VaultOpening(
+            final AccountContext context,
+            final VaultPrompt prompt,
+            final HostVaultAccess hostVault,
+            final VaultMemory session,
+            final @Nullable Predicate<VaultFile.Opener> hook) {
         this.context = context;
-        this.session = context.vaultSession();
+        this.prompt = prompt;
+        this.hostVault = hostVault;
+        this.session = session;
+        this.hook = hook;
         this.file = context.paths().vault().vaultFile().toAbsolutePath();
     }
 
@@ -52,7 +77,7 @@ final class VaultOpening {
     }
 
     /** As {@link PoreloContext#requirePassphraseSlot()}. */
-    void requirePassphraseSlot() {
+    public void requirePassphraseSlot() {
         if (vault().exists() && !vault().hasPassphrase()) {
             throw new VaultException(
                     vault().isHostVault()
@@ -62,7 +87,7 @@ final class VaultOpening {
     }
 
     /** As {@link PoreloContext#requireOpener(PassphraseSource...)}. */
-    VaultFile.Opener requireOpener(final PassphraseSource... sources) {
+    public VaultFile.Opener requireOpener(final PassphraseSource... sources) {
         return checked(
                         opening(
                                 () -> {
@@ -71,8 +96,7 @@ final class VaultOpening {
                                     tiers.add(
                                             () ->
                                                     Optional.ofNullable(
-                                                            context.prompt()
-                                                                    .ask("Vault passphrase: ")));
+                                                            prompt.ask("Vault passphrase: ")));
                                     final char[] answer = new PassphraseTiers(tiers).require();
                                     final var opened = VaultFile.Opener.passphrase(answer);
                                     if (vault().exists()) {
@@ -94,17 +118,16 @@ final class VaultOpening {
     }
 
     /** As {@link PoreloContext#opener()}. */
-    Optional<VaultFile.Opener> opener() {
+    public Optional<VaultFile.Opener> opener() {
         return checked(whatOpens());
     }
 
     /** As {@link PoreloContext#openerWithoutMoving()}. */
-    Optional<VaultFile.Opener> openerWithoutMoving() {
+    public Optional<VaultFile.Opener> openerWithoutMoving() {
         return whatOpens();
     }
 
     private Optional<VaultFile.Opener> checked(final Optional<VaultFile.Opener> opener) {
-        final PoreloContext.OpenedVault hook = session.hook();
         if (hook == null) {
             return opener;
         }
@@ -129,7 +152,7 @@ final class VaultOpening {
             }
             boolean done = false;
             try {
-                done = hook.opened(context, opener.get());
+                done = hook.test(opener.get());
             } catch (RuntimeException ex) {
                 ProgramLog.failed(
                         "porelo: the old forge entries in the vault were not moved ("
@@ -147,7 +170,6 @@ final class VaultOpening {
 
     private Optional<VaultFile.Opener> whatOpens() {
         if (vault().isHostVault()) {
-            final HostVaultAccess hostVault = context.hostVault();
             return hostVault.isOpen()
                     ? Optional.of(VaultFile.Opener.keptShare(hostVault::share))
                     : Optional.empty();
@@ -169,7 +191,7 @@ final class VaultOpening {
     }
 
     /** As {@link PoreloContext#openerAsking(boolean, PrintWriter)}. */
-    Optional<VaultFile.Opener> openerAsking(final boolean unlock, final PrintWriter err) {
+    public Optional<VaultFile.Opener> openerAsking(final boolean unlock, final PrintWriter err) {
         try {
             return checked(
                     opening(() -> vault().exists() ? askOpener(unlock, err) : Optional.empty()));
@@ -186,7 +208,7 @@ final class VaultOpening {
                         ? "Vault passphrase (unlocks it as 'porelo vault unlock' does): "
                         : "Vault passphrase (for this command only): ";
         for (int tried = 0; tried < TRIES; tried++) {
-            final char[] answer = context.prompt().ask(shown);
+            final char[] answer = prompt.ask(shown);
             if (answer == null) {
                 return Optional.empty();
             }
@@ -223,7 +245,7 @@ final class VaultOpening {
     }
 
     /** As {@link PoreloContext#openIfShut(boolean, boolean, PrintWriter)}. */
-    void openIfShut(final boolean needed, final boolean unlock, final PrintWriter err) {
+    public void openIfShut(final boolean needed, final boolean unlock, final PrintWriter err) {
         if (!needed || !vault().exists()) {
             return;
         }
@@ -267,7 +289,7 @@ final class VaultOpening {
     }
 
     /** As {@link PoreloContext#forgetTyped()}. */
-    void forgetTyped() {
+    public void forgetTyped() {
         session.forget(file);
     }
 }

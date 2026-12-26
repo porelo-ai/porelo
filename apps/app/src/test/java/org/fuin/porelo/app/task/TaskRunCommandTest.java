@@ -51,7 +51,7 @@ import org.fuin.porelo.app.messaging.TransportLifecycle;
 import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.CredentialSeams;
-import org.fuin.porelo.app.model.DefaultProjectUpkeep;
+import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.ModelChoice;
@@ -3143,12 +3143,12 @@ public class TaskRunCommandTest {
 
     private DefaultProject.Proposal shopsProposal(final Path dir) throws IOException {
         final DefaultProject defaults = new DefaultProject(context(dir, true));
-        return new DefaultProjectUpkeep(context(dir, true))
-                .proposal(
-                        defaults.entries().stream()
-                                .filter(each -> each.name().equals("shop"))
-                                .findFirst()
-                                .orElseThrow());
+        return DefaultNamed.proposal(
+                context(dir, true),
+                defaults.entries().stream()
+                        .filter(each -> each.name().equals("shop"))
+                        .findFirst()
+                        .orElseThrow());
     }
 
     @Test
