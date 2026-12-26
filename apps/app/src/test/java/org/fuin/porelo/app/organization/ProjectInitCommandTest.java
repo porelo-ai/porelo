@@ -497,15 +497,9 @@ class ProjectInitCommandTest {
                 .isEqualTo(expected);
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({
-        "https://user:pw-fixture@example.org, pw-fixture",
-        "user:pw-fixture@example.org, pw-fixture",
-        "https://user:pa/ssword-fixture@example.org, ssword-fixture",
-        "hg::https://user:pw-fixture@example.org, pw-fixture"
-    })
-    void anOriginsSecretIsNeitherANameNorSaidInARefusal(String origin, String secret)
-            throws Exception {
+    @Test
+    void anOriginsSecretWithNoPathAfterItIsNeitherANameNorSaid() throws Exception {
+        final String origin = "https://user:pw-fixture@example.org";
         final Path clone = clone("sample", origin);
 
         final Said words = said(clone.toString());
@@ -516,10 +510,198 @@ class ProjectInitCommandTest {
         assertThat(((Map<?, ?>) Json.parse(json.out())).get("repository"))
                 .as("the folder names it, as at a first start")
                 .isEqualTo("sample");
-        // Whether the whole address is copied as upstream is another rule's.
-        assertThat((words + json.toString()).replace(origin, ""))
-                .as("no part of the address stands anywhere on its own")
-                .doesNotContain(secret);
+        assertThat(words + json.toString())
+                .as("no part of the address stands anywhere")
+                .doesNotContain("pw-fixture");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {
+                "user:marker@example.org",
+                "marker#rest@example.org:sample.git",
+                "user:marker@example.org:acme/sample.git",
+                "user:mark/marker@example.org:acme/sample.git",
+                "marker@example.org/sample.git",
+                "https://user:pa/marker@example.org/sample.git",
+                "https://user:12/marker@example.org/sample.git",
+                "https://marker/rest@example.org/sample.git",
+                "https://user:marker#rest@example.org/sample.git",
+                "https://user:marker?rest@example.org/sample.git",
+                "https://user:one@marker/two@example.org/sample.git",
+                "https://user:marker%40example.org/sample.git",
+                "https://user:pa/marker%40example.org/sample.git",
+                "https://user:marker/sample.git",
+                "https://user%3Amarker/sample.git",
+                "https://user%3Apa/marker",
+                "ssh://git@user%3Amarker%40example.org/sample.git",
+                "ssh://git:pa/marker@example.org/sample.git",
+                "git@example.org:marker@example.net:sample.git",
+                "hg::https://user:marker@example.org/sample.git",
+                "https:/user:marker@example.org/sample.git",
+                "//user:marker@example.org/sample.git",
+                "\u00a0https://user:marker@example.org/sample.git"
+            })
+    void anOriginWhosePasswordCannotBeToldApartIsRefusedAndNeverRepeated(String origin)
+            throws Exception {
+        final Path clone = clone("folder", origin);
+        final var before = snapshot(directory);
+
+        final Said words = said(clone.toString());
+        final Said json = said(clone.toString(), "--json");
+
+        assertThat(words + json.toString())
+                .as("no part of the address is said")
+                .doesNotContain("marker", "example.org");
+        assertThat(words.exit()).as("wrong input: %s", words).isEqualTo(64);
+        assertThat(json.exit()).as("wrong input: %s", json).isEqualTo(64);
+        assertThat(words.err())
+                .as("the way out is named")
+                .contains("origin may hold a password", "git remote set-url origin ADDRESS");
+        assertThat(words.out()).as("no draft").isEmpty();
+        assertThat(snapshot(directory)).as("nothing is written").isEqualTo(before);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {
+                "https://user:marker@example.org/sample.git",
+                "HTTPS://user:marker@example.org/sample.git",
+                "https://marker@example.org/sample.git",
+                "https://user:one@marker@example.org:8443/sample.git",
+                "https://user:one%40marker%2Ftwo@example.org/sample.git",
+                "https://user%3Amarker@example.org/sample.git",
+                "https://user:marker@[2001:db8::1]:8443/sample.git",
+                "https://user:marker@example.org/sample.git?token=marker",
+                "https://user:one\nmarker@example.org/sample.git",
+                "ssh://git:marker@example.org:22/sample.git"
+            })
+    void anOriginsSeparablePasswordIsLeftOutAndThePathNamesTheRepository(String origin)
+            throws Exception {
+        final Path clone = clone("folder", origin);
+
+        final Said words = said(clone.toString());
+        final Said json = said(clone.toString(), "--json");
+
+        assertThat(words.exit()).as("the draft is made: %s", words).isZero();
+        assertThat(json.exit()).as("the JSON draft is made: %s", json).isZero();
+        assertThat(words + json.toString()).as("the password is nowhere").doesNotContain("marker");
+        final Map<?, ?> answer = (Map<?, ?>) Json.parse(json.out());
+        assertThat(answer.get("repository")).as("the path names it").isEqualTo("sample");
+        assertThat(answer.get("upstream")).as("the address is left out").isNull();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {
+                "git@example.org:acme/sample.git",
+                "ssh://git@example.org:22/sample.git",
+                "ssh://git@[2001:db8::1]:22/sample.git",
+                "ssh://example.org/sample.git",
+                "https://example.org:8443/acme/sample.git",
+                "https://[2001:db8::1]:8443/sample.git",
+                "http://127.0.0.1:3001/demo/sample.git",
+                "forge:acme/sample.git",
+                "/srv/me@work/a:b/sample.git",
+                "../me@work/sample.git",
+                "file:///srv/me@work/sample.git"
+            })
+    void anOriginSurelyWithoutAPasswordStaysTheUpstream(String origin) throws Exception {
+        final var answer = answer(clone("folder", origin));
+
+        assertThat(answer.get("upstream")).as("the address as it stands").isEqualTo(origin);
+        assertThat(answer.get("repository")).as("the path names it").isEqualTo("sample");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {
+                "https://user:marker@example.org/sample.git",
+                "https://marker@example.org/sample.git",
+                "https://user:pa/marker@example.org/sample.git",
+                "https://user%3Amarker/sample.git",
+                "user:marker@example.org",
+                "hg::https://user:marker@example.org/sample.git"
+            })
+    void aTypedAddressWithAPasswordIsRefusedAndNeverRepeated(String typed) throws Exception {
+        final String checkout = checkout("https://example.org/sample.git").toString();
+        for (final String option : List.of("--upstream", "--central")) {
+            final Said words = said(checkout, option, typed);
+            final Said json = said(checkout, option, typed, "--json");
+
+            assertThat(words + json.toString()).as(option).doesNotContain("marker");
+            assertThat(words.exit()).as("wrong input: %s", words).isEqualTo(64);
+            assertThat(json.exit()).as("wrong input: %s", json).isEqualTo(64);
+            assertThat(words.err()).as("the option is named").contains(option);
+            assertThat(words.out()).as("no draft").isEmpty();
+        }
+    }
+
+    /** git answers an address as its {@code insteadOf} settings expand it, not as it is set. */
+    @Test
+    void anOriginsPasswordIsLeftOutThoughGitExpandsItToALocalPath() throws Exception {
+        final Path clone = clone("folder", "https://user:marker@example.org/sample.git");
+        git(clone, "config", "url./srv/cache/.insteadOf", "https://");
+
+        final Said words = said(clone.toString());
+        final Said json = said(clone.toString(), "--json");
+
+        assertThat(words + json.toString()).as("the password is nowhere").doesNotContain("marker");
+        assertThat(json.exit()).as("the draft is made: %s", json).isZero();
+        final Map<?, ?> answer = (Map<?, ?>) Json.parse(json.out());
+        assertThat(answer.get("upstream")).as("the address is left out").isNull();
+        assertThat(answer.get("repository")).as("the path names it").isEqualTo("sample");
+    }
+
+    @Test
+    void anOriginWithAnUnclearPasswordIsRefusedThoughGitExpandsItToALocalPath() throws Exception {
+        final Path clone = clone("folder", "https://user:pa/marker@example.org/sample.git");
+        git(clone, "config", "url./srv/cache/.insteadOf", "https://");
+
+        final Said json = said(clone.toString(), "--json");
+
+        assertThat(json.toString()).as("nothing of it is said").doesNotContain("marker");
+        assertThat(json.exit()).as("wrong input: %s", json).isEqualTo(64);
+    }
+
+    @Test
+    void anOriginGitExpandsWithoutAnyPasswordStaysTheUpstreamAsExpanded() throws Exception {
+        final Path clone = clone("folder", "work:acme/sample.git");
+        git(clone, "config", "url.https://example.org/.insteadOf", "work:");
+
+        assertThat(answer(clone).get("upstream"))
+                .as("the address git fetches from")
+                .isEqualTo("https://example.org/acme/sample.git");
+    }
+
+    /** Of several addresses git answers the first, an empty one taking back those before it. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "https://user:marker@h.example/first.git, https://example.org/second.git, first, ",
+        "https://example.org/first.git, https://user:marker@h.example/second.git, first,"
+                + " https://example.org/first.git"
+    })
+    void ofSeveralOriginAddressesTheOneGitAnswersIsJudged(
+            String first, String second, String name, String upstream) throws Exception {
+        final Path clone = clone("folder", first);
+        git(clone, "config", "--add", "remote.origin.url", second);
+        git(clone, "config", "url./srv/cache/.insteadOf", "https://user:");
+
+        final var answer = answer(clone);
+
+        assertThat(answer.toString()).as("the password is nowhere").doesNotContain("marker");
+        assertThat(answer.get("repository")).as("the first names it").isEqualTo(name);
+        assertThat(answer.get("upstream")).as("the first is taken").isEqualTo(upstream);
+    }
+
+    @Test
+    void anOriginAddressAfterAnEmptyOneIsTheOneJudged() throws Exception {
+        final Path clone = clone("folder", "https://example.org/first.git");
+        git(clone, "config", "--add", "remote.origin.url", "");
+        git(clone, "config", "--add", "remote.origin.url", "https://user:marker@h.example/s.git");
+        git(clone, "config", "url./srv/cache/.insteadOf", "https://user:");
+
+        assertThat(answer(clone).toString()).as("the password is nowhere").doesNotContain("marker");
     }
 
     @org.junit.jupiter.params.ParameterizedTest

@@ -22,6 +22,28 @@ public final class LocalGit {
     }
 
     /**
+     * Returns the address {@link #origin} answers as the settings hold it, before git expands it by
+     * an {@code insteadOf}: the first, an empty one taking back those before it.
+     *
+     * @param runner Runs git.
+     * @param checkout The checkout.
+     * @return The address, or "" when the settings name none.
+     */
+    public static String configuredOrigin(final CommandRunner runner, final Path checkout) {
+        final var listed =
+                runner.run(
+                        Command.of("git", "config", "-z", "--get-all", "remote.origin.url")
+                                .in(checkout));
+        String first = "";
+        if (listed.successful()) {
+            for (final String each : listed.standardOutput().split("\0")) {
+                if (first.isEmpty() || each.isEmpty()) first = each;
+            }
+        }
+        return first;
+    }
+
+    /**
      * Returns the top directory of the checkout holding a directory, as a start there finds it.
      *
      * @param runner Runs git.

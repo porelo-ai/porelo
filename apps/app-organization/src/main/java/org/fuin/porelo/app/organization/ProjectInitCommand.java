@@ -16,6 +16,7 @@ import org.fuin.porelo.app.model.EcosystemDetector;
 import org.fuin.porelo.app.model.LocalGit;
 import org.fuin.porelo.app.model.OfferedCredentials;
 import org.fuin.porelo.app.model.ProjectProposal;
+import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.jspecify.annotations.Nullable;
@@ -84,20 +85,32 @@ public class ProjectInitCommand extends OrgReading {
             final String cramped = ProjectProposal.crampedProject(project);
             if (cramped != null) throw new Refused(Refused.USAGE, cramped, null);
         }
+        refuseCredential("--upstream", upstreamOption);
+        refuseCredential("--central", central);
         checkout = checkout.toAbsolutePath().normalize();
         if (!Files.isDirectory(checkout))
             throw new Refused(Refused.USAGE, "CHECKOUT must be a directory", null);
         final var origin = machine.runner().run(LocalGit.origin(checkout));
         final String address = origin.successful() ? origin.trimmedOutput() : "";
-        final boolean password = address.matches("(?s)^[A-Za-z][A-Za-z0-9+.-]*://[^/@]*:[^/@]*@.*");
-        final boolean user =
-                !address.matches("^(ssh://git@[^/@?#]+/|git@[^/:@]+:).*")
-                        && (address.matches("(?s)^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@.*")
-                                || address.matches("^[^/:@]+@[^/:]+:.*"));
-        final boolean unsafe = user || address.contains("?") || address.contains("#");
+        // git answers it as an insteadOf expands it, which can make a password a path's part.
+        final String configured = LocalGit.configuredOrigin(machine.runner(), checkout);
+        if (AddressCredential.of(address) == AddressCredential.UNCLEAR
+                || AddressCredential.of(configured) == AddressCredential.UNCLEAR)
+            throw new Refused(
+                    Refused.USAGE,
+                    "origin may hold a password that cannot be told apart from the rest of the"
+                            + " address; give origin an address without one with 'git remote"
+                            + " set-url origin ADDRESS', then run this again",
+                    null);
+        final boolean password = holdsPassword(address) || holdsPassword(configured);
+        final boolean unsafeAsSet = leftOut(configured);
+        final boolean unsafe = unsafeAsSet || leftOut(address);
         String chosen = name;
         if (chosen == null) {
-            final String path = address.replaceAll("[?#].*$", "").replaceAll("/+$", "");
+            final String path =
+                    (unsafeAsSet ? configured : address)
+                            .replaceAll("[?#].*$", "")
+                            .replaceAll("/+$", "");
             chosen =
                     address.isEmpty()
                             ? checkout.getFileName().toString()
@@ -166,6 +179,31 @@ public class ProjectInitCommand extends OrgReading {
                         entry);
         }
         return answer;
+    }
+
+    private static boolean holdsPassword(final String address) {
+        return address.matches("(?s)^[A-Za-z][A-Za-z0-9+.-]*://[^/@]*:[^/@]*@.*");
+    }
+
+    /** Whether origin's address has a user other than ssh's git, a query or a fragment. */
+    private static boolean leftOut(final String address) {
+        final AddressCredential held = AddressCredential.of(address);
+        return held == AddressCredential.SEPARABLE
+                || held == AddressCredential.SSH_USER
+                        && !address.matches("^(ssh://git@[^/@?#]+/|git@[^/:@]+:).*")
+                || address.contains("?")
+                || address.contains("#");
+    }
+
+    /** Refuses a typed address that holds a password or token, or may; its words hold none. */
+    private static void refuseCredential(final String option, final @Nullable String typed) {
+        if (typed == null) return;
+        final AddressCredential held = AddressCredential.of(typed);
+        if (held == AddressCredential.UNCLEAR || held == AddressCredential.SEPARABLE)
+            throw new Refused(
+                    Refused.USAGE,
+                    option + " may hold a password or token; give an address without one",
+                    null);
     }
 
     @Override
