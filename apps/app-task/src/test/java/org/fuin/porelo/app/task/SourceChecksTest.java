@@ -885,7 +885,7 @@ class SourceChecksTest {
                         "p",
                         dir.resolve("project.yml"));
         assertThat(stamp).isNotNull();
-        kept = new KeptAnswers().reading(() -> stamp);
+        kept = new KeptAnswers().reading(() -> stamp, org.fuin.porelo.wire.LimitFactors.DEFAULT);
     }
 
     @Test

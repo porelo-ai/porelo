@@ -1724,13 +1724,31 @@ public final class PullRequestReviewSteps {
      */
     @Given("the account's settings name the client {string} for the instance {string}")
     public void theSettingsNameTheClient(String client, String instance) throws IOException {
+        writeSettings("sign_in:\n  clients:\n    \"" + url(instance) + "\": " + client + "\n");
+    }
+
+    /**
+     * Multiplies the limits under one of the four factors, in the account's settings, so that a
+     * scenario does not depend on the machine's speed. A program reads it as it starts: a daemon
+     * that runs already is started again.
+     *
+     * @param factor The factor's name.
+     * @param value What its limits are multiplied by.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("the account's settings multiply the limits under {string} by {int}")
+    public void theSettingsMultiplyTheLimits(String factor, int value) throws IOException {
+        writeSettings("limits:\n  " + factor + ": " + value + ".0\n");
+    }
+
+    private void writeSettings(String settings) throws IOException {
         final Ssh.Output written =
                 world.run(
                         "set -e; f="
                                 + SETTINGS
                                 + "; [ ! -e \"$f\" ] || { echo \"the account has settings already: $f\""
                                 + " >&2; exit 1; }; mkdir -p \"$(dirname \"$f\")\"; cat > \"$f\"",
-                        "sign_in:\n  clients:\n    \"" + url(instance) + "\": " + client + "\n");
+                        settings);
         assertThat(written.status())
                 .as("the account's settings written:%n%s", written.all())
                 .isZero();

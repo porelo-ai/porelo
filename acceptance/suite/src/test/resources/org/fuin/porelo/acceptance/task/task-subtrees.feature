@@ -349,8 +349,13 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
     @pr-review
     Scenario: an access the forge takes back after the check before a start refuses the start
         # The forge alone changes, nothing on this machine. The check a moment later still goes by what the one before
-        # heard and asks nobody, which shows that the start asked by itself.
-        Given the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+        # heard and asks nobody, which shows that the start asked by itself. What was heard is kept ten minutes here, so
+        # that a slow machine does not outlive it between the two.
+        Given the account's settings multiply the limits under "polling" by 20
+        And the daemon's unit is stopped
+        And the daemon is started again
+        And the scenario's vault is open to its daemon
+        And the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
         And at the stub forge the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is the token of "porelo-reviewer"
         And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-review" for the instance "stub-forge@{forge}/" of kind "token"
         And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-git" for the instance "git@{forge}/" of kind "token"

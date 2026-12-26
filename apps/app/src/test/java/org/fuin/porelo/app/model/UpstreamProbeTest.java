@@ -886,7 +886,8 @@ class UpstreamProbeTest {
                 project.repository("backend"),
                 address,
                 kept.reading(
-                        () -> AccessStamp.of(AccessStamp.Parts.of(context), project.name(), file)));
+                        () -> AccessStamp.of(AccessStamp.Parts.of(context), project.name(), file),
+                        context.limits()));
     }
 
     // Harm: a start goes on with an access that was taken away since the check read the upstream.

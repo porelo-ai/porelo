@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,7 +25,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class KeptAnswers {
 
-    /** How long an answer is kept, from the moment it came. */
+    /** How long an answer is kept, from the moment it came, under {@code polling}. */
     static final Duration KEPT = Duration.ofSeconds(30);
 
     /** How many are kept; the oldest goes first. */
@@ -72,26 +73,32 @@ public final class KeptAnswers {
      *
      * @param stamp Takes the stamp of the access the check asks with, or {@code null} where none
      *     can be taken.
+     * @param limits The factors {@link #KEPT} follows.
      * @return It.
      */
-    public Reading reading(final Supplier<@Nullable AccessStamp> stamp) {
-        return new Reading(this, stamp);
+    public Reading reading(final Supplier<@Nullable AccessStamp> stamp, final LimitFactors limits) {
+        return new Reading(this, stamp, limits);
     }
 
     /** The memory as one check uses it, or none. */
     public static final class Reading {
 
         /** Asks anew and keeps nothing, as a start does. */
-        public static final Reading NONE = new Reading(null, () -> null);
+        public static final Reading NONE = new Reading(null, () -> null, LimitFactors.DEFAULT);
 
         private final @Nullable KeptAnswers memory;
 
         private final Supplier<@Nullable AccessStamp> stamp;
 
+        private final LimitFactors limits;
+
         private Reading(
-                final @Nullable KeptAnswers memory, final Supplier<@Nullable AccessStamp> stamp) {
+                final @Nullable KeptAnswers memory,
+                final Supplier<@Nullable AccessStamp> stamp,
+                final LimitFactors limits) {
             this.memory = memory;
             this.stamp = stamp;
+            this.limits = limits;
         }
 
         /**
@@ -106,7 +113,7 @@ public final class KeptAnswers {
         public <A> A of(final Object question, final Class<A> type, final Supplier<Heard<A>> ask) {
             return memory == null
                     ? ask.get().answer()
-                    : memory.of(question, type, stamp.get(), ask);
+                    : memory.of(question, type, stamp.get(), limits.polling(KEPT), ask);
         }
     }
 
@@ -114,10 +121,11 @@ public final class KeptAnswers {
             final Object question,
             final Class<A> type,
             final @Nullable AccessStamp stamp,
+            final Duration life,
             final Supplier<Heard<A>> ask) {
         final Object token = new Object();
         synchronized (this) {
-            forget(stamp);
+            forget(stamp, life);
             final Kept known = kept.get(question);
             if (stamp != null && known != null && known.stamp().equals(stamp)) {
                 return type.cast(known.answer());
@@ -173,7 +181,7 @@ public final class KeptAnswers {
     }
 
     /** Drops what is too old, and what an access that changed since was given for. */
-    private void forget(final @Nullable AccessStamp now) {
+    private void forget(final @Nullable AccessStamp now, final Duration life) {
         if (now == null) {
             kept.clear();
             return;
@@ -183,8 +191,8 @@ public final class KeptAnswers {
         kept.values()
                 .removeIf(
                         each ->
-                                tick - each.nanos() >= KEPT.toNanos()
-                                        || time - each.millis() >= KEPT.toMillis()
+                                tick - each.nanos() >= life.toNanos()
+                                        || time - each.millis() >= life.toMillis()
                                         || time < each.millis()
                                         || each.stamp().sameScope(now)
                                                 && !each.stamp().equals(now));

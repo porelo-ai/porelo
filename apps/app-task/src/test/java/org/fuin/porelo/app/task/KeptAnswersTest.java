@@ -2,6 +2,7 @@ package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
@@ -11,6 +12,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +35,8 @@ class KeptAnswersTest {
     private final KeptAnswers kept = new KeptAnswers(nanos::get, millis::get);
 
     private @Nullable AccessStamp now;
+
+    private LimitFactors limits = LimitFactors.DEFAULT;
 
     @BeforeEach
     void machine() throws Exception {
@@ -66,7 +70,7 @@ class KeptAnswersTest {
     }
 
     private String ask(final Object question, final boolean good, final Runnable meanwhile) {
-        return kept.reading(() -> now)
+        return kept.reading(() -> now, limits)
                 .of(
                         question,
                         String.class,
@@ -84,6 +88,16 @@ class KeptAnswersTest {
         assertThat(ask("q", true)).isEqualTo("answer 1");
         passes(1);
         assertThat(ask("q", true)).as("thirty seconds after it came").isEqualTo("answer 2");
+    }
+
+    @Test
+    void howLongAnAnswerIsTakenOverFollowsThePollingFactor() {
+        limits = new LimitFactors(BigDecimal.ONE, BigDecimal.ONE, BigDecimal.TWO, BigDecimal.ONE);
+        ask("q", true);
+        passes(59_999);
+        assertThat(ask("q", true)).as("twice thirty seconds").isEqualTo("answer 1");
+        passes(1);
+        assertThat(ask("q", true)).as("once they passed").isEqualTo("answer 2");
     }
 
     @Test

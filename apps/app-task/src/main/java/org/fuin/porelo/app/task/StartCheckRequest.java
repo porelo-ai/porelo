@@ -72,7 +72,9 @@ public record StartCheckRequest(
             final PoreloContext context, final String project, final Path file) {
         return kept == null
                 ? KeptAnswers.Reading.NONE
-                : kept.reading(() -> AccessStamp.of(AccessStamp.Parts.of(context), project, file));
+                : kept.reading(
+                        () -> AccessStamp.of(AccessStamp.Parts.of(context), project, file),
+                        context.limits());
     }
 
     /**

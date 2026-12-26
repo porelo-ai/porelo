@@ -375,7 +375,8 @@ class SourceStartTest {
                                 AccessStamp.of(
                                         AccessStamp.Parts.of(context),
                                         project.name(),
-                                        dir.resolve("project.yml"))));
+                                        dir.resolve("project.yml")),
+                        context.limits()));
     }
 
     private static Project project(final String upstream, final String securityClass) {
