@@ -1,6 +1,7 @@
 package org.fuin.porelo.core.process;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -18,8 +19,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The process downcalls as an image makes them, built with porelo-core-process's own metadata and
- * nobody else's: {@code getuid}, and {@code execvp} in a child. A downcall the jar does not
- * register fails, and the test with it.
+ * nobody else's: {@code getuid}, {@code poll}, and {@code execvp} in a child. A downcall the jar
+ * does not register fails, and the test with it.
  *
  * <p>{@code execvp} replaces the process that makes it, so it is never made in the test's own: in
  * an image the child is the image itself, started again with the same arguments and a marker in its
@@ -44,6 +45,14 @@ class NativeProcessTest {
                         .orElseThrow();
 
         assertThat(SocketPeer.ownUid()).isEqualTo(Long.parseLong(kernel));
+    }
+
+    @Test
+    void asksWhetherADescriptorIsStillRead() throws IOException {
+        // The kernel passes over a negative descriptor and knows none so high.
+        assertThat(OutputWatch.unread(-1, 0)).isFalse();
+        assertThatThrownBy(() -> OutputWatch.unread(1_000_000, 0))
+                .hasMessage("poll does not know the descriptor");
     }
 
     @Test

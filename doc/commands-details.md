@@ -3228,9 +3228,13 @@ root's and written by root alone, since the socket's own owner is the service's 
 service's bytes and nothing else; the end of standard input half-closes the socket, and the service's end ends the
 command.
 
+Once nobody reads its standard output any more, it closes the connection to the service and ends within seconds, though
+the service is silent or goes on sending. Silence alone never ends it. Where the system cannot say whether standard
+output is still read, a line on standard error says so, and the command may stay until the service ends.
+
 Exit 0 when the service ends; 64 for a name the file does not list; 69 naming the name when the host serves none (no
 socket), when its socket refuses, or when the socket or a directory above it is refused; 70 when the connection fails
-while carrying.
+while carrying or nobody reads its standard output any more.
 
 ## completion
 

@@ -1,0 +1,2 @@
+title: "`porelo daemon connect` and `porelo service connect` end within seconds once nobody reads their standard output any more, though the service is silent or goes on sending"
+type: fixed

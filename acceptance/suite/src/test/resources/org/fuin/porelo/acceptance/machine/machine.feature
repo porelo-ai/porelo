@@ -227,6 +227,13 @@ Feature: The commands a machine answers about itself
             last() { grep '^data: ' "$dir/watched" | tail -1; }
             for i in $(seq 60); do last | grep -qF "\"$task\"" || break; sleep 1; done
             last | grep -q '"tasks"' && ! last | grep -qF "\"$task\"" && echo "the watch over ssh saw it go"
+            # The client killed while the watch is silent: the bridge on the far side ends with it.
+            bridge() { pgrep -u "$(id -u)" -f -- "^[^ ]*porelo daemon connect --socket $sock\$"; }
+            far=$(bridge)
+            [ -n "$far" ] || echo "no bridge found on the far side"
+            pkill -P "$watch"
+            for i in $(seq 5); do [ -n "$(bridge)" ] || break; sleep 1; done
+            [ -n "$far" ] && [ -z "$(bridge)" ] && echo "the bridge ended with its client"
             # The forward: the daemon's socket put on a path of the client's own, and asked there. Under an enforcing
             # SELinux it is sshd that connects to the daemon's labelled socket, which the policy module lets it do.
             hop -N -o ExitOnForwardFailure=yes -L "$dir/forwarded.sock:$sock" localhost </dev/null >"$dir/forward.log" 2>&1 &
@@ -252,4 +259,5 @@ Feature: The commands a machine answers about itself
             """
         Then its output contains "the watch over ssh saw the task start"
         And its output contains "the watch over ssh saw it go"
+        And its output contains "the bridge ended with its client"
         And its output contains "the forwarded socket answered the listing"

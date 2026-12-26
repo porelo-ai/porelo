@@ -1,10 +1,15 @@
 package org.fuin.porelo.app;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.StandardProtocolFamily;
@@ -30,6 +35,7 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.testing.TestDaemon;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
@@ -75,7 +81,8 @@ class DaemonConnectCommandTest {
                             \r
                             {}"""
                                     .getBytes(StandardCharsets.US_ASCII)),
-                    answer);
+                    answer,
+                    new PrintWriter(err));
 
             assertThat(answer.toString(StandardCharsets.UTF_8))
                     .startsWith("HTTP/1.1 200 ")
@@ -121,7 +128,8 @@ class DaemonConnectCommandTest {
                                 }
                             });
 
-            DaemonConnectCommand.bridge(socket, new ByteArrayInputStream(every), answer);
+            DaemonConnectCommand.bridge(
+                    socket, new ByteArrayInputStream(every), answer, new PrintWriter(err));
 
             assertThat(heard.get(10, TimeUnit.SECONDS)).as("what was sent").isEqualTo(every);
         }
@@ -130,6 +138,99 @@ class DaemonConnectCommandTest {
                 .hasSize(512)
                 .startsWith(every)
                 .endsWith(every);
+    }
+
+    /** Harm: the daemon goes on sending a stream to a client that is gone. */
+    @Test
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    void endsWhenStandardOutputBreaksWhileTheDaemonKeepsSending(@TempDir Path dir)
+            throws Exception {
+        final Path socket = dir.resolve("porelod.sock");
+        // As System.out is: a PrintStream, which keeps its failures to itself.
+        final PrintStream broken =
+                new PrintStream(
+                        new OutputStream() {
+                            @Override
+                            public void write(final int b) throws IOException {
+                                throw new IOException("stdout is closed");
+                            }
+                        });
+        try (ServerSocketChannel server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
+            server.bind(UnixDomainSocketAddress.of(socket));
+            Thread.ofVirtual()
+                    .start(
+                            () -> {
+                                try (SocketChannel caller = server.accept()) {
+                                    while (true) caller.write(ByteBuffer.allocate(1024));
+                                } catch (IOException ex) {
+                                    // The bridge ended, which is what is waited for.
+                                }
+                            });
+
+            assertThatThrownBy(
+                            () ->
+                                    DaemonConnectCommand.bridge(
+                                            socket,
+                                            new ByteArrayInputStream(new byte[0]),
+                                            broken,
+                                            new PrintWriter(err)))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("writing standard output failed");
+        }
+    }
+
+    /** Harm: the client learns nothing of a request the daemon refused before reading it whole. */
+    @Test
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    void anAnswerGivenBeforeTheRequestWasSentWholeStillArrives(@TempDir Path dir) throws Exception {
+        final Path socket = dir.resolve("porelod.sock");
+        final CountDownLatch stopped = new CountDownLatch(1);
+        final ByteArrayOutputStream answer = new ByteArrayOutputStream();
+        // The second part is sent only once nobody takes it any more.
+        final InputStream request =
+                new InputStream() {
+                    private int part;
+
+                    @Override
+                    public int read() {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public int read(byte[] bytes, int from, int length) throws IOException {
+                        try {
+                            if (part++ > 0 && !stopped.await(10, TimeUnit.SECONDS)) return -1;
+                        } catch (InterruptedException ex) {
+                            throw new IOException(ex);
+                        }
+                        return 1;
+                    }
+                };
+        try (ServerSocketChannel server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
+            server.bind(UnixDomainSocketAddress.of(socket));
+            Thread.ofVirtual()
+                    .start(
+                            () -> {
+                                try (SocketChannel caller = server.accept()) {
+                                    // Unread, the first part would make the end a reset.
+                                    caller.read(ByteBuffer.allocate(1));
+                                    caller.shutdownInput();
+                                    stopped.countDown();
+                                    // After the relay's send has failed.
+                                    Thread.sleep(2000);
+                                    caller.write(ByteBuffer.wrap("refused".getBytes(UTF_8)));
+                                } catch (IOException | InterruptedException ex) {
+                                    throw new AssertionError(ex);
+                                }
+                            });
+
+            assertThatThrownBy(
+                            () ->
+                                    DaemonConnectCommand.bridge(
+                                            socket, request, answer, new PrintWriter(err)))
+                    .hasMessageContaining("sending to the service failed");
+        }
+        assertThat(answer.toString(UTF_8)).isEqualTo("refused");
     }
 
     @Test

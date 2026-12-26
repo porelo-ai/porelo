@@ -395,8 +395,11 @@ ways:
 - **Through the ssh session itself.** `porelo daemon connect` joins its standard input and output to the
   socket, so `ssh HOST porelo daemon connect` (or the same as an ssh `ProxyCommand`) gives a client the
   daemon's connection, over which it speaks HTTP/1.1. No socket file is made on your side, and the connection lasts as long as the ssh
-  command. It is one connection, so each stream a client keeps open, such as a watch and two log tails, is an
-  ssh session of its own. If no daemon runs, it says so on standard error and exits with 69.
+  command: once nobody reads its standard output any more, the bridge closes the daemon's connection and exits with 70
+  within seconds, though the daemon is silent or goes on sending. Silence alone never ends it, and a client that ends
+  its input after the request still gets the whole answer. It is one connection, so each stream a client keeps open,
+  such as a watch and two log tails, is an ssh session of its own. If no daemon runs, it says so on standard
+  error and exits with 69.
 - **Through a forwarded socket.** `ssh -L` can forward a local socket file to the remote
   `$XDG_RUNTIME_DIR/porelo/porelod.sock`, and a client then opens the local file, as many times as it likes over
   the one forward. The socket file and the forward's lifetime are yours to manage. Where SELinux enforces, the

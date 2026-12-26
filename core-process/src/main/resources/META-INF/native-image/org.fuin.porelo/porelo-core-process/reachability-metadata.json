@@ -38,6 +38,17 @@
       },
       {
         "returnType": "jint",
+        "parameterTypes": [
+          "void*",
+          "jlong",
+          "jint"
+        ],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
         "parameterTypes": []
       },
       {

@@ -6,8 +6,6 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
-import java.nio.ByteBuffer;
-import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,9 +34,6 @@ import picocli.CommandLine.Spec;
         mixinStandardHelpOptions = true,
         description = "Bridges standard input and output to the daemon's socket, for ssh.")
 public class DaemonConnectCommand implements Callable<Integer>, PoreloFactory.ContextAware {
-
-    /** Enough for a whole reply in one read, and small enough not to matter if it is not. */
-    private static final int BUFFER = 64 * 1024;
 
     @Option(
             names = "--socket",
@@ -69,7 +64,7 @@ public class DaemonConnectCommand implements Callable<Integer>, PoreloFactory.Co
             return 69;
         }
         try {
-            bridge(path, System.in, System.out);
+            bridge(path, System.in, System.out, err);
             return 0;
         } catch (IOException ex) {
             err.println("porelo: " + ex.getMessage());
@@ -79,57 +74,26 @@ public class DaemonConnectCommand implements Callable<Integer>, PoreloFactory.Co
     }
 
     /**
-     * Copies bytes both ways until either end stops.
+     * Joins the two ends until the daemon ends or nobody reads the replies any more.
      *
-     * <p>Two virtual threads and no interpretation of what passes through: this end has no idea
-     * whether a call is streaming, and a bridge that had to know would be a second implementation
-     * of the protocol living in the least useful place.
+     * <p>No interpretation of what passes through: this end has no idea whether a call is
+     * streaming, and a bridge that had to know would be a second implementation of the protocol
+     * living in the least useful place.
      *
      * @param path The daemon socket.
      * @param in Where calls arrive.
      * @param out Where replies go.
-     * @throws IOException If the socket cannot be reached.
+     * @param err Where a person is told something.
+     * @throws IOException If the socket cannot be reached or a way failed.
      */
-    static void bridge(Path path, InputStream in, OutputStream out) throws IOException {
+    static void bridge(Path path, InputStream in, OutputStream out, PrintWriter err)
+            throws IOException {
 
         try (SocketChannel channel = SocketChannel.open(StandardProtocolFamily.UNIX)) {
 
             channel.connect(UnixDomainSocketAddress.of(path));
 
-            final OutputStream toDaemon = Channels.newOutputStream(channel);
-            final Thread calls =
-                    Thread.ofVirtual()
-                            .start(
-                                    () -> {
-                                        try {
-                                            in.transferTo(toDaemon);
-                                        } catch (IOException ex) {
-                                            // The client hung up, which is how this normally ends.
-                                        } finally {
-                                            try {
-                                                // Half-close, so a daemon waiting for the rest of a
-                                                // call sees the end of it rather than waiting for a
-                                                // client that has gone.
-                                                channel.shutdownOutput();
-                                            } catch (IOException ex) {
-                                                // Already closed.
-                                            }
-                                        }
-                                    });
-
-            final ByteBuffer buffer = ByteBuffer.allocate(BUFFER);
-            while (channel.read(buffer) >= 0) {
-                buffer.flip();
-                out.write(
-                        buffer.array(),
-                        buffer.arrayOffset() + buffer.position(),
-                        buffer.remaining());
-                // Every read, because the next reply of a stream may be minutes away and a buffered
-                // one is indistinguishable from a daemon that has stopped answering.
-                out.flush();
-                buffer.clear();
-            }
-            calls.interrupt();
+            Relay.carry(channel, in, out, err);
         }
     }
 }
