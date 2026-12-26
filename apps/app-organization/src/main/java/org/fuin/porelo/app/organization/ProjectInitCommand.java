@@ -11,10 +11,12 @@ import org.fuin.porelo.app.base.TerminalQuestions;
 import org.fuin.porelo.app.kernel.Offer;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.model.CredentialDeclarations;
+import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.EcosystemDetector;
 import org.fuin.porelo.app.model.LocalGit;
 import org.fuin.porelo.app.model.OfferedCredentials;
 import org.fuin.porelo.app.model.ProjectProposal;
+import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Option;
@@ -103,6 +105,25 @@ public class ProjectInitCommand extends OrgReading {
                                             Math.max(path.lastIndexOf('/'), path.lastIndexOf(':'))
                                                     + 1)
                                     .replaceFirst("\\.git$", "");
+            // What an address ends in can be part of its password: said only where it is a name.
+            if (!chosen.matches(Repository.NAME_PATTERN)) {
+                final Path top = LocalGit.topLevel(machine.runner(), checkout);
+                chosen =
+                        new DefaultProject(machine)
+                                .nameFor((top == null ? checkout : top).toString());
+            }
+        }
+        if (!chosen.matches(Repository.NAME_PATTERN)) {
+            throw new Refused(
+                    Refused.USAGE,
+                    name == null
+                            ? "the checkout gives no repository name; give one with --name"
+                            : "'"
+                                    + name
+                                    + "' is not a repository name: lower-case letters, digits,"
+                                    + " hyphens and dots between them, starting and ending with a"
+                                    + " letter or digit, at most 63 characters",
+                    null);
         }
         final String checkedOut = address.isEmpty() || unsafe ? null : address;
         final String upstream = upstreamOption != null ? upstreamOption : checkedOut;

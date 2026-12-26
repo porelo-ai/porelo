@@ -16,6 +16,8 @@ import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.StandardInput;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.EcosystemDetector;
+import org.fuin.porelo.app.task.FirstStart;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
@@ -414,6 +416,144 @@ class ProjectInitCommandTest {
         assertThat(answer(checkout, "--name", "chosen").get("repository"))
                 .as("an explicit name wins")
                 .isEqualTo("chosen");
+    }
+
+    /** What one run of the command said, on each stream, and its exit code. */
+    record Said(int exit, String out, String err) {}
+
+    Said said(String... arguments) {
+        final var line = PoreloCli.commandLine(context());
+        final var out = new StringWriter();
+        final var err = new StringWriter();
+        line.setOut(new PrintWriter(out));
+        line.setErr(new PrintWriter(err));
+        final var all = new java.util.ArrayList<>(List.of("project", "init"));
+        all.addAll(List.of(arguments));
+        return new Said(line.execute(all.toArray(String[]::new)), out.toString(), err.toString());
+    }
+
+    /** A repository in a folder of its own name, as a clone makes it. */
+    Path clone(String folder, String origin) throws Exception {
+        final Path made = Files.createDirectories(directory.resolve("work").resolve(folder));
+        git(made, "init", "-q");
+        git(made, "remote", "add", "origin", origin);
+        return made;
+    }
+
+    /** The name a first start in the checkout gives it, asked of the first start itself. */
+    String nameAtFirstStart(Path checkout) throws Exception {
+        final Path file = Files.writeString(checkout.resolve("porelo.yml"), "image: {}\n");
+        try {
+            return new FirstStart(context(), EcosystemDetector.INSTALLED)
+                    .look(checkout)
+                    .repository();
+        } finally {
+            Files.delete(file);
+        }
+    }
+
+    @Test
+    void aCapitalLetterInTheOriginsNameGivesTheNameAFirstStartGives() throws Exception {
+        final Path clone = clone("HikariCP", "https://example.org/brettwooldridge/HikariCP.git");
+        final Path inside = Files.createDirectory(clone.resolve("src"));
+        final var before = snapshot(directory);
+
+        final Said words = said(clone.toString());
+        final Said json = said(clone.toString(), "--json");
+        final Said below = said(inside.toString(), "--json");
+
+        assertThat(words.exit()).as("the draft is made: %s", words).isZero();
+        assertThat(json.exit()).as("the JSON draft is made: %s", json).isZero();
+        assertThat(snapshot(directory)).as("nothing is written").isEqualTo(before);
+        final Map<?, ?> answer = (Map<?, ?>) Json.parse(json.out());
+        assertThat(answer.get("repository"))
+                .as("the name a first start in the same checkout gives it")
+                .isEqualTo(nameAtFirstStart(clone))
+                .isEqualTo("hikaricp");
+        assertThat(words.out())
+                .as("the words hold the draft the JSON holds")
+                .startsWith(String.valueOf(answer.get("draft")))
+                .contains("\n  hikaricp:\n");
+        assertThat(((Map<?, ?>) Json.parse(below.out())).get("repository"))
+                .as("a directory inside the checkout is the same repository")
+                .isEqualTo("hikaricp");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "My_App, https://example.org/acme/My_App.git, my-app",
+        "pool, https://example.org/brettwooldridge/HikariCP.git, pool"
+    })
+    void anOriginEndingInNoNameGivesTheNameAFirstStartGives(
+            String folder, String origin, String expected) throws Exception {
+        final Path clone = clone(folder, origin);
+
+        final Said json = said(clone.toString(), "--json");
+
+        assertThat(json.exit()).as("the draft is made: %s", json).isZero();
+        assertThat(((Map<?, ?>) Json.parse(json.out())).get("repository"))
+                .as("the name a first start in the same checkout gives it")
+                .isEqualTo(nameAtFirstStart(clone))
+                .isEqualTo(expected);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "https://user:pw-fixture@example.org, pw-fixture",
+        "user:pw-fixture@example.org, pw-fixture",
+        "https://user:pa/ssword-fixture@example.org, ssword-fixture",
+        "hg::https://user:pw-fixture@example.org, pw-fixture"
+    })
+    void anOriginsSecretIsNeitherANameNorSaidInARefusal(String origin, String secret)
+            throws Exception {
+        final Path clone = clone("sample", origin);
+
+        final Said words = said(clone.toString());
+        final Said json = said(clone.toString(), "--json");
+
+        assertThat(words.exit()).as("the draft is made").isZero();
+        assertThat(json.exit()).as("the JSON draft is made").isZero();
+        assertThat(((Map<?, ?>) Json.parse(json.out())).get("repository"))
+                .as("the folder names it, as at a first start")
+                .isEqualTo("sample");
+        // Whether the whole address is copied as upstream is another rule's.
+        assertThat((words + json.toString()).replace(origin, ""))
+                .as("no part of the address stands anywhere on its own")
+                .doesNotContain(secret);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"HikariCP", "my_app"})
+    void aTypedNameThatIsNoneIsRefusedAndNeverChanged(String typed) throws Exception {
+        final String checkout = checkout("https://example.org/sample.git").toString();
+
+        assertRefusedName(
+                said(checkout, "--name", typed),
+                said(checkout, "--name", typed, "--json"),
+                "'" + typed + "'");
+    }
+
+    private static void assertRefusedName(Said words, Said json, String named) {
+        assertThat(words.exit()).as("wrong input: %s", words).isEqualTo(64);
+        assertThat(json.exit()).as("wrong input: %s", json).isEqualTo(64);
+        final Map<?, ?> answer = (Map<?, ?>) Json.parse(json.out());
+        assertThat(answer.get("reason")).isEqualTo("usage");
+        assertThat(String.valueOf(answer.get("words")))
+                .as("the name and the characters one may have")
+                .contains(named, "lower-case letters, digits, hyphens and dots");
+        assertThat(words.err().strip())
+                .as("the words and the JSON say the same")
+                .isEqualTo("porelo: " + answer.get("words"));
+        assertThat(words.out()).as("no draft").isEmpty();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"other", "a.b", "a--b", "default"})
+    void anAcceptedOriginsNameIsKeptWhateverTheFolderIsCalled(String name) throws Exception {
+        assertThat(
+                        answer(clone("Folder", "https://example.org/acme/" + name + ".git"))
+                                .get("repository"))
+                .isEqualTo(name);
     }
 
     @Test

@@ -1,0 +1,2 @@
+title: "`porelo project init` names a repository as a first start does when what its origin, or without one its folder, is called is no repository name, such as `HikariCP` or `My_App`, and refuses such a name given with `--name` as wrong input with exit code 64 and the characters a name may have, where both ended with `invalid repository name` and exit code 70"
+type: fixed
