@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.hardening.DefaultAccessLists;
 
 /**
  * What {@code porelo tighten} changes, or would: the one answer the command and the daemon render.
@@ -39,7 +40,8 @@ public final class Tightening {
      *
      * @param path The path.
      * @param from Its mode before, as {@code rw-r--r--}.
-     * @param to Its mode after.
+     * @param to Its mode after; the same where a folder only handed access on to what is made in
+     *     it.
      */
     public record Change(Path path, String from, String to) {}
 
@@ -134,6 +136,11 @@ public final class Tightening {
                                                     path, "unix:nlink", LinkOption.NOFOLLOW_LINKS)
                                     > 1) {
                         aloneUnderItsName(path, mode);
+                    }
+                    // The list first: what is made between the two is then no more open than
+                    // before.
+                    if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+                        DefaultAccessLists.remove(path);
                     }
                     view.setPermissions(mode);
                 }

@@ -13,12 +13,12 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
-import org.fuin.porelo.app.kernel.GatePaths;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.hardening.DefaultAccessLists;
 
 /**
- * Finds what Porelo left under the data and state directories and {@code ~/porelo/reviews} that
- * anyone but this account can read, and takes that away when asked.
+ * Finds what Porelo left under the configuration, data and state directories and {@code
+ * ~/porelo/reviews} that anyone but this account can read, and takes that away when asked.
  *
  * <p>A machine that ran tasks under an older Porelo has these at whatever the shell's umask was.
  * They hold unreviewed work and every project's source, and what covered them was the mode of a
@@ -45,7 +45,7 @@ final class LooseFiles {
 
     private final Path state;
 
-    private final Path reviews;
+    private final List<Path> roots;
 
     /**
      * Looks where this account's Porelo writes.
@@ -55,18 +55,19 @@ final class LooseFiles {
     LooseFiles(final XdgPaths paths) {
         data = paths.data();
         state = paths.state();
-        reviews = GatePaths.reviews(paths);
+        roots = PrivateFolders.of(paths);
     }
 
     /**
      * Finds them.
      *
-     * @return Each path anyone else can read, write or enter, in the order they were walked.
+     * @return Each path anyone else can read, write or enter, and each folder that hands such
+     *     access on to what is made in it, in the order they were walked.
      * @throws IOException If one of the directories cannot be walked.
      */
     List<Path> found() throws IOException {
         final List<Path> loose = new ArrayList<>();
-        for (final Path root : List.of(data, state, reviews)) {
+        for (final Path root : roots) {
             if (Files.exists(root, LinkOption.NOFOLLOW_LINKS)) {
                 walk(root, loose);
             }
@@ -115,7 +116,7 @@ final class LooseFiles {
                         if (openOnPurpose(directory, true)) {
                             return FileVisitResult.SKIP_SUBTREE;
                         }
-                        note(directory, loose);
+                        note(directory, true, loose);
                         return FileVisitResult.CONTINUE;
                     }
 
@@ -124,7 +125,7 @@ final class LooseFiles {
                             final Path file, final BasicFileAttributes attributes)
                             throws IOException {
                         if (attributes.isRegularFile() && !openOnPurpose(file, false)) {
-                            note(file, loose);
+                            note(file, false, loose);
                         }
                         return FileVisitResult.CONTINUE;
                     }
@@ -140,14 +141,15 @@ final class LooseFiles {
                 });
     }
 
-    private static void note(final Path path, final List<Path> loose) throws IOException {
+    private static void note(final Path path, final boolean directory, final List<Path> loose)
+            throws IOException {
         final Set<PosixFilePermission> mode;
         try {
             mode = Files.getPosixFilePermissions(path, LinkOption.NOFOLLOW_LINKS);
         } catch (final NoSuchFileException ex) {
             return;
         }
-        if (mode.stream().anyMatch(OTHERS::contains)) {
+        if (mode.stream().anyMatch(OTHERS::contains) || directory && DefaultAccessLists.on(path)) {
             loose.add(path);
         }
     }

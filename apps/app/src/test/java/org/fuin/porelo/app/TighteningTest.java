@@ -175,4 +175,26 @@ class TighteningTest {
         assertThat(dry.found()).as("nothing loose").isZero();
         assertThat(dry.changes()).as("nothing to change").isEmpty();
     }
+
+    @Test
+    void aFolderOfTheConfigurationHandsNothingOnAfterwards() throws Exception {
+        final Path project =
+                file(paths.config().resolve("projects/one/a"), "rw-------").getParent();
+        AccessLists.openToAll(project);
+
+        assertThat(Tightening.of(paths, true).changes())
+                .as("the dry run names the folder")
+                .extracting(Tightening.Change::path)
+                .containsExactly(project);
+        assertThat(new LooseFiles(paths).found()).as("and leaves its list").hasSize(1);
+
+        assertThat(Tightening.of(paths, false).left()).as("nothing it could not change").isEmpty();
+        assertThat(new LooseFiles(paths).found()).as("nothing is left").isEmpty();
+        Files.writeString(project.resolve("made-afterwards"), "x");
+        assertThat(
+                        PosixFilePermissions.toString(
+                                Files.getPosixFilePermissions(project.resolve("made-afterwards"))))
+                .as("the kernel asks the umask again")
+                .isEqualTo(AccessLists.modeByUmask(dir));
+    }
 }

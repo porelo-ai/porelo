@@ -2983,6 +2983,12 @@ umask. A machine that ran under an older Porelo still has its mirrors, registry 
 `porelo doctor` names them under `private files` and exits 1, though the machine can still run tasks, and this takes from each what anyone else had of it and says
 what changed. Exit 0 when nothing is left, 1 when a path could not be changed, which that path's line names.
 
+A folder can also hand access on by itself: with a default access list (`setfacl -d`), the system ignores the umask for
+everything made in it, and a new folder gets the list too. `porelo` and `porelod` remove such a list from
+`$XDG_CONFIG_HOME/porelo`, `$XDG_DATA_HOME/porelo`, `$XDG_STATE_HOME/porelo` and `~/porelo/reviews` when they start, and
+stop with 70 and the folder's name when they cannot. From the folders below them `porelo tighten` removes it, and
+`porelo doctor` names each that still has one. A list on a folder above, such as the home folder, is never touched.
+
 What a task reads through a mount (its mailbox's `box`, its guide) and an agent's tree staged for a build are open on
 purpose, inside directories of this account's alone. They are neither named nor changed: a running task would lose them.
 A file with a second name, as an object hard-linked from a person's own clone, gets an inode of its own first, so their

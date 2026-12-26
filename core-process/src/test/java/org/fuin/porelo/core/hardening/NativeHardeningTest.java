@@ -6,12 +6,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 
 /**
  * The hardening downcalls as an image makes them, built with porelo-core-process's own metadata and
- * nobody else's: {@code umask}, {@code prctl}, {@code openat} and {@code close}. A downcall the jar
- * does not register fails, and the test with it. Isolated, since the umask is the process's.
+ * nobody else's: {@code umask}, {@code prctl}, {@code openat}, {@code close}, {@code lgetxattr} and
+ * {@code lremovexattr}. A downcall the jar does not register fails, and the test with it. Isolated,
+ * since the umask is the process's.
  */
 @Isolated
 class NativeHardeningTest {
@@ -47,5 +49,19 @@ class NativeHardeningTest {
                 LinuxReadDescriptor status = directory.child("status", false)) {
             assertThat(Files.readAllLines(status.path())).contains("Pid:\t" + pid);
         }
+    }
+
+    @Test
+    void findsADefaultAccessListAndTakesItAway(@TempDir final Path folder) throws Exception {
+        final Process put =
+                new ProcessBuilder("setfacl", "-d", "-m", "o::rx", folder.toString())
+                        .inheritIO()
+                        .start();
+        assertThat(put.waitFor()).as("setfacl").isZero();
+        assertThat(DefaultAccessLists.on(folder)).as("the list setfacl put there").isTrue();
+
+        DefaultAccessLists.remove(folder);
+
+        assertThat(DefaultAccessLists.on(folder)).as("the list afterwards").isFalse();
     }
 }

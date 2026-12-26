@@ -978,7 +978,8 @@ public final class PoreloDaemon {
         // Before anything is written or started: the mirrors and everything else this writes are
         // this account's alone, whatever umask the service manager gave it.
         try {
-            org.fuin.porelo.core.hardening.OwnerOnlyFiles.fromNowOn();
+            org.fuin.porelo.app.PrivateFolders.fromNowOn(
+                    org.fuin.porelo.core.config.XdgPaths.current());
         } catch (final RuntimeException ex) {
             exitWith(70, ex);
         }

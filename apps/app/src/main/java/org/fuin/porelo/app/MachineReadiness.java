@@ -517,7 +517,7 @@ public final class MachineReadiness {
         return Probe.degraded(
                 name,
                 loose.size()
-                        + " readable by others, at or below: "
+                        + " readable by others, or making new files so, at or below: "
                         + String.join(
                                 ", ",
                                 LooseFiles.topmost(loose).stream()

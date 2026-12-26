@@ -259,7 +259,7 @@ public class PoreloCli implements Callable<Integer> {
         // Before anything is written or started, and only here: a test calling the command line
         // runs in a process it shares with others.
         try {
-            org.fuin.porelo.core.hardening.OwnerOnlyFiles.fromNowOn();
+            PrivateFolders.fromNowOn(org.fuin.porelo.core.config.XdgPaths.current());
         } catch (final RuntimeException ex) {
             System.err.println("porelo: " + ex.getMessage());
             System.exit(70);

@@ -77,6 +77,16 @@ class LooseFilesTest {
     }
 
     @Test
+    void aFolderOfTheConfigurationThatHandsAccessOnIsNamedThoughItsModeIsTight() throws Exception {
+        final Path project =
+                file(paths.config().resolve("projects/one/project.yml"), "rw-------").getParent();
+        AccessLists.openToAll(project);
+
+        assertThat(looseFiles.found()).as("the folder with the list").containsExactly(project);
+        assertThat(looseFiles.found()).as("asking changes nothing").containsExactly(project);
+    }
+
+    @Test
     void aLooseDirectoryIsNamedAndStandsForWhatIsBelowIt() throws Exception {
         final Path mirror = file(data.resolve("mirrors/one.git/config"), "rw-rw-r--").getParent();
         Files.setPosixFilePermissions(mirror, PosixFilePermissions.fromString("rwxrwxr-x"));

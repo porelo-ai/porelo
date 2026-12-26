@@ -1,0 +1,2 @@
+title: Porelo's private files stay readable by their owner alone where a folder above them has a default access list; porelo tighten and porelo doctor cover the configuration folder as well
+type: fixed
