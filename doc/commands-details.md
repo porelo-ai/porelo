@@ -2975,6 +2975,16 @@ Exit 0 with the line; 78 when `config.yml` reads but holds no valid settings (a 
 value), and 74 when it is there but cannot be read, each with its reason on standard error and nothing on standard output, so the caller fails closed and never
 takes the defaults for a broken setting; 64 for wrong use, `porelo limits` without `--line` among it.
 
+## settings
+
+`porelo settings --json` prints one JSON object, the same one the daemon's `AccountSettings` answers: `certificateDays`,
+`cardDays`, `renewNoticeDays`, `askedAboutDays`, `keptDays` and `checkouts`, the folder a new checkout is made in when its
+start names none. It needs neither the daemon nor an open vault, and reads the account's `config.yml` at each call, where
+`porelod` reads it at its start; without the file it prints the defaults. `porelo-client settings --json` answers the same.
+
+Exit 0 with the answer; 74 when `config.yml` is there and is wrong or cannot be read, with `reason`
+`settings-unreadable` and `words` in place of every value; 64 for wrong use, `porelo settings` without `--json` among it.
+
 ## tighten
 
 ```

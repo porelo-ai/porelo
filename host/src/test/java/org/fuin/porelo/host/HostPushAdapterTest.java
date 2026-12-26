@@ -17,7 +17,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import org.fuin.porelo.app.task.KeyRelease;
+import org.fuin.porelo.app.certify.KeyRelease;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SigningKey;

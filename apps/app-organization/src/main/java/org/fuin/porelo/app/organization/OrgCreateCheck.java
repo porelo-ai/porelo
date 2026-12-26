@@ -7,11 +7,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.ForgeServices;
 import org.fuin.porelo.app.account.HostKeys;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.ForgeServices;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.ForgeDirectory;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -102,13 +102,13 @@ final class OrgCreateCheck {
     /** Opens what is asked at an address; replaced by a test. */
     @FunctionalInterface
     interface Asker {
-        Forge ask(PoreloContext machine, OrganizationForge organization);
+        Forge ask(AccountContext machine, OrganizationForge organization);
     }
 
     private OrgCreateCheck() {}
 
     /** The forge at an address, by the same calls a founding makes. */
-    static Forge real(final PoreloContext machine, final OrganizationForge organization) {
+    static Forge real(final AccountContext machine, final OrganizationForge organization) {
         final String address = organization.repository();
         final ForgeAddress origin = organization.address();
         return new Forge() {
@@ -194,7 +194,7 @@ final class OrgCreateCheck {
      * @throws IOException When this machine's own files cannot be read.
      */
     static Map<String, @Nullable Object> answer(
-            final PoreloContext machine,
+            final AccountContext machine,
             final String address,
             final boolean replace,
             final @Nullable String forgeAdapter,
@@ -274,7 +274,7 @@ final class OrgCreateCheck {
 
     /** Answers without the forge: it is asked through its adapter, and none is settled. */
     private static Map<String, @Nullable Object> unasked(
-            final PoreloContext machine,
+            final AccountContext machine,
             final String address,
             final List<Map<String, Object>> needs,
             final Map<String, Object> adapter)
@@ -318,7 +318,8 @@ final class OrgCreateCheck {
     }
 
     private static @Nullable PersonCard card(
-            final PoreloContext machine, final List<Map<String, Object>> needs) throws IOException {
+            final AccountContext machine, final List<Map<String, Object>> needs)
+            throws IOException {
         final PersonCard card;
         try {
             card = OrgWriting.ownCard(machine);

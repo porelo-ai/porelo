@@ -6,6 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
+import org.fuin.porelo.app.certify.AgentCertifier;
+import org.fuin.porelo.app.certify.TaskCertification;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.testsupport.TestSshAgent;
 import org.fuin.porelo.wire.LimitFactors;

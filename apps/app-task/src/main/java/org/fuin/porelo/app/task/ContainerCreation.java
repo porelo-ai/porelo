@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.agent.api.InstalledAgent;
+import org.fuin.porelo.app.certify.TaskCertification;
 import org.fuin.porelo.app.egress.EgressReport;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.taskstate.StartSpec;

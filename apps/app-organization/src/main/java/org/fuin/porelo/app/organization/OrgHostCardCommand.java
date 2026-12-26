@@ -3,7 +3,7 @@ package org.fuin.porelo.app.organization;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.jspecify.annotations.Nullable;
@@ -22,7 +22,7 @@ public class OrgHostCardCommand extends OrgReading {
     private String name = "";
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         final OrgAccess.Reading reading = OrgAccess.read(machine, opener);
         final OrganizationQuestions state = reading.answers();
         final String card =

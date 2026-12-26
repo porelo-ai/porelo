@@ -171,4 +171,30 @@ class ParityTest {
         changed.remove(file);
         return changed;
     }
+
+    @Test
+    void aProgramsOwnPackageNeedsNoCompletionAndNoProfile() {
+        final java.io.ByteArrayOutputStream said = new java.io.ByteArrayOutputStream();
+        final Report report = new Report(new java.io.PrintStream(said, true));
+
+        Parity.same(
+                List.of("/usr/bin/porelo-client", "/usr/share/doc/porelo-client/copyright"),
+                List.of("/usr/bin/porelo-client", "/usr/share/licenses/porelo-client/LICENSE"),
+                report);
+
+        assertThat(report.failures()).as(said.toString()).isZero();
+    }
+
+    @Test
+    void aFileOnlyOneOfAProgramsPackagesHoldsIsFound() {
+        final Report report =
+                new Report(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
+
+        Parity.same(
+                List.of("/usr/bin/porelo-client", "/usr/share/doc/porelo-client/copyright"),
+                List.of("/usr/share/licenses/porelo-client/LICENSE"),
+                report);
+
+        assertThat(report.failures()).isOne();
+    }
 }

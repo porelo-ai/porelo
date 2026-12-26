@@ -11,10 +11,9 @@ import org.fuin.porelo.app.MachineReadiness;
 import org.fuin.porelo.app.NodeIdentity;
 import org.fuin.porelo.app.PersonsClientPort;
 import org.fuin.porelo.app.Tightening;
-import org.fuin.porelo.app.account.AccountConfig;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.cli.SettingsCommand;
 import org.fuin.porelo.app.model.MachineInstallation;
-import org.fuin.porelo.app.model.MadeCheckouts;
 import org.fuin.porelo.contracts.base.Given;
 import org.fuin.porelo.contracts.daemon.common.Failed;
 import org.fuin.porelo.contracts.daemon.machine.AccountSettingsAnswer;
@@ -167,15 +166,7 @@ final class MachineMethods implements MachineServer {
 
     @Override
     public AccountSettingsAnswer accountSettings(final Call<AccountSettingsRequest> call) {
-        final AccountConfig account = context.account();
-        return AccountSettingsAnswer.builder()
-                .certificateDays(account.certificateDays())
-                .cardDays(account.cardDays())
-                .renewNoticeDays(account.renewNoticeDays())
-                .askedAboutDays(account.askedAboutDays())
-                .keptDays(account.keptDays())
-                .checkouts(MadeCheckouts.folder(context).toString())
-                .build();
+        return SettingsCommand.answer(context.account(), context.paths().xdg());
     }
 
     @Override

@@ -1,6 +1,9 @@
 apps/app/target/porelo
 daemon/target/porelod
 host/target/porelo-host
+client/target/porelo-client
+client/target/porelo-client.cdx.json
+client/target/THIRD-PARTY-NOTICES
 hooks/target/porelo-hook-nft
 hooks/target/porelo-hook-supervisor
 hooks/target/porelo-hook-reader

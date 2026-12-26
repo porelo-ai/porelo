@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -91,9 +91,9 @@ public final class KeePassXcNeeds {
      *     there.
      */
     public static List<Need> read(
-            final PoreloContext context,
+            final AccountContext context,
             final String program,
-            final Function<PoreloContext, State> running) {
+            final Function<AccountContext, State> running) {
         final List<Need> needs = new ArrayList<>();
         final Need extension = extension(context, program);
         needs.add(extension);
@@ -128,7 +128,7 @@ public final class KeePassXcNeeds {
      * @param context The machine.
      * @return How it stands.
      */
-    public static State runs(final PoreloContext context) {
+    public static State runs(final AccountContext context) {
         final CommandResult listed;
         try {
             listed =
@@ -158,7 +158,7 @@ public final class KeePassXcNeeds {
         return name.contains("keepassxc") && !name.contains("-cli") && !name.contains("-proxy");
     }
 
-    private static Need extension(final PoreloContext context, final String program) {
+    private static Need extension(final AccountContext context, final String program) {
         final String tell = "cannot tell whether KeePassXC has its SSH agent extension";
         final CommandResult said;
         try {
@@ -202,7 +202,7 @@ public final class KeePassXcNeeds {
     }
 
     /** KeePassXC's own settings; other install forms keep them elsewhere, so absent is unknown. */
-    private static Need settings(final PoreloContext context) {
+    private static Need settings(final AccountContext context) {
         final String name = "keepassxc-settings";
         final String turnOn = "in KeePassXC: Settings, SSH Agent, Enable SSH Agent integration";
         final @Nullable Path file = settingsFile(context);
@@ -232,7 +232,7 @@ public final class KeePassXcNeeds {
                 "see that it is on, " + turnOn);
     }
 
-    private static @Nullable Path settingsFile(final PoreloContext context) {
+    private static @Nullable Path settingsFile(final AccountContext context) {
         final String config = context.environment().apply("XDG_CONFIG_HOME");
         if (config != null && config.startsWith("/")) {
             return Path.of(config, "keepassxc", "keepassxc.ini");

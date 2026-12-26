@@ -11,15 +11,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.ForgeServices;
 import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.account.LocalGit;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.PinnedHostSsh;
 import org.fuin.porelo.app.account.ShellSeconds;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.model.ForgeServices;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
@@ -39,7 +38,7 @@ import picocli.CommandLine.Spec;
         mixinStandardHelpOptions = true,
         exitCodeOnInvalidInput = 64,
         description = "Proposes your card from Git, your agent and the forge.")
-public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+public class IdentityProposeCommand implements Callable<Integer>, AccountContext.Aware {
     @Option(
             names = "--forge",
             description = "The forge to ask; defaults to your organization's forge.")
@@ -49,14 +48,14 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
     private boolean json;
 
     @Spec private CommandSpec spec;
-    private @Nullable PoreloContext context;
+    private @Nullable AccountContext context;
     IdentityOrganization.Opener opener = IdentityOrganization::real;
 
     /** Asks the forge's directory; replaced by a test, which has no adapter. */
     @FunctionalInterface
     interface Directories {
         ForgeDirectory at(
-                PoreloContext machine,
+                AccountContext machine,
                 @Nullable OrganizationForge organization,
                 ForgeAddress origin,
                 @Nullable String token);
@@ -65,13 +64,13 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
     Directories directories = ForgeServices::directory;
 
     @Override
-    public void setContext(final PoreloContext context) {
+    public void setContext(final AccountContext context) {
         this.context = context;
     }
 
     @Override
     public Integer call() {
-        final PoreloContext machine =
+        final AccountContext machine =
                 Objects.requireNonNull(context, "the factory sets the context");
         try {
             final Map<String, @Nullable Object> answer = propose(machine);
@@ -105,7 +104,7 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
         return exit;
     }
 
-    private Map<String, @Nullable Object> propose(final PoreloContext machine)
+    private Map<String, @Nullable Object> propose(final AccountContext machine)
             throws IdentityChange.Refused {
         URI address = forge;
         ForgeAddress configuredOrigin = null;
@@ -269,7 +268,7 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
      * The organization when the forge asked is its own, with the adapter that serves it there; at
      * another forge a person named, its settings say nothing.
      */
-    private @Nullable OrganizationForge organization(final PoreloContext machine)
+    private @Nullable OrganizationForge organization(final AccountContext machine)
             throws IdentityChange.Refused {
         final OrganizationForge stated;
         try {
@@ -289,7 +288,7 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
                 : IdentityOrganization.settled(machine, stated);
     }
 
-    private static String sshAdd(final PoreloContext machine, final String configured) {
+    private static String sshAdd(final AccountContext machine, final String configured) {
         String path =
                 configured.startsWith("~/")
                         ? machine.paths().xdg().home().resolve(configured.substring(2)).toString()
@@ -307,7 +306,7 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
         return email.toLowerCase(java.util.Locale.ROOT).contains("noreply");
     }
 
-    private static @Nullable String config(final PoreloContext machine, final String field) {
+    private static @Nullable String config(final AccountContext machine, final String field) {
         Command command = LocalGit.config(field);
         final Map<String, String> environment = new LinkedHashMap<>();
         for (final String name :
@@ -333,7 +332,9 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
     private static final java.time.Duration SSH_CONNECT = java.time.Duration.ofSeconds(5);
 
     private static @Nullable String sshLogin(
-            final PoreloContext machine, final HostKeys.Address address, final List<String> notes) {
+            final AccountContext machine,
+            final HostKeys.Address address,
+            final List<String> notes) {
         final var arguments =
                 new ArrayList<>(
                         List.of(
@@ -383,7 +384,7 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
     }
 
     private static @Nullable String configuredKey(
-            final PoreloContext machine,
+            final AccountContext machine,
             final @Nullable String configured,
             final List<String> notes) {
         if (configured == null) return null;

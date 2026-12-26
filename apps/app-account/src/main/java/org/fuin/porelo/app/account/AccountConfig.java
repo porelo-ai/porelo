@@ -132,6 +132,16 @@ public record AccountConfig(
     }
 
     /**
+     * Returns the folder a new checkout is made in when its start names none.
+     *
+     * @param home The account's home.
+     * @return The account's own choice, else a folder of its own in the home.
+     */
+    public Path checkoutsFolder(final Path home) {
+        return checkouts != null ? checkouts : home.resolve("porelo-checkouts");
+    }
+
+    /**
      * Returns what reads the settings once, when first asked, so a command that needs none never
      * fails on the file.
      *

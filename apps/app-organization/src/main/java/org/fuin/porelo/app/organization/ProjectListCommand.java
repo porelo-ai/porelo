@@ -9,9 +9,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.OrganizationProjects;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -32,7 +32,7 @@ public class ProjectListCommand extends OrgReading {
     Path hostFiles = OrganizationProjects.HOST_FILES;
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         final List<Map<String, @Nullable Object>> rows = new ArrayList<>();
         final List<String> named = new ArrayList<>();
         @Nullable String revision = null;
@@ -119,7 +119,7 @@ public class ProjectListCommand extends OrgReading {
 
     /** What a host says: its file is there for this person only while they are not locked. */
     private static Map<String, @Nullable Object> carried(
-            final OrganizationProjects.HostRead read, final PoreloContext machine)
+            final OrganizationProjects.HostRead read, final AccountContext machine)
             throws IOException {
         final OrganizationProjects.Placed hosted = read.placed();
         if (hosted == null) {

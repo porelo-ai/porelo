@@ -3,7 +3,7 @@ package org.fuin.porelo.app.organization;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 
@@ -18,7 +18,7 @@ import picocli.CommandLine.Command;
 public class OrgRemoveReadKeyCommand extends OrgReadKeyCommand {
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         final Read read = read(machine);
         final boolean removed = read.forge().remove(read.key());
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();

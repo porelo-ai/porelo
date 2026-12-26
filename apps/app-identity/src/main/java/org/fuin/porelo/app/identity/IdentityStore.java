@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Optional;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.vault.PersonCard;
 
 /**
@@ -30,7 +30,7 @@ public final class IdentityStore {
      *
      * @param context The machine.
      */
-    public IdentityStore(final PoreloContext context) {
+    public IdentityStore(final AccountContext context) {
         this.home = context.paths().xdg().config();
         this.directory = home.resolve("identity");
     }

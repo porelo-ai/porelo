@@ -54,7 +54,7 @@ class DefaultNamesTest {
         record(
                 """
                 [{"name":"shop","upstream":"/work/shop",
-                  "remote":"https://person:se@cret@host.example/shop.git"}]""");
+                  "remote":"https://person:se/cret@host.example/shop.git"}]""");
 
         assertThatThrownBy(() -> new DefaultNames(state).nameFor("/work/shop"))
                 .isInstanceOf(UnclearAddress.class)

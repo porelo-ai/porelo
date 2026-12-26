@@ -1,7 +1,7 @@
 package org.fuin.porelo.app.organization;
 
 import java.io.IOException;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationWrites;
@@ -28,12 +28,12 @@ public class ProjectAddressCommand extends OrgWriting {
     /** Whether a project's address is filed. */
     @FunctionalInterface
     interface Filed {
-        boolean of(PoreloContext machine, String project) throws IOException;
+        boolean of(AccountContext machine, String project) throws IOException;
     }
 
     @Override
     OrganizationWrites.Written write(
-            final PoreloContext machine,
+            final AccountContext machine,
             final Session opened,
             final OrganizationWrites.Change change)
             throws IOException {
@@ -48,7 +48,7 @@ public class ProjectAddressCommand extends OrgWriting {
         return opened.writes().changeProjectRepository(change, project, address);
     }
 
-    private static boolean filedNow(final PoreloContext machine, final String project)
+    private static boolean filedNow(final AccountContext machine, final String project)
             throws IOException {
         return mayBeFiled(OrgAccess.read(machine, OrgAccess::real).answers(), project);
     }

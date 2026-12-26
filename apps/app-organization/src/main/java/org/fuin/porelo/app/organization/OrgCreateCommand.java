@@ -4,8 +4,8 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationWrites;
@@ -27,7 +27,7 @@ public class OrgCreateCommand extends OrgReading {
     /** Opens the changes at an address; replaced by a test, which has no agent or forge. */
     @FunctionalInterface
     interface Founder {
-        OrgWriting.Session open(PoreloContext machine, OrganizationForge organization)
+        OrgWriting.Session open(AccountContext machine, OrganizationForge organization)
                 throws IOException;
     }
 
@@ -59,7 +59,7 @@ public class OrgCreateCommand extends OrgReading {
     OrgCreateCheck.Asker asker = OrgCreateCheck::real;
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         final String settable = OrgAccess.settable(address);
         // Whoever owns the organization is asked with a token, read once as the forge is opened.
         machine.openIfShut(

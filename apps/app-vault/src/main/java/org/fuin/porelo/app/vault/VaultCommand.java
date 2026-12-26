@@ -1,5 +1,6 @@
 package org.fuin.porelo.app.vault;
 
+import org.fuin.porelo.app.cli.VaultCredentialCommand;
 import picocli.CommandLine.Command;
 
 /** The {@code porelo vault} command group. */

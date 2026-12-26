@@ -2,7 +2,7 @@ package org.fuin.porelo.app.organization;
 
 import java.io.IOException;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -19,7 +19,7 @@ public class OrgJoinCommand extends OrgProposing {
     private boolean withdraw;
 
     @Override
-    Map<String, @Nullable Object> proposed(PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> proposed(AccountContext machine) throws IOException {
         final String card;
         try {
             card = OrgWriting.ownCardText(machine);

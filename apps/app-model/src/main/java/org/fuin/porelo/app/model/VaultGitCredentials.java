@@ -50,7 +50,8 @@ public final class VaultGitCredentials implements GitCredentials {
 
     @Override
     public Lease forPush(final String url) {
-        final var declared = needs().git(url, "push");
+        final FollowCredential.Declared read = FollowCredential.declared(needs(), url, "push");
+        final var declared = read.credential();
         if (GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY) {
             if (declared == null
                     || declared.source() == org.fuin.porelo.core.credential.Credential.Source.AGENT
@@ -58,24 +59,19 @@ public final class VaultGitCredentials implements GitCredentials {
                 throw PushCredentialHelp.refused(context, url, declared, "NO_CREDENTIAL", null);
             }
         }
-        return lease(url, true, declared);
+        return lease(url, true, read);
     }
 
     @Override
     public Lease forUrl(final String url) {
-        return lease(url, false, needs().git(url, "fetch"));
+        return lease(url, false, FollowCredential.declared(needs(), url, "fetch"));
     }
 
-    private Lease lease(
-            String url,
-            boolean push,
-            org.fuin.porelo.core.credential.@org.jspecify.annotations.Nullable Credential
-                    declared) {
+    private Lease lease(String url, boolean push, FollowCredential.Declared read) {
+        final var declared = read.credential();
         final FollowCredential lent;
         try {
-            lent =
-                    FollowCredential.openDeclared(
-                            context, url, label, needs(), push ? "push" : "fetch");
+            lent = read.open(context, label);
         } catch (org.fuin.porelo.core.credential.CredentialException ex) {
             if (push && GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY) {
                 throw PushCredentialHelp.refused(context, url, declared, "KEY_UNAVAILABLE", null);

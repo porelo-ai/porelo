@@ -7,6 +7,7 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.model.CredentialLifetime;
@@ -372,7 +373,7 @@ public class VaultPutCommand implements Callable<Integer>, PoreloFactory.Context
         final PrintWriter out = json ? err : answer;
 
         try {
-            if (VaultPutting.isForgeCredential(context, name)) {
+            if (NeedCredentials.isForgeCredential(context, name)) {
                 throw new VaultPutting.Invalid(
                         VaultPutting.Problem.NAME,
                         "'"

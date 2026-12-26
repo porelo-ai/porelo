@@ -6,8 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ForgeFactsView;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.Organization;
@@ -51,7 +51,7 @@ public class OrgCommand extends OrgReading {
     private static final String REVOKED = "revoked";
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         final OrgAccess.Reading reading = display(machine, refresh);
         final Map<String, @Nullable Object> answer =
                 answer(reading, OrgAccess.ownLogin(machine).orElse(null));

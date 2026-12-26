@@ -11,7 +11,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.vault.PersonCard;
@@ -50,11 +50,11 @@ record OrgDeparture(
         return answer;
     }
 
-    private static Path directory(final PoreloContext machine) {
+    private static Path directory(final AccountContext machine) {
         return machine.paths().xdg().state().resolve("organization-leave");
     }
 
-    void write(final PoreloContext machine) throws IOException {
+    void write(final AccountContext machine) throws IOException {
         final Path directory =
                 PrivateDirectory.make(machine.paths().xdg().state(), directory(machine));
         final Map<String, @Nullable Object> record = new LinkedHashMap<>(answer());
@@ -84,7 +84,7 @@ record OrgDeparture(
         }
     }
 
-    static @Nullable OrgDeparture read(final PoreloContext machine) throws IOException {
+    static @Nullable OrgDeparture read(final AccountContext machine) throws IOException {
         final Path directory = directory(machine);
         if (!PrivateDirectory.found(machine.paths().xdg().state(), directory)) return null;
         final Path file = directory.resolve("receipt.json");
@@ -135,7 +135,7 @@ record OrgDeparture(
         throw new IllegalArgumentException("missing " + field);
     }
 
-    void check(final PoreloContext machine) throws IOException {
+    void check(final AccountContext machine) throws IOException {
         final String configured = OrgAccess.repository(machine).orElse(null);
         if ((!pushed && configured == null)
                 || (configured != null && !repository.equals(configured))) {
@@ -159,7 +159,7 @@ record OrgDeparture(
                 null);
     }
 
-    void forget(final PoreloContext machine) throws IOException {
+    void forget(final AccountContext machine) throws IOException {
         check(machine);
         if (!pushed) throw new IOException("the departure has not been confirmed");
         final Path config = machine.paths().xdg().config();
@@ -177,7 +177,7 @@ record OrgDeparture(
         remove(machine);
     }
 
-    static void remove(final PoreloContext machine) throws IOException {
+    static void remove(final AccountContext machine) throws IOException {
         final Path directory = directory(machine);
         // Listing follows a link, so the directory is judged as porelo's own before anything goes.
         if (!PrivateDirectory.found(machine.paths().xdg().state(), directory)) return;

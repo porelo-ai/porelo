@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.PoreloCli;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -264,7 +265,7 @@ class ProjectCreateRepositoryCommandTest {
                     runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0, name -> null);
         }
 
-        private GitTreeStore store(final PoreloContext machine) {
+        private GitTreeStore store(final AccountContext machine) {
             return GitTreeStore.at(
                     runner,
                     organization.toString(),

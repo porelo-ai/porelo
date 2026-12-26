@@ -42,24 +42,7 @@ final class Parity {
      * @param report where the verdicts go
      */
     static void check(List<String> deb, List<String> rpm, Report report) {
-        final List<String> debPayload = payload(deb, DEB_DOCS);
-        final List<String> rpmPayload = payload(rpm, RPM_LICENSES);
-        // The deb-only files are held each on its own below: the comparison cannot see them.
-        if (debPayload.equals(rpmPayload)) {
-            report.pass("both packages install the same " + debPayload.size() + " payload file(s)");
-        } else {
-            report.fail("the deb and the rpm do not install the same files");
-            differences(debPayload, rpmPayload).forEach(report::info);
-        }
-
-        report.check(
-                deb.stream().anyMatch(f -> f.startsWith(DEB_DOCS) && f.endsWith("/copyright")),
-                "the deb ships a copyright file where Debian policy requires one",
-                "the deb ships no /usr/share/doc/<package>/copyright");
-        report.check(
-                rpm.stream().anyMatch(f -> f.startsWith(RPM_LICENSES) && f.endsWith("/LICENSE")),
-                "the rpm ships its license under /usr/share/licenses",
-                "the rpm ships no /usr/share/licenses/<package>/LICENSE");
+        same(deb, rpm, report);
 
         // The payload comparison only says both ship one; it cannot say either is where the shell
         // looks.
@@ -95,6 +78,35 @@ final class Parity {
                 rpm.contains(BASH_COMPLETION),
                 "the rpm ships the bash completion",
                 "the rpm ships no bash completion");
+    }
+
+    /**
+     * Compares what any package here must hold in both formats: the same files, and a license each
+     * where its ecosystem looks for one.
+     *
+     * @param deb every file the deb installs, directories left out
+     * @param rpm every file the rpm installs, directories left out
+     * @param report where the verdicts go
+     */
+    static void same(List<String> deb, List<String> rpm, Report report) {
+        final List<String> debPayload = payload(deb, DEB_DOCS);
+        final List<String> rpmPayload = payload(rpm, RPM_LICENSES);
+        // The deb-only files are held each on its own below: the comparison cannot see them.
+        if (debPayload.equals(rpmPayload)) {
+            report.pass("both packages install the same " + debPayload.size() + " payload file(s)");
+        } else {
+            report.fail("the deb and the rpm do not install the same files");
+            differences(debPayload, rpmPayload).forEach(report::info);
+        }
+
+        report.check(
+                deb.stream().anyMatch(f -> f.startsWith(DEB_DOCS) && f.endsWith("/copyright")),
+                "the deb ships a copyright file where Debian policy requires one",
+                "the deb ships no /usr/share/doc/<package>/copyright");
+        report.check(
+                rpm.stream().anyMatch(f -> f.startsWith(RPM_LICENSES) && f.endsWith("/LICENSE")),
+                "the rpm ships its license under /usr/share/licenses",
+                "the rpm ships no /usr/share/licenses/<package>/LICENSE");
     }
 
     /**

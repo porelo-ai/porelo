@@ -6,6 +6,7 @@ only groups them.
 Both `porelo` packages carry generated `THIRD-PARTY-NOTICES` with the third-party jars' full license texts and the
 GraalVM runtime's notices.
 
+- [dist-client](dist-client/README.md) - the `.deb` and the `.rpm` of `porelo-client`, which both `porelo` packages require.
 - [dist-deb](dist-deb/README.md) - the `.deb`.
 - [dist-rpm](dist-rpm/README.md) - the `.rpm`.
 - [dist-check](dist-check/README.md) - checks the packages and the native programs the build wrote.

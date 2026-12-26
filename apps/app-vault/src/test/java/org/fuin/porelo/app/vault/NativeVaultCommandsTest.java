@@ -37,7 +37,6 @@ class NativeVaultCommandsTest {
                     VaultAgentCommand.class,
                     VaultAuthorizeCommand.class,
                     VaultCommand.class,
-                    VaultCredentialCommand.class,
                     VaultDevicesCommand.class,
                     VaultImportCommand.class,
                     VaultInitCommand.class,

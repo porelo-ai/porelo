@@ -1,0 +1,2 @@
+title: porelo settings --json prints the account's settings without the daemon, and refuses a config.yml that is wrong or cannot be read with settings-unreadable
+type: added

@@ -100,6 +100,19 @@ class PackageVersionTest {
     }
 
     @Test
+    void theClientsPackagesCarryTheProjectsVersionAndPorelosRequireIt() throws Exception {
+        debCarries(newest(property("porelo.check.client"), "porelo-client_*.deb"), "porelo-client");
+        rpmCarries(newest(property("porelo.check.client"), "porelo-client-*.rpm"), "porelo-client");
+
+        final Path deb = newest(property("porelo.check.deb"), "porelo_*.deb");
+        assertThat(run("dpkg-deb", "-f", deb.toString(), "Depends").split(",\\s*"))
+                .contains("porelo-client (= " + expected() + ")");
+        final Path rpm = newest(property("porelo.check.rpm"), "porelo-*.rpm");
+        assertThat(run("rpm", "-qp", "--requires", rpm.toString()).lines().map(String::strip))
+                .contains("porelo-client = " + expected());
+    }
+
+    @Test
     void porelosPackagesShipTheFeatureLocksDirectorysLine() throws Exception {
         final Path deb = newest(property("porelo.check.deb"), "porelo_*.deb");
         final Path rpm = newest(property("porelo.check.rpm"), "porelo-*.rpm");

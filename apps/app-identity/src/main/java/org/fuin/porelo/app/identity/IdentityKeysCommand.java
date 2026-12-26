@@ -8,8 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.vault.AgentKey;
@@ -31,26 +30,26 @@ import picocli.CommandLine.Spec;
         mixinStandardHelpOptions = true,
         exitCodeOnInvalidInput = 64,
         description = "Lists the keys your agent serves and whether a card can name each.")
-public class IdentityKeysCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+public class IdentityKeysCommand implements Callable<Integer>, AccountContext.Aware {
 
     @Option(names = "--json", description = "Answers the keys as JSON.")
     private boolean json;
 
     @Spec private CommandSpec spec;
 
-    private @Nullable PoreloContext context;
+    private @Nullable AccountContext context;
 
     /** Replaced by a test, which has no forge to ask. */
     IdentityOrganization.Opener opener = IdentityOrganization::real;
 
     @Override
-    public void setContext(final PoreloContext context) {
+    public void setContext(final AccountContext context) {
         this.context = context;
     }
 
     @Override
     public Integer call() throws IOException {
-        final PoreloContext machine =
+        final AccountContext machine =
                 java.util.Objects.requireNonNull(context, "picocli's factory sets the context");
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
@@ -109,7 +108,7 @@ public class IdentityKeysCommand implements Callable<Integer>, PoreloFactory.Con
     }
 
     /** The login of the card kept here, whose key may be on it; {@code null} without one. */
-    private static @Nullable String login(final PoreloContext machine) throws IOException {
+    private static @Nullable String login(final AccountContext machine) throws IOException {
         try {
             // A directory that is a link or another's is refused, never read as no card.
             return new IdentityStore(machine).card().map(PersonCard::login).orElse(null);
@@ -120,7 +119,7 @@ public class IdentityKeysCommand implements Callable<Integer>, PoreloFactory.Con
     }
 
     private static Map<String, @Nullable Object> entry(
-            final PoreloContext machine,
+            final AccountContext machine,
             final IdentityOrganization.@Nullable Reading organization,
             final @Nullable String login,
             final Optional<IdentitySource.Keys> listed,

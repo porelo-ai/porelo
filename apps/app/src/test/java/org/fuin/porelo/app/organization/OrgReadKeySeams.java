@@ -1,7 +1,7 @@
 package org.fuin.porelo.app.organization;
 
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.organization.ForgeReadKeys;
 
 /**
@@ -23,7 +23,7 @@ public final class OrgReadKeySeams {
          * @param token The token the command read.
          * @return The read keys.
          */
-        ForgeReadKeys at(PoreloContext machine, OrganizationForge organization, String token);
+        ForgeReadKeys at(AccountContext machine, OrganizationForge organization, String token);
     }
 
     /**

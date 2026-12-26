@@ -16,9 +16,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.organization.OrganizationQuestions;
@@ -127,7 +127,7 @@ public class OrgRefreshCommand extends OrgReading {
     }
 
     @Override
-    Map<String, @Nullable Object> answer(PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(AccountContext machine) throws IOException {
         final var worker =
                 Executors.newSingleThreadExecutor(
                         RunningTelemetry.carrying(
@@ -155,7 +155,7 @@ public class OrgRefreshCommand extends OrgReading {
 
     /** The refresh's answer, within its limit; any other end is the refresh failing. */
     private Map<String, @Nullable Object> awaited(
-            final Future<Map<String, @Nullable Object>> future, final PoreloContext machine) {
+            final Future<Map<String, @Nullable Object>> future, final AccountContext machine) {
         try {
             return future.get(
                     refreshLimit(machine.limits(), limit).toMillis(), TimeUnit.MILLISECONDS);
@@ -178,7 +178,7 @@ public class OrgRefreshCommand extends OrgReading {
 
     /** Cancels the refresh and waits for its worker to end, within the worker's own limit. */
     private static boolean ended(
-            final Future<?> future, final ExecutorService worker, final PoreloContext machine) {
+            final Future<?> future, final ExecutorService worker, final AccountContext machine) {
         future.cancel(true);
         worker.shutdownNow();
         boolean interrupted = Thread.interrupted();
@@ -198,7 +198,7 @@ public class OrgRefreshCommand extends OrgReading {
         }
     }
 
-    private Map<String, @Nullable Object> refresh(PoreloContext machine) throws IOException {
+    private Map<String, @Nullable Object> refresh(AccountContext machine) throws IOException {
         if (!repository.equals(OrgAccess.repository(machine).orElse(null)))
             return outcome("superseded");
         final Path state = machine.paths().xdg().state().resolve("organization");

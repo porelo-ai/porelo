@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.app.account.DefaultNames;
 import org.fuin.porelo.app.account.EcosystemDetector;
@@ -16,8 +17,6 @@ import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.account.ProjectProposal;
 import org.fuin.porelo.app.account.TerminalQuestions;
 import org.fuin.porelo.app.account.UnclearAddress;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -35,6 +34,33 @@ import picocli.CommandLine.Parameters;
         exitCodeOnInvalidInput = 64,
         description = "Proposes a project's repository from a checkout.")
 public class ProjectInitCommand extends OrgReading {
+
+    /** Stores a credential the person agreed to. */
+    @FunctionalInterface
+    public interface CredentialStore {
+
+        /**
+         * Stores the record, and its secret in the vault.
+         *
+         * @param record The credential's record.
+         * @param secret The secret.
+         * @throws IOException When the record cannot be written.
+         */
+        void store(org.fuin.porelo.core.credential.Credential record, String secret)
+                throws IOException;
+    }
+
+    private final CredentialStore store;
+
+    /**
+     * Constructor.
+     *
+     * @param store Stores what the person agrees to have stored.
+     */
+    public ProjectInitCommand(final CredentialStore store) {
+        this.store = store;
+    }
+
     @Parameters(paramLabel = "CHECKOUT", description = "The checkout to read.")
     private Path checkout = Path.of("");
 
@@ -73,13 +99,13 @@ public class ProjectInitCommand extends OrgReading {
     Offer.Asker asker = Offer.atTerminal() ? TerminalQuestions.asker() : Offer.Asker.NOBODY;
 
     /** The machine the answer was made on, for the offers that follow a person's reading. */
-    private @Nullable PoreloContext proposedOn;
+    private @Nullable AccountContext proposedOn;
 
     /** What the last answer proposed, for the credentials the tools' settings offered. */
     private @Nullable ProjectProposal proposed;
 
     @Override
-    Map<String, @Nullable Object> answer(PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(AccountContext machine) throws IOException {
         proposedOn = machine;
         proposed = null;
         if (yes && project == null) throw new Refused(Refused.USAGE, "--yes needs --project", null);
@@ -182,7 +208,7 @@ public class ProjectInitCommand extends OrgReading {
         return answer;
     }
 
-    private static ProjectProposal.Machine proposing(final PoreloContext machine) {
+    private static ProjectProposal.Machine proposing(final AccountContext machine) {
         return new ProjectProposal.Machine(
                 machine.environment(),
                 machine.paths().xdg().home(),
@@ -249,7 +275,7 @@ public class ProjectInitCommand extends OrgReading {
         if (left != null)
             for (final OfferedCredentials.Left each : left.notOfferedCredentials())
                 line(each.words());
-        final PoreloContext machine = proposedOn;
+        final AccountContext machine = proposedOn;
         if (machine != null) {
             offerSettingsCredentials(machine);
         }
@@ -265,10 +291,12 @@ public class ProjectInitCommand extends OrgReading {
      *
      * @param machine The machine.
      */
-    private void offerSettingsCredentials(final PoreloContext machine) {
+    private void offerSettingsCredentials(final AccountContext machine) {
         final ProjectProposal made = proposed;
         if (asker == Offer.Asker.NOBODY || made == null || made.offeredCredentials().isEmpty())
             return;
+        // Where no vault is kept nothing can be stored, so nothing is asked.
+        if (!Files.exists(machine.paths().vault().vaultFile())) return;
         if (machine.readableCredentials().isEmpty()) {
             saying(
                     "the vault is locked or does not open, so the credentials the tools' settings"
@@ -337,7 +365,7 @@ public class ProjectInitCommand extends OrgReading {
                     secrets.put(each.offer().id(), secret);
                 }
                 // As 'porelo credentials declare' stores it, the secret to the vault at once.
-                new CredentialDeclarations(machine).store(record, secret, false);
+                store.store(record, secret);
                 saying("stored the credential '" + id + "'");
             } catch (org.fuin.porelo.ecosystem.api.OfferGone ex) {
                 saying("'" + id + "' was not stored: its secret is no longer in your settings");

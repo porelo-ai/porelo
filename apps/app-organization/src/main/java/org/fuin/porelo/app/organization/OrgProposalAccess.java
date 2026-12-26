@@ -3,10 +3,10 @@ package org.fuin.porelo.app.organization;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.FollowCredential;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.access.FetchAccess;
@@ -16,7 +16,7 @@ public final class OrgProposalAccess {
     private OrgProposalAccess() {}
 
     /** Public for the tests that use it, which live in another package. */
-    public static FetchAccess lent(PoreloContext machine, OrganizationForge organization) {
+    public static FetchAccess lent(AccountContext machine, OrganizationForge organization) {
         final FetchAccess usual =
                 OrganizationAccess.lent(
                         machine,

@@ -4,10 +4,10 @@ import java.io.IOException;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.ReviewAdapter;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
@@ -22,18 +22,18 @@ import org.jspecify.annotations.Nullable;
 abstract class OrgProposing extends OrgReading {
     @FunctionalInterface
     interface Opening {
-        Proposals open(PoreloContext machine) throws IOException;
+        Proposals open(AccountContext machine) throws IOException;
     }
 
     @FunctionalInterface
     interface Actor {
-        Acting of(PoreloContext machine) throws IOException;
+        Acting of(AccountContext machine) throws IOException;
     }
 
     Opening proposals = OrgProposing::real;
     Actor actor = OrgProposing::acting;
 
-    private static Proposals real(PoreloContext machine) throws IOException {
+    private static Proposals real(AccountContext machine) throws IOException {
         final OrganizationForge organization = OrgAccess.required(machine);
         String repository = organization.repository();
         ForgeAddress address = organization.address();
@@ -62,7 +62,7 @@ abstract class OrgProposing extends OrgReading {
      * forge's own instance, is refused before anything is asked.
      */
     private static OrganizationAccess.ForgeReach reach(
-            final PoreloContext machine, final OrganizationForge organization) {
+            final AccountContext machine, final OrganizationForge organization) {
         final OrganizationAccess.@Nullable ForgeReach reach;
         try {
             reach = OrganizationAccess.forgeReach(machine, organization);
@@ -84,7 +84,7 @@ abstract class OrgProposing extends OrgReading {
         return reach;
     }
 
-    private static Acting acting(PoreloContext machine) throws IOException {
+    private static Acting acting(AccountContext machine) throws IOException {
         PersonCard card = OrgWriting.ownCard(machine);
         return new Acting(
                 card.login(),
@@ -99,7 +99,7 @@ abstract class OrgProposing extends OrgReading {
      * answered as one that cannot say, as every other organization command answers it.
      */
     @Override
-    final Map<String, @Nullable Object> answer(PoreloContext machine) throws IOException {
+    final Map<String, @Nullable Object> answer(AccountContext machine) throws IOException {
         try {
             return proposed(machine);
         } catch (OrganizationUnreachable ex) {
@@ -120,7 +120,7 @@ abstract class OrgProposing extends OrgReading {
      * @return The answer.
      * @throws IOException If it cannot be answered.
      */
-    abstract Map<String, @Nullable Object> proposed(PoreloContext machine) throws IOException;
+    abstract Map<String, @Nullable Object> proposed(AccountContext machine) throws IOException;
 
     static Map<String, @Nullable Object> result(Proposals.Result result) {
         Map<String, @Nullable Object> answer = new LinkedHashMap<>();

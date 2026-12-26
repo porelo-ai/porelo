@@ -3,6 +3,7 @@ package org.fuin.porelo.app.task;
 import java.util.List;
 import java.util.Objects;
 import org.fuin.porelo.agent.api.ContainerFile;
+import org.fuin.porelo.app.certify.TaskCertification;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.jspecify.annotations.Nullable;

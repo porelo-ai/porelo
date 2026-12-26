@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.app.base.Destination;
+import org.fuin.porelo.app.certify.TaskCertification;
 import org.fuin.porelo.app.taskstate.StartSpec;
 import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.core.project.Egress;

@@ -1,14 +1,12 @@
 package org.fuin.porelo.app.task;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.certify.AgentCertifier;
+import org.fuin.porelo.app.certify.TaskCertification;
 import org.fuin.porelo.app.model.ProjectMembers;
-import org.fuin.porelo.core.process.BoundedPrograms;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;
 
@@ -120,7 +118,7 @@ final class TaskCertifying {
             return true;
         }
         return agent != null
-                && agentHolds(
+                && AgentCertifier.held(
                                 agent,
                                 TaskCertification.NO_PROJECT.equals(project) ? null : certifiers,
                                 limits)
@@ -165,8 +163,10 @@ final class TaskCertifying {
         }
         final String held =
                 TaskCertification.NO_PROJECT.equals(project)
-                        ? agentHolds(agent, null, limits)
-                        : certifiers.isEmpty() ? null : agentHolds(agent, certifiers, limits);
+                        ? AgentCertifier.held(agent, null, limits)
+                        : certifiers.isEmpty()
+                                ? null
+                                : AgentCertifier.held(agent, certifiers, limits);
         if (held == null) {
             return null;
         }
@@ -178,47 +178,5 @@ final class TaskCertifying {
                 certifiers,
                 validity,
                 clock);
-    }
-
-    /** How long the agent may take to list its keys. */
-    static final java.time.Duration LISTING = java.time.Duration.ofSeconds(10);
-
-    /**
-     * The first of the keys that the agent holds, or with {@code null} its first Ed25519 key;
-     * {@code null} when it holds none. The agent's answer is waited for {@link #LISTING} under the
-     * account's {@code machines} factor.
-     */
-    static @Nullable String agentHolds(
-            Path agent, @Nullable List<String> keys, org.fuin.porelo.wire.LimitFactors limits) {
-        try {
-            final ProcessBuilder builder =
-                    new ProcessBuilder(BoundedPrograms.held(List.of("ssh-add", "-L")))
-                            .redirectErrorStream(false);
-            builder.environment().put("SSH_AUTH_SOCK", agent.toString());
-            builder.redirectError(ProcessBuilder.Redirect.DISCARD);
-            final Process process = builder.start();
-            final String listed =
-                    new String(process.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
-            if (!process.waitFor(limits.machines(LISTING).toMillis(), TimeUnit.MILLISECONDS)
-                    || process.exitValue() != 0) {
-                process.destroyForcibly();
-                return null;
-            }
-            for (final String line : listed.lines().toList()) {
-                final String[] fields = line.strip().split(" ");
-                if (fields.length >= 2
-                        && (keys == null
-                                ? fields[0].equals("ssh-ed25519")
-                                : keys.contains(fields[0] + " " + fields[1]))) {
-                    return fields[0] + " " + fields[1];
-                }
-            }
-            return null;
-        } catch (IOException ex) {
-            return null;
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            return null;
-        }
     }
 }

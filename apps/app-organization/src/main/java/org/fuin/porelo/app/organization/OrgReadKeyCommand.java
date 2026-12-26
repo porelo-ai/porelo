@@ -7,9 +7,9 @@ import java.nio.file.Path;
 import java.util.Base64;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.ForgeServices;
 import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.organization.ForgeReadKeys;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import picocli.CommandLine.Option;
@@ -20,7 +20,7 @@ abstract class OrgReadKeyCommand extends OrgReading {
     /** Asks the forge; replaced by a test, which has none. */
     @FunctionalInterface
     interface Forge {
-        ForgeReadKeys at(PoreloContext machine, OrganizationForge organization, String token);
+        ForgeReadKeys at(AccountContext machine, OrganizationForge organization, String token);
     }
 
     private static final int MOST_KEY_BYTES = 16 * 1024;
@@ -44,7 +44,7 @@ abstract class OrgReadKeyCommand extends OrgReading {
                 return ForgeServices.readKeys(machine, organization, token);
             };
 
-    final Read read(final PoreloContext machine) throws IOException {
+    final Read read(final AccountContext machine) throws IOException {
         final String token = token(machine);
         final String publicKey = publicKey();
         final OrganizationForge organization = OrgFetchCommand.organization(settings);
@@ -59,7 +59,7 @@ abstract class OrgReadKeyCommand extends OrgReading {
 
     record Read(ForgeReadKeys forge, String key) {}
 
-    private static String token(final PoreloContext machine) throws IOException {
+    private static String token(final AccountContext machine) throws IOException {
         final byte[] read = machine.input().stream().readNBytes(MOST_TOKEN_BYTES + 1);
         if (read.length > MOST_TOKEN_BYTES) {
             throw new Refused(Refused.USAGE, "standard input holds more than a token", null);

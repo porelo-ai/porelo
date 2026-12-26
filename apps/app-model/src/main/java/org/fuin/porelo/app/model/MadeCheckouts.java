@@ -89,8 +89,7 @@ public final class MadeCheckouts {
      * @return The account's own choice, else a folder of its own in the home.
      */
     public static Path folder(final PoreloContext context) {
-        final Path chosen = context.account().checkouts();
-        return chosen != null ? chosen : context.paths().xdg().home().resolve("porelo-checkouts");
+        return context.account().checkoutsFolder(context.paths().xdg().home());
     }
 
     /**

@@ -3,7 +3,7 @@ package org.fuin.porelo.app.task;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import org.fuin.porelo.app.model.PackagesNeed;
+import org.fuin.porelo.app.account.PackagesNeed;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.project.Project;
 

@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
  * @param deb the porelo deb
  * @param rpm the porelo rpm
  * @param agentDeb the agent deb; the agent rpm is found beside it
+ * @param clientDeb the client's deb, which porelo requires; its rpm is found beside it
  * @param mirrors the package mirrors, from the lists this repository shares
  * @param run the command runner, keeping both output streams
  * @param cache where each image's package lists and packages are kept between checks, or {@code
@@ -33,6 +34,7 @@ record Install(
         Path deb,
         Path rpm,
         Path agentDeb,
+        Path clientDeb,
         Mirrors mirrors,
         BiFunction<List<String>, Duration, Commands.Result> run,
         @Nullable Path cache) {
@@ -40,11 +42,12 @@ record Install(
     /** Names the directory a build keeps between its runs, as the build's cache restores it. */
     static final String CACHE_VARIABLE = "PORELO_PACKAGE_CHECK_CACHE";
 
-    Install(Path deb, Path rpm, Path agentDeb, Mirrors mirrors) {
+    Install(Path deb, Path rpm, Path agentDeb, Path clientDeb, Mirrors mirrors) {
         this(
                 deb,
                 rpm,
                 agentDeb,
+                clientDeb,
                 mirrors,
                 Commands::runMerged,
                 cacheFrom(System.getenv(CACHE_VARIABLE)));
@@ -54,9 +57,10 @@ record Install(
             Path deb,
             Path rpm,
             Path agentDeb,
+            Path clientDeb,
             Mirrors mirrors,
             BiFunction<List<String>, Duration, Commands.Result> run) {
-        this(deb, rpm, agentDeb, mirrors, run, null);
+        this(deb, rpm, agentDeb, clientDeb, mirrors, run, null);
     }
 
     static @Nullable Path cacheFrom(final @Nullable String named) {
@@ -207,6 +211,9 @@ record Install(
             porelo_version=$(porelo --version 2>/dev/null) \\
                 && daemon_version=$(porelod --version 2>/dev/null) \\
                 && [ "$daemon_version" = "porelod ${porelo_version#porelo }" ] && echo DAEMON-VERSION
+            echo "STEP: comparing porelo-client --version with porelo --version"
+            client_version=$(porelo-client --version 2>/dev/null) \\
+                && [ "$client_version" = "porelo-client ${porelo_version#porelo }" ] && echo CLIENT-VERSION
             for expected in nft:1 supervisor:0 reader:0; do
                 hook=${expected%:*}
                 echo "STEP: giving the $hook hook a container's state without an id"
@@ -267,6 +274,7 @@ record Install(
         final Map<String, String> markers = new LinkedHashMap<>();
         markers.put("PORELO-OK", "the porelo package installs and the binary runs");
         markers.put("DAEMON-VERSION", "porelod answers the installed porelo version");
+        markers.put("CLIENT-VERSION", "porelo-client answers the installed porelo version");
         for (final String hook :
                 java.util.List.of(
                         "porelo-hook-nft", "porelo-hook-supervisor", "porelo-hook-reader")) {
@@ -523,7 +531,7 @@ record Install(
                 + APT_CHANNEL
                 + """
                 echo "STEP: installing porelo"
-                logged apt-get install -y -qq --no-install-recommends /deb/porelo_*.deb || failed "installing porelo"
+                logged apt-get install -y -qq --no-install-recommends /client/porelo-client_*.deb /deb/porelo_*.deb || failed "installing porelo"
                 echo "STEP: installing porelo-host"
                 logged apt-get install -y -qq --no-install-recommends /deb/porelo-host_*.deb || failed "installing porelo-host"
                 echo "STEP: installing the agent"
@@ -577,7 +585,7 @@ record Install(
                 + DNF_CHANNEL
                 + """
                 echo "STEP: installing porelo"
-                dnf_install /rpm/porelo-0*.rpm || failed "installing porelo"
+                dnf_install /client/porelo-client-*.rpm /rpm/porelo-0*.rpm || failed "installing porelo"
                 echo "STEP: installing the agent"
                 dnf_install /agent/porelo-agent-stub-*.rpm && echo AGENT-OK \
                     || failed "installing the agent"
@@ -644,7 +652,9 @@ record Install(
                         "-v",
                         rpm.getParent() + ":/rpm:ro,Z",
                         "-v",
-                        agentDeb.getParent() + ":/agent:ro,Z");
+                        agentDeb.getParent() + ":/agent:ro,Z",
+                        "-v",
+                        clientDeb.getParent() + ":/client:ro,Z");
         command.addAll(cacheMount(slug, report));
         command.addAll(List.of(image, "sh", "-c", script));
         final Commands.Result result = run.apply(List.copyOf(command), limit);

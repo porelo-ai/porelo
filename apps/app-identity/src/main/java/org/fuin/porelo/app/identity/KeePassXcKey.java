@@ -14,9 +14,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ShellSeconds;
 import org.fuin.porelo.app.account.StandardInput;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -57,7 +57,7 @@ record KeePassXcKey(
         Path terminalOut,
         Duration typing,
         boolean judging,
-        java.util.function.Function<PoreloContext, KeePassXcNeeds.State> running) {
+        java.util.function.Function<AccountContext, KeePassXcNeeds.State> running) {
 
     /** The attachment KeePassXC's agent integration takes the key from. */
     static final String KEY_ATTACHMENT = "id_ed25519";
@@ -181,7 +181,7 @@ record KeePassXcKey(
      *     serve the key in time.
      */
     Made make(
-            final PoreloContext context,
+            final AccountContext context,
             final Path database,
             final @Nullable String entry,
             final String login,
@@ -272,7 +272,7 @@ record KeePassXcKey(
      * step log for the passphrase the person types in KeePassXC.
      */
     private boolean unlocked(
-            final PoreloContext context,
+            final AccountContext context,
             final String file,
             final Duration waited,
             final BooleanSupplier served) {
@@ -302,7 +302,7 @@ record KeePassXcKey(
      * @param context The machine.
      * @throws IdentityChange.Refused 64 {@code no-terminal} or {@code terminal-not-yours}.
      */
-    void usable(final PoreloContext context) throws IdentityChange.Refused {
+    void usable(final AccountContext context) throws IdentityChange.Refused {
         if (!context.input().terminal()) {
             throw noTerminal("standard input is not a terminal");
         }
@@ -367,7 +367,7 @@ record KeePassXcKey(
     }
 
     /** Says what is missing before any password is asked; what cannot be told does not refuse. */
-    void ready(final PoreloContext context) throws IdentityChange.Refused {
+    void ready(final AccountContext context) throws IdentityChange.Refused {
         final List<KeePassXcNeeds.Need> missing =
                 KeePassXcNeeds.read(context, program, running).stream()
                         .filter(need -> need.state() == KeePassXcNeeds.State.MISSING)
@@ -395,15 +395,15 @@ record KeePassXcKey(
                         + "; use --key with a key your SSH agent serves, or run this in a terminal, with neither redirected");
     }
 
-    private static Path keptDirectory(final PoreloContext context) {
+    private static Path keptDirectory(final AccountContext context) {
         return IdentityOperation.directory(context).resolveSibling("keepassxc");
     }
 
-    private static Path keptFile(final PoreloContext context, final String id) {
+    private static Path keptFile(final AccountContext context, final String id) {
         return keptDirectory(context).resolve(id);
     }
 
-    private static @Nullable Kept kept(final PoreloContext context, final String id)
+    private static @Nullable Kept kept(final AccountContext context, final String id)
             throws IdentityChange.Refused {
         final Path file = keptFile(context, id);
         try {
@@ -420,7 +420,7 @@ record KeePassXcKey(
         }
     }
 
-    private static void keep(final PoreloContext context, final String id, final Kept kept)
+    private static void keep(final AccountContext context, final String id, final Kept kept)
             throws IdentityChange.Refused {
         final Path file = keptFile(context, id);
         try {
@@ -434,7 +434,7 @@ record KeePassXcKey(
         }
     }
 
-    private static void forget(final PoreloContext context, final String id) {
+    private static void forget(final AccountContext context, final String id) {
         try {
             Files.deleteIfExists(keptFile(context, id));
         } catch (IOException ex) {
@@ -443,7 +443,7 @@ record KeePassXcKey(
     }
 
     /** An id free of an operation and of a key waited for: an earlier run may hold either. */
-    private static String unusedId(final PoreloContext context, final String action) {
+    private static String unusedId(final AccountContext context, final String action) {
         final String id = IdentityOperation.newId(context, action, IdentityChange.today());
         String free = id;
         for (int more = 2; Files.exists(keptFile(context, free)); more++) {
@@ -458,7 +458,7 @@ record KeePassXcKey(
      * @return The key's fingerprint.
      */
     private String handOver(
-            final PoreloContext context,
+            final AccountContext context,
             final String database,
             final String entry,
             final String login,
@@ -529,7 +529,7 @@ record KeePassXcKey(
      * @return How each step ended, by the step's name; empty when it could not run.
      */
     private Map<String, String> session(
-            final PoreloContext context,
+            final AccountContext context,
             final byte[] secret,
             final String database,
             final String entry) {
@@ -599,7 +599,7 @@ record KeePassXcKey(
      *
      * @return Whether a running KeePassXC locked its databases.
      */
-    private boolean lock(final PoreloContext context) {
+    private boolean lock(final AccountContext context) {
         try {
             final CommandResult result =
                     context.runner()
@@ -611,7 +611,7 @@ record KeePassXcKey(
     }
 
     /** Asks the running KeePassXC to show the database, whose unlock view the person then uses. */
-    private void show(final PoreloContext context, final String database) {
+    private void show(final AccountContext context, final String database) {
         try {
             context.runner().run(Command.of("sh", "-c", SHOW, "porelo-keepassxc", gui, database));
         } catch (CommandException ex) {

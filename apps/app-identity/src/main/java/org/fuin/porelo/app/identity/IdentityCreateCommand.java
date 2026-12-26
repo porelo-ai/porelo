@@ -12,9 +12,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ForgeFactsView;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.vault.AgentKey;
@@ -38,7 +37,7 @@ import picocli.CommandLine.Spec;
         exitCodeOnInvalidInput = 64,
         description =
                 "Makes your first card for a key your ssh-agent serves, signed through the agent.")
-public class IdentityCreateCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+public class IdentityCreateCommand implements Callable<Integer>, AccountContext.Aware {
 
     /** The longest public key file read. */
     private static final long LIMIT = 64 * 1024;
@@ -97,7 +96,7 @@ public class IdentityCreateCommand implements Callable<Integer>, PoreloFactory.C
 
     @Spec private CommandSpec spec;
 
-    private @Nullable PoreloContext context;
+    private @Nullable AccountContext context;
 
     /** Replaced by a test, which runs a stand-in keepassxc-cli and waits less. */
     KeePassXcKey store = KeePassXcKey.real();
@@ -106,13 +105,13 @@ public class IdentityCreateCommand implements Callable<Integer>, PoreloFactory.C
     IdentityOrganization.Opener opener = IdentityOrganization::real;
 
     @Override
-    public void setContext(final PoreloContext context) {
+    public void setContext(final AccountContext context) {
         this.context = context;
     }
 
     @Override
     public Integer call() throws IOException {
-        final PoreloContext machine =
+        final AccountContext machine =
                 java.util.Objects.requireNonNull(context, "picocli's factory sets the context");
         final PrintWriter out = spec.commandLine().getOut();
         final Map<String, @Nullable Object> answer;
@@ -153,7 +152,7 @@ public class IdentityCreateCommand implements Callable<Integer>, PoreloFactory.C
         return 0;
     }
 
-    private Map<String, @Nullable Object> create(final PoreloContext machine)
+    private Map<String, @Nullable Object> create(final AccountContext machine)
             throws IdentityChange.Refused, IOException {
         final String given = key;
         if ((given == null) == (keepassxc == null)) {
@@ -352,7 +351,7 @@ public class IdentityCreateCommand implements Callable<Integer>, PoreloFactory.C
      * rotate}.
      */
     private Optional<PersonCard> held(
-            final PoreloContext machine,
+            final AccountContext machine,
             final IdentityStore store,
             final @Nullable String given,
             final IdentityOrganization.@Nullable Reading organization)
@@ -379,7 +378,7 @@ public class IdentityCreateCommand implements Callable<Integer>, PoreloFactory.C
     }
 
     private Map<String, @Nullable Object> answer(
-            final PoreloContext machine,
+            final AccountContext machine,
             final IdentityOperation operation,
             final boolean again,
             final IdentityOrganization.@Nullable Reading organization,
@@ -448,7 +447,7 @@ public class IdentityCreateCommand implements Callable<Integer>, PoreloFactory.C
 
     /** What the person does next: nothing once it is filed, or name or found the organization. */
     private static List<String> next(
-            final PoreloContext machine, final IdentityOrganization.@Nullable Reading organization)
+            final AccountContext machine, final IdentityOrganization.@Nullable Reading organization)
             throws IdentityChange.Refused, IOException {
         if (organization != null) {
             return List.of();
@@ -458,7 +457,7 @@ public class IdentityCreateCommand implements Callable<Integer>, PoreloFactory.C
     }
 
     /** Makes a new key into the KeePassXC database and waits for the agent to serve it. */
-    private KeePassXcKey.Made made(final PoreloContext machine) throws IdentityChange.Refused {
+    private KeePassXcKey.Made made(final AccountContext machine) throws IdentityChange.Refused {
         store.usable(machine);
         final String socket = machine.environment().apply(IdentityChange.AGENT);
         if (socket == null || socket.isEmpty()) {
@@ -550,7 +549,7 @@ public class IdentityCreateCommand implements Callable<Integer>, PoreloFactory.C
     }
 
     /** The agent's key of that fingerprint, which must be one a card takes. */
-    private static AgentKey served(final PoreloContext machine, final String fingerprint)
+    private static AgentKey served(final AccountContext machine, final String fingerprint)
             throws IdentityChange.Refused {
         final Optional<List<AgentKey>> served = IdentityFacts.served(machine);
         if (served.isEmpty()) {

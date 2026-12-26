@@ -2,6 +2,7 @@ package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
 import java.util.List;
+import org.fuin.porelo.app.certify.TaskCertification;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;

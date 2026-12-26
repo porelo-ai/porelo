@@ -12,8 +12,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
@@ -46,7 +45,7 @@ import picocli.CommandLine.Spec;
         description =
                 "Makes an offline backup key for your place as an owner or a host's admin, or uses"
                         + " one to replace the key it backs.")
-public class IdentityBackupKeyCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+public class IdentityBackupKeyCommand implements Callable<Integer>, AccountContext.Aware {
 
     /** How the store says a key did not sign a commit. */
     private static final String NO_KEY = OrganizationQuestions.Refused.NO_KEY;
@@ -101,7 +100,7 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, PoreloFactor
 
     @Spec private CommandSpec spec;
 
-    private @Nullable PoreloContext context;
+    private @Nullable AccountContext context;
 
     /** Whether this call's ssh-keygen wrote the file at {@code --out}. */
     private boolean written;
@@ -116,13 +115,13 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, PoreloFactor
     BooleanSupplier terminal = () -> System.console() != null;
 
     @Override
-    public void setContext(final PoreloContext context) {
+    public void setContext(final AccountContext context) {
         this.context = context;
     }
 
     @Override
     public Integer call() throws IOException {
-        final PoreloContext machine =
+        final AccountContext machine =
                 java.util.Objects.requireNonNull(context, "picocli's factory sets the context");
         final String change =
                 id != null
@@ -206,7 +205,7 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, PoreloFactor
     }
 
     private int make(
-            final PoreloContext machine,
+            final AccountContext machine,
             final IdentityOrganization.Reading organization,
             final PersonCard own,
             final String change)
@@ -246,7 +245,7 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, PoreloFactor
 
     /** Everything that would refuse the key, so none is made for a change that cannot be made. */
     private void refuseBeforeMaking(
-            final PoreloContext machine,
+            final AccountContext machine,
             final IdentityOrganization.Reading organization,
             final PersonCard own,
             final String login)
@@ -278,7 +277,7 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, PoreloFactor
      * Makes the backup key's file on the person's terminal, and answers its public half; refused
      * over a file that exists and without a terminal.
      */
-    private String keygen(final PoreloContext machine, final String login)
+    private String keygen(final AccountContext machine, final String login)
             throws IdentityChange.Refused, IOException {
         final Path file = outFile();
         // ssh-keygen writes both halves, and the public one is removed once read.
@@ -348,7 +347,7 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, PoreloFactor
     }
 
     private int replace(
-            final PoreloContext machine,
+            final AccountContext machine,
             final IdentityOrganization.Reading organization,
             final PersonCard own,
             final String change)

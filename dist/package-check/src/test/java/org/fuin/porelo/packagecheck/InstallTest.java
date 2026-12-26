@@ -27,6 +27,7 @@ class InstallTest {
             STEP: reporting the installed version
             REPORTED:porelo 0.1.0~snapshot.177
             DAEMON-VERSION
+            CLIENT-VERSION
             HOOK-STARTS-nft
             HOOK-STARTS-supervisor
             HOOK-STARTS-reader
@@ -86,6 +87,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE);
 
         assertThat(Install.CHANNEL_KEY)
@@ -122,6 +124,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE);
 
         for (final String script :
@@ -145,6 +148,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
@@ -190,6 +194,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             commands.add(command);
@@ -234,6 +239,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
@@ -264,6 +270,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> new Commands.Result(0, ""));
 
@@ -288,6 +295,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
@@ -325,6 +333,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
@@ -359,6 +368,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
@@ -387,6 +397,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             commands.add(command);
@@ -410,6 +421,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
@@ -447,6 +459,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             commands.add(command);
@@ -503,6 +516,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE);
 
         assertThat(install.ubuntu(ARCHIVE))
@@ -518,6 +532,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) ->
                                 new Commands.Result(
@@ -539,6 +554,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
@@ -565,6 +581,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE);
         final String script = install.ubuntu(ARCHIVE);
         final Path logs =
@@ -621,6 +638,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE);
         final String script = install.ubuntu(ARCHIVE);
         return script.substring(0, script.indexOf("echo \"STEP: selecting noninteractive apt\""))
@@ -711,6 +729,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) ->
                                 new Commands.Result(
@@ -738,6 +757,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             assertThat(limit)
@@ -770,7 +790,12 @@ class InstallTest {
     void aptInstallsCannotHideMissingDependenciesBehindRecommendations(String distribution) {
         // Recommendations can mask a package that cannot start a task on a minimal machine.
         final Install install =
-                new Install(Path.of("p.deb"), Path.of("p.rpm"), Path.of("a.deb"), Lists.SAMPLE);
+                new Install(
+                        Path.of("p.deb"),
+                        Path.of("p.rpm"),
+                        Path.of("a.deb"),
+                        Path.of("c.deb"),
+                        Lists.SAMPLE);
         final String script =
                 distribution.equals("ubuntu")
                         ? install.ubuntu("http://archive.test/ubuntu/")
@@ -789,6 +814,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE);
         final String script =
                 distribution.equals("ubuntu")
@@ -879,6 +905,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE);
 
         final String debian = install.debian(Lists.DEBIAN, Lists.SECURITY);
@@ -927,6 +954,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE);
 
         assertThat(install.debian(Lists.DEBIAN, Lists.SECURITY))
@@ -947,6 +975,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE);
         assertThat(install.ubuntu(AZURE))
                 .as("Ubuntu uses the requested mirror")
@@ -966,6 +995,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE);
 
         assertThat(Install.MARKERS)
@@ -994,6 +1024,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE);
 
         for (final String script :
@@ -1037,6 +1068,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE);
         final Path dir = java.nio.file.Files.createTempDirectory("sources");
         final Path sources =
@@ -1077,6 +1109,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
@@ -1114,6 +1147,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             attempts.add(command);
@@ -1136,6 +1170,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             attempts.add(command);

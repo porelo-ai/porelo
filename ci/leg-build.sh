@@ -7,7 +7,7 @@
 # acceptance/legs, which runs in builds with -Ptools, so a regrouping that breaks it fails there and not on a rented
 # machine.
 set -eu
-MODULES=apps/app,daemon,host,hooks,agents/stub,builds/stub,ecosystems/stub
+MODULES=apps/app,daemon,client,host,hooks,agents/stub,builds/stub,ecosystems/stub
 # porelo's settings.xml, where the build tooling's snapshots come from; the machine has none of its own. The code
 # style, the shared files and the contracts' comparison with their last release are the Build job's to check, and a
 # rented machine has no shfmt to check the style with. Two modules at once, so hooks and the stubs build beside app

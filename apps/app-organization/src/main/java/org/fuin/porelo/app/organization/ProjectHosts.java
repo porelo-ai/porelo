@@ -7,10 +7,10 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.OrganizationProjects;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.access.KeptStore;
 import org.jspecify.annotations.Nullable;
@@ -45,7 +45,7 @@ public final class ProjectHosts {
      * @param context The machine.
      * @return Them.
      */
-    public static ProjectHosts read(final PoreloContext context) {
+    public static ProjectHosts read(final AccountContext context) {
         return read(context, OrgAccess::real, OrganizationProjects.HOST_FILES);
     }
 
@@ -58,7 +58,7 @@ public final class ProjectHosts {
      * @return Them.
      */
     static ProjectHosts read(
-            final PoreloContext context, final OrgAccess.Opener opener, final Path hostFiles) {
+            final AccountContext context, final OrgAccess.Opener opener, final Path hostFiles) {
         final Map<String, String> known = new HashMap<>();
         final Set<String> unreadable = new HashSet<>();
         boolean complete = true;

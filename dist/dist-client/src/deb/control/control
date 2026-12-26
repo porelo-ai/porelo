@@ -1,0 +1,13 @@
+Package: porelo-client
+Version: [[porelo.package.version]]
+Section: admin
+Priority: optional
+Architecture: [[porelo.arch.deb]]
+Maintainer: Michael Schnell <michael@fuin.org>
+Homepage: https://github.com/porelo-ai/porelo
+# The C library and zlib at the floor the binaries were measured to need: jdeb does not read them.
+Depends: git, openssh-client, libc6 (>= [[package.glibc.floor]]), zlib1g
+Description: [[description]]
+ Answers what Porelo's window asks of the organization and of the person's
+ identity, with the same arguments and answers as porelo, without a container
+ runtime and without a daemon.

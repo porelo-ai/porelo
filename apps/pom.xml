@@ -31,6 +31,7 @@
         <module>app-export</module>
         <module>app-agents</module>
         <module>app-identity</module>
+        <module>app-certify</module>
         <module>app-vault</module>
         <module>app-organization</module>
         <module>app-messaging</module>

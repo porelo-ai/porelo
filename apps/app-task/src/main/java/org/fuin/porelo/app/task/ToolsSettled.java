@@ -3,7 +3,7 @@ package org.fuin.porelo.app.task;
 import java.util.List;
 import java.util.Objects;
 import org.fuin.porelo.agent.api.ContainerFile;
-import org.fuin.porelo.app.model.PackagesNeed;
+import org.fuin.porelo.app.account.PackagesNeed;
 
 /**
  * What settling the project's tool repositories came to.

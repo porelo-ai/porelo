@@ -6,7 +6,7 @@ import java.io.StringReader;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.model.PackagesNeed;
+import org.fuin.porelo.app.account.PackagesNeed;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;

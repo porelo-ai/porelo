@@ -17,10 +17,6 @@
         an area that is not one of them cannot be reached from here, and the build says so.</description>
 
     <dependencies>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-build-api</artifactId>
-        </dependency>
 
 
         <dependency>
@@ -57,10 +53,6 @@
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-wire</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire-adapter</artifactId>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>

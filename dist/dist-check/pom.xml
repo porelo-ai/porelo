@@ -19,6 +19,12 @@
     <dependencies>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-dist-client</artifactId>
+            <version>${project.version}</version>
+            <type>pom</type>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-dist-deb</artifactId>
             <version>${project.version}</version>
             <type>pom</type>
@@ -78,6 +84,7 @@
                                 <porelo.check.suffix>${porelo.snapshot.suffix}</porelo.check.suffix>
                                 <porelo.check.deb>${project.basedir}/../dist-deb/target</porelo.check.deb>
                                 <porelo.check.rpm>${project.basedir}/../dist-rpm/target</porelo.check.rpm>
+                                <porelo.check.client>${project.basedir}/../dist-client/target</porelo.check.client>
                                 <porelo.check.stub>${project.basedir}/../../agents/stub/target</porelo.check.stub>
                                 <porelo.check.binary>${project.basedir}/../../apps/app/target/porelo</porelo.check.binary>
                                 <porelo.check.binary.porelo>${project.basedir}/../../apps/app/target/porelo</porelo.check.binary.porelo>
@@ -121,7 +128,7 @@
                                         <groupId>org.fuin.porelo</groupId>
                                         <artifactId>porelo-release</artifactId>
                                     </executableDependency>
-                                    <commandlineArgs>-classpath %classpath org.fuin.porelo.release.Main check-linkage --declare libc.so.6=GLIBC:${package.glibc.floor} --declare libz.so.1=ZLIB:${package.zlib.floor} --ceiling GLIBC=${package.glibc.ceiling} ${project.basedir}/../../apps/app/target/porelo ${project.basedir}/../../daemon/target/porelod ${project.basedir}/../../host/target/porelo-host ${project.basedir}/../../agents/stub/target/porelo-agent-stub ${project.basedir}/../../hooks/target/porelo-hook-nft ${project.basedir}/../../hooks/target/porelo-hook-supervisor ${project.basedir}/../../hooks/target/porelo-hook-reader</commandlineArgs>
+                                    <commandlineArgs>-classpath %classpath org.fuin.porelo.release.Main check-linkage --declare libc.so.6=GLIBC:${package.glibc.floor} --declare libz.so.1=ZLIB:${package.zlib.floor} --ceiling GLIBC=${package.glibc.ceiling} ${project.basedir}/../../apps/app/target/porelo ${project.basedir}/../../daemon/target/porelod ${project.basedir}/../../host/target/porelo-host ${project.basedir}/../../client/target/porelo-client ${project.basedir}/../../agents/stub/target/porelo-agent-stub ${project.basedir}/../../hooks/target/porelo-hook-nft ${project.basedir}/../../hooks/target/porelo-hook-supervisor ${project.basedir}/../../hooks/target/porelo-hook-reader</commandlineArgs>
                                 </configuration>
                             </execution>
                         </executions>

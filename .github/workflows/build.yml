@@ -220,7 +220,7 @@ jobs:
             - name: Build the packages
               run: >-
                   ./mvnw -B -s settings.xml -Pdist verify -DskipTests
-                  -pl agents/stub,dist/dist-deb,dist/dist-rpm,dist/dist-check
+                  -pl agents/stub,dist/dist-client,dist/dist-deb,dist/dist-rpm,dist/dist-check
                   -Dporelo.snapshot.run=${{ github.run_number }}
 
             # A dispatch with publish_only skips it with every other test: the packages were checked before the push.
@@ -233,7 +233,7 @@ jobs:
               run: |
                   set -eu
                   mkdir -p arm64-packages/stub
-                  cp dist/dist-deb/target/*.deb dist/dist-rpm/target/*.rpm arm64-packages/
+                  cp dist/dist-client/target/*.deb dist/dist-client/target/*.rpm dist/dist-deb/target/*.deb dist/dist-rpm/target/*.rpm arm64-packages/
                   # The bill beside the x86-64 one, so its name says which package it lists.
                   cp target/porelo.cdx.json arm64-packages/porelo-arm64.cdx.json
                   cp agents/stub/target/porelo-agent-stub arm64-packages/stub/porelo-agent-stub-arm64
@@ -661,7 +661,7 @@ jobs:
             # Packaging only, on modules whose binary arrived.
             - name: Build the packages
               if: vars.PORELO_PUBLISH != 'false'
-              run: ./mvnw -B -s settings.xml -Pdist verify -DskipTests -pl agents/stub,dist/dist-deb,dist/dist-rpm,dist/dist-check
+              run: ./mvnw -B -s settings.xml -Pdist verify -DskipTests -pl agents/stub,dist/dist-client,dist/dist-deb,dist/dist-rpm,dist/dist-check
                   -Dporelo.snapshot.run=${{ github.run_number }}
 
             # A dispatch with publish_only skips it with every other test: the packages were checked before the push.
@@ -682,7 +682,7 @@ jobs:
               run: |
                   set -eu
                   . .github/scripts/publish-packages.sh
-                  publish_both dist/dist-deb/target dist/dist-rpm/target arm64-packages
+                  publish_both dist/dist-client/target dist/dist-deb/target dist/dist-rpm/target arm64-packages
                   [ -s arm64-packages/porelo-arm64.cdx.json ] || { echo "::error::no arm64 bill of materials"; exit 1; }
 
             # One folder for each architecture, as the upload reads them. The test agent's version is its package's.
@@ -694,7 +694,7 @@ jobs:
                   # Apart from the packages, whose folder the upload reads.
                   mv arm64-packages/stub publish/stub
                   mv arm64-packages publish/arm64
-                  cp dist/dist-deb/target/*.deb dist/dist-rpm/target/*.rpm target/porelo.cdx.json \
+                  cp dist/dist-client/target/*.deb dist/dist-client/target/*.rpm dist/dist-deb/target/*.deb dist/dist-rpm/target/*.rpm target/porelo.cdx.json \
                       dist/dist-setup/porelo-setup.sh publish/x86-64/
                   cp agents/stub/target/porelo-agent-stub publish/stub/
                   dpkg-deb -f agents/stub/target/*.deb Version > publish/stub/version

@@ -4,10 +4,9 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.HelperEnvironment;
 import org.fuin.porelo.app.account.PoreloBinary;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Model.CommandSpec;
@@ -15,7 +14,7 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
 /** A command that reads the organization: one answer, a refusal by its reason, or a failure. */
-public abstract class OrgReading implements Callable<Integer>, PoreloFactory.ContextAware {
+public abstract class OrgReading implements Callable<Integer>, AccountContext.Aware {
 
     @Option(names = "--json", description = "Answers as JSON.")
     private boolean json;
@@ -41,7 +40,7 @@ public abstract class OrgReading implements Callable<Integer>, PoreloFactory.Con
         spec.commandLine().getErr().flush();
     }
 
-    private @Nullable PoreloContext context;
+    private @Nullable AccountContext context;
 
     /** Replaced by a test, which has no forge to ask. */
     OrgAccess.Opener opener = OrgAccess::real;
@@ -54,11 +53,11 @@ public abstract class OrgReading implements Callable<Integer>, PoreloFactory.Con
 
     @FunctionalInterface
     interface Refresher {
-        void start(PoreloContext context, OrgAccess.Reading reading) throws IOException;
+        void start(AccountContext context, OrgAccess.Reading reading) throws IOException;
     }
 
     /** Selects the display path without changing the fresh path shared by decisions. */
-    final OrgAccess.Reading display(PoreloContext machine, boolean refresh) throws IOException {
+    final OrgAccess.Reading display(AccountContext machine, boolean refresh) throws IOException {
         OrgAccess.Reading reading =
                 refresh ? OrgAccess.refresh(machine, opener) : OrgAccess.show(machine, opener);
         if (!reading.answers().whole()) {
@@ -76,7 +75,7 @@ public abstract class OrgReading implements Callable<Integer>, PoreloFactory.Con
         return reading;
     }
 
-    private static void refreshLater(PoreloContext machine, OrgAccess.Reading reading)
+    private static void refreshLater(AccountContext machine, OrgAccess.Reading reading)
             throws IOException {
         final String repository = OrgAccess.repository(machine).orElseThrow();
         final java.nio.file.Path log =
@@ -116,13 +115,13 @@ public abstract class OrgReading implements Callable<Integer>, PoreloFactory.Con
     }
 
     @Override
-    public void setContext(final PoreloContext context) {
+    public void setContext(final AccountContext context) {
         this.context = context;
     }
 
     @Override
     public Integer call() throws IOException {
-        final PoreloContext machine = Objects.requireNonNull(context, "picocli sets the context");
+        final AccountContext machine = Objects.requireNonNull(context, "picocli sets the context");
         displayed = null;
         refreshAfter = false;
         try {
@@ -151,7 +150,7 @@ public abstract class OrgReading implements Callable<Integer>, PoreloFactory.Con
         }
     }
 
-    private void refreshAfterAnswer(PoreloContext machine) {
+    private void refreshAfterAnswer(AccountContext machine) {
         final OrgAccess.Reading reading = displayed;
         if (refreshAfter && reading != null) {
             try {
@@ -170,7 +169,7 @@ public abstract class OrgReading implements Callable<Integer>, PoreloFactory.Con
      * @throws IOException When something unexpected happened.
      * @throws Refused When it says no.
      */
-    abstract Map<String, @Nullable Object> answer(PoreloContext machine) throws IOException;
+    abstract Map<String, @Nullable Object> answer(AccountContext machine) throws IOException;
 
     /**
      * Says, beside what it shows, that a state is only the last one trusted.

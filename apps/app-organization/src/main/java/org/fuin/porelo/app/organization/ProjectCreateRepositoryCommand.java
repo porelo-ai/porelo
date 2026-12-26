@@ -5,10 +5,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.ReviewAdapter;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions;
@@ -37,7 +37,7 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
     /** Makes the repository; replaced by a test, which has no forge. */
     @FunctionalInterface
     interface Maker {
-        void make(PoreloContext machine, OrganizationForge organization, String name);
+        void make(AccountContext machine, OrganizationForge organization, String name);
     }
 
     @Parameters(paramLabel = "PROJECT", description = "The project.")
@@ -56,7 +56,7 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
 
     @Override
     OrganizationWrites.Written write(
-            final PoreloContext machine,
+            final AccountContext machine,
             final Session opened,
             final OrganizationWrites.Change change)
             throws IOException {
@@ -99,7 +99,7 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
      * @throws IOException When something unexpected happened; the change may have been made.
      */
     static Created create(
-            final PoreloContext machine,
+            final AccountContext machine,
             final OrgAccess.Opener opener,
             final Session opened,
             final OrganizationWrites.Change change,
@@ -136,7 +136,7 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
     }
 
     private static Created making(
-            final PoreloContext machine,
+            final AccountContext machine,
             final Session opened,
             final OrganizationWrites.Change change,
             final String project,
@@ -245,7 +245,7 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
     }
 
     static void made(
-            final PoreloContext machine, final OrganizationForge organization, final String name) {
+            final AccountContext machine, final OrganizationForge organization, final String name) {
         final ForgeAddress origin = organization.address();
         final OrganizationAccess.@Nullable ForgeReach reach;
         try {

@@ -9,8 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.CardException;
@@ -32,7 +31,7 @@ import picocli.CommandLine.Spec;
         description =
                 "Replaces a lost or stolen key with one the ssh-agent serves, and answers the new"
                         + " card and the owners who may accept it. It files nothing.")
-public class IdentityRevokeCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+public class IdentityRevokeCommand implements Callable<Integer>, AccountContext.Aware {
 
     /** What holds for anyone who still has a backup key, in the order that it holds in. */
     static final String ORDER =
@@ -79,7 +78,7 @@ public class IdentityRevokeCommand implements Callable<Integer>, PoreloFactory.C
 
     @Spec private CommandSpec spec;
 
-    private @Nullable PoreloContext context;
+    private @Nullable AccountContext context;
 
     /** Replaced by a test, which runs a stand-in keepassxc-cli and waits less. */
     KeePassXcKey store = KeePassXcKey.real();
@@ -88,13 +87,13 @@ public class IdentityRevokeCommand implements Callable<Integer>, PoreloFactory.C
     IdentityOrganization.Opener opener = IdentityOrganization::real;
 
     @Override
-    public void setContext(PoreloContext context) {
+    public void setContext(AccountContext context) {
         this.context = context;
     }
 
     @Override
     public Integer call() throws IOException {
-        final PoreloContext machine =
+        final AccountContext machine =
                 java.util.Objects.requireNonNull(context, "picocli's factory sets the context");
         try {
             if (!lost) {

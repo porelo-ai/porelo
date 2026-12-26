@@ -13,6 +13,7 @@ import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.OrganizationProjects;
+import org.fuin.porelo.app.account.PackagesNeed;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.account.ProjectRegistry;
 import org.fuin.porelo.app.agents.AgentChoice;
@@ -21,6 +22,9 @@ import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PastaFloor;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.certify.Printable;
+import org.fuin.porelo.app.certify.StdinCertifier;
+import org.fuin.porelo.app.certify.TaskCertification;
 import org.fuin.porelo.app.cli.CliErrors;
 import org.fuin.porelo.app.egress.EgressReport;
 import org.fuin.porelo.app.kernel.OwnRepository;
@@ -41,7 +45,6 @@ import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.HostForgeAddress;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.ModelChoice;
-import org.fuin.porelo.app.model.PackagesNeed;
 import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RunLimit;
@@ -2384,7 +2387,7 @@ public final class TaskLaunch {
     private TaskCertification.Issued takenFromStock(
             final Project project, final KeyStock.Drawn drawn) {
         try {
-            return TaskCertification.fromStock(
+            return KeyStock.fromStock(
                     drawn,
                     System.getProperty("user.name", ""),
                     project.name(),

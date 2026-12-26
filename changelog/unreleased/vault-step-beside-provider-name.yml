@@ -1,0 +1,2 @@
+title: "`porelo org create` names `porelo vault init` before the forge token's declaration where no vault is there yet, also when a model provider's file has the name of the forge's adapter"
+type: fixed

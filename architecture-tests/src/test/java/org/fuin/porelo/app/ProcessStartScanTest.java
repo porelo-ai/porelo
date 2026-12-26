@@ -244,6 +244,7 @@ class ProcessStartScanTest {
                                     "ForgeIdentity",
                                     "HostKeys",
                                     "LocalGit"),
+                            apps("certify", "AgentCertifier", "RemoteStart"),
                             apps(
                                     "model",
                                     "HostPullRequestReader",
@@ -254,13 +255,10 @@ class ProcessStartScanTest {
                                     "WorkOrigin"),
                             apps(
                                     "task",
-                                    "AgentCertifier",
                                     "CommitSignatureCheck",
                                     "ProjectTaking",
                                     "PullRequestPins",
-                                    "RemoteStart",
                                     "ReviewerPin",
-                                    "TaskCertifying",
                                     "TaskCheckCertificateCommand",
                                     "TaskSignatureCheck"))
                     .flatMap(Set::stream)

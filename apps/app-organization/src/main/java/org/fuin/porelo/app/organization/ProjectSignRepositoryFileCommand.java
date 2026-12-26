@@ -8,12 +8,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.LocalGit;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.account.UnclearAddress;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
@@ -82,7 +82,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
     /** Reads the organization's checkout; replaced by a test, which has no forge to ask. */
     @FunctionalInterface
     interface Organization {
-        Map<String, Signers> of(PoreloContext machine, Path checkout, Set<String> projects)
+        Map<String, Signers> of(AccountContext machine, Path checkout, Set<String> projects)
                 throws IOException;
     }
 
@@ -100,7 +100,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
     }
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         if (project.isEmpty() != repository.isEmpty()) {
             throw new Refused(Refused.USAGE, "name both PROJECT and REPOSITORY, or neither", null);
         }
@@ -131,7 +131,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
 
     @Override
     OrganizationWrites.Written write(
-            final PoreloContext machine,
+            final AccountContext machine,
             final Session opened,
             final OrganizationWrites.Change change)
             throws IOException {
@@ -164,7 +164,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
      * Finds the repository the checkout is of: the one whose upstream, in a project file judged in
      * a project's checkout, is the address the checkout's origin names.
      */
-    private Target kept(final PoreloContext machine) throws IOException {
+    private Target kept(final AccountContext machine) throws IOException {
         final OrgCheckouts settings = OrgCheckouts.of(machine);
         final Path organizationCheckout = settings.organization();
         if (organizationCheckout == null) {
@@ -248,7 +248,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
         return target;
     }
 
-    private static ProjectFiles reading(final PoreloContext machine) {
+    private static ProjectFiles reading(final AccountContext machine) {
         return OrganizationKeeping.found()
                 .projectFiles(
                         machine.runner(),
@@ -259,7 +259,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
 
     /** Reads the organization's checkout as a machine reads its organization, fetching nothing. */
     private static Map<String, Signers> fromCheckout(
-            final PoreloContext machine, final Path checkout, final Set<String> projects)
+            final AccountContext machine, final Path checkout, final Set<String> projects)
             throws IOException {
         final OrgAccess.Opened opened = OrgAccess.real(machine, OrgAccess.required(machine));
         final OrganizationQuestions answers;
@@ -288,14 +288,15 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
         return signers;
     }
 
-    private Map<String, @Nullable Object> lookKept(final PoreloContext machine) throws IOException {
+    private Map<String, @Nullable Object> lookKept(final AccountContext machine)
+            throws IOException {
         final Target target = kept(machine);
         final ProjectFiles.RepositoryLook shown =
                 reading(machine).lookCheckout(here(), target.keys());
         return looked(shown);
     }
 
-    private Target target(final PoreloContext machine) throws IOException {
+    private Target target(final AccountContext machine) throws IOException {
         final OrganizationProjects.Placed placed = OrganizationProjects.of(machine).find(project);
         if (placed == null) {
             throw new Refused(
@@ -333,7 +334,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
         return new Target(named.upstream(), keys);
     }
 
-    private Map<String, @Nullable Object> look(final PoreloContext machine) throws IOException {
+    private Map<String, @Nullable Object> look(final AccountContext machine) throws IOException {
         final Target target = target(machine);
         final ProjectFiles.RepositoryLook shown =
                 reading(machine).lookRepositoryFile(target.address(), target.keys());

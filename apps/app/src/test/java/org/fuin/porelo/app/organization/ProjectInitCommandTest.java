@@ -880,6 +880,20 @@ class ProjectInitCommandTest {
     }
 
     @Test
+    void withoutAVaultNoCredentialOfTheSettingsIsAskedFor() throws Exception {
+        install("offering");
+        final StringWriter said = new StringWriter();
+
+        assertThat(initAnswering(checkout("https://example.org/sample.git"), said, "y"))
+                .as("the proposal succeeds: %s", said)
+                .isZero();
+
+        assertThat(asked).as("questions without a vault").isEmpty();
+        assertThat(said.toString()).doesNotContain("stored");
+        assertThat(context().credentialRegistry().all()).isEmpty();
+    }
+
+    @Test
     void aCredentialTheSettingsOfferIsStoredWithOneConfirmationAndItsSecretIsSaidNowhere()
             throws Exception {
         install("offering");

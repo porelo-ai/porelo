@@ -58,7 +58,7 @@ class NativeOrganizationCommandsTest {
                     OrgSignersCommand.class,
                     ProjectAddressCommand.class,
                     ProjectCreateRepositoryCommand.class,
-                    ProjectInitCommand.class,
+                    new ProjectInitCommand((record, secret) -> {}),
                     ProjectListCommand.class,
                     ProjectMemberCommand.class,
                     ProjectMemberCommand.Add.class,

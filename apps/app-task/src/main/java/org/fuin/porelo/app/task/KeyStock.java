@@ -25,9 +25,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.certify.KeyRelease;
+import org.fuin.porelo.app.certify.RemoteStart;
+import org.fuin.porelo.app.certify.TaskCertification;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectMembers;
 import org.fuin.porelo.app.model.TaskSecrets;
@@ -64,9 +66,6 @@ public final class KeyStock {
 
     /** The most keys one call asks a stock to hold. */
     public static final int COUNT_MOST = 1000;
-
-    /** The shape of the task name Porelo gives a key of a stock. */
-    public static final Pattern NAME = Pattern.compile("ahead-[0-9a-f]{8}");
 
     /** The vault entries of a stock's keys lie in the task namespace, which no listing shows. */
     private static final String VAULT_OWNER = "stock-";
@@ -1184,7 +1183,7 @@ public final class KeyStock {
         }
         final String name =
                 vaultName.substring(prefix.length(), vaultName.length() - VAULT_SEED.length());
-        return NAME.matcher(name).matches() && !live.contains(name);
+        return TaskCertification.STOCK_NAME.matcher(name).matches() && !live.contains(name);
     }
 
     private static byte[] randomBytes(int length) {
@@ -1293,7 +1292,9 @@ public final class KeyStock {
             for (final Path each : files.toList()) {
                 final String name = each.getFileName().toString();
                 if (!name.endsWith(".json")
-                        || !NAME.matcher(name.substring(0, name.length() - 5)).matches()
+                        || !TaskCertification.STOCK_NAME
+                                .matcher(name.substring(0, name.length() - 5))
+                                .matches()
                         || !Files.isRegularFile(each, LinkOption.NOFOLLOW_LINKS)) {
                     continue;
                 }
@@ -1366,5 +1367,79 @@ public final class KeyStock {
             Files.deleteIfExists(written);
             throw ex;
         }
+    }
+
+    /**
+     * Takes a certified key a start drew from a stock as the key of the task it names, under the
+     * checks a certificate of a start is held to.
+     *
+     * <p>The release signed into the certificate is judged once more on the certificate drawn: its
+     * purpose is the stock's and it covers what the start needs, so a stock file exchanged between
+     * the listing and the draw gives nothing.
+     *
+     * @param drawn The key and its certificate, as the stock kept them.
+     * @param login The person who starts the task.
+     * @param project The task's project.
+     * @param purpose The stock's purpose.
+     * @param need What the start needs the key's release to name.
+     * @param certifiers The keys allowed to certify the project's tasks.
+     * @param validity How long a certificate may hold.
+     * @param clock The time.
+     * @return The key, its certificate and the gate's lines.
+     * @throws TaskCertification.Refused If the certificate is not accepted now.
+     */
+    static TaskCertification.Issued fromStock(
+            Drawn drawn,
+            String login,
+            String project,
+            String purpose,
+            Need need,
+            List<String> certifiers,
+            Duration validity,
+            Clock clock) {
+        if (certifiers.isEmpty()) {
+            throw new TaskCertification.Refused(
+                    "no key of project " + project + "'s members may certify it");
+        }
+        final SigningKey key;
+        try {
+            key =
+                    new SigningKey(
+                            java.util.Base64.getDecoder().decode(drawn.seed()),
+                            "porelo stock " + project + " " + drawn.name());
+        } catch (IllegalArgumentException | org.fuin.porelo.vault.VaultException ex) {
+            throw new TaskCertification.Refused("the stock's private key does not read");
+        }
+        final String[] fields = key.authorizedKeysLine().split(" ");
+        if (!(fields[0] + " " + fields[1]).equals(drawn.key())) {
+            throw new TaskCertification.Refused(
+                    "the stock's private key is not the key its certificate is for");
+        }
+        final SshCertificate read;
+        try {
+            read = SshCertificate.read(drawn.certificate());
+        } catch (CardException ex) {
+            throw new TaskCertification.Refused(
+                    "the task's certificate is not accepted: " + ex.getMessage());
+        }
+        if (!read.keyId().equals(TaskCertification.keyId(drawn.name(), login))) {
+            throw new TaskCertification.Refused(
+                    "the certificate's key id is not '"
+                            + TaskCertification.keyId(drawn.name(), login)
+                            + "'");
+        }
+        if (!cover(read, purpose).covers(need)) {
+            throw new TaskCertification.Refused(
+                    "the certificate's release does not cover this start");
+        }
+        return TaskCertification.accepted(
+                project,
+                drawn.principal(),
+                key,
+                drawn.key(),
+                drawn.certificate(),
+                certifiers,
+                validity,
+                clock.instant());
     }
 }

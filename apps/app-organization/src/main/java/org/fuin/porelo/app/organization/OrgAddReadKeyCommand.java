@@ -6,7 +6,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 
@@ -23,7 +23,7 @@ import picocli.CommandLine.Command;
 public class OrgAddReadKeyCommand extends OrgReadKeyCommand {
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         final Read read = read(machine);
         final boolean added =
                 read.forge().add(read.key(), "porelo host read key " + fingerprint(read.key()));

@@ -34,10 +34,6 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-organization-forge</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-app-account</artifactId>
         </dependency>
         <dependency>

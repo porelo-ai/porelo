@@ -959,4 +959,19 @@ public final class NeedCredentials {
                 account,
                 null);
     }
+
+    /** Whether a name belongs to a declared credential or to an old forge entry. */
+    public static boolean isForgeCredential(final AccountContext context, final String name) {
+        return name.startsWith("credential/")
+                || name.equals("git.token")
+                || name.equals("git.ssh")
+                || name.equals("ssh.default")
+                || name.startsWith("git.token.")
+                || name.startsWith("git.ssh.")
+                || name.startsWith("git.author.")
+                || name.endsWith(".person")
+                || name.endsWith(".central")
+                || context.credentialRegistry().all().stream()
+                        .anyMatch(record -> record.id().equals(name));
+    }
 }

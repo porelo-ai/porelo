@@ -310,23 +310,51 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     /**
-     * Lends the credential the caller's records name for git's own use of a URL.
+     * Reads the credential recorded for an address, once: what the caller judges is what {@link
+     * Declared#open} lends, whatever is recorded in between.
      *
-     * @param context The machine.
-     * @param url Where it is about to connect.
-     * @param label Names the socket.
-     * @param needs Finds the credential.
-     * @param function What git does there: {@code fetch} or {@code push}.
-     * @return Something to close.
-     * @throws CredentialRefusal When two credentials answer equally, or one is refused.
+     * @param needs Where credentials are recorded.
+     * @param url Where git is about to connect.
+     * @param function What git does there, {@code fetch} or {@code push}.
+     * @return What is recorded.
      */
-    public static FollowCredential openDeclared(
-            final AccountContext context,
-            final String url,
-            final String label,
-            final NeedCredentials needs,
-            final String function) {
-        return open(context, url, label, "git", needs.git(url, function));
+    public static Declared declared(
+            final NeedCredentials needs, final String url, final String function) {
+        return new Declared(url, needs.git(url, function));
+    }
+
+    /** The credential recorded for an address, as it was read; nobody else can make one. */
+    public static final class Declared {
+
+        private final String url;
+
+        private final @Nullable Credential credential;
+
+        private Declared(final String url, final @Nullable Credential credential) {
+            this.url = url;
+            this.credential = credential;
+        }
+
+        /**
+         * The credential.
+         *
+         * @return It, or {@code null} when none is recorded.
+         */
+        public @Nullable Credential credential() {
+            return credential;
+        }
+
+        /**
+         * Lends it to git.
+         *
+         * @param context The machine.
+         * @param label Names the socket.
+         * @return The lease.
+         * @throws CredentialRefusal When it cannot be lent.
+         */
+        public FollowCredential open(final AccountContext context, final String label) {
+            return FollowCredential.open(context, url, label, "git", credential);
+        }
     }
 
     /**
@@ -365,10 +393,7 @@ public final class FollowCredential implements AutoCloseable {
                         Map.of(),
                         Map.of(),
                         agent ? Credential.Source.AGENT : Credential.Source.FILE,
-                        agent
-                                ? AgentPublicKeys.select(
-                                        context.runner(), context.environment(), key)
-                                : key,
+                        agent ? AgentPublicKeys.select(context, key) : key,
                         null,
                         false);
         CredentialWords.checkPossible(offered);
@@ -621,9 +646,7 @@ public final class FollowCredential implements AutoCloseable {
         }
         final String publicKey =
                 AgentPublicKeys.select(
-                        context.runner(),
-                        context.environment(),
-                        java.util.Objects.requireNonNull(credential.location()));
+                        context, java.util.Objects.requireNonNull(credential.location()));
         try {
             final Path directory = context.paths().xdg().runtime().resolve("porelo");
             Directories.create(directory);

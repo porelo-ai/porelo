@@ -95,6 +95,7 @@ class InstallCacheTest {
                                 Path.of("/d/porelo.deb"),
                                 Path.of("/r/porelo.rpm"),
                                 Path.of("/a/s.deb"),
+                                Path.of("/c/c.deb"),
                                 Lists.SAMPLE)
                         .ubuntu(ARCHIVE);
         final String steps =
@@ -256,6 +257,7 @@ class InstallCacheTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Path.of("/c/porelo-client.deb"),
                         Lists.SAMPLE,
                         (command, limit) -> {
                             commands.add(command);
@@ -276,6 +278,7 @@ class InstallCacheTest {
                                         Path.of("/d/porelo.deb"),
                                         Path.of("/r/porelo.rpm"),
                                         Path.of("/a/stub.deb"),
+                                        Path.of("/c/porelo-client.deb"),
                                         Lists.SAMPLE,
                                         (command, limit) -> {
                                             commands.add(command);
@@ -311,6 +314,7 @@ class InstallCacheTest {
                                 Path.of("/d/porelo.deb"),
                                 Path.of("/r/porelo.rpm"),
                                 Path.of("/a/s.deb"),
+                                Path.of("/c/c.deb"),
                                 Lists.SAMPLE)
                         .fedora();
         final String steps =

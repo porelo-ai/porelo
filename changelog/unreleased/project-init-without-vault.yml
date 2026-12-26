@@ -1,0 +1,2 @@
+title: porelo project init asks at a terminal about the credentials of the tools' settings only where a vault is kept, instead of saying one was stored that could not be
+type: fixed

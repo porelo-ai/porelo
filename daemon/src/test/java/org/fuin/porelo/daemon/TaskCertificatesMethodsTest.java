@@ -162,7 +162,7 @@ class TaskCertificatesMethodsTest {
                                                 until,
                                                 new org.fuin.porelo.app.task.KeyStock.Cover
                                                         .Released(
-                                                        new org.fuin.porelo.app.task.KeyRelease(
+                                                        new org.fuin.porelo.app.certify.KeyRelease(
                                                                 "p",
                                                                 "plan \u201cRound 13\u201d",
                                                                 List.of("web", "app"),

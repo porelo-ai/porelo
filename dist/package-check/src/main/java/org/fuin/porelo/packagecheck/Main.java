@@ -92,6 +92,16 @@ public final class Main {
     /** Where the build writes the {@code .deb}: under the module that makes it, in this tree. */
     static final String DEB = "dist/dist-deb/target";
 
+    /** Where the build writes both packages of the client. */
+    static final String CLIENT = "dist/dist-client/target";
+
+    /** The program the client's packages carry. */
+    static final String CLIENT_BINARY = "client/target/porelo-client";
+
+    /** The third-party jars the client links, without Porelo's own modules. */
+    static final String CLIENT_NOTICES_CLASSPATH =
+            "dist/dist-client/target/third-party-classpath.txt";
+
     /** Where the build writes the {@code .rpm}. */
     static final String RPM = "dist/dist-rpm/target";
 
@@ -137,10 +147,18 @@ public final class Main {
         final Path deb = only(root.resolve(DEB), "porelo_*.deb", out);
         final Path hostDeb = only(root.resolve(DEB), "porelo-host_*.deb", out);
         final Path rpm = only(root.resolve(RPM), "porelo-[0-9]*.rpm", out);
+        final Path clientDeb = only(root.resolve(CLIENT), "porelo-client_*.deb", out);
+        final Path clientRpm = only(root.resolve(CLIENT), "porelo-client-*.rpm", out);
         // The stub: the real agents live in their own repositories, and the packaging is the same.
         final Path agentDeb = only(root.resolve(AGENT), "porelo-agent-stub_*.deb", out);
         final Path agentRpm = only(root.resolve(AGENT), "porelo-agent-stub-*.rpm", out);
-        if (deb == null || hostDeb == null || rpm == null || agentDeb == null || agentRpm == null) {
+        if (deb == null
+                || hostDeb == null
+                || rpm == null
+                || clientDeb == null
+                || clientRpm == null
+                || agentDeb == null
+                || agentRpm == null) {
             out.println("run: JAVA_HOME=<graalvm> ./mvnw -Pnative,dist clean verify -DskipTests");
             out.println("note the phase: 'package' builds the binaries and no packages at all");
             return 2;
@@ -152,6 +170,8 @@ public final class Main {
         carried.put(deb, root.resolve(BINARY));
         carried.put(hostDeb, root.resolve(HOST_BINARY));
         carried.put(rpm, root.resolve(BINARY));
+        carried.put(clientDeb, root.resolve(CLIENT_BINARY));
+        carried.put(clientRpm, root.resolve(CLIENT_BINARY));
         carried.put(agentDeb, root.resolve(AGENT).resolve("porelo-agent-stub"));
         carried.put(agentRpm, root.resolve(AGENT).resolve("porelo-agent-stub"));
         Build.freshness(carried, inCi, report);
@@ -161,6 +181,7 @@ public final class Main {
 
         report.section("deb and rpm agree");
         Parity.check(debFiles(deb), rpmFiles(rpm), report);
+        Parity.same(debFiles(clientDeb), rpmFiles(clientRpm), report);
 
         report.section("the agent protocol an agent's package depends on");
         final Commands.Result rpmProvides =
@@ -185,6 +206,12 @@ public final class Main {
                 .check(debFile(deb, billPath("porelo")), billPath("porelo"), report);
         new Bill("the porelo rpm", "porelo-dist-deb", poreloBill, SHIPS, NEVER)
                 .check(rpmFile(rpm, billPath("porelo")), billPath("porelo"), report);
+        final String client = "porelo-client";
+        final Set<String> clientShips = Set.of("porelo-app-organization", "porelo-core", "picocli");
+        new Bill("the client deb", client, poreloBill, clientShips, NEVER)
+                .check(debFile(clientDeb, billPath(client)), billPath(client), report);
+        new Bill("the client rpm", client, poreloBill, clientShips, NEVER)
+                .check(rpmFile(clientRpm, billPath(client)), billPath(client), report);
         final String stub = "porelo-agent-stub";
         new Bill("the agent deb", stub, agentBill, Set.of(), Set.of())
                 .check(debFile(agentDeb, billPath(stub)), billPath(stub), report);
@@ -201,6 +228,14 @@ public final class Main {
         final String hostNotices = "/usr/share/doc/porelo-host/THIRD-PARTY-NOTICES";
         new Notices("the porelo-host deb", hostNotices, jars)
                 .check(debFile(hostDeb, hostNotices), report);
+
+        final int clientJars = Notices.jarCount(read(root.resolve(CLIENT_NOTICES_CLASSPATH)));
+        final String clientDebNotices = "/usr/share/doc/porelo-client/THIRD-PARTY-NOTICES";
+        final String clientRpmNotices = "/usr/share/licenses/porelo-client/THIRD-PARTY-NOTICES";
+        new Notices("the client deb", clientDebNotices, clientJars)
+                .check(debFile(clientDeb, clientDebNotices), report);
+        new Notices("the client rpm", clientRpmNotices, clientJars)
+                .check(rpmFile(clientRpm, clientRpmNotices), report);
 
         // A host gets the script through the package, checked by apt; it must be the one this tree
         // keeps, not an older copy left in a build directory.
@@ -252,7 +287,7 @@ public final class Main {
                 "version disagreement: deb says " + poreloVersion + ", rpm says " + rpmVersion);
         VersionOrder.check(poreloVersion, inCi, Main::dpkgGreater, report);
 
-        final Install install = new Install(deb, rpm, agentDeb, Mirrors.read(root));
+        final Install install = new Install(deb, rpm, agentDeb, clientDeb, Mirrors.read(root));
         install.checkUbuntu("Ubuntu 26.04", poreloVersion, report);
         install.checkDebian("Debian 13", poreloVersion, report);
         install.check("Fedora", FEDORA, install.fedora(), rpmVersion, report);

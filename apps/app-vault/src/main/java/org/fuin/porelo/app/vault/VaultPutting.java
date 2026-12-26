@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.account.VaultNames;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.CredentialLifetime;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.core.process.Command;
@@ -190,21 +189,6 @@ public final class VaultPutting {
                             + TaskSecrets.PREFIX
                             + "' belong to tasks; choose another");
         }
-    }
-
-    /** Whether a name belongs to a declared credential or to an old forge entry. */
-    static boolean isForgeCredential(final PoreloContext context, final String name) {
-        return name.startsWith("credential/")
-                || name.equals("git.token")
-                || name.equals("git.ssh")
-                || name.equals("ssh.default")
-                || name.startsWith("git.token.")
-                || name.startsWith("git.ssh.")
-                || name.startsWith("git.author.")
-                || name.endsWith(".person")
-                || name.endsWith(".central")
-                || context.credentialRegistry().all().stream()
-                        .anyMatch(record -> record.id().equals(name));
     }
 
     /** Replaces an entry and removes the client secret belonging to its old sign-in. */

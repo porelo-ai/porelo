@@ -13,6 +13,55 @@
           "parameterTypes": []
         }
       ]
+    },
+    {
+      "type": "org.fuin.porelo.app.cli.SettingsCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.cli.VaultCredentialCommand",
+      "fields": [
+        {
+          "name": "address"
+        },
+        {
+          "name": "entry"
+        },
+        {
+          "name": "file"
+        },
+        {
+          "name": "operation"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "username"
+        },
+        {
+          "name": "variable"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
     }
   ]
 }

@@ -139,7 +139,7 @@ for its absence; a JVM test holds such an entry in the jar's metadata instead, a
 ### Packages
 
 Produces a `.deb` and an `.rpm` for Porelo itself, in `dist/dist-deb/target` and
-`dist/dist-rpm/target`, plus test agent packages under `agents/*/target`.
+`dist/dist-rpm/target`, those of `porelo-client` in `dist/dist-client/target`, plus test agent packages under `agents/*/target`.
 Shipped agents build their packages in their own repositories.
 
 **`verify`, not `package`.** Both packagers are bound to `verify`, because

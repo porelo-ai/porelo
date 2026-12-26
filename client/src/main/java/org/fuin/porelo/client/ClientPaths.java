@@ -21,7 +21,7 @@ record ClientPaths(XdgPaths xdg, Path packagedAdapters, Path hostProgram, Path h
     static ClientPaths current() {
         return new ClientPaths(
                 XdgPaths.current(),
-                AccountPaths.packaged(AdapterDirectory.PACKAGED),
+                AccountPaths.packaged(AdapterDirectory.packaged()),
                 Path.of("/usr/sbin/porelo-host"),
                 Path.of("/etc/porelo-host"));
     }

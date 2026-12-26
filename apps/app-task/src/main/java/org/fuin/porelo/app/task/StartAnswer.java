@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.certify.RemoteStart;
 import org.fuin.porelo.contracts.base.Json;
 import org.jspecify.annotations.Nullable;
 
@@ -15,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * detail}), for {@link StartRefusal#AGENT_REFUSED} only the provider the start named ({@code
  * provider}), and for {@link StartRefusal#COMMAND_FAILED} only the task that stands ({@code task}).
  */
-final class StartAnswer {
+final class StartAnswer implements RemoteStart.Answer {
 
     private final PrintWriter out;
 
@@ -80,12 +81,31 @@ final class StartAnswer {
         line(Json.write(answer));
     }
 
+    @Override
+    public void refused(
+            final RemoteStart.Refusal reason, final int exit, final List<String> lines) {
+        refused(
+                switch (reason) {
+                    case HOST_KEY_MISMATCH -> StartRefusal.HOST_KEY_MISMATCH;
+                    case HOST_NOT_CERTIFIED -> StartRefusal.HOST_NOT_CERTIFIED;
+                    case HOST_ANSWER_UNREADABLE -> StartRefusal.HOST_ANSWER_UNREADABLE;
+                },
+                exit,
+                lines);
+    }
+
+    @Override
+    public boolean reads(final String line, final int exit) {
+        return agrees(line, exit);
+    }
+
     /**
      * Passes on an answer as it came, unless an answer was given: a host's own, read whole.
      *
      * @param answer One JSON object on one line.
      */
-    void passed(final String answer) {
+    @Override
+    public void passed(final String answer) {
         line(answer);
     }
 

@@ -291,7 +291,7 @@ class TaskCertifyStockCommandTest {
                                 assertThat(left.cover())
                                         .isEqualTo(
                                                 new KeyStock.Cover.Released(
-                                                        new org.fuin.porelo.app.task.KeyRelease(
+                                                        new org.fuin.porelo.app.certify.KeyRelease(
                                                                 PURPOSE,
                                                                 "",
                                                                 List.of("app"),

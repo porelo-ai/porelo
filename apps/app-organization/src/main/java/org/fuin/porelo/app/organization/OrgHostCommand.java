@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
@@ -49,7 +49,7 @@ public class OrgHostCommand {
 
         @Override
         OrganizationWrites.Written write(
-                final PoreloContext machine,
+                final AccountContext machine,
                 final Session opened,
                 final OrganizationWrites.Change change)
                 throws IOException {
@@ -70,7 +70,7 @@ public class OrgHostCommand {
 
         @Override
         OrganizationWrites.Written write(
-                final PoreloContext machine,
+                final AccountContext machine,
                 final Session opened,
                 final OrganizationWrites.Change change)
                 throws IOException {
@@ -117,7 +117,7 @@ public class OrgHostCommand {
 
         @Override
         OrganizationWrites.Written write(
-                final PoreloContext machine,
+                final AccountContext machine,
                 final Session opened,
                 final OrganizationWrites.Change change)
                 throws IOException {
@@ -171,11 +171,11 @@ public class OrgHostCommand {
     /** Reads the card a host holds now. */
     @FunctionalInterface
     interface CardReader {
-        Organization.@Nullable Card card(PoreloContext machine, String host) throws IOException;
+        Organization.@Nullable Card card(AccountContext machine, String host) throws IOException;
     }
 
     private static Organization.@Nullable Card heldCard(
-            final PoreloContext machine, final String host) throws IOException {
+            final AccountContext machine, final String host) throws IOException {
         final OrganizationQuestions state = OrgAccess.read(machine, OrgAccess::real).answers();
         for (final OrganizationQuestions.Host each : state.getHosts()) {
             if (each.host().equals(host)) {
@@ -210,7 +210,7 @@ public class OrgHostCommand {
 
             @Override
             OrganizationWrites.Written write(
-                    final PoreloContext machine,
+                    final AccountContext machine,
                     final Session opened,
                     final OrganizationWrites.Change change)
                     throws IOException {
@@ -234,7 +234,7 @@ public class OrgHostCommand {
 
             @Override
             OrganizationWrites.Written write(
-                    final PoreloContext machine,
+                    final AccountContext machine,
                     final Session opened,
                     final OrganizationWrites.Change change)
                     throws IOException {
@@ -267,7 +267,7 @@ public class OrgHostCommand {
 
         @Override
         OrganizationWrites.Written write(
-                final PoreloContext machine,
+                final AccountContext machine,
                 final Session opened,
                 final OrganizationWrites.Change change)
                 throws IOException {
@@ -322,7 +322,7 @@ public class OrgHostCommand {
 
         @Override
         OrganizationWrites.Written write(
-                final PoreloContext machine,
+                final AccountContext machine,
                 final Session opened,
                 final OrganizationWrites.Change change)
                 throws IOException {

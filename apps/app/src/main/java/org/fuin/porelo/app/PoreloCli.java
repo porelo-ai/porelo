@@ -9,6 +9,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.cli.CliErrors;
 import org.fuin.porelo.app.cli.PoreloVersion;
+import org.fuin.porelo.app.cli.SettingsCommand;
 import org.fuin.porelo.app.egress.ShieldCommand;
 import org.fuin.porelo.app.export.TelemetryCommand;
 import org.fuin.porelo.app.gate.ApproveCommand;
@@ -22,6 +23,7 @@ import org.fuin.porelo.app.identity.IdentityCommand;
 import org.fuin.porelo.app.messaging.LentTransports;
 import org.fuin.porelo.app.messaging.TalkCommand;
 import org.fuin.porelo.app.messaging.TalkPassCommand;
+import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.OldForgeEntries;
 import org.fuin.porelo.app.organization.EcosystemsCommand;
 import org.fuin.porelo.app.organization.HostGiveUpCommand;
@@ -94,6 +96,7 @@ import picocli.CommandLine.Spec;
             SetupCommand.class,
             DoctorCommand.class,
             LimitsCommand.class,
+            SettingsCommand.class,
             InstallationCommand.class,
             EventsCommand.class,
             TelemetryCommand.class,
@@ -188,6 +191,13 @@ public class PoreloCli implements Callable<Integer> {
         final ProjectShowCommand show =
                 new ProjectShowCommand(read -> LentTransports.lent(read, context));
         show.setContext(context);
+        // Storing a credential reaches the packages and transports, which the organization's area
+        // does not depend on either.
+        final ProjectInitCommand init =
+                new ProjectInitCommand(
+                        (record, secret) ->
+                                new CredentialDeclarations(context).store(record, secret, false));
+        init.setContext(context);
         // A project's new verbs answer from the organization, which the project's area does not
         // read.
         java.util.Objects.requireNonNull(
@@ -199,7 +209,7 @@ public class PoreloCli implements Callable<Integer> {
                 .addSubcommand(ProjectRepositoryCommand.class)
                 .addSubcommand(ProjectSignCommand.class)
                 .addSubcommand(ProjectSignRepositoryFileCommand.class)
-                .addSubcommand(ProjectInitCommand.class)
+                .addSubcommand(init)
                 .addSubcommand(ProjectVerifyCommand.class)
                 .addSubcommand(ProjectReviewCommand.class)
                 .addSubcommand(ProjectCreateRepositoryCommand.class)

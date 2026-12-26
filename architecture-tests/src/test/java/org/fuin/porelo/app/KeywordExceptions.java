@@ -548,7 +548,7 @@ final class KeywordExceptions {
                             "the verb 'issue' for handing out a credential, token or certificate",
                             "issue"),
                     sense(
-                            "apps/app-task/src/main/java/org/fuin/porelo/app/task/TaskCertification.java",
+                            "apps/app-certify/src/main/java/org/fuin/porelo/app/certify/TaskCertification.java",
                             "the verb 'issue' for handing out a credential, token or certificate",
                             "issues"),
                     sense(

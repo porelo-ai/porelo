@@ -18,6 +18,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.certify.KeyRelease;
+import org.fuin.porelo.app.certify.TaskCertification;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -537,7 +539,7 @@ class KeyStockTest {
         stock.end(PROJECT, PURPOSE);
 
         final TaskCertification.Issued issued =
-                TaskCertification.fromStock(
+                KeyStock.fromStock(
                         drawn,
                         LOGIN,
                         PROJECT,
@@ -735,7 +737,7 @@ class KeyStockTest {
     }
 
     private TaskCertification.Issued fromStock(KeyStock.Drawn drawn) {
-        return TaskCertification.fromStock(
+        return KeyStock.fromStock(
                 drawn, LOGIN, PROJECT, PURPOSE, NEED, List.of(certifier), Duration.ofDays(7), now);
     }
 
@@ -962,7 +964,7 @@ class KeyStockTest {
                         .orElseThrow();
         assertThatThrownBy(
                         () ->
-                                TaskCertification.fromStock(
+                                KeyStock.fromStock(
                                         drawn,
                                         LOGIN,
                                         PROJECT,

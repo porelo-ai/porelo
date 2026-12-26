@@ -94,6 +94,8 @@ Where SELinux is enforcing, a socket forward with ssh -L to the daemon's socket 
                             <license>GPL-3.0-or-later AND Apache-2.0</license>
                             <packager>Michael Schnell &lt;michael@fuin.org&gt;</packager>
                             <requires>
+                                <!-- The program the window asks, built from the same commit. -->
+                                <require>porelo-client = ${porelo.package.version}</require>
                                 <!-- Podman 5 as setup demands, with Fedora's epoch: without one rpm reads epoch 0 and 5:4.9 passes. -->
                                 <!-- The providers' declarations, which an agent's side ships. -->
                                 <require>porelo-providers</require>

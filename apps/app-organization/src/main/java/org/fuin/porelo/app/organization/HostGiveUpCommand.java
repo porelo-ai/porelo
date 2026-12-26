@@ -12,13 +12,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ForgeFactsView;
+import org.fuin.porelo.app.account.ForgeServices;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.VaultNames;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.model.ForgeServices;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.process.StepLog;
@@ -47,7 +46,7 @@ import picocli.CommandLine.Spec;
         description =
                 "Gives a host up for good: removes its read keys at the central forge, then its"
                         + " identity from the vault.")
-public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+public class HostGiveUpCommand implements Callable<Integer>, AccountContext.Aware {
 
     /** Where a host's identity is kept in the vault, by the host's name. */
     static final String ENTRY_PREFIX = VaultNames.HOST_IDENTITY_PREFIX;
@@ -63,13 +62,13 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
     private boolean json;
 
     @Spec private CommandSpec spec;
-    private @Nullable PoreloContext context;
+    private @Nullable AccountContext context;
 
     /** How one repository at the forge is asked; a test points it at its own server. */
     @FunctionalInterface
     interface Forge {
         ForgeReadKeys at(
-                PoreloContext machine,
+                AccountContext machine,
                 OrganizationForge organization,
                 URI forge,
                 String owner,
@@ -92,13 +91,13 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
             @Nullable String unsent) {}
 
     @Override
-    public void setContext(final PoreloContext context) {
+    public void setContext(final AccountContext context) {
         this.context = context;
     }
 
     @Override
     public Integer call() {
-        final PoreloContext machine = Objects.requireNonNull(context, "picocli sets the context");
+        final AccountContext machine = Objects.requireNonNull(context, "picocli sets the context");
         if (!host.matches(HOST)) {
             return refuse(64, "name a host as its card names it");
         }
@@ -154,7 +153,7 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
     }
 
     private int giveUp(
-            final PoreloContext machine,
+            final AccountContext machine,
             final OrganizationForge organization,
             final VaultFile vault,
             final VaultFile.Opener opener,
@@ -378,7 +377,7 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
 
     /** The vault's token for the central forge, or one line on standard input, kept nowhere. */
     private static char @Nullable [] token(
-            final PoreloContext machine, final OrganizationForge central) throws IOException {
+            final AccountContext machine, final OrganizationForge central) throws IOException {
         final String held = OrganizationAccess.adminToken(machine, central);
         if (held != null) {
             return held.toCharArray();

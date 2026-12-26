@@ -64,7 +64,8 @@ export JAVA_HOME=/path/to/graalvm-25
 ./mvnw -Pnative,dist clean verify
 ```
 
-The Porelo packages appear in `dist/dist-deb/target` and `dist/dist-rpm/target`.
+The Porelo packages appear in `dist/dist-deb/target` and `dist/dist-rpm/target`, those of `porelo-client`, which they
+require, in `dist/dist-client/target`.
 Agent packages are separate; see [the agent guide](https://github.com/porelo-ai/porelo/blob/main/agents/README.md).
 
 To check the built packages, first run `./mvnw install` and `-Pdist verify`, then:

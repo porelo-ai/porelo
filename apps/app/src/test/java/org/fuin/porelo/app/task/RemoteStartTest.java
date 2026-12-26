@@ -8,6 +8,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import org.fuin.porelo.app.certify.KeyRelease;
+import org.fuin.porelo.app.certify.OrganizationHostPin;
+import org.fuin.porelo.app.certify.RemoteStart;
+import org.fuin.porelo.app.certify.TaskCertification;
 import org.fuin.porelo.app.testsupport.TestSshAgent;
 import org.fuin.porelo.vault.SshCertificate;
 import org.junit.jupiter.api.BeforeEach;
@@ -457,12 +461,10 @@ class RemoteStartTest {
         final String said = out.toString();
         assertThat(said)
                 .as("said once, before the first signature and the host's last line")
-                .startsWith(
-                        TaskCertifyCommand.signingSentence(2, RELEASE, until)
-                                + System.lineSeparator())
+                .startsWith(RELEASE.signingSentence(2, until) + System.lineSeparator())
                 .contains("2 certified keys left");
         assertThat(said.split("The keys signed now", -1)).hasSize(2);
-        assertThat(TaskCertifyCommand.signingSentence(2, RELEASE, until))
+        assertThat(RELEASE.signingSentence(2, until))
                 .matches(
                         "The keys signed now may start at most 2 tasks for \"nightly\" until"
                                 + " \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} UTC, in app\\.");

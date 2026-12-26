@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.fuin.porelo</groupId>
+        <artifactId>porelo-dist</artifactId>
+        <version>0.5.2-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>porelo-dist-client</artifactId>
+    <packaging>pom</packaging>
+    <name>Porelo Client Packages</name>
+    <description>Answers for the organization and the person, without a container runtime</description>
+
+    <properties>
+        <package.name>porelo-client</package.name>
+        <sbom.install.dir>/usr/share/porelo/sbom</sbom.install.dir>
+        <!-- Signing is off for local and CI builds and on for releases, where the key exists. -->
+        <rpm.sign.skip>true</rpm.sign.skip>
+    </properties>
+
+    <!-- Reactor ordering only: the program, its bill and its notices are made there. -->
+    <dependencies>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-client</artifactId>
+        </dependency>
+    </dependencies>
+
+    <profiles>
+
+        <!-- Requires -Pnative to have produced the program; run as: mvn -Pnative,dist verify -->
+        <profile>
+            <id>dist</id>
+            <build>
+                <plugins>
+
+                    <!-- After package the reactor supplies jars, never classes directories; the package check counts the notices against these jars. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-dependency-plugin</artifactId>
+                        <version>3.8.1</version>
+                        <executions>
+                            <execution>
+                                <id>third-party-classpath</id>
+                                <phase>pre-integration-test</phase>
+                                <goals>
+                                    <goal>build-classpath</goal>
+                                </goals>
+                                <configuration>
+                                    <includeScope>runtime</includeScope>
+                                    <excludeGroupIds>org.fuin.porelo</excludeGroupIds>
+                                    <outputFile>${project.build.directory}/third-party-classpath.txt</outputFile>
+                                    <regenerateFile>true</regenerateFile>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+
+                    <plugin>
+                        <groupId>org.vafer</groupId>
+                        <artifactId>jdeb</artifactId>
+                        <version>${jdeb.version}</version>
+                        <executions>
+                            <execution>
+                                <id>deb</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>jdeb</goal>
+                                </goals>
+                                <configuration>
+                                    <name>${package.name}</name>
+                                    <deb>${project.build.directory}/${package.name}_${porelo.package.version}_${porelo.arch.deb}.deb</deb>
+                                    <controlDir>${project.basedir}/src/deb/control</controlDir>
+                                    <skipPOMs>false</skipPOMs>
+                                    <dataSet>
+                                        <data>
+                                            <src>${project.basedir}/../../client/target/porelo-client</src>
+                                            <type>file</type>
+                                            <mapper>
+                                                <type>perm</type>
+                                                <prefix>/usr/bin</prefix>
+                                                <filemode>755</filemode>
+                                                <user>root</user>
+                                                <group>root</group>
+                                            </mapper>
+                                        </data>
+                                        <data>
+                                            <src>${project.basedir}/../../client/target/porelo-client.cdx.json</src>
+                                            <type>file</type>
+                                            <mapper>
+                                                <type>perm</type>
+                                                <prefix>${sbom.install.dir}</prefix>
+                                                <filemode>644</filemode>
+                                                <user>root</user>
+                                                <group>root</group>
+                                            </mapper>
+                                        </data>
+                                        <data>
+                                            <src>${project.basedir}/../../client/target/THIRD-PARTY-NOTICES</src>
+                                            <type>file</type>
+                                            <mapper>
+                                                <type>perm</type>
+                                                <prefix>/usr/share/doc/${package.name}</prefix>
+                                                <filemode>644</filemode>
+                                                <user>root</user>
+                                                <group>root</group>
+                                            </mapper>
+                                        </data>
+                                        <!-- Debian Policy 12.5: every binary package ships one. -->
+                                        <data>
+                                            <src>${project.basedir}/src/deb/copyright/copyright</src>
+                                            <type>file</type>
+                                            <mapper>
+                                                <type>perm</type>
+                                                <prefix>/usr/share/doc/${package.name}</prefix>
+                                                <filemode>644</filemode>
+                                                <user>root</user>
+                                                <group>root</group>
+                                            </mapper>
+                                        </data>
+                                    </dataSet>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+
+                    <plugin>
+                        <groupId>de.dentrassi.maven</groupId>
+                        <artifactId>rpm</artifactId>
+                        <executions>
+                            <execution>
+                                <id>rpm</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>rpm</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                        <configuration>
+                            <packageName>${package.name}</packageName>
+                            <version>${porelo.package.version}</version>
+                            <snapshotVersion>${porelo.package.version}</snapshotVersion>
+                            <release>1</release>
+                            <summary>${project.description}</summary>
+                            <description>Answers what Porelo's window asks of the organization and of the person's identity, with the same arguments and answers as porelo, without a container runtime and without a daemon.</description>
+                            <!-- As in dist-rpm: without it a snapshot gets a timestamp as its release. -->
+                            <forceRelease>true</forceRelease>
+                            <architecture>${porelo.arch.rpm}</architecture>
+                            <group>Applications/System</group>
+                            <license>GPL-3.0-or-later AND Apache-2.0</license>
+                            <packager>Michael Schnell &lt;michael@fuin.org&gt;</packager>
+                            <requires>
+                                <require>git</require>
+                                <require>openssh-clients</require>
+                                <!-- The C library and zlib at the floor the binaries were measured to need: the
+                                     plugin does not read them. -->
+                                <require>libc.so.6(GLIBC_${package.glibc.floor})(64bit)</require>
+                                <require>libz.so.1(ZLIB_${package.zlib.floor})(64bit)</require>
+                            </requires>
+                            <signature>
+                                <skip>${rpm.sign.skip}</skip>
+                            </signature>
+                            <entries>
+                                <entry>
+                                    <name>/usr/bin/porelo-client</name>
+                                    <file>${project.basedir}/../../client/target/porelo-client</file>
+                                    <mode>0755</mode>
+                                    <user>root</user>
+                                    <group>root</group>
+                                </entry>
+                                <entry>
+                                    <name>${sbom.install.dir}/porelo-client.cdx.json</name>
+                                    <file>${project.basedir}/../../client/target/porelo-client.cdx.json</file>
+                                    <mode>0644</mode>
+                                    <user>root</user>
+                                    <group>root</group>
+                                </entry>
+                                <!-- 'license' marks it %license, so 'rpm -qL' answers. -->
+                                <entry>
+                                    <name>/usr/share/licenses/${package.name}/THIRD-PARTY-NOTICES</name>
+                                    <file>${project.basedir}/../../client/target/THIRD-PARTY-NOTICES</file>
+                                    <mode>0644</mode>
+                                    <user>root</user>
+                                    <group>root</group>
+                                    <license>true</license>
+                                </entry>
+                                <entry>
+                                    <name>/usr/share/licenses/${package.name}/LICENSE</name>
+                                    <file>${project.basedir}/../../LICENSE</file>
+                                    <mode>0644</mode>
+                                    <user>root</user>
+                                    <group>root</group>
+                                    <license>true</license>
+                                </entry>
+                                <entry>
+                                    <name>/usr/share/licenses/${package.name}/LICENSE.Apache-2.0</name>
+                                    <file>${project.basedir}/../../wire/LICENSE</file>
+                                    <mode>0644</mode>
+                                    <user>root</user>
+                                    <group>root</group>
+                                    <license>true</license>
+                                </entry>
+                            </entries>
+                        </configuration>
+                    </plugin>
+
+                </plugins>
+            </build>
+        </profile>
+
+    </profiles>
+
+</project>

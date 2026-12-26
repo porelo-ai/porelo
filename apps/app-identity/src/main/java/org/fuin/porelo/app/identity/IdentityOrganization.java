@@ -5,10 +5,10 @@ import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.ForgeServices;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.ForgeServices;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.IdentitySource;
@@ -77,7 +77,7 @@ public final class IdentityOrganization {
     /** Opens the store of an address; replaced by a test, which has no forge to ask. */
     @FunctionalInterface
     public interface Opener {
-        Opened open(PoreloContext context, OrganizationForge organization);
+        Opened open(AccountContext context, OrganizationForge organization);
     }
 
     /**
@@ -113,7 +113,7 @@ public final class IdentityOrganization {
      * @throws IdentityChange.Refused By the contract's reasons, {@code cannot-say} with no state.
      * @throws IOException When something unexpected happened.
      */
-    public static @Nullable Reading read(final PoreloContext context, final Opener opener)
+    public static @Nullable Reading read(final AccountContext context, final Opener opener)
             throws IdentityChange.Refused, IOException {
         final Optional<OrganizationForge> organization = organization(context);
         if (organization.isEmpty()) {
@@ -142,7 +142,7 @@ public final class IdentityOrganization {
      *     {@code cannot-say} when the store cannot be reached.
      * @throws IOException When something unexpected happened.
      */
-    public static Reading required(final PoreloContext context, final Opener opener)
+    public static Reading required(final AccountContext context, final Opener opener)
             throws IdentityChange.Refused, IOException {
         final Optional<OrganizationForge> organization = organization(context);
         if (organization.isEmpty()) {
@@ -170,7 +170,7 @@ public final class IdentityOrganization {
      * @throws IdentityChange.Refused 69 {@code cannot-say} when the store cannot be reached.
      * @throws IOException When something unexpected happened.
      */
-    public static @Nullable Reading requiredIfAny(final PoreloContext context, final Opener opener)
+    public static @Nullable Reading requiredIfAny(final AccountContext context, final Opener opener)
             throws IdentityChange.Refused, IOException {
         return repository(context).isEmpty() ? null : required(context, opener);
     }
@@ -187,7 +187,7 @@ public final class IdentityOrganization {
      * @throws IOException When something unexpected happened.
      */
     public static @Nullable Reading requiredUnlessEmpty(
-            final PoreloContext context, final Opener opener)
+            final AccountContext context, final Opener opener)
             throws IdentityChange.Refused, IOException {
         final Optional<OrganizationForge> organization = organization(context);
         if (organization.isEmpty()) {
@@ -209,7 +209,7 @@ public final class IdentityOrganization {
 
     /** Opens the store, a refusal of the forge's adapter answered as the verbs answer theirs. */
     private static Opened opened(
-            final PoreloContext context, final Opener opener, final OrganizationForge organization)
+            final AccountContext context, final Opener opener, final OrganizationForge organization)
             throws IdentityChange.Refused {
         try {
             return opener.open(context, organization);
@@ -356,7 +356,7 @@ public final class IdentityOrganization {
      *     directory opened with: the settings are not read again.
      * @return The store and who it asks.
      */
-    public static Opened real(final PoreloContext context, final OrganizationForge organization) {
+    public static Opened real(final AccountContext context, final OrganizationForge organization) {
         final String repository = organization.repository();
         final ForgeAddress origin;
         try {
@@ -408,14 +408,14 @@ public final class IdentityOrganization {
      *     several adapters fit and the settings name none.
      * @throws IOException When the settings cannot be read.
      */
-    static Optional<OrganizationForge> organization(final PoreloContext context)
+    static Optional<OrganizationForge> organization(final AccountContext context)
             throws IdentityChange.Refused, IOException {
         final Optional<OrganizationForge> stated = stated(context);
         return stated.isEmpty() ? stated : Optional.of(settled(context, stated.get()));
     }
 
     /** Returns an organization with its forge's adapter, as {@link #organization} does. */
-    static OrganizationForge settled(final PoreloContext context, final OrganizationForge stated)
+    static OrganizationForge settled(final AccountContext context, final OrganizationForge stated)
             throws IdentityChange.Refused {
         try {
             return stated.settled(context);
@@ -426,7 +426,7 @@ public final class IdentityOrganization {
     }
 
     /** Reads what the settings state, their refusals answered as the verbs answer theirs. */
-    static Optional<OrganizationForge> stated(final PoreloContext context)
+    static Optional<OrganizationForge> stated(final AccountContext context)
             throws IdentityChange.Refused, IOException {
         try {
             return OrganizationForge.stated(context);
@@ -444,7 +444,7 @@ public final class IdentityOrganization {
      *     address, or do not read.
      * @throws IOException When they cannot be read.
      */
-    public static Optional<String> repository(final PoreloContext context)
+    public static Optional<String> repository(final AccountContext context)
             throws IdentityChange.Refused, IOException {
         return stated(context).map(OrganizationForge::repository);
     }

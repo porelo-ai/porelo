@@ -18,6 +18,7 @@ import org.fuin.porelo.app.InstalledForges;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.TestOrganization;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.CredentialWords;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.StandardInput;
@@ -181,7 +182,7 @@ class OrgCreateCheckTest {
             return owns;
         }
 
-        OrgWriting.Session session(final PoreloContext machine) throws IOException {
+        OrgWriting.Session session(final AccountContext machine) throws IOException {
             final String socket = machine.environment().apply("SSH_AUTH_SOCK");
             final org.fuin.porelo.vault.PersonCard card = OrgWriting.ownCard(machine);
             final org.fuin.porelo.vault.AgentKey key =

@@ -10,6 +10,13 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.certify.AgentCertifier;
+import org.fuin.porelo.app.certify.HostCertifying;
+import org.fuin.porelo.app.certify.KeyRelease;
+import org.fuin.porelo.app.certify.OrganizationHostPin;
+import org.fuin.porelo.app.certify.RemoteStart;
+import org.fuin.porelo.app.certify.StdinCertifier;
+import org.fuin.porelo.app.certify.TaskCertification;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.messaging.TaskCertificateRecords;
 import org.fuin.porelo.app.model.GateSupport;
@@ -119,28 +126,6 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
         this.context = context;
     }
 
-    /** Says why a certificate cannot be asked for on a host as given, or {@code null}. */
-    private @Nullable String hostRefusal(String host, String task) {
-        if (!host.matches(RemoteStart.HOST)) {
-            return "--host takes <login>@<host>";
-        }
-        if (projectOption == null || projectOption.isBlank()) {
-            return "--host needs --project: the certificate names the task's project";
-        }
-        if (!projectOption.matches(RemoteStart.PROJECT)) {
-            return "--host needs a project's name, " + RemoteStart.PROJECT;
-        }
-        if (org.fuin.porelo.core.project.ContainerName.isPorelo(task)) {
-            return "--host needs the task's own name, not its container's";
-        }
-        final Optional<String> misnamed =
-                org.fuin.porelo.core.project.ContainerName.refusal(projectOption, task);
-        if (misnamed.isPresent()) {
-            return misnamed.get();
-        }
-        return null;
-    }
-
     @Override
     public Integer call() {
         final PrintWriter out = spec.commandLine().getOut();
@@ -171,58 +156,7 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
 
     private Integer certifyTask(String task, PrintWriter out, PrintWriter err) {
         if (host != null) {
-            final String refused = hostRefusal(host, task);
-            if (refused != null) {
-                err.println("porelo: " + refused);
-                err.flush();
-                return 64;
-            }
-            final @Nullable Path agent = RemoteStart.agent(context);
-            if (agent == null) {
-                err.println("porelo: --host certifies with your agent, and none is running");
-                err.flush();
-                return 64;
-            }
-            final OrganizationHostPin.@Nullable Pin pin;
-            try {
-                pin =
-                        OrganizationHostPin.choose(
-                                host, OrganizationHostPin.ORGANIZATION.read(context));
-            } catch (OrganizationHostPin.Refused ex) {
-                err.println("porelo: " + ex.getMessage());
-                err.flush();
-                return ex.code();
-            } catch (java.io.IOException ex) {
-                err.println(
-                        "porelo: your organization could not be read; check it with porelo org --json");
-                err.flush();
-                return 69;
-            }
-            try (RemoteStart.Connection connection = RemoteStart.connection(context, host, pin)) {
-                return new RemoteStart(
-                                connection.command(),
-                                agent,
-                                pin,
-                                TaskCertification.validity(context),
-                                context.limits())
-                        .run(
-                                List.of(
-                                        "task",
-                                        "certify",
-                                        "--certify-stdin",
-                                        "--project=" + projectOption,
-                                        "--",
-                                        task),
-                                java.util.Objects.requireNonNull(projectOption),
-                                // The task's own name: the certificate the host asks for names it.
-                                task,
-                                out,
-                                err);
-            } catch (java.io.IOException ex) {
-                err.println("porelo: could not reach " + host + ": " + ex.getMessage());
-                err.flush();
-                return 69;
-            }
+            return HostCertifying.run(context, host, projectOption, task, out, err);
         }
         // Named, the project picks its own task: a task of the same name in another project is
         // never the one certified.
@@ -291,9 +225,7 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
         } else {
             final @Nullable Path agent = RemoteStart.agent(context);
             final String key =
-                    agent == null
-                            ? null
-                            : TaskCertifying.agentHolds(agent, certifiers, context.limits());
+                    agent == null ? null : AgentCertifier.held(agent, certifiers, context.limits());
             if (key == null) {
                 err.println(
                         "porelo: your agent holds no key that may certify "
@@ -480,7 +412,7 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
                 final String key =
                         agent == null
                                 ? null
-                                : TaskCertifying.agentHolds(agent, certifiers, context.limits());
+                                : AgentCertifier.held(agent, certifiers, context.limits());
                 if (key == null) {
                     err.println(
                             "porelo: your agent holds no key that may certify a task of "
@@ -507,7 +439,7 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
                     signed -> {
                         // Asked over a host's connection, the person's own computer says it.
                         if (!certifyStdin) {
-                            out.println(signingSentence(signed, release, ending));
+                            out.println(release.signingSentence(signed, ending));
                             out.flush();
                         }
                     });
@@ -536,39 +468,6 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
             return 65;
         }
     }
-
-    /**
-     * The sentence a person reads before the keys of a stock are signed: what these keys may start,
-     * claiming no total for the work, since keys left from an earlier release may start tasks in
-     * the same repositories.
-     *
-     * @param count How many keys are signed now, or at most.
-     * @param release What they are released for.
-     * @param until The end of their certificates.
-     * @return The sentence.
-     */
-    static String signingSentence(final int count, final KeyRelease release, final Instant until) {
-        final StringBuilder said =
-                new StringBuilder("The keys signed now may start at most ")
-                        .append(count)
-                        .append(count == 1 ? " task" : " tasks")
-                        .append(" for \"")
-                        .append(Printable.text(release.purpose()))
-                        .append("\" until ")
-                        .append(END.format(until))
-                        .append(" UTC");
-        if (!release.repositories().isEmpty()) {
-            said.append(", in ").append(String.join(", ", release.repositories()));
-        }
-        if (release.projectReads()) {
-            said.append(" and may read the whole project");
-        }
-        return said.append('.').toString();
-    }
-
-    private static final java.time.format.DateTimeFormatter END =
-            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
-                    .withZone(java.time.ZoneOffset.UTC);
 
     /**
      * Says which repository of a release the project does not have, by its key in the project file,

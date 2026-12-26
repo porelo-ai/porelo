@@ -7,8 +7,8 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.EcosystemDetector;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.ecosystem.api.EcosystemException;
 import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystems;
@@ -24,7 +24,7 @@ import picocli.CommandLine.Command;
         description = "Lists installed ecosystem adapters.")
 public class EcosystemsCommand extends OrgReading {
     @Override
-    Map<String, @Nullable Object> answer(PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(AccountContext machine) throws IOException {
         final Map<String, String> failures = new LinkedHashMap<>();
         final List<InstalledEcosystems.Description> installed =
                 InstalledEcosystems.all(machine.paths().adapterRoots(), machine.limits());
@@ -59,7 +59,7 @@ public class EcosystemsCommand extends OrgReading {
                                     if (each.description() != null)
                                         row.putAll(
                                                 org.fuin.porelo.wire.AdapterWords.shownMap(
-                                                        org.fuin.porelo.app.base.AdapterRows.of(
+                                                        org.fuin.porelo.app.account.AdapterRows.of(
                                                                 each.description())));
                                     return row;
                                 })
@@ -73,7 +73,7 @@ public class EcosystemsCommand extends OrgReading {
      * @return Why it gave none, or {@code null}.
      */
     private static @Nullable String failure(
-            final PoreloContext machine, final InstalledEcosystems.Description adapter)
+            final AccountContext machine, final InstalledEcosystems.Description adapter)
             throws IOException {
         final Path folder = Files.createTempDirectory("porelo-ecosystems-");
         try {

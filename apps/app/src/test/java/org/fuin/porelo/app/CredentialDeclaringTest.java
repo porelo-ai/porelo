@@ -188,7 +188,7 @@ class CredentialDeclaringTest {
                 org.fuin.porelo.organization.ForgeAddress.of("https://forge.example/acme/o.git");
         final java.util.List<String> line =
                 java.util.List.of(
-                        org.fuin.porelo.app.model.OrganizationAccess.adminMissing(address)
+                        org.fuin.porelo.app.account.OrganizationAccess.adminMissing(address)
                                 .split("porelo credentials declare ")[1]
                                 .split(" "));
         final String instance = line.get(line.indexOf("--instance") + 1);
@@ -216,7 +216,7 @@ class CredentialDeclaringTest {
         final var result = declare(declaring(context, null), named, false);
 
         assertThat(result.outcome()).as("the line the refusal names is taken").isEqualTo("READY");
-        assertThat(org.fuin.porelo.app.model.OrganizationAccess.adminToken(context, address))
+        assertThat(org.fuin.porelo.app.account.OrganizationAccess.adminToken(context, address))
                 .as("and the organization's admin lookup finds that record")
                 .isEqualTo("marker");
         final var needs = new org.fuin.porelo.app.account.NeedCredentials(context);

@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.file.ProjectFile;
@@ -52,7 +52,7 @@ public class ProjectRepositoryCommand {
     /** Reads it; replaced by a test, which has no forge to read it from. */
     @FunctionalInterface
     interface Places {
-        Place of(PoreloContext machine, String project, String login) throws IOException;
+        Place of(AccountContext machine, String project, String login) throws IOException;
     }
 
     /** A signed change of the file that leaves what it says as it is: signing it anew. */
@@ -69,7 +69,7 @@ public class ProjectRepositoryCommand {
 
         @Override
         final OrganizationWrites.Written write(
-                final PoreloContext machine,
+                final AccountContext machine,
                 final Session opened,
                 final OrganizationWrites.Change change)
                 throws IOException {
@@ -91,7 +91,7 @@ public class ProjectRepositoryCommand {
     abstract static class ByHand extends OrgReading {
 
         @Override
-        final Map<String, @Nullable Object> answer(final PoreloContext machine) {
+        final Map<String, @Nullable Object> answer(final AccountContext machine) {
             final String what = what();
             final int lines = what.indexOf('\n');
             throw new Refused(
@@ -359,7 +359,7 @@ public class ProjectRepositoryCommand {
     }
 
     private static Place place(
-            final PoreloContext machine,
+            final AccountContext machine,
             final OrgAccess.Opener opener,
             final String project,
             final String login)

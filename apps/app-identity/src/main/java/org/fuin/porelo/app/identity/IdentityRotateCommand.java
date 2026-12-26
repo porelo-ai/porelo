@@ -4,8 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Callable;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
@@ -27,7 +26,7 @@ import picocli.CommandLine.Spec;
         description =
                 "Changes your key to one the ssh-agent serves, with a card signed by both keys,"
                         + " and files it in the organization.")
-public class IdentityRotateCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+public class IdentityRotateCommand implements Callable<Integer>, AccountContext.Aware {
 
     @Option(
             names = "--key",
@@ -66,7 +65,7 @@ public class IdentityRotateCommand implements Callable<Integer>, PoreloFactory.C
 
     @Spec private CommandSpec spec;
 
-    private @Nullable PoreloContext context;
+    private @Nullable AccountContext context;
 
     /** Replaced by a test, which runs a stand-in keepassxc-cli and waits less. */
     KeePassXcKey store = KeePassXcKey.real();
@@ -75,13 +74,13 @@ public class IdentityRotateCommand implements Callable<Integer>, PoreloFactory.C
     IdentityOrganization.Opener opener = IdentityOrganization::real;
 
     @Override
-    public void setContext(PoreloContext context) {
+    public void setContext(AccountContext context) {
         this.context = context;
     }
 
     @Override
     public Integer call() throws IOException {
-        final PoreloContext machine =
+        final AccountContext machine =
                 java.util.Objects.requireNonNull(context, "picocli's factory sets the context");
         try {
             IdentityChange.checkId(id);

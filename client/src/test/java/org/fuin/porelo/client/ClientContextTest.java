@@ -13,6 +13,7 @@ import org.fuin.porelo.app.account.StandardInput;
 import org.fuin.porelo.app.account.VaultMemory;
 import org.fuin.porelo.app.account.VaultPrompt;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -26,7 +27,17 @@ class ClientContextTest {
 
     private final StringWriter said = new StringWriter();
 
-    private ClientContext context(final VaultPrompt prompt) {
+    static ClientContext context(final Path directory, final VaultPrompt prompt) {
+        return context(
+                directory,
+                prompt,
+                command -> {
+                    throw new AssertionError("no command runs here");
+                });
+    }
+
+    static ClientContext context(
+            final Path directory, final VaultPrompt prompt, final CommandRunner runner) {
         final ClientPaths paths =
                 new ClientPaths(
                         XdgPaths.of(name -> null, directory),
@@ -34,9 +45,7 @@ class ClientContextTest {
                         directory.resolve("porelo-host"),
                         directory.resolve("host"));
         return new ClientContext(
-                command -> {
-                    throw new AssertionError("no command runs here");
-                },
+                runner,
                 paths,
                 arguments -> 0,
                 name -> null,
@@ -52,6 +61,7 @@ class ClientContextTest {
         final AtomicInteger asked = new AtomicInteger();
         final ClientContext context =
                 context(
+                        directory,
                         shown -> {
                             asked.incrementAndGet();
                             return TYPED.toCharArray();
@@ -68,7 +78,7 @@ class ClientContextTest {
 
     @Test
     void theVaultStaysShutWhenNobodyCanBeAsked() {
-        final ClientContext context = context(VaultPrompt.NOBODY);
+        final ClientContext context = context(directory, VaultPrompt.NOBODY);
         context.vault().write(Map.of("a", VaultEntry.of("one")), TYPED.toCharArray());
 
         context.openIfShut(true, false, new PrintWriter(said, true));

@@ -15,7 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.contracts.base.Json;
 import org.jspecify.annotations.Nullable;
 
@@ -170,7 +170,7 @@ public record IdentityOperation(
      * @param context The machine.
      * @return Its path, whether or not it exists.
      */
-    public static Path directory(final PoreloContext context) {
+    public static Path directory(final AccountContext context) {
         return context.paths().xdg().state().resolve("identity").resolve("ops");
     }
 
@@ -183,7 +183,7 @@ public record IdentityOperation(
      * @throws IOException When it is kept but cannot be read as an operation; naming the file,
      *     never quoting it.
      */
-    public static @Nullable IdentityOperation read(final PoreloContext context, final String id)
+    public static @Nullable IdentityOperation read(final AccountContext context, final String id)
             throws IOException {
         final Path file = directory(context).resolve(id + ".json");
         if (!IdentityStore.privateDirectoryFound(context.paths().xdg().state(), directory(context))
@@ -250,7 +250,7 @@ public record IdentityOperation(
      * @param context The machine.
      * @throws IOException When it cannot be written.
      */
-    void keep(final PoreloContext context) throws IOException {
+    void keep(final AccountContext context) throws IOException {
         final Path staged = staged(context);
         try {
             Files.move(
@@ -271,7 +271,7 @@ public record IdentityOperation(
      * @return {@code false} when an operation is kept under the id already, which is left alone.
      * @throws IOException When it cannot be written.
      */
-    boolean keepNew(final PoreloContext context) throws IOException {
+    boolean keepNew(final AccountContext context) throws IOException {
         final Path staged = staged(context);
         try {
             // A link is made whole or not at all, and never over a file that is there.
@@ -290,7 +290,7 @@ public record IdentityOperation(
      * @param context The machine.
      * @throws IOException When its record cannot be removed.
      */
-    void forget(final PoreloContext context) throws IOException {
+    void forget(final AccountContext context) throws IOException {
         Files.deleteIfExists(directory(context).resolve(id + ".json"));
     }
 
@@ -302,7 +302,7 @@ public record IdentityOperation(
      * @return The operations.
      * @throws IOException When the directory cannot be listed.
      */
-    static List<IdentityOperation> pending(final PoreloContext context) throws IOException {
+    static List<IdentityOperation> pending(final AccountContext context) throws IOException {
         final Path directory = directory(context);
         if (!IdentityStore.privateDirectoryFound(context.paths().xdg().state(), directory)) {
             return List.of();
@@ -333,7 +333,7 @@ public record IdentityOperation(
         return pending;
     }
 
-    private Path staged(final PoreloContext context) throws IOException {
+    private Path staged(final AccountContext context) throws IOException {
         final Path directory =
                 IdentityStore.privateDirectory(context.paths().xdg().state(), directory(context));
         final Path staged =
@@ -356,7 +356,7 @@ public record IdentityOperation(
      * @param today The UTC day.
      * @return The id.
      */
-    static String newId(final PoreloContext context, final String action, final LocalDate today) {
+    static String newId(final AccountContext context, final String action, final LocalDate today) {
         final String prefix =
                 switch (action) {
                             case CREATE -> "new-";

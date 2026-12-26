@@ -9,7 +9,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.jspecify.annotations.Nullable;
@@ -47,7 +47,7 @@ public record OrgCheckouts(@Nullable Path organization, Map<String, Path> projec
      * @throws IOException When the file cannot be read.
      * @throws Refused {@code usage} when it does not read.
      */
-    public static OrgCheckouts of(final PoreloContext context) throws IOException {
+    public static OrgCheckouts of(final AccountContext context) throws IOException {
         final Path file = file(context);
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
             return new OrgCheckouts(null, Map.of());
@@ -126,7 +126,7 @@ public record OrgCheckouts(@Nullable Path organization, Map<String, Path> projec
      * @param context The machine.
      * @throws IOException When they cannot be written.
      */
-    public void write(final PoreloContext context) throws IOException {
+    public void write(final AccountContext context) throws IOException {
         final Map<String, Object> document = new LinkedHashMap<>();
         if (organization != null) {
             document.put("organization", organization.toString());
@@ -153,7 +153,7 @@ public record OrgCheckouts(@Nullable Path organization, Map<String, Path> projec
         }
     }
 
-    private static Path file(final PoreloContext context) {
+    private static Path file(final AccountContext context) {
         return context.paths().xdg().config().resolve(FILE);
     }
 

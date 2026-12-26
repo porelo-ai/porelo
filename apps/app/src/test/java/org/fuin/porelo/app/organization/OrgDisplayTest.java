@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.TestOrganization;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.PoreloBinary;
@@ -119,7 +120,7 @@ class OrgDisplayTest {
         machine.close();
     }
 
-    private OrgAccess.Opened opened(PoreloContext ignored, OrganizationForge organization) {
+    private OrgAccess.Opened opened(AccountContext ignored, OrganizationForge organization) {
         if (blockOpening) {
             opening.countDown();
             try {
@@ -133,7 +134,7 @@ class OrgDisplayTest {
         return new OrgAccess.Opened(store, machine.forge, () -> FETCH_ENTRY);
     }
 
-    private IdentityOrganization.Opened identity(PoreloContext ignored, OrganizationForge asked) {
+    private IdentityOrganization.Opened identity(AccountContext ignored, OrganizationForge asked) {
         return new IdentityOrganization.Opened(
                 store,
                 machine.forge,
@@ -822,7 +823,7 @@ class OrgDisplayTest {
                 OrgSetup.class,
                 "checked",
                 new Class<?>[] {
-                    PoreloContext.class,
+                    AccountContext.class,
                     OrganizationForge.class,
                     String.class,
                     org.fuin.porelo.organization.access.KeptStore.Settling.class
@@ -884,7 +885,7 @@ class OrgDisplayTest {
                 ProjectRepositoryCommand.class,
                 "place",
                 new Class<?>[] {
-                    PoreloContext.class, OrgAccess.Opener.class, String.class, String.class
+                    AccountContext.class, OrgAccess.Opener.class, String.class, String.class
                 },
                 context,
                 (OrgAccess.Opener) this::opened,
@@ -902,7 +903,7 @@ class OrgDisplayTest {
                 null,
                 ProjectAddressCommand.class,
                 "filedNow",
-                new Class<?>[] {PoreloContext.class, String.class},
+                new Class<?>[] {AccountContext.class, String.class},
                 context,
                 "demo");
         assertThat(fetches.get()).as("address changes check now").isEqualTo(1);
@@ -917,7 +918,7 @@ class OrgDisplayTest {
                 null,
                 OrgHostRefreshCommand.class,
                 "hosts",
-                new Class<?>[] {PoreloContext.class},
+                new Class<?>[] {AccountContext.class},
                 context);
         assertThat(fetches.get()).as("host credential refresh checks now").isEqualTo(1);
     }
@@ -931,7 +932,7 @@ class OrgDisplayTest {
                 null,
                 OrgHostCommand.class,
                 "heldCard",
-                new Class<?>[] {PoreloContext.class, String.class},
+                new Class<?>[] {AccountContext.class, String.class},
                 context,
                 "build");
         assertThat(fetches.get()).as("host card changes check now").isEqualTo(1);

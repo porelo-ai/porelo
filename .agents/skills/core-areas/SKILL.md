@@ -23,6 +23,7 @@ tasks, projects and their records are).
 | agents and providers | `app-agents` | `AgentMethods` | `40-agent` | `AgentPaths` |
 | sending task records to collectors | `app-export` | - | - | `ExportSettings`, `ExportPositions` |
 | a person's identity: `identity`, `credentials trust-host` | `app-identity` | - | - | - |
+| certifying a task's key with the person's agent, here or for a host | `app-certify` | - | - | - |
 | the vault, credentials, grants | `app-vault` | `VaultMethods` | `30-vault` | `VaultPaths` |
 | messages and their conversation | `app-messaging` | `MessagingMethods` | `45-messaging` | `MessagingPaths` |
 | egress, the shield, clearance | `app-egress` | `EgressMethods` | `25-egress` | `EgressPaths` |
@@ -41,8 +42,8 @@ tasks, projects and their records are).
   `export` on `base` alone;
   `model` on `base`, `organization/api`, `organization/access` and
   `organization/forge`; `agents` on `base`; `identity` on `base`, `model`,
-  `organization/api` and `organization/access`; `vault` on `base`, `model`, `identity` and `organization/api`; `messaging` on `base` and `model`; `egress` on `base`, `model` and `agents`; `task` on `base`,
-  `model`, `agents`, `export`, `identity`, `vault`, `messaging`, `egress`, `organization/api` and `organization/access`; `project` on `base`, `model`, `agents`,
+  `organization/api` and `organization/access`; `vault` on `base`, `model`, `identity` and `organization/api`; `messaging` on `base` and `model`; `egress` on `base`, `model` and `agents`; `certify` on `account` and `identity`; `task` on `base`,
+  `model`, `agents`, `export`, `identity`, `certify`, `vault`, `messaging`, `egress`, `organization/api` and `organization/access`; `project` on `base`, `model`, `agents`,
   `identity`, `vault`, `messaging` and `task`; `gate` on `base`, `model` and `messaging`; `organization` on `base`, `model`, `messaging`,
   `organization/api` and `organization/access`; `test-support` on `kernel`, `base` and `organization`
   (and, outside the areas, `testing`, `core-process`, `runtime` and `shield`); `app` on every one.

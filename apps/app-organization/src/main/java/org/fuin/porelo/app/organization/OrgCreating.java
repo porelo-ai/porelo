@@ -3,9 +3,9 @@ package org.fuin.porelo.app.organization;
 import java.io.IOException;
 import java.util.Optional;
 import java.util.UUID;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
@@ -129,7 +129,7 @@ final class OrgCreating {
      * @param founder Opens the changes at an address.
      * @return The service.
      */
-    static OrgCreating of(final PoreloContext machine, final OrgCreateCommand.Founder founder) {
+    static OrgCreating of(final AccountContext machine, final OrgCreateCommand.Founder founder) {
         return new OrgCreating(
                 new Parts() {
                     @Override

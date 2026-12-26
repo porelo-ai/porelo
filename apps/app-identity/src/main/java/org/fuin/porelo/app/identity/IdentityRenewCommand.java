@@ -4,8 +4,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
@@ -25,7 +24,7 @@ import picocli.CommandLine.Spec;
         mixinStandardHelpOptions = true,
         exitCodeOnInvalidInput = 64,
         description = "Renews your card with its key and files it in the organization.")
-public class IdentityRenewCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+public class IdentityRenewCommand implements Callable<Integer>, AccountContext.Aware {
 
     @Option(
             names = "--base",
@@ -44,19 +43,19 @@ public class IdentityRenewCommand implements Callable<Integer>, PoreloFactory.Co
 
     @Spec private CommandSpec spec;
 
-    private @Nullable PoreloContext context;
+    private @Nullable AccountContext context;
 
     /** Replaced by a test, which has no forge to ask. */
     IdentityOrganization.Opener opener = IdentityOrganization::real;
 
     @Override
-    public void setContext(final PoreloContext context) {
+    public void setContext(final AccountContext context) {
         this.context = context;
     }
 
     @Override
     public Integer call() throws IOException {
-        final PoreloContext machine =
+        final AccountContext machine =
                 java.util.Objects.requireNonNull(context, "picocli's factory sets the context");
         try {
             IdentityChange.checkId(id);

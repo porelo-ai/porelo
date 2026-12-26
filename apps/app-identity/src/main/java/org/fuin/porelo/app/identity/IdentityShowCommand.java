@@ -8,9 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ForgeFactsView;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
@@ -38,7 +37,7 @@ import picocli.CommandLine.Spec;
         description =
                 "Shows your card, whether your agent holds its key, and where it is filed and"
                         + " listed.")
-public class IdentityShowCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+public class IdentityShowCommand implements Callable<Integer>, AccountContext.Aware {
 
     /**
      * How many days before its end a card is said to be due, when the account's settings name no
@@ -51,19 +50,19 @@ public class IdentityShowCommand implements Callable<Integer>, PoreloFactory.Con
 
     @Spec private CommandSpec spec;
 
-    private @Nullable PoreloContext context;
+    private @Nullable AccountContext context;
 
     /** Replaced by a test, which has no forge to ask. */
     IdentityOrganization.Opener opener = IdentityOrganization::real;
 
     @Override
-    public void setContext(final PoreloContext context) {
+    public void setContext(final AccountContext context) {
         this.context = context;
     }
 
     @Override
     public Integer call() throws IOException {
-        final PoreloContext machine =
+        final AccountContext machine =
                 java.util.Objects.requireNonNull(context, "picocli's factory sets the context");
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
@@ -100,7 +99,8 @@ public class IdentityShowCommand implements Callable<Integer>, PoreloFactory.Con
     }
 
     /** The answer, in the order the contract names its fields. */
-    private Map<String, @Nullable Object> answer(final PoreloContext machine, final PersonCard card)
+    private Map<String, @Nullable Object> answer(
+            final AccountContext machine, final PersonCard card)
             throws IOException, IdentityChange.Refused {
         final IdentityOrganization.Reading organization =
                 IdentityOrganization.read(machine, opener);
@@ -176,7 +176,7 @@ public class IdentityShowCommand implements Callable<Integer>, PoreloFactory.Con
     /**
      * Whether the agent holds the card's key: {@code holds}, {@code not-held} or {@code absent}.
      */
-    private static String agent(final PoreloContext machine, final PersonCard card) {
+    private static String agent(final AccountContext machine, final PersonCard card) {
         final Optional<List<AgentKey>> served = IdentityFacts.served(machine);
         if (served.isEmpty()) {
             return "absent";
@@ -241,7 +241,7 @@ public class IdentityShowCommand implements Callable<Integer>, PoreloFactory.Con
      * an owner has since accepted waits for nobody.
      */
     private static List<Map<String, @Nullable Object>> pending(
-            final PoreloContext machine, final IdentityOrganization.@Nullable Reading organization)
+            final AccountContext machine, final IdentityOrganization.@Nullable Reading organization)
             throws IOException {
         final List<Map<String, @Nullable Object>> pending = new ArrayList<>();
         for (final IdentityOperation each : IdentityOperation.pending(machine)) {

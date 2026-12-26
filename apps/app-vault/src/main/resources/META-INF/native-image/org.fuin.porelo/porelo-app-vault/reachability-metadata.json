@@ -452,38 +452,6 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.vault.VaultCredentialCommand",
-      "fields": [
-        {
-          "name": "address"
-        },
-        {
-          "name": "entry"
-        },
-        {
-          "name": "file"
-        },
-        {
-          "name": "operation"
-        },
-        {
-          "name": "spec"
-        },
-        {
-          "name": "username"
-        },
-        {
-          "name": "variable"
-        }
-      ],
-      "methods": [
-        {
-          "name": "<init>",
-          "parameterTypes": []
-        }
-      ]
-    },
-    {
       "type": "org.fuin.porelo.app.vault.VaultDevicesCommand",
       "fields": [
         {

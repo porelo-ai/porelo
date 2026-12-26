@@ -188,7 +188,7 @@ class IdentityProposeCommandTest {
                                     .map(OrganizationForge::adapter)
                                     .orElse("none"));
                     return installed
-                            ? org.fuin.porelo.app.model.ForgeServices.directory(
+                            ? org.fuin.porelo.app.account.ForgeServices.directory(
                                     machine, organization, origin, token)
                             : directory(token);
                 };

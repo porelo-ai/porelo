@@ -32,6 +32,7 @@ class PackageArchitectureTest {
                 List.of(
                         newest("porelo.check.deb", "porelo_*.deb"),
                         newest("porelo.check.deb", "porelo-host_*.deb"),
+                        newest("porelo.check.client", "porelo-client_*.deb"),
                         newest("porelo.check.stub", "porelo-agent-stub_*.deb"))) {
             final Path unpacked = unpack(deb, "dpkg-deb -x \"$1\" \"$2\"");
             final String named =
@@ -51,6 +52,7 @@ class PackageArchitectureTest {
         for (final Path rpm :
                 List.of(
                         newest("porelo.check.rpm", "porelo-*.rpm"),
+                        newest("porelo.check.client", "porelo-client-*.rpm"),
                         newest("porelo.check.stub", "porelo-agent-stub-*.rpm"))) {
             final Path unpacked =
                     unpack(rpm, "rpm2cpio \"$1\" | (cd \"$2\" && cpio -i --quiet -d)");

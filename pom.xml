@@ -499,6 +499,11 @@
             </dependency>
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-client</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-app-kernel</artifactId>
                 <version>${porelo.version}</version>
             </dependency>
@@ -549,6 +554,11 @@
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-app-identity</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-app-certify</artifactId>
                 <version>${porelo.version}</version>
             </dependency>
             <dependency>

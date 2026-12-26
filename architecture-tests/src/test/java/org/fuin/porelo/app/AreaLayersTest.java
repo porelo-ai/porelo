@@ -49,6 +49,7 @@ class AreaLayersTest {
                     Map.entry("Export", APPS + ".export.."),
                     Map.entry("Agents", APPS + ".agents.."),
                     Map.entry("Identity", APPS + ".identity.."),
+                    Map.entry("Certify", APPS + ".certify.."),
                     Map.entry("Vault", APPS + ".vault.."),
                     Map.entry("Messaging", APPS + ".messaging.."),
                     Map.entry("Egress", APPS + ".egress.."),
@@ -175,6 +176,8 @@ class AreaLayersTest {
                 .definedBy(LAYERS.get("Agents"))
                 .layer("Identity")
                 .definedBy(LAYERS.get("Identity"))
+                .layer("Certify")
+                .definedBy(LAYERS.get("Certify"))
                 .layer("Vault")
                 .definedBy(LAYERS.get("Vault"))
                 .layer("Messaging")
@@ -213,7 +216,9 @@ class AreaLayersTest {
                 .whereLayer("Agents")
                 .mayOnlyAccessLayers("Account", "Kernel", "Cli", "Base")
                 .whereLayer("Identity")
-                .mayOnlyAccessLayers("Account", "Kernel", "Base", "Model")
+                .mayOnlyAccessLayers("Account")
+                .whereLayer("Certify")
+                .mayOnlyAccessLayers("Account", "Identity")
                 .whereLayer("Vault")
                 .mayOnlyAccessLayers(
                         "Account", "Kernel", "Cli", "Signing", "Base", "Model", "Identity")
@@ -234,6 +239,7 @@ class AreaLayersTest {
                         "Base",
                         "Model",
                         "Identity",
+                        "Certify",
                         "Export",
                         "Agents",
                         "Vault",
@@ -265,7 +271,7 @@ class AreaLayersTest {
                         "Model",
                         "Messaging")
                 .whereLayer("Organization")
-                .mayOnlyAccessLayers("Account", "Kernel", "Cli", "Base", "Model")
+                .mayOnlyAccessLayers("Account")
                 .because("an area uses only the areas its module declares in its pom.xml");
     }
 

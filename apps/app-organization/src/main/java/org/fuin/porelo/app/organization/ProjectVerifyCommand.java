@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
@@ -60,7 +60,7 @@ public class ProjectVerifyCommand extends OrgReading {
     private Path signers = Path.of("");
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         if (!Files.isDirectory(repository, LinkOption.NOFOLLOW_LINKS)) {
             throw new Refused(Refused.USAGE, "--repository names no directory", null);
         }

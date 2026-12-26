@@ -26,6 +26,10 @@ class LegTreePathsTest {
     private static final Pattern BUILT =
             Pattern.compile("([a-z][a-z0-9/-]*)/target/([a-z][a-z0-9-]*)");
 
+    /** What a module's build leaves beside its image: the image's bill and its notices. */
+    private static final Pattern BESIDE =
+            Pattern.compile(BUILT.pattern() + "\\.cdx\\.json|.*/target/THIRD-PARTY-NOTICES");
+
     @TempDir Path dir;
 
     @Test
@@ -35,7 +39,9 @@ class LegTreePathsTest {
         final List<String> binaries = binaries();
         assertThat(binaries).as(Leg.BINARIES).isNotEmpty().contains("apps/app/target/porelo");
         for (final String binary : binaries) {
-            assertBuiltByTheLeg(binary);
+            if (!BESIDE.matcher(binary).matches()) {
+                assertBuiltByTheLeg(binary);
+            }
         }
     }
 
@@ -110,6 +116,9 @@ class LegTreePathsTest {
         assertThat(home.resolve(".local/bin/porelo")).isRegularFile();
         assertThat(home.resolve(".local/bin/porelod")).isRegularFile();
         assertThat(home.resolve(".local/bin/porelo-hook-nft")).isRegularFile();
+        assertThat(home.resolve(".local/bin/porelo-client")).isRegularFile();
+        assertThat(home.resolve(".local/bin/THIRD-PARTY-NOTICES")).doesNotExist();
+        assertThat(home.resolve(".local/bin/porelo-client.cdx.json")).doesNotExist();
         assertThat(home.resolve(".local/bin/porelo-host"))
                 .as("root's program, which only its package installs, at /usr/sbin")
                 .doesNotExist();

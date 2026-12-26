@@ -4,8 +4,8 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationWrites;
 import org.fuin.porelo.organization.access.CommitSigning;
@@ -32,7 +32,7 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
     @FunctionalInterface
     interface Looks {
         ProjectFiles.Look of(
-                PoreloContext machine, String address, ProjectRepositoryCommand.Place place)
+                AccountContext machine, String address, ProjectRepositoryCommand.Place place)
                 throws IOException;
     }
 
@@ -58,7 +58,7 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
     }
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         if (yes && base() == null) {
             throw new Refused(Refused.USAGE, "--yes needs --base, the revision you read", null);
         }
@@ -68,7 +68,7 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
         return yes ? super.answer(machine) : look(machine);
     }
 
-    private Map<String, @Nullable Object> look(final PoreloContext machine) throws IOException {
+    private Map<String, @Nullable Object> look(final AccountContext machine) throws IOException {
         final String login =
                 OrgAccess.ownLogin(machine)
                         .orElseThrow(

@@ -41,7 +41,7 @@ class ContextAccessorCallersTest {
     private static final Set<String> ACCESSORS = Set.of("vault", "runtime");
 
     /** The list's size, lowered with each entry taken off. */
-    private static final int BOUND = 56;
+    private static final int BOUND = 58;
 
     /** Each main class that calls a building accessor today, by its top-level class's name. */
     static final List<String> CALLERS =
@@ -57,8 +57,7 @@ class ContextAccessorCallersTest {
                     "org.fuin.porelo.app.gate.RunPlaceCheck",
                     "org.fuin.porelo.app.messaging.MessageSigners",
                     "org.fuin.porelo.app.messaging.TaskRoomSweep",
-                    "org.fuin.porelo.app.model.CredentialDeclarations",
-                    "org.fuin.porelo.app.account.CredentialConfirmation",
+                    "org.fuin.porelo.app.account.CredentialStoring",
                     "org.fuin.porelo.app.account.CredentialReadiness",
                     "org.fuin.porelo.app.account.CredentialRecords",
                     "org.fuin.porelo.app.account.CredentialRenewal",

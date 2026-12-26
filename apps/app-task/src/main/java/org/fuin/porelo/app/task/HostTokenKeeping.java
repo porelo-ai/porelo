@@ -1,5 +1,6 @@
 package org.fuin.porelo.app.task;
 
+import org.fuin.porelo.app.certify.TaskCertification;
 import org.jspecify.annotations.Nullable;
 
 /**

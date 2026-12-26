@@ -14,8 +14,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationWrites;
@@ -163,14 +163,14 @@ public final class IdentityChange {
 
     private static final String NO_KEY = OrganizationQuestions.Refused.NO_KEY;
 
-    private final PoreloContext context;
+    private final AccountContext context;
 
     /**
      * Constructor.
      *
      * @param context The machine.
      */
-    public IdentityChange(final PoreloContext context) {
+    public IdentityChange(final AccountContext context) {
         this.context = context;
     }
 
@@ -663,7 +663,7 @@ public final class IdentityChange {
      * @return It, its card kept.
      * @throws Refused 70 {@code failed} naming the id.
      */
-    static IdentityOperation finished(final PoreloContext context, final IdentityOperation filed)
+    static IdentityOperation finished(final AccountContext context, final IdentityOperation filed)
             throws Refused {
         try {
             final IdentityOperation kept = finish(context, filed);
@@ -749,7 +749,7 @@ public final class IdentityChange {
      * @return It, its card kept when it was the one to keep.
      * @throws IOException When the card kept here cannot be read or the new one written.
      */
-    static IdentityOperation finish(final PoreloContext context, final IdentityOperation operation)
+    static IdentityOperation finish(final AccountContext context, final IdentityOperation operation)
             throws IOException {
         if (operation.kept()) {
             return operation;
@@ -801,7 +801,7 @@ public final class IdentityChange {
      *     another action, 65 {@code no-identity} when no card is kept here for a change of one.
      */
     static @Nullable IdentityOperation kept(
-            final PoreloContext context, final @Nullable String id, final @Nullable String action)
+            final AccountContext context, final @Nullable String id, final @Nullable String action)
             throws Refused {
         if (id == null) {
             return null;
@@ -851,7 +851,7 @@ public final class IdentityChange {
         return kept;
     }
 
-    private static Optional<PersonCard> heldCard(final PoreloContext context) throws Refused {
+    private static Optional<PersonCard> heldCard(final AccountContext context) throws Refused {
         try {
             return new IdentityStore(context).card();
         } catch (IOException | org.fuin.porelo.vault.CardException ex) {

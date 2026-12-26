@@ -1,5 +1,7 @@
 package org.fuin.porelo.app.task;
 
+import org.fuin.porelo.app.certify.TaskCertification;
+
 /**
  * What keeping a host's task key and forge token reads.
  *

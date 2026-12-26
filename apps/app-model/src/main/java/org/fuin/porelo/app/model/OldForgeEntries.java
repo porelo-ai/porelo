@@ -510,16 +510,14 @@ public final class OldForgeEntries {
                 .toTheEndUnderRegistryLock(
                         () -> {
                             final Path file = context.paths().vault().credentialRegistry();
-                            // Read under the lock: whatever was written meanwhile is what is built
-                            // upon.
+                            // Read under the lock: what was written meanwhile is built upon.
                             final List<Credential> before =
                                     List.copyOf(CredentialRegistry.read(file).all());
                             final List<Credential> next = new ArrayList<>(before);
                             final List<String> created = new ArrayList<>();
                             // The vault first and the records second, so that a record never
-                            // appears
-                            // without its secret; a crash between leaves secrets no record names
-                            // yet.
+                            // appears without its secret; a crash between leaves secrets no
+                            // record names yet.
                             context.vault()
                                     .update(
                                             opener,
@@ -549,8 +547,7 @@ public final class OldForgeEntries {
                             try {
                                 declarations.records().write(next);
                             } catch (IOException | RuntimeException ex) {
-                                // The records were not written: the vault goes back to what it
-                                // held.
+                                // The records were not written: the vault goes back.
                                 try {
                                     context.vault()
                                             .update(

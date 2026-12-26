@@ -2,7 +2,7 @@ package org.fuin.porelo.app.organization;
 
 import java.io.IOException;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationWrites;
 import org.jspecify.annotations.Nullable;
@@ -63,7 +63,7 @@ public class OrgProjectCommand {
 
         @Override
         OrganizationWrites.Written write(
-                final PoreloContext machine,
+                final AccountContext machine,
                 final Session opened,
                 final OrganizationWrites.Change change)
                 throws IOException {
@@ -171,7 +171,7 @@ public class OrgProjectCommand {
 
         @Override
         OrganizationWrites.Written write(
-                final PoreloContext machine,
+                final AccountContext machine,
                 final Session opened,
                 final OrganizationWrites.Change change)
                 throws IOException {
@@ -195,7 +195,7 @@ public class OrgProjectCommand {
 
         @Override
         OrganizationWrites.Written write(
-                final PoreloContext machine,
+                final AccountContext machine,
                 final Session opened,
                 final OrganizationWrites.Change change)
                 throws IOException {

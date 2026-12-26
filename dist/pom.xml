@@ -19,6 +19,7 @@
     <!-- The packages the executables are shipped in. dist-setup beside them is a script, not a module. -->
 
     <modules>
+        <module>dist-client</module>
         <module>dist-deb</module>
         <module>dist-rpm</module>
         <module>dist-check</module>

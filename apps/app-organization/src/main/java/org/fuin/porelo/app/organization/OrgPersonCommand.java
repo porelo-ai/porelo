@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.organization.OrganizationWrites;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -39,7 +39,7 @@ public class OrgPersonCommand {
 
         @Override
         OrganizationWrites.Written write(
-                final PoreloContext machine,
+                final AccountContext machine,
                 final Session opened,
                 final OrganizationWrites.Change change)
                 throws IOException {
@@ -63,7 +63,7 @@ public class OrgPersonCommand {
 
         @Override
         OrganizationWrites.Written write(
-                final PoreloContext machine,
+                final AccountContext machine,
                 final Session opened,
                 final OrganizationWrites.Change change)
                 throws IOException {
@@ -79,7 +79,7 @@ public class OrgPersonCommand {
             description = "Judges open card proposals against a fresh main.")
     public static class Proposals extends OrgProposing {
         @Override
-        Map<String, @Nullable Object> proposed(PoreloContext machine) throws IOException {
+        Map<String, @Nullable Object> proposed(AccountContext machine) throws IOException {
             return Map.of(
                     "proposals",
                     proposals.open(machine).proposals().stream().map(Proposals::proposal).toList());
@@ -129,7 +129,7 @@ public class OrgPersonCommand {
                 throws IOException;
 
         @Override
-        Map<String, @Nullable Object> proposed(PoreloContext machine) throws IOException {
+        Map<String, @Nullable Object> proposed(AccountContext machine) throws IOException {
             final var acting = actor.of(machine);
             return result(decide(proposals.open(machine), acting, login));
         }

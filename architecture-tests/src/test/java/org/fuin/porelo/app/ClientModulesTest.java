@@ -34,6 +34,10 @@ class ClientModulesTest {
                     "porelo-vault",
                     "porelo-organization-api",
                     "porelo-organization-access",
+                    // Asks the installed forge adapters for a person's keys and roles, and depends
+                    // on
+                    // modules of this list alone.
+                    "porelo-organization-forge",
                     "porelo-organization-git-tree",
                     "porelo-build-api",
                     "porelo-ecosystem-api",
@@ -41,6 +45,7 @@ class ClientModulesTest {
                     // The error lines and the version, one shape for both programs.
                     "porelo-app-cli",
                     "porelo-app-identity",
+                    "porelo-app-certify",
                     "porelo-app-organization");
 
     @Test

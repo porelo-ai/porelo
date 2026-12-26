@@ -72,10 +72,9 @@ public final class AgentPublicKeys {
     }
 
     /** Resolves a fingerprint from the agent, or validates an explicitly supplied public half. */
-    public static String select(
-            CommandRunner runner, UnaryOperator<String> environment, String key) {
+    static String select(final AccountContext context, final String key) {
         if (!key.startsWith("SHA256:")) return validated(key);
-        return all(runner, environment).stream()
+        return all(context.runner(), context.environment()).stream()
                 .filter(line -> key.equals(fingerprint(line)))
                 .map(AgentPublicKeys::validated)
                 .findFirst()

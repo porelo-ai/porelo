@@ -229,6 +229,7 @@ class WholeSuiteProfileTest {
                 // Elsewhere a slow test would be skipped by every run without the profile, the FFM
                 // check's among them.
                 .containsExactlyInAnyOrder(
+                        "ClientChangesTest.java",
                         "GitTreeWritesContractTest.java",
                         "GitTreeWritesTest.java",
                         "GitTreeStoreTest.java",

@@ -9,9 +9,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
@@ -52,7 +52,7 @@ public abstract class OrgWriting extends OrgReading {
     /** Opens the changes; replaced by a test, which has no agent or forge. */
     @FunctionalInterface
     interface Opener {
-        Session open(PoreloContext machine) throws IOException;
+        Session open(AccountContext machine) throws IOException;
     }
 
     static final String AGENT = "SSH_AUTH_SOCK";
@@ -68,7 +68,7 @@ public abstract class OrgWriting extends OrgReading {
     /** Reads what a change stands on; replaced by a test, which has no organization. */
     @FunctionalInterface
     interface Ground {
-        @Nullable String of(PoreloContext machine, OrgAccess.Opener opener) throws IOException;
+        @Nullable String of(AccountContext machine, OrgAccess.Opener opener) throws IOException;
     }
 
     Ground ground = OrgWriting::current;
@@ -83,11 +83,11 @@ public abstract class OrgWriting extends OrgReading {
      * @throws IOException When something unexpected happened; the change may have been made.
      */
     abstract OrganizationWrites.Written write(
-            PoreloContext machine, Session opened, OrganizationWrites.Change change)
+            AccountContext machine, Session opened, OrganizationWrites.Change change)
             throws IOException;
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         final Session opened = session.open(machine);
         final String named = id == null ? "org-" + UUID.randomUUID() : id;
         // A project's own file has its own revisions, and its command reads the organization.
@@ -132,7 +132,7 @@ public abstract class OrgWriting extends OrgReading {
      * shut vault's refusal: checking a token nobody can read is no way on, opening it is. Any other
      * refusal, or one where a token was lent from elsewhere, keeps its own words.
      */
-    private static Refused shutVaultNamed(final PoreloContext machine, final Refused refused)
+    private static Refused shutVaultNamed(final AccountContext machine, final Refused refused)
             throws IOException {
         if (!Refusals.couldNotJudge(refused)
                 || machine.readableCredentials().isPresent()
@@ -205,7 +205,7 @@ public abstract class OrgWriting extends OrgReading {
      * @throws Refused {@code refused-state} when the organization went back, {@code cannot-say}
      *     when it cannot be reached.
      */
-    static @Nullable String current(final PoreloContext machine, final OrgAccess.Opener opener)
+    static @Nullable String current(final AccountContext machine, final OrgAccess.Opener opener)
             throws IOException {
         final OrgAccess.Reading reading = OrgAccess.read(machine, opener);
         if (reading.stale()) {
@@ -248,7 +248,7 @@ public abstract class OrgWriting extends OrgReading {
         }
     }
 
-    private static Session real(final PoreloContext machine) throws IOException {
+    private static Session real(final AccountContext machine) throws IOException {
         return at(machine, OrgAccess.required(machine));
     }
 
@@ -260,7 +260,7 @@ public abstract class OrgWriting extends OrgReading {
      * @return Who acts, and what they act on.
      * @throws IOException When the person's card cannot be read.
      */
-    static Session at(final PoreloContext machine, final OrganizationForge organization)
+    static Session at(final AccountContext machine, final OrganizationForge organization)
             throws IOException {
         final PersonCard card = ownCard(machine);
         final String socket = machine.environment().apply(AGENT);
@@ -296,7 +296,7 @@ public abstract class OrgWriting extends OrgReading {
      * @return The card, as filed.
      * @throws IOException When it cannot be read.
      */
-    static String ownCardText(final PoreloContext machine) throws IOException {
+    static String ownCardText(final AccountContext machine) throws IOException {
         final Path file = machine.paths().xdg().config().resolve("identity/card");
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
             throw new Refused(Refused.NO_CARD, "this machine holds no card of yours", null);
@@ -304,7 +304,7 @@ public abstract class OrgWriting extends OrgReading {
         return Files.readString(file, StandardCharsets.UTF_8);
     }
 
-    static PersonCard ownCard(final PoreloContext machine) throws IOException {
+    static PersonCard ownCard(final AccountContext machine) throws IOException {
         try {
             return PersonCard.read(ownCardText(machine), "own card");
         } catch (CardException ex) {

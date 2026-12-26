@@ -652,6 +652,13 @@ Run `porelo limits --line`. It prints the limits line, the same one `porelod` ha
 
 [Options and behavior](commands-details.md#limits).
 
+## settings
+
+You want a program that asks no daemon to know this account's settings.
+Run `porelo settings --json`. It prints how long certificates, cards and kept data last and where new checkouts go.
+
+[Options and behavior](commands-details.md#settings).
+
 ## tighten
 
 You want to fix file permissions reported by `porelo doctor` under `private files`.

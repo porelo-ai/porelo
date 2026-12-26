@@ -120,6 +120,7 @@ class UnboundedStartTest {
                     Map.entry(file("apps/app-project", "app/project/HostGatherFlow"), GIT),
                     Map.entry(file("apps/app-project", "app/project/HostGatherPush"), SYSTEM),
                     Map.entry(file("apps/app-account", "app/account/PinnedHostSsh"), GIT),
+                    Map.entry(file("apps/app-account", "app/account/TerminalPrograms"), TERMINAL),
                     Map.entry(file("apps/app-task", "app/task/HelperMemory"), SYSTEM),
                     Map.entry(file("apps/app-task", "app/task/MachineBoot"), SYSTEM),
                     Map.entry(file("apps/app-task", "app/task/RunningClearance"), SYSTEM),
@@ -174,7 +175,7 @@ class UnboundedStartTest {
                             file("gate", "gate/HeldGit"),
                             "a runner that is not used: the git it is handed to reads in bytes,"
                                     + " behind its own limit"),
-                    Map.entry(file("apps/app-base", "app/base/PoreloContext"), TERMINAL),
+                    Map.entry(file("apps/app-account", "app/account/TerminalPrograms"), TERMINAL),
                     Map.entry(file("vault", "vault/Asterisks"), TERMINAL),
                     Map.entry(file("apps/app-vault", "app/vault/VaultAgentCommand"), PASSPHRASE),
                     Map.entry(file("apps/app-vault", "app/vault/VaultInitCommand"), PASSPHRASE),

@@ -10,11 +10,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.PinnedHostSsh;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
@@ -36,7 +35,7 @@ import picocli.CommandLine.Spec;
         mixinStandardHelpOptions = true,
         exitCodeOnInvalidInput = 64,
         description = "Hands the organization's forge token to a host over pinned SSH.")
-public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+public class OrgHostRefreshCommand implements Callable<Integer>, AccountContext.Aware {
     /** Where the host's porelo-host package installs its program; env looks no further. */
     private static final String HOST_PROGRAM = "/usr/sbin/porelo-host";
 
@@ -52,17 +51,17 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
     private boolean json;
 
     @Spec private CommandSpec spec;
-    private @Nullable PoreloContext context;
+    private @Nullable AccountContext context;
 
     /** Replaced by a test, which has no organization to read. */
     @FunctionalInterface
     interface Reader {
-        List<OrganizationQuestions.Host> hosts(PoreloContext machine) throws IOException;
+        List<OrganizationQuestions.Host> hosts(AccountContext machine) throws IOException;
     }
 
     Reader reader = OrgHostRefreshCommand::hosts;
 
-    private static List<OrganizationQuestions.Host> hosts(PoreloContext machine)
+    private static List<OrganizationQuestions.Host> hosts(AccountContext machine)
             throws IOException {
         final OrgAccess.Reading reading = OrgAccess.read(machine, OrgAccess::real);
         if (reading.stale()) {
@@ -76,14 +75,14 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
 
     /** Uses the machine whose organization and credential are being refreshed. */
     @Override
-    public void setContext(PoreloContext context) {
+    public void setContext(AccountContext context) {
         this.context = context;
     }
 
     /** Hands over the credential and reports the host's safe answer. */
     @Override
     public Integer call() {
-        final PoreloContext machine = Objects.requireNonNull(context, "picocli sets the context");
+        final AccountContext machine = Objects.requireNonNull(context, "picocli sets the context");
         @Nullable String token = null;
         try {
             if (!host.matches("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")) {
@@ -138,7 +137,7 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
         }
     }
 
-    private Organization.Card card(PoreloContext machine) throws IOException {
+    private Organization.Card card(AccountContext machine) throws IOException {
         for (OrganizationQuestions.Host each : reader.hosts(machine)) {
             if (!each.host().equals(host)) continue;
             final Organization.Card card = each.card();
@@ -166,7 +165,7 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
                 null);
     }
 
-    private int send(PoreloContext machine, Organization.Card card, String token)
+    private int send(AccountContext machine, Organization.Card card, String token)
             throws IOException {
         final byte[] input = token.getBytes(StandardCharsets.US_ASCII);
         try (final PinnedHostSsh ssh =

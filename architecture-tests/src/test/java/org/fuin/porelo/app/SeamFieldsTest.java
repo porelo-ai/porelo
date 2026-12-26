@@ -143,7 +143,7 @@ class SeamFieldsTest {
                     "org.fuin.porelo.app.identity.IdentityRotateCommand#opener",
                     "org.fuin.porelo.app.identity.IdentityRotateCommand#store",
                     "org.fuin.porelo.app.identity.IdentityShowCommand#opener",
-                    "org.fuin.porelo.app.vault.VaultCredentialCommand#standardOutputIsATerminal",
+                    "org.fuin.porelo.app.cli.VaultCredentialCommand#standardOutputIsATerminal",
                     "org.fuin.porelo.app.vault.VaultServeCommand#tokenHttp",
                     "org.fuin.porelo.app.vault.VaultUnlockCommand#asker");
 

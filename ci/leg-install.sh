@@ -16,6 +16,8 @@ while read -r binary; do
     case "$binary" in
     # Root's program: only its package installs it, at /usr/sbin, never on an account's PATH.
     */porelo-host) ;;
+    # What the client's package and archives carry beside the program, no programs themselves.
+    *.cdx.json | */THIRD-PARTY-NOTICES) ;;
     */porelo-agent-*)
         name="${binary##*/porelo-agent-}"
         install -D -m 0755 "$binary" "$share/adapters/$name/adapter"

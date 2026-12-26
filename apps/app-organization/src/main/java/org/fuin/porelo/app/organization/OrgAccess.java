@@ -15,15 +15,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.FileLocks;
+import org.fuin.porelo.app.account.ForgeServices;
 import org.fuin.porelo.app.account.HostKeys;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.account.ProjectRegistry;
 import org.fuin.porelo.app.account.ProjectSource;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.ForgeServices;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.IdentitySource;
@@ -121,7 +121,7 @@ public final class OrgAccess {
     /** Opens the store of an address; replaced by a test, which has no forge to ask. */
     @FunctionalInterface
     interface Opener {
-        Opened open(PoreloContext context, OrganizationForge organization);
+        Opened open(AccountContext context, OrganizationForge organization);
     }
 
     /**
@@ -213,7 +213,7 @@ public final class OrgAccess {
          * this organization's and tried after the kept check.
          */
         static StaleWhy lastRefresh(
-                final PoreloContext context,
+                final AccountContext context,
                 final String repository,
                 final @Nullable Instant checkedAt) {
             final Path receipt = state(context).resolve(REFRESH_RECEIPT);
@@ -246,7 +246,7 @@ public final class OrgAccess {
     static final String REFRESH_RECEIPT = "refresh.json";
 
     /** Reads only for display; nothing authorizing an action may use this answer. */
-    static Reading show(final PoreloContext context, final Opener opener) throws IOException {
+    static Reading show(final AccountContext context, final Opener opener) throws IOException {
         // As stated: a kept answer needs no adapter, so none is started to find one that fits.
         final Optional<OrganizationForge> stated = OrganizationForge.stated(context);
         if (stated.isEmpty()) {
@@ -282,17 +282,17 @@ public final class OrgAccess {
      * @throws Refused When this machine has none, or nothing can be said.
      * @throws IOException When something unexpected happened.
      */
-    static Reading read(final PoreloContext context, final Opener opener) throws IOException {
+    static Reading read(final AccountContext context, final Opener opener) throws IOException {
         return read(context, opener, false);
     }
 
     /** A fresh replacement for a display; an incomplete walk never replaces its kept snapshot. */
-    static Reading refresh(final PoreloContext context, final Opener opener) throws IOException {
+    static Reading refresh(final AccountContext context, final Opener opener) throws IOException {
         return read(context, opener, true);
     }
 
     private static Reading read(
-            final PoreloContext context, final Opener opener, final boolean display)
+            final AccountContext context, final Opener opener, final boolean display)
             throws IOException {
         final OrganizationForge organization = required(context);
         final Opened opened = opener.open(context, organization);
@@ -300,7 +300,7 @@ public final class OrgAccess {
     }
 
     private static Reading fetched(
-            final PoreloContext context,
+            final AccountContext context,
             final String repository,
             final Opened opened,
             final boolean display)
@@ -347,7 +347,7 @@ public final class OrgAccess {
      *     directory opened with: the settings are not read again.
      * @return The store and who it asks.
      */
-    static Opened real(final PoreloContext context, final OrganizationForge organization) {
+    static Opened real(final AccountContext context, final OrganizationForge organization) {
         final String repository = organization.repository();
         final ForgeAddress origin;
         try {
@@ -442,12 +442,12 @@ public final class OrgAccess {
     }
 
     /** Where the adapter keeps what the last read trusted. */
-    private static Path state(final PoreloContext context) {
+    private static Path state(final AccountContext context) {
         return context.paths().xdg().state().resolve("organization");
     }
 
     /** Setup and leave must not replace or forget each other's settings while changing identity. */
-    static Path settingsLock(final PoreloContext context) {
+    static Path settingsLock(final AccountContext context) {
         return context.paths().xdg().config().resolve("organization.lock");
     }
 
@@ -457,7 +457,7 @@ public final class OrgAccess {
      * @param context The machine.
      * @return The directory.
      */
-    static Path projectFiles(final PoreloContext context) {
+    static Path projectFiles(final AccountContext context) {
         return context.paths().projects().projectFileMemory();
     }
 
@@ -468,7 +468,7 @@ public final class OrgAccess {
      * @return Its text.
      * @throws IOException When it cannot be read.
      */
-    static String settings(final PoreloContext context) throws IOException {
+    static String settings(final AccountContext context) throws IOException {
         return Files.readString(
                 context.paths().xdg().config().resolve("organization.yml"), StandardCharsets.UTF_8);
     }
@@ -504,7 +504,7 @@ public final class OrgAccess {
      *     cannot-say} when the one the settings name cannot be used.
      */
     static OrganizationForge chosen(
-            final PoreloContext context,
+            final AccountContext context,
             final String address,
             final @Nullable String named,
             final @Nullable OrganizationForge held) {
@@ -547,7 +547,7 @@ public final class OrgAccess {
      * @throws Refused {@code several-forge-adapters} when several adapters fit and none is named.
      * @throws IOException When the settings cannot be read.
      */
-    static Optional<OrganizationForge> organization(final PoreloContext context)
+    static Optional<OrganizationForge> organization(final AccountContext context)
             throws IOException {
         final Optional<OrganizationForge> stated = OrganizationForge.stated(context);
         return stated.isEmpty() ? stated : Optional.of(used(context, stated.orElseThrow()));
@@ -555,7 +555,7 @@ public final class OrgAccess {
 
     /** Settles the adapter of the settings as they were read, and names it in them. */
     private static OrganizationForge used(
-            final PoreloContext context, final OrganizationForge stated) {
+            final AccountContext context, final OrganizationForge stated) {
         final OrganizationForge settled = stated.settled(context);
         if (!settled.equals(stated)) {
             try {
@@ -575,7 +575,7 @@ public final class OrgAccess {
      * @throws Refused {@code no-organization} when this machine has none.
      * @throws IOException When the settings cannot be read.
      */
-    static OrganizationForge required(final PoreloContext context) throws IOException {
+    static OrganizationForge required(final AccountContext context) throws IOException {
         return organization(context)
                 .orElseThrow(
                         () ->
@@ -593,7 +593,7 @@ public final class OrgAccess {
      * @param found The address as it was read, and the adapter that fits it.
      * @throws IOException When the settings cannot be read or written.
      */
-    static void nameAdapter(final PoreloContext context, final OrganizationForge found)
+    static void nameAdapter(final AccountContext context, final OrganizationForge found)
             throws IOException {
         FileLocks.holding(
                 settingsLock(context),
@@ -614,7 +614,7 @@ public final class OrgAccess {
      * @param organization The address and the forge's adapter; without one, none stays named.
      * @throws IOException When it cannot be written.
      */
-    public static void settle(final PoreloContext context, final OrganizationForge organization)
+    public static void settle(final AccountContext context, final OrganizationForge organization)
             throws IOException {
         FileLocks.holding(
                 settingsLock(context),
@@ -632,8 +632,8 @@ public final class OrgAccess {
      * @throws Refused {@code usage} when their text cannot take it.
      * @throws IOException When they cannot be read.
      */
-    static void requireSettleable(final PoreloContext context, final OrganizationForge organization)
-            throws IOException {
+    static void requireSettleable(
+            final AccountContext context, final OrganizationForge organization) throws IOException {
         settled(OrganizationForge.file(context), organization);
     }
 
@@ -646,7 +646,7 @@ public final class OrgAccess {
                 organization);
     }
 
-    private static void write(final PoreloContext context, final OrganizationForge organization)
+    private static void write(final AccountContext context, final OrganizationForge organization)
             throws IOException {
         final Path file = OrganizationForge.file(context);
         final String written = settled(file, organization);
@@ -794,7 +794,7 @@ public final class OrgAccess {
      * @return The address to clone and push.
      * @throws IOException If organization.yml cannot be read.
      */
-    static String reached(final PoreloContext context, final String filed) throws IOException {
+    static String reached(final AccountContext context, final String filed) throws IOException {
         final Optional<String> organization = repository(context);
         return organization.isEmpty() ? filed : reached(organization.orElseThrow(), filed);
     }
@@ -819,7 +819,7 @@ public final class OrgAccess {
      *     not read.
      * @throws IOException When they cannot be read.
      */
-    public static Optional<String> repository(final PoreloContext context) throws IOException {
+    public static Optional<String> repository(final AccountContext context) throws IOException {
         return OrganizationForge.stated(context).map(OrganizationForge::repository);
     }
 
@@ -830,7 +830,7 @@ public final class OrgAccess {
      * @return The login, or empty when this machine holds no card.
      * @throws IOException When it cannot be read.
      */
-    static Optional<String> ownLogin(final PoreloContext context) throws IOException {
+    static Optional<String> ownLogin(final AccountContext context) throws IOException {
         final Path card = context.paths().xdg().config().resolve("identity/card");
         if (!Files.isRegularFile(card, LinkOption.NOFOLLOW_LINKS)) {
             return Optional.empty();
@@ -850,7 +850,7 @@ public final class OrgAccess {
      * @param context The machine.
      * @return Them, sorted by name, without {@code default}.
      */
-    static Map<String, String> localProjects(final PoreloContext context) {
+    static Map<String, String> localProjects(final AccountContext context) {
         final Map<String, String> local =
                 new TreeMap<>(
                         new ProjectRegistry(context.paths().projects().projectRegistry()).all());

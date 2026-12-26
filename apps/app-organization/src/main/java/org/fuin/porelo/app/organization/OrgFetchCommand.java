@@ -10,9 +10,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.ForgeServices;
 import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.ForgeServices;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.project.AddressForm;
 import org.fuin.porelo.organization.OfflineOrganization;
@@ -42,7 +42,7 @@ public class OrgFetchCommand extends OrgReading {
     @FunctionalInterface
     interface Fetcher {
         OfflineOrganization open(
-                PoreloContext context, OrganizationForge organization, FetchAccess access);
+                AccountContext context, OrganizationForge organization, FetchAccess access);
     }
 
     @Option(names = "--host", required = true, description = "The host's name.")
@@ -67,7 +67,7 @@ public class OrgFetchCommand extends OrgReading {
     Fetcher fetcher = OrgFetchCommand::real;
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         if (!host.matches("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")) {
             throw usage("--host is no host's name");
         }
@@ -103,7 +103,7 @@ public class OrgFetchCommand extends OrgReading {
 
     /** The store for a host: its own read key, and the forge's public list with no credential. */
     static OfflineOrganization real(
-            final PoreloContext context,
+            final AccountContext context,
             final OrganizationForge organization,
             final FetchAccess access) {
         requireServed(context, organization);
@@ -170,7 +170,7 @@ public class OrgFetchCommand extends OrgReading {
     }
 
     /** Names a host's missing adapter by its package: a host's copy is not changed here. */
-    static void requireServed(final PoreloContext context, final OrganizationForge organization) {
+    static void requireServed(final AccountContext context, final OrganizationForge organization) {
         if (organization.adapter() != null && !organization.served(context)) {
             throw new Refused(
                     Refused.CANNOT_SAY,

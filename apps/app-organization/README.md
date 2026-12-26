@@ -5,6 +5,6 @@ The command line's area for the organization of the new structure, in its own pa
 not a program of its own.
 
 - It answers through `organization/api` and reaches the adapter the program was composed with through
-  [organization/access](../../organization/access/README.md), and depends on `app-base` and
-  `app-model`, never on another area.
+  [organization/access](../../organization/access/README.md), and depends on
+  `app-account` alone among the app modules.
 - Its answers are a contract the interface reads: field names, reasons and exit codes change only by agreement.

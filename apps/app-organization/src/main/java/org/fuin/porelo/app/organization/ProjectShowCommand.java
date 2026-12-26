@@ -9,9 +9,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.DefaultProject;
-import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
@@ -62,7 +62,7 @@ public class ProjectShowCommand extends OrgReading {
     @FunctionalInterface
     interface Files {
         ProjectFiles.Read read(
-                PoreloContext machine, String address, List<OrganizationQuestions.SigningKey> keys)
+                AccountContext machine, String address, List<OrganizationQuestions.SigningKey> keys)
                 throws IOException;
     }
 
@@ -80,7 +80,7 @@ public class ProjectShowCommand extends OrgReading {
     private String project = "";
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         // Every machine has it and no organization holds it, so none is asked.
         if (DefaultProject.is(project)) {
             return local(new DefaultProject(machine).file().toString(), machine);
@@ -170,7 +170,7 @@ public class ProjectShowCommand extends OrgReading {
     }
 
     private Map<String, @Nullable Object> filed(
-            final PoreloContext machine,
+            final AccountContext machine,
             final OrgAccess.Reading reading,
             final OrganizationQuestions.Project held,
             final @Nullable String login)
@@ -274,7 +274,7 @@ public class ProjectShowCommand extends OrgReading {
                 .orElse(null);
     }
 
-    private Map<String, @Nullable Object> local(final String file, final PoreloContext machine) {
+    private Map<String, @Nullable Object> local(final String file, final AccountContext machine) {
         final Project read;
         try {
             read = machine.projectReader().read(Path.of(file));

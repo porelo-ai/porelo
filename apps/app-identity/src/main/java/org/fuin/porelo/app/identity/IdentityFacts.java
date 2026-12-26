@@ -16,9 +16,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ForgeFactsView;
 import org.fuin.porelo.app.account.Revocations;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
@@ -54,7 +54,7 @@ final class IdentityFacts {
      * @param context The machine, whose environment names the agent.
      * @return The keys, or empty when no agent answers.
      */
-    static Optional<List<AgentKey>> served(final PoreloContext context) {
+    static Optional<List<AgentKey>> served(final AccountContext context) {
         final String socket = context.environment().apply(AGENT);
         if (socket == null || socket.isBlank()) {
             return Optional.empty();
@@ -146,7 +146,7 @@ final class IdentityFacts {
      *     would answer every key as kept.
      */
     static boolean revoked(
-            final PoreloContext context,
+            final AccountContext context,
             final IdentityOrganization.@Nullable Reading organization,
             final String keyLine)
             throws IOException {
@@ -170,7 +170,7 @@ final class IdentityFacts {
      * @return Whether it does.
      * @throws IOException When the list is there but cannot be read.
      */
-    static boolean revokedHere(final PoreloContext context, final String keyLine)
+    static boolean revokedHere(final AccountContext context, final String keyLine)
             throws IOException {
         final Path krl = context.paths().projects().revocations();
         if (Files.notExists(krl, LinkOption.NOFOLLOW_LINKS)) {

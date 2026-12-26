@@ -5,8 +5,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.FileLocks;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -26,11 +26,11 @@ public class OrgLeaveCommand extends OrgWriting {
     private @Nullable OrgDeparture departure;
 
     @Override
-    Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
+    Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
         return FileLocks.holding(OrgAccess.settingsLock(machine), () -> leave(machine));
     }
 
-    private Map<String, @Nullable Object> leave(final PoreloContext machine) throws IOException {
+    private Map<String, @Nullable Object> leave(final AccountContext machine) throws IOException {
         departure = OrgDeparture.read(machine);
         final OrgDeparture pending = departure;
         if (pending != null) {
@@ -48,7 +48,7 @@ public class OrgLeaveCommand extends OrgWriting {
 
     @Override
     OrganizationWrites.Written write(
-            final PoreloContext machine,
+            final AccountContext machine,
             final Session opened,
             final OrganizationWrites.Change change)
             throws IOException {

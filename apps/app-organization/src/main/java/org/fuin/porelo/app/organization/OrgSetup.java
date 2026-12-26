@@ -11,9 +11,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.account.OrganizationForge;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationException;
@@ -91,11 +91,11 @@ public final class OrgSetup {
      * @return The exit code.
      * @throws IOException When something unexpected happened.
      */
-    public int run(final PoreloContext machine, final CommandSpec spec) throws IOException {
+    public int run(final AccountContext machine, final CommandSpec spec) throws IOException {
         return FileLocks.holding(OrgAccess.settingsLock(machine), () -> configure(machine, spec));
     }
 
-    private int configure(final PoreloContext machine, final CommandSpec spec) throws IOException {
+    private int configure(final AccountContext machine, final CommandSpec spec) throws IOException {
         try {
             if (OrgDeparture.read(machine) != null) {
                 throw new Refused(
@@ -146,7 +146,7 @@ public final class OrgSetup {
     }
 
     private Map<String, @Nullable Object> answer(
-            final PoreloContext machine, final CommandSpec spec) throws IOException {
+            final AccountContext machine, final CommandSpec spec) throws IOException {
         final String named = OrgAccess.settable(String.valueOf(address));
         final OrganizationForge held = OrganizationForge.stated(machine).orElse(null);
         final String replaced =
@@ -187,7 +187,7 @@ public final class OrgSetup {
      *
      * @return What each now names, as {@code organization} or {@code project NAME}.
      */
-    private Map<String, String> checkouts(final PoreloContext machine) throws IOException {
+    private Map<String, String> checkouts(final AccountContext machine) throws IOException {
         final Map<String, String> named = new LinkedHashMap<>();
         if (organizationCheckout == null && projectCheckouts.isEmpty()) {
             return named;
@@ -213,7 +213,7 @@ public final class OrgSetup {
         return named;
     }
 
-    private static Path seen(final PoreloContext machine, final Path checkout) throws IOException {
+    private static Path seen(final AccountContext machine, final Path checkout) throws IOException {
         final Path absolute = checkout.toAbsolutePath().normalize();
         OrganizationKeeping.found().checkoutMain(machine.runner(), absolute);
         return absolute;
@@ -226,7 +226,7 @@ public final class OrgSetup {
      * never to sign.
      */
     private static @Nullable String keepOwnCard(
-            final PoreloContext machine, final OrganizationQuestions state) throws IOException {
+            final AccountContext machine, final OrganizationQuestions state) throws IOException {
         final Set<String> held = listed(machine.environment().apply(OrgWriting.AGENT));
         final List<OrganizationQuestions.Person> own =
                 state.getPersons().stream()
@@ -299,7 +299,7 @@ public final class OrgSetup {
      * @param replaced The address of the organization this person replaces, or {@code null}.
      */
     private void checked(
-            final PoreloContext machine,
+            final AccountContext machine,
             final OrganizationForge organization,
             final @Nullable String replaced,
             final KeptStore.Settling settling)

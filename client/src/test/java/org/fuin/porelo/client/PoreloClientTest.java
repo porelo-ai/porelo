@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.app.account.VaultPrompt;
+import org.fuin.porelo.core.process.CommandResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -20,13 +22,11 @@ class PoreloClientTest {
     private final StringWriter err = new StringWriter();
 
     private int run(final String... arguments) {
-        final ClientPaths paths =
-                new ClientPaths(
-                        XdgPaths.of(name -> null, directory),
-                        directory.resolve("adapters"),
-                        directory.resolve("porelo-host"),
-                        directory.resolve("host"));
-        final CommandLine line = PoreloClient.commandLine(paths);
+        return run(ClientContextTest.context(directory, VaultPrompt.NOBODY), arguments);
+    }
+
+    private int run(final ClientContext context, final String... arguments) {
+        final CommandLine line = PoreloClient.commandLine(context);
         line.setOut(new PrintWriter(out, true)).setErr(new PrintWriter(err, true));
         return line.execute(arguments);
     }
@@ -43,5 +43,42 @@ class PoreloClientTest {
         assertThat(run()).isEqualTo(2);
         assertThat(err.toString()).startsWith("Usage: porelo-client");
         assertThat(out.toString()).isEmpty();
+    }
+
+    @Test
+    void anAccountWithoutAnOrganizationIsAnsweredAsPoreloAnswersIt() {
+        assertThat(run("org", "--json")).isEqualTo(78);
+    }
+
+    @Test
+    void anAccountWithoutACardIsAnsweredAsPoreloAnswersIt() {
+        assertThat(run("identity", "show", "--json")).isEqualTo(65);
+    }
+
+    // Harm: on Windows a checkout is proposed under its whole path, as C:-work-shop.
+    @Test
+    void aFolderWithoutAnAddressIsProposedUnderItsOwnNameOnEverySystem() throws Exception {
+        final Path checkout = Files.createDirectories(directory.resolve("work").resolve("Shop"));
+
+        final ClientContext noRepository =
+                ClientContextTest.context(
+                        directory,
+                        VaultPrompt.NOBODY,
+                        command ->
+                                new CommandResult(
+                                        command, 128, "", "fatal: not a git repository", false));
+
+        assertThat(
+                        run(
+                                noRepository,
+                                "project",
+                                "init",
+                                checkout.toString(),
+                                "--project",
+                                "demo",
+                                "--json"))
+                .isZero();
+
+        assertThat(out.toString()).contains("\"entry\":\"repositories:\\n  shop:");
     }
 }
