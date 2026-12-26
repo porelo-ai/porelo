@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -202,15 +203,28 @@ class SourceBuildsTest {
 
     @Test
     void theCredentialsValueIsInNoCommandAndNoFile() throws Exception {
+        // Late, as on a busy machine: a helper goes on by itself after the release.
+        final Path helper = Path.of(System.getProperty(PoreloBinary.NAMED));
+        Files.writeString(helper, Files.readString(helper).replace("mv --", "sleep 0.3\nmv --"));
+
         release();
 
+        assertThat(helpers()).hasSize(2);
+        command(SPACED);
+        command(LIB);
+        final List<String> read = new ArrayList<>();
         try (Stream<Path> files = Files.walk(dir)) {
             for (final Path file : files.filter(Files::isRegularFile).toList()) {
                 assertThat(new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1))
                         .as(file.toString())
                         .doesNotContain(SECRET);
+                read.add(file.getFileName().toString());
             }
         }
+        assertThat(read)
+                .as("what each of the two helpers was called with is among the files read")
+                .filteredOn(name -> name.startsWith("called-"))
+                .hasSize(2);
     }
 
     @Test
