@@ -121,7 +121,7 @@
                                         <groupId>org.fuin.porelo</groupId>
                                         <artifactId>porelo-release</artifactId>
                                     </executableDependency>
-                                    <commandlineArgs>-classpath %classpath org.fuin.porelo.release.Main check-linkage --declare libc.so.6=GLIBC:${package.glibc.floor} --declare libz.so.1=ZLIB:${package.zlib.floor} --ceiling GLIBC=${package.glibc.ceiling} ${project.basedir}/../../apps/app/target/porelo ${project.basedir}/../../daemon/target/porelod ${project.basedir}/../../agents/stub/target/porelo-agent-stub ${project.basedir}/../../hooks/target/porelo-hook-nft ${project.basedir}/../../hooks/target/porelo-hook-supervisor ${project.basedir}/../../hooks/target/porelo-hook-reader</commandlineArgs>
+                                    <commandlineArgs>-classpath %classpath org.fuin.porelo.release.Main check-linkage --declare libc.so.6=GLIBC:${package.glibc.floor} --declare libz.so.1=ZLIB:${package.zlib.floor} --ceiling GLIBC=${package.glibc.ceiling} ${project.basedir}/../../apps/app/target/porelo ${project.basedir}/../../daemon/target/porelod ${project.basedir}/../../host/target/porelo-host ${project.basedir}/../../agents/stub/target/porelo-agent-stub ${project.basedir}/../../hooks/target/porelo-hook-nft ${project.basedir}/../../hooks/target/porelo-hook-supervisor ${project.basedir}/../../hooks/target/porelo-hook-reader</commandlineArgs>
                                 </configuration>
                             </execution>
                         </executions>

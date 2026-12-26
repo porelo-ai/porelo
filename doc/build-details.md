@@ -121,7 +121,7 @@ A library whose types or resources are reached dynamically ships its metadata in
 `Native*Test` that runs on the JVM with the module's other tests and, with `-Pnative-test`, in an image built from the
 module's test class path alone, so no other module's hints can cover a gap. A module turns its image on with
 `porelo.native.test.skip` set to `false`; CI runs `./mvnw -Pnative-test test` over the reactor in its own job, which
-Publish waits for.
+Publish waits for. That job and the FFM check run on x86-64 alone: both read what the shared sources register.
 
 A missing reflection or resource registration in the packages `porelo.native.test.exact` names ends the image
 (`--exact-reachability-metadata`, `-XX:MissingRegistrationReportingMode=Exit`), but for `ClassLoader.getResources`,
@@ -189,6 +189,19 @@ and then installs both, plus an agent package, in clean Ubuntu and Fedora
 containers to confirm the dependencies resolve and `porelo setup` finds the
 packaged hooks. It also fails if a package is older than the binary it carries,
 which is the `package`-instead-of-`verify` mistake above.
+
+### Packages for arm64
+
+The Build makes them on GitHub's own arm64 runner, in the job `arm64`: the native binaries, the packages, the check of
+what the binaries link, and the package check, which installs and starts them in arm64 containers. No acceptance leg
+runs on arm64. `PackageArchitectureTest` in `dist/dist-check` holds each package to the architecture of the executables
+in it. The unit tests run on arm64 in a job of their own: a release is published only when they pass, and where one
+fails a snapshot is still published while the run turns red.
+
+Publish takes the arm64 packages beside its own and starts only when both are there in one version, so a version is
+published for both architectures or for none. The uploads are single files, one after another: a snapshot whose upload
+breaks off can stand for one architecture until the next run publishes both. The bill of materials of the arm64
+packages is published as `porelo-arm64.cdx.json`; inside each package its name is `porelo.cdx.json`.
 
 ### Package-check cache
 

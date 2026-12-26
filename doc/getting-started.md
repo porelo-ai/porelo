@@ -82,7 +82,7 @@ To run containers with [gVisor](https://gvisor.dev/), install the release Porelo
 sudo /usr/share/porelo/setup/porelo-gvisor.sh install
 ```
 
-The runtime is optional, and served on Ubuntu, Debian and Fedora. The machine preparation script accepts `--with-gvisor` when it is wanted.
+The runtime is optional, and served on Ubuntu, Debian and Fedora on x86-64; on arm64 the script refuses. The machine preparation script accepts `--with-gvisor` when it is wanted.
 Running `install` again raises it to the named release; package upgrades leave it in place.
 `status` works without root, and `status --json` reports the installed, named and oldest accepted releases.
 An older accepted release remains usable; a release older than the accepted minimum is partial.

@@ -79,6 +79,8 @@ class GvisorScriptTest {
                         + archive
                         + "' \"$out\"\necho download-output\n");
         command("zstd", "exec /bin/cat\n");
+        // The script serves x86-64 only, and these tests also run on arm64.
+        command("uname", "echo Linux x86_64\n");
         command(
                 "df",
                 "printf 'Filesystem 1024-blocks Used Available Capacity Mounted\\nfs 9999999 1 9999998 1%% /\\n'\n");
@@ -421,9 +423,9 @@ class GvisorScriptTest {
 
     @Test
     void unsupportedProcessorAndLowSpaceChangeNothing() throws Exception {
-        command("uname", "echo aarch64\n");
+        command("uname", "echo Linux aarch64\n");
         assertThat(run("install", "--json").exit()).isEqualTo(3);
-        Files.delete(bin.resolve("uname"));
+        command("uname", "echo Linux x86_64\n");
         command(
                 "df",
                 "printf 'Filesystem 1024-blocks Used Available Capacity Mounted\\nfs 1 1 0 100%% /\\n'\n");

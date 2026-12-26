@@ -149,6 +149,41 @@ jobs:
               with:
                   key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
 
+    # The unit tests on the other architecture the packages are published for. The code style, the pushed commits'
+    # messages, the deploy dry run and the FFM check read the same sources and stay with the job above. GitHub's own arm64
+    # runner alone: a forge's runner here is x86-64.
+    build-arm64:
+        name: Unit tests on arm64
+        runs-on: ubuntu-24.04-arm
+        # As the job above: a normal run plus the setup's Maven calls waiting out a slow or limiting repository.
+        timeout-minutes: 120
+        if: >-
+            github.server_url == 'https://github.com'
+            && !(github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true')
+        permissions:
+            contents: read
+        steps:
+            # Every commit: tests read the history.
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+
+            - name: The pinned GraalVM
+              id: pinned-jdk
+              uses: ./.github/actions/pinned-jdk
+
+            - name: Unit tests
+              run: >-
+                  ./mvnw -B verify -s settings.xml -Pwhole,tools -Dporelo.tests.limits.excluded=none
+                  -Dspotless.check.skip=true
+
+            # Even after a failure, so what the job fetched is not asked of Central again.
+            - if: always()
+              uses: ./.github/actions/maven-cache-save
+              with:
+                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
+
     # The arm64 packages: built, held to their linkage, installed and started on GitHub's own arm64 runner, with no machine
     # rented. Publish takes them from here, so each architecture's packages carry this run's number.
     packages-arm64:
@@ -165,7 +200,7 @@ jobs:
               with:
                   persist-credentials: false
 
-            # A cache of its own, with the native and the packaging plugins.
+            # A cache of its own, restored first: the unit tests' cache lacks the native and packaging plugins.
             - name: The pinned GraalVM
               id: pinned-jdk
               uses: ./.github/actions/pinned-jdk
@@ -509,11 +544,13 @@ jobs:
         runs-on: ubuntu-24.04
         # Four mirrors of three minutes for Ubuntu, four of five for Debian, and a fetch that is tried again for 15.
         timeout-minutes: 90
-        needs: [build, packages-arm64, native-tests, proven, legs, gvisor-legs, native]
+        needs: [build, build-arm64, packages-arm64, native-tests, proven, legs, gvisor-legs, native]
         # With the legs passed, or taken from a proof and the binaries built on the runner; a release with its gVisor
         # legs passed too, which no other push runs.
         # The arm64 packages passed as well, so a version is published for both architectures or for none: '!cancelled()'
         # lets this job start whatever a job in 'needs' answered, so each one is asked for its result.
+        # The unit tests on arm64 are asked for a release alone: a test that fails there turns the run red and holds up no
+        # snapshot, whose x86-64 packages other repositories wait for.
         # A forge that publishes no packages deploys jars after the Build alone. A dispatch on main with publish_only
         # publishes after the native binaries and the arm64 packages, with no test run.
         if: >-
@@ -522,7 +559,8 @@ jobs:
                 && (needs.legs.result == 'success'
                     || (needs.proven.outputs.proven == 'yes' && needs.native.result == 'success')
                     || vars.PORELO_PUBLISH == 'false')
-                && (!startsWith(github.ref, 'refs/tags/v') || needs.gvisor-legs.result == 'success'
+                && (!startsWith(github.ref, 'refs/tags/v')
+                    || (needs.gvisor-legs.result == 'success' && needs.build-arm64.result == 'success')
                     || vars.PORELO_PUBLISH == 'false')
                 && github.event_name == 'push'
                 && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
@@ -646,17 +684,8 @@ jobs:
               if: vars.PORELO_PUBLISH != 'false'
               run: |
                   set -eu
-                  names() { (cd "$1" && ls | sed -n "s/$2\$//p" | sort); }
-                  for kind in deb:_amd64:_arm64 rpm:.x86_64:.aarch64; do
-                      IFS=: read -r format here there <<< "$kind"
-                      x86_64=$(names "dist/dist-$format/target" "$here\\.$format")
-                      arm64=$(names arm64-packages "$there\\.$format")
-                      if [ -z "$x86_64" ] || [ "$x86_64" != "$arm64" ]; then
-                          echo "::error::the .$format packages differ: x86-64 has '$x86_64', arm64 has '$arm64'"
-                          exit 1
-                      fi
-                      echo "$x86_64"
-                  done
+                  . .github/scripts/publish-packages.sh
+                  publish_both dist/dist-deb/target dist/dist-rpm/target arm64-packages
                   [ -s arm64-packages/porelo-arm64.cdx.json ] || { echo "::error::no arm64 bill of materials"; exit 1; }
 
             # Both halves, after the checks and as close together as the job can put them. They still
@@ -793,38 +822,9 @@ jobs:
                   CHANNEL: ${{ steps.channel.outputs.channel }}
               run: |
                   set -eu
-                  . .github/scripts/artifactory.sh
-                  # As an installer sees it: anonymously, following the redirect Artifactory answers a
-                  # large file with. The Debian index grew past that size and came back as an empty 302.
-                  await() {
-                      label="$1" path="$2" needle="$3" tries=0
-                      while [ "$tries" -lt 20 ]; do
-                          # Called as a condition, so nothing but this ends it when the index cannot be read.
-                          code=$(art_read "${JF_URL}/artifactory${path}" "$RUNNER_TEMP/index") || return 1
-                          if [ "$code" = 200 ] && grep -qF "$needle" "$RUNNER_TEMP/index"; then
-                              echo "  OK    $label lists '$needle'"
-                              return 0
-                          fi
-                          tries=$((tries + 1))
-                          sleep 6
-                      done
-                      echo "::error::$label never listed '$needle' after two minutes - uploaded but not indexed"
-                      return 1
-                  }
-                  FAILED=0
-                  # The file just uploaded, not any version of the package: an index that still lists an
-                  # older one would otherwise pass.
-                  for f in dist/dist-deb/target/*.deb arm64-packages/*.deb; do
-                      PACKAGE="$(dpkg-deb -f "$f" Package)"
-                      ARCHITECTURE="$(dpkg-deb -f "$f" Architecture)"
-                      await "the $ARCHITECTURE Debian index for $PACKAGE" \
-                          "/porelo-dist-deb/dists/${CHANNEL}/main/binary-$ARCHITECTURE/Packages" \
-                          "Filename: pool/main/p/$PACKAGE/$(basename "$f")" || FAILED=1
-                  done
-                  await "the RPM index" \
-                      "/porelo-dist-rpm/${CHANNEL}/repodata/repomd.xml" \
-                      "primary" || FAILED=1
-                  exit "$FAILED"
+                  . .github/scripts/publish-packages.sh
+                  # Read as an installer reads it, anonymously and from the index of its own architecture.
+                  publish_indexed "$CHANNEL" dist/dist-deb/target dist/dist-rpm/target arm64-packages
 
             # Resolved before the step that holds the token, so nothing is downloaded beside it.
             - name: The mirror's tool

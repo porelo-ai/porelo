@@ -17,7 +17,8 @@ import org.junit.jupiter.api.io.TempDir;
 class ProgramsStartTest {
 
     private static final String REFUSES =
-            "echo \"porelo NAME ($1): no container state\" >&2; exit CODE\n";
+            "[ \"$(cat)\" = '{}' ] || exit 9\n"
+                    + "echo \"porelo NAME ($1): The OCI state has no 'id'\" >&2; exit CODE\n";
 
     @TempDir Path directory;
 
@@ -40,6 +41,24 @@ class ProgramsStartTest {
     void withholdsTheMarkerOfAHookThatSaysNothing() throws IOException {
         // The supervisor and the reader never stop a container, so their exit code shows nothing.
         assertThat(probe("porelod same", "exit 0\n"))
+                .noneMatch(line -> line.startsWith("HOOK-STARTS-"));
+    }
+
+    @Test
+    void withholdsTheMarkerOfAHookThatFailsInside() throws IOException {
+        // A hook reports every failure in the same form, a class it cannot load among them.
+        assertThat(
+                        probe(
+                                "porelod same",
+                                "echo \"porelo NAME ($1): java.lang.NoClassDefFoundError: x\" >&2;"
+                                        + " exit CODE\n"))
+                .noneMatch(line -> line.startsWith("HOOK-STARTS-"));
+    }
+
+    @Test
+    void withholdsTheMarkerOfAHookThatEndsWithAnotherStatus() throws IOException {
+        // An nft hook that lets the container start without its firewall, and two that stop it.
+        assertThat(probe("porelod same", REFUSES.replace("CODE", "$((1 - CODE))")))
                 .noneMatch(line -> line.startsWith("HOOK-STARTS-"));
     }
 
