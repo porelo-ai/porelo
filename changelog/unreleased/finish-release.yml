@@ -1,0 +1,2 @@
+title: "A release of Porelo whose upload broke off is finished by repeating the failed jobs: only the missing packages are uploaded, and one that is published with other bytes is refused"
+type: added

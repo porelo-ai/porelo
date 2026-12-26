@@ -275,6 +275,10 @@ final class KeywordExceptions {
                             "CI and build environment: GitHub Actions' own variable names and the project's metadata",
                             "github"),
                     outside(
+                            "ci-check/src/test/java/org/fuin/porelo/ci/PublishPackagesTest.java",
+                            "CI and build environment: GitHub Actions' own variable names and the project's metadata",
+                            "github"),
+                    outside(
                             "ci-check/src/test/java/org/fuin/porelo/ci/PublishTokenTest.java",
                             "CI and build environment: GitHub Actions' own variable names and the project's metadata",
                             "github"),
