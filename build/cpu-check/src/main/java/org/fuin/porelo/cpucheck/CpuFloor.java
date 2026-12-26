@@ -1,6 +1,7 @@
 package org.fuin.porelo.cpucheck;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -17,16 +18,18 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Checks that a native image asks for exactly x86-64 v1, the baseline every x86-64 CPU has.
+ * Checks that a native image asks for exactly the baseline of its architecture: x86-64 v1, which
+ * every x86-64 CPU has, or ARMv8.0-A, which every 64-bit ARM processor has.
  *
- * <p>native-image's default target is the build host's generation, x86-64 v3 on any recent machine:
- * the binary then refuses to start on an older CPU or on a virtual machine that hides AVX2, and
- * says so only when an operator runs it. {@code -march=x86-64} in the shared build arguments lowers
- * that; this proves it did, for every image, by reading the list the image carries for its own
- * startup check ("required by the image: [...]").
+ * <p>native-image's default target is newer, x86-64 v3 on any recent machine and armv8.1-a on
+ * aarch64: the binary then refuses to start on an older CPU or on a virtual machine that hides
+ * AVX2, and says so only when an operator runs it. {@code -march} in the shared build arguments
+ * lowers that; this proves it did, for every image, by reading the list the image carries for its
+ * own startup check ("required by the image: [...]"). The architecture is the one the image's own
+ * ELF header names; any other, or a file that is no ELF file, is refused.
  *
  * <p><strong>The exact set, not "nothing beyond it"</strong>: a list that changes in either
- * direction means the target changed - a new GraalVM that reads {@code x86-64} differently, or an
+ * direction means the target changed - a new GraalVM that reads the baseline differently, or an
  * image built another way - and that is for a person to look at before it ships.
  *
  * <p>A binary with no such list is a failure, not a pass: a check that finds nothing to check
@@ -39,8 +42,49 @@ import org.jspecify.annotations.Nullable;
  */
 public final class CpuFloor {
 
-    /** x86-64 v1: what every x86-64 CPU has. */
-    static final Set<String> BASELINE = Set.of("CX8", "CMOV", "FXSR", "MMX", "SSE", "SSE2");
+    /** An architecture Porelo is built for, by the machine number of an ELF header. */
+    private enum Architecture {
+        X86_64(
+                62,
+                "any x86-64 CPU",
+                "x86-64 v1",
+                "x86-64",
+                Set.of("CX8", "CMOV", "FXSR", "MMX", "SSE", "SSE2")),
+        AARCH64(183, "any ARMv8-A CPU", "ARMv8.0-A", "armv8-a", Set.of("FP", "ASIMD"));
+
+        private final int machine;
+        private final String processors;
+        private final String level;
+        private final String march;
+        private final Set<String> baseline;
+
+        Architecture(
+                int machine, String processors, String level, String march, Set<String> baseline) {
+            this.machine = machine;
+            this.processors = processors;
+            this.level = level;
+            this.march = march;
+            this.baseline = baseline;
+        }
+
+        static @Nullable Architecture of(int machine) {
+            for (final Architecture each : values()) {
+                if (each.machine == machine) {
+                    return each;
+                }
+            }
+            return null;
+        }
+    }
+
+    /** How long the header of a 64-bit ELF file is. */
+    private static final int ELF_HEADER = 64;
+
+    /** What a 64-bit little-endian ELF file begins with. */
+    private static final byte[] ELF_START = {0x7f, 'E', 'L', 'F', 2, 1};
+
+    /** Where the header names the machine, in two bytes. */
+    private static final int ELF_MACHINE = 18;
 
     private static final Pattern REQUIRED =
             Pattern.compile("required by the image: \\[([A-Z0-9_, ]*)\\]");
@@ -97,6 +141,20 @@ public final class CpuFloor {
             if (builderFailure != null) {
                 failures.add(builderFailure);
             }
+            final int machine = machine(binary);
+            if (machine < 0) {
+                failures.add(binary + ": not a 64-bit little-endian ELF file, so no executable");
+                continue;
+            }
+            final Architecture architecture = Architecture.of(machine);
+            if (architecture == null) {
+                failures.add(
+                        binary
+                                + ": built for a processor with no known baseline (ELF machine "
+                                + machine
+                                + "), neither x86-64 nor aarch64");
+                continue;
+            }
             final Set<String> required = required(binary);
             if (required == null) {
                 failures.add(
@@ -104,27 +162,55 @@ public final class CpuFloor {
                                 + ": no 'required by the image' list - not a native image, or not one this check can read");
                 continue;
             }
-            if (required.equals(BASELINE)) {
+            if (required.equals(architecture.baseline)) {
                 out.println(
                         "    "
                                 + binary.getFileName()
-                                + " runs on any x86-64 CPU "
+                                + " runs on "
+                                + architecture.processors
+                                + " "
                                 + new TreeSet<>(required));
             } else {
                 final Set<String> beyond = new TreeSet<>(required);
-                beyond.removeAll(BASELINE);
-                final Set<String> missing = new TreeSet<>(BASELINE);
+                beyond.removeAll(architecture.baseline);
+                final Set<String> missing = new TreeSet<>(architecture.baseline);
                 missing.removeAll(required);
                 failures.add(
                         binary
-                                + " is not built for x86-64 v1: needs "
+                                + " is not built for "
+                                + architecture.level
+                                + ": needs "
                                 + beyond
                                 + " beyond it, lacks "
                                 + missing
-                                + " of it - is -march=x86-64 still in the native build arguments?");
+                                + " of it - is -march="
+                                + architecture.march
+                                + " still in the native build arguments?");
             }
         }
         return failures.isEmpty() ? null : String.join("\n", failures);
+    }
+
+    /**
+     * Reads which machine a file is built for from its ELF header.
+     *
+     * @param binary the file
+     * @return the header's machine number, or -1 when the file does not begin with a whole header
+     *     of a 64-bit little-endian ELF file
+     */
+    private static int machine(Path binary) {
+        final byte[] header;
+        try (InputStream in = Files.newInputStream(binary)) {
+            header = in.readNBytes(ELF_HEADER);
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+        if (header.length < ELF_HEADER
+                || !Arrays.equals(header, 0, ELF_START.length, ELF_START, 0, ELF_START.length)) {
+            return -1;
+        }
+        return Byte.toUnsignedInt(header[ELF_MACHINE])
+                | Byte.toUnsignedInt(header[ELF_MACHINE + 1]) << 8;
     }
 
     private static @Nullable String checkBuilder(Path binary, PrintStream out) {

@@ -14,14 +14,12 @@
 
     <artifactId>porelo-cpu-check</artifactId>
     <name>Porelo CPU Check</name>
-    <description>Porelo - Checking that a native image runs on any x86-64 CPU (BUILD)</description>
+    <description>Porelo - Checking that a native image runs on any CPU of its architecture (BUILD)</description>
 
     <properties>
-        <!-- Published in a release so other repositories can check their native images with Porelo's version. A
-             snapshot publish leaves it out with -DskipInternalPublishing=true: no repository resolves its snapshot. -->
-        <skipInternalPublishing>false</skipInternalPublishing>
-        <maven.deploy.skip>${skipInternalPublishing}</maven.deploy.skip>
-        <skipPublishing>${skipInternalPublishing}</skipPublishing>
+        <!-- Published, in a snapshot too: other repositories check their native images with it. -->
+        <maven.deploy.skip>false</maven.deploy.skip>
+        <skipPublishing>false</skipPublishing>
     </properties>
 
     <dependencies>

@@ -29,14 +29,10 @@ public final class LinuxReadDescriptor implements AutoCloseable {
     }
 
     static int flags(String architecture, boolean directory) throws IOException {
-        if (!java.util.Set.of("amd64", "x86_64", "aarch64").contains(architecture))
-            throw new IOException("No safe descriptor flags for this architecture");
-        // The AArch64 ABI assigns different directory and no-follow bits.
-        return 0x80000
-                | 0x800
-                | (architecture.equals("aarch64")
-                        ? 0x8000 | (directory ? 0x4000 : 0)
-                        : 0x20000 | (directory ? 0x10000 : 0));
+        final int noFollow = NoFollowFlag.of(architecture);
+        // The AArch64 ABI assigns the directory bit differently too.
+        final int directoryOnly = architecture.equals("aarch64") ? 0x4000 : 0x10000;
+        return 0x80000 | 0x800 | noFollow | (directory ? directoryOnly : 0);
     }
 
     private static LinuxReadDescriptor open(int parent, String name, boolean directory)

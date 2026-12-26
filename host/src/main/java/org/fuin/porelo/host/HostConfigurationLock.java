@@ -8,6 +8,7 @@ import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.nio.file.Path;
 import java.time.Duration;
+import org.fuin.porelo.core.hardening.NoFollowFlag;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
@@ -62,7 +63,7 @@ final class HostConfigurationLock implements AutoCloseable {
     private static HostConfigurationLock acquire(
             Path file, boolean shared, @Nullable Duration timeout, Duration pause)
             throws IOException {
-        final int descriptor = open(file, 0x80000 | 0x20000);
+        final int descriptor = open(file, 0x80000 | NoFollowFlag.here());
         final HostConfigurationLock lock = new HostConfigurationLock(descriptor);
         try {
             final long deadline = System.nanoTime() + (timeout == null ? 0 : timeout.toNanos());
@@ -86,7 +87,7 @@ final class HostConfigurationLock implements AutoCloseable {
 
     /** Opens a no-follow, nonblocking read descriptor; no flock is taken on the data file. */
     static HostConfigurationLock openRead(Path file) throws IOException {
-        return new HostConfigurationLock(open(file, 0x80000 | 0x20000 | 0x800));
+        return new HostConfigurationLock(open(file, 0x80000 | NoFollowFlag.here() | 0x800));
     }
 
     Path descriptorPath() {

@@ -31,7 +31,7 @@ class PublishedModulesTest {
             throws IOException {
         // A snapshot's deploy passes -DskipInternalPublishing=true.
         assertThat(published(true))
-                .as("a snapshot: what the agent, adapter and ecosystem repositories resolve")
+                .as("a snapshot: what other repositories build and check their executables with")
                 .containsExactlyInAnyOrder(
                         "porelo-wire",
                         "porelo-wire-adapter",
@@ -40,9 +40,10 @@ class PublishedModulesTest {
                         "porelo-build-api",
                         "porelo-ecosystem-api",
                         "porelo-bom",
-                        "porelo-acceptance-kit");
+                        "porelo-acceptance-kit",
+                        "porelo-cpu-check");
         assertThat(published(false))
-                .as("a release: those and the native-image checks")
+                .as("a release: those and the check of the foreign-function registrations")
                 .containsExactlyInAnyOrder(
                         "porelo-wire",
                         "porelo-wire-adapter",

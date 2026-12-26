@@ -20,8 +20,11 @@ on the host:
 
 ## Hook linking
 
-The three hooks are statically linked against musl and make no native calls, so they run under whatever the OCI runtime
-hands them at container-create time.
+On x86-64 the three hooks are statically linked against musl and make no native calls, so they run under whatever the
+OCI runtime hands them at container-create time. The profile `static-musl` of `hooks/pom.xml` links them so.
+
+On aarch64 they link dynamically against glibc, as `porelo` and `porelod` do: the pinned GraalVM has no musl build of
+the JDK's static libraries for aarch64. podman starts the hooks on the host, whose `libc6` brings the loader.
 
 ## Build profiles and dependencies
 
@@ -64,7 +67,7 @@ as CI does unless your own settings name it too.
 The native outputs are `apps/app/target/porelo`, `daemon/target/porelod` and three hook binaries
 in `hooks/target/`.
 
-The static musl hooks require a cross-toolchain.
+The static musl hooks of x86-64 require a cross-toolchain; on aarch64 none is needed.
 
 `exec:exec@machines` with `-Dmachines.args=musl` runs the installer the build tools carry, the same one a test machine's snapshot runs, with both downloads
 checked against their digests. It installs to `x86_64-linux-musl-native` in the account's local `opt` folder (`MUSL_PREFIX` in the
@@ -78,16 +81,23 @@ which a static image cannot do.
 
 ### CPU
 
-Every image is built for x86-64 v1, the baseline every x86-64 CPU has: `-march=x86-64` in the root
-POM's native build arguments. native-image's default is the build host's generation - v3 on any
-recent machine - and such a binary refuses to start on an older CPU or on a virtual machine that
-hides AVX2, which an operator learns only by running it.
+Every image is built for the baseline every CPU of its architecture has: `-march=${porelo.native.march}` in the root
+POM's native build arguments, a property `porelo-parent` sets by the machine that builds.
 
-Each image carries the list of CPU features it checks for at startup. `porelo-cpu-check` reads
-that list in `package`, right after the images are built, and fails unless it is exactly
-`[CX8, CMOV, FXSR, MMX, SSE, SSE2]` - in either direction, since a list that changed means the
-target changed. A native profile turns it on and names its images in `porelo.cpu.images`; an image not named there
-is not checked.
+| Architecture | `-march` | Baseline | Features the image may require |
+|---|---|---|---|
+| x86-64 | `x86-64` | x86-64 v1 | `[CX8, CMOV, FXSR, MMX, SSE, SSE2]` |
+| aarch64 | `armv8-a` | ARMv8.0-A | `[ASIMD, FP]` |
+
+native-image's default is newer: on x86-64 the build host's generation - v3 on any recent machine - and on aarch64
+`armv8.1-a`. Such a binary refuses to start on an older CPU or on a virtual machine that hides AVX2, which an operator
+learns only by running it.
+
+Each image carries the list of CPU features it checks for at startup. `porelo-cpu-check` reads that list in `package`,
+right after the images are built, takes the architecture from the image's ELF header, and fails unless the list is
+exactly that architecture's - in either direction, since a list that changed means the target changed. An image for
+another architecture, or a file that is no ELF file, fails too. A native profile turns it on and names its images in
+`porelo.cpu.images`; an image not named there is not checked.
 
 ### GraalVM validation
 
@@ -143,7 +153,7 @@ The `porelo` package installs:
 | Path | Contents |
 |---|---|
 | `/usr/bin/porelo`, `/usr/bin/porelod` | the two dynamically linked binaries |
-| `/usr/libexec/porelo/hooks/` | the three static hook binaries |
+| `/usr/libexec/porelo/hooks/` | the three hook binaries |
 
 ### Third-party notices
 

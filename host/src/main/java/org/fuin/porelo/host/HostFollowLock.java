@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import org.fuin.porelo.core.hardening.NoFollowFlag;
 import org.fuin.porelo.wire.LimitFactors;
 
 /** The host follow's Linux flock, shared by its writer and read-only progress probes. */
@@ -21,8 +22,6 @@ final class HostFollowLock implements AutoCloseable {
     public static final String PATH = "/run/porelo-host/follow.lock";
 
     private static final int O_CLOEXEC = 0x80000;
-    // O_NOFOLLOW is x86_64's Linux value, as in HostConfigurationLock.
-    private static final int O_NOFOLLOW = 0x20000;
     private static final int O_NONBLOCK = 0x800;
     private static final int LOCK_EX = 2, LOCK_SH = 1, LOCK_NB = 4;
     private static final int EINTR = 4, EAGAIN = 11;
@@ -56,7 +55,7 @@ final class HostFollowLock implements AutoCloseable {
                     (int)
                             OPEN.invokeExact(
                                     arena.allocateFrom(path.toString()),
-                                    O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+                                    O_CLOEXEC | NoFollowFlag.here() | O_NONBLOCK);
         } catch (Throwable ex) {
             throw new IOException("Cannot open the host follow lock", ex);
         }

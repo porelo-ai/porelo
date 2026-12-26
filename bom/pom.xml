@@ -69,6 +69,11 @@
             </dependency>
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-cpu-check</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-telemetry</artifactId>
                 <version>${porelo.telemetry.version}</version>
             </dependency>

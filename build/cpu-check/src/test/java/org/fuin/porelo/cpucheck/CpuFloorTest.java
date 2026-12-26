@@ -5,9 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,6 +27,12 @@ class CpuFloorTest {
 
     /** The builder string GraalVM writes into every image, measured from porelo's own binaries. */
     private static final String FIXED = "GraalVM CE 25.6.5.1+2.1";
+
+    /** The ELF header's numbers for the machines an image is built for, from elf.h. */
+    private static final int X86_64 = 62, AARCH64 = 183, RISCV = 243;
+
+    /** The list of an image built for armv8-a, as GraalVM names ARMv8.0-A's features. */
+    private static final String V8 = "FP, ASIMD";
 
     @TempDir Path directory;
 
@@ -55,7 +64,7 @@ class CpuFloorTest {
         Files.writeString(directory.resolve("script"), "#!/bin/sh\n");
 
         assertThat(check("script", "porelo", "porelo-hook-nft"))
-                .contains("script: no 'required by the image' list")
+                .contains("script: not a 64-bit little-endian ELF file")
                 .contains("porelo-hook-nft is not built")
                 .doesNotContain("porelo is not built");
     }
@@ -79,11 +88,69 @@ class CpuFloorTest {
 
     @Test
     void anImageWithoutTheListFails() throws IOException {
-        Files.write(
-                directory.resolve("script"),
-                "#!/bin/sh\necho not an image\n".getBytes(StandardCharsets.US_ASCII));
+        write("program", X86_64, "\0an ELF file, but no native image\0");
 
-        assertThat(check("script")).contains("no 'required by the image' list");
+        assertThat(check("program")).contains("program: no 'required by the image' list");
+    }
+
+    @Test
+    void passesAnAarch64ImageThatAsksForItsBaseline() throws IOException {
+        image("porelo", AARCH64, V8, FIXED);
+
+        assertThat(check("porelo")).as("FP and ASIMD are what ARMv8.0-A has").isNull();
+        assertThat(out.toString(StandardCharsets.UTF_8)).contains("[ASIMD, FP]");
+    }
+
+    @Test
+    void failsAnAarch64ImageBuiltForTheToolsDefault() throws IOException {
+        // Without -march native-image builds for armv8.1-a, which an ARMv8.0-A processor lacks.
+        image("porelo", AARCH64, V8 + ", CRC32, LSE", FIXED);
+
+        assertThat(check("porelo"))
+                .contains("porelo is not built for ARMv8.0-A: needs [CRC32, LSE] beyond it")
+                .contains("lacks []")
+                .contains("-march=armv8-a");
+    }
+
+    @Test
+    void holdsEachArchitectureToItsOwnBaseline() throws IOException {
+        // The header decides, not whichever baseline the list happens to match.
+        image("arm", AARCH64, V1, FIXED);
+        image("intel", X86_64, V8, FIXED);
+
+        assertThat(check("arm", "intel"))
+                .contains("arm is not built for ARMv8.0-A")
+                .contains("intel is not built for x86-64 v1");
+    }
+
+    @Test
+    void refusesAnotherArchitecture() throws IOException {
+        image("porelo", RISCV, V1, FIXED);
+
+        assertThat(check("porelo"))
+                .as("an architecture without a known baseline is never passed")
+                .contains("porelo: built for a processor with no known baseline")
+                .contains("243");
+    }
+
+    @Test
+    void refusesADamagedOrShortFileWithASentence() throws IOException {
+        final byte[] header = header(X86_64);
+        final byte[] list = list(V1, FIXED).getBytes(StandardCharsets.ISO_8859_1);
+        Files.write(directory.resolve("empty"), new byte[0]);
+        Files.write(directory.resolve("magic"), Arrays.copyOf(header, 4));
+        Files.write(directory.resolve("cut"), Arrays.copyOf(header, 63));
+        write("class32", header, 4, 1, list);
+        write("bigendian", header, 5, 2, list);
+        write("nomagic", header, 0, 0, list);
+
+        final String[] names = {"empty", "magic", "cut", "class32", "bigendian", "nomagic"};
+        final String failure = check(names);
+        for (final String name : names) {
+            assertThat(failure)
+                    .as("%s is refused, and the files after it are still checked", name)
+                    .contains(name + ": not a 64-bit little-endian ELF file");
+        }
     }
 
     @Test
@@ -106,8 +173,9 @@ class CpuFloorTest {
 
     @Test
     void twoDifferentListsAreNotAnAnswer() throws IOException {
-        Files.writeString(
-                directory.resolve("porelo"),
+        write(
+                "porelo",
+                X86_64,
                 "required by the image: [" + V1 + "]\0required by the image: [" + V3 + "]");
 
         assertThat(check("porelo")).contains("no 'required by the image' list");
@@ -146,8 +214,7 @@ class CpuFloorTest {
 
     @Test
     void failsAnImageWithoutABuilder() throws IOException {
-        Files.writeString(
-                directory.resolve("porelo"), "\0\0required by the image: [" + V1 + "].\0");
+        write("porelo", X86_64, "\0\0required by the image: [" + V1 + "].\0");
 
         assertThat(check("porelo"))
                 .as("a builder that cannot be read is refused, never assumed fixed")
@@ -165,8 +232,9 @@ class CpuFloorTest {
 
     @Test
     void twoDifferentBuildersAreNotAnAnswer() throws IOException {
-        Files.writeString(
-                directory.resolve("porelo"),
+        write(
+                "porelo",
+                X86_64,
                 "required by the image: ["
                         + V1
                         + "]\0com.oracle.svm.core.VM="
@@ -212,12 +280,43 @@ class CpuFloorTest {
     }
 
     private void image(String name, String features, String builder) throws IOException {
-        Files.writeString(
-                directory.resolve(name),
-                "\0\0required by the image: ["
-                        + features
-                        + "].\0com.oracle.svm.core.VM="
-                        + builder
-                        + "\0");
+        image(name, X86_64, features, builder);
+    }
+
+    private void image(String name, int machine, String features, String builder)
+            throws IOException {
+        write(name, machine, list(features, builder));
+    }
+
+    private static String list(String features, String builder) {
+        return "\0\0required by the image: ["
+                + features
+                + "].\0com.oracle.svm.core.VM="
+                + builder
+                + "\0";
+    }
+
+    private void write(String name, int machine, String content) throws IOException {
+        final byte[] header = header(machine);
+        write(name, header, 0, header[0], content.getBytes(StandardCharsets.ISO_8859_1));
+    }
+
+    /** Writes a file whose header has one byte changed. */
+    private void write(String name, byte[] header, int at, int value, byte[] content)
+            throws IOException {
+        final byte[] file = Arrays.copyOf(header, header.length + content.length);
+        file[at] = (byte) value;
+        System.arraycopy(content, 0, file, header.length, content.length);
+        Files.write(directory.resolve(name), file);
+    }
+
+    /** A 64-bit little-endian ELF header for one machine, the fields the check reads alone set. */
+    private static byte[] header(int machine) {
+        return ByteBuffer.allocate(64)
+                .order(ByteOrder.LITTLE_ENDIAN)
+                .put(new byte[] {0x7f, 'E', 'L', 'F', 2, 1, 1})
+                .putShort(16, (short) 3)
+                .putShort(18, (short) machine)
+                .array();
     }
 }
