@@ -5,8 +5,8 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.Offer;
+import org.fuin.porelo.app.account.ProjectProposal.ProposedContainers;
 import org.fuin.porelo.app.account.StandardInput;
-import org.fuin.porelo.app.model.ProjectProposal.ProposedContainers;
 import org.fuin.porelo.app.model.WorkOrigin;
 import org.jspecify.annotations.Nullable;
 

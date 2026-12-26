@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.ProjectProposal;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.ImageSource;
 import org.fuin.porelo.core.project.ProjectException;

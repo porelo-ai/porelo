@@ -166,6 +166,10 @@ public final class RepositoryAddress {
         return port.isEmpty() || port.equals(own) ? "" : ":" + port;
     }
 
+    /** How a path of Windows begins: with a drive, or with the computer that shares it. */
+    private static final java.util.regex.Pattern WINDOWS_PATH =
+            java.util.regex.Pattern.compile("[A-Za-z]:\\\\|\\\\\\\\");
+
     /**
      * Returns what a repository is called, for a name nobody gave: the last part of its path.
      *
@@ -174,6 +178,10 @@ public final class RepositoryAddress {
      */
     public static String nameOf(final String address) {
         String path = address.strip();
+        // Only such a path: elsewhere a backslash is a character of a folder's name.
+        if (WINDOWS_PATH.matcher(path).lookingAt()) {
+            path = path.replace('\\', '/');
+        }
         while (path.endsWith("/")) {
             path = path.substring(0, path.length() - 1);
         }

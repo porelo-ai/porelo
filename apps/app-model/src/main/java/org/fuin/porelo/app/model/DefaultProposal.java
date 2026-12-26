@@ -8,8 +8,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import org.fuin.porelo.app.account.AdapterDone;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.EcosystemDetector;
+import org.fuin.porelo.app.account.ProjectProposal;
 import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.jspecify.annotations.Nullable;
@@ -146,7 +148,7 @@ public final class DefaultProposal {
         try (MirrorTree tree = exported(entry)) {
             notes =
                     made.propose(
-                            context,
+                            machine(),
                             tree == null ? Path.of(entry.checkout()) : tree.directory(),
                             detector,
                             true,
@@ -221,7 +223,7 @@ public final class DefaultProposal {
             // before the draft is written where its reader finds it.
             try (MirrorTree tree = exported(entry)) {
                 made.propose(
-                        context,
+                        machine(),
                         tree == null ? Path.of(entry.checkout()) : tree.directory(),
                         detector,
                         true,
@@ -244,6 +246,18 @@ public final class DefaultProposal {
             throw new NoSuchRepository(repository);
         }
         return new Taken(asked, draft, tools);
+    }
+
+    private ProjectProposal.Machine machine() {
+        return new ProjectProposal.Machine(
+                context.environment(),
+                context.paths().xdg().home(),
+                context.paths().adapterRoots(),
+                context.limits(),
+                () ->
+                        context.credentialRegistry().all().stream()
+                                .map(org.fuin.porelo.core.credential.Credential::id)
+                                .toList());
     }
 
     /** The address a repository's draft names, or {@code null} when its checkout is all it has. */

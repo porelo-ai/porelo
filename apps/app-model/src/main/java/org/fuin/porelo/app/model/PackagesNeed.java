@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import org.fuin.porelo.build.api.ForgeContracts;
+import org.fuin.porelo.app.account.OfferedCredentials;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.credential.CredentialNeed;
@@ -161,12 +161,8 @@ public final class PackagesNeed {
      * @throws CredentialException When the address is none a credential can be recorded at.
      */
     public static CredentialNeed of(final String url) {
-        final Credential.Instance parsed =
-                Credential.Instance.at(ForgeContracts.BUILT_IN_PACKAGES, url);
-        final String path = parsed.path() == null ? "" : parsed.path().replaceAll("/+$", "");
         return new CredentialNeed(
-                new Credential.Instance(
-                        parsed.adapter(), parsed.address(), path.isEmpty() ? null : path),
+                OfferedCredentials.packagesAt(url),
                 SERVICE,
                 READ,
                 NeedCredentials.PERSON,

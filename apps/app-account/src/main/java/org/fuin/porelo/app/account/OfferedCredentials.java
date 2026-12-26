@@ -1,17 +1,14 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
-import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.ecosystem.api.NotOffered;
 import org.fuin.porelo.ecosystem.api.Offer;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The credentials a build tool's own settings offer for a repository or a mirror, as proposals a
@@ -200,14 +197,14 @@ public final class OfferedCredentials {
             final boolean repeated) {
         final String id =
                 idOf(repeated ? offer.id() + "-" + hostOf(offer.address()) : offer.id(), taken);
-        final Credential.Instance instance = PackagesNeed.of(offer.address()).instance();
+        final Credential.Instance instance = packagesAt(offer.address());
         final boolean basic = offer.kind() == Offer.Kind.BASIC;
         final Credential record =
                 new Credential(
                         id,
                         instance,
                         null,
-                        NeedCredentials.PERSON,
+                        new Credential.Holder("PERSON", null),
                         basic ? new Credential.Account(null, offer.login()) : null,
                         offer.kind().wire(),
                         basic ? Map.of() : Map.of("header", offer.header()),
@@ -222,6 +219,21 @@ public final class OfferedCredentials {
         return new Proposed(adapter, offer, id, record);
     }
 
+    /**
+     * Returns where a credential for a package repository is recorded.
+     *
+     * @param url The repository's address, with the path below its manager.
+     * @return The instance, its path without a slash at its end.
+     * @throws CredentialException When the address is none a credential can be recorded at.
+     */
+    public static Credential.Instance packagesAt(final String url) {
+        final Credential.Instance parsed =
+                Credential.Instance.at(ForgeContracts.BUILT_IN_PACKAGES, url);
+        final String path = parsed.path() == null ? "" : parsed.path().replaceAll("/+$", "");
+        return new Credential.Instance(
+                parsed.adapter(), parsed.address(), path.isEmpty() ? null : path);
+    }
+
     private static String hostOf(final String address) {
         try {
             final String host = java.net.URI.create(address).getHost();
@@ -229,24 +241,6 @@ public final class OfferedCredentials {
         } catch (IllegalArgumentException ex) {
             return "";
         }
-    }
-
-    /**
-     * Stores a proposal's record and its secret, as {@code porelo credentials declare} does, the
-     * secret going to the vault at once.
-     *
-     * @param context The machine.
-     * @param proposed What the person confirmed, with the id they chose.
-     * @param secret The secret alone, or {@code null} for a record stored without one.
-     * @return What was stored.
-     * @throws IOException When the records or the vault cannot be written.
-     * @throws org.fuin.porelo.core.credential.CredentialRefusal Naming why it is refused, such as a
-     *     second credential for the same address and path.
-     */
-    public static CredentialDeclarations.Stored store(
-            final PoreloContext context, final Credential proposed, final @Nullable String secret)
-            throws IOException {
-        return new CredentialDeclarations(context).store(proposed, secret, false);
     }
 
     /** Makes a tool's own text safe to put in a line: control characters become a space. */

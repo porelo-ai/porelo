@@ -10,7 +10,8 @@ description: porelo's areas: the app-* modules, their dependency boundaries, dae
 The command line and the daemon's logic are modules by area, `app-<area>`, submodules of `apps/` beside `app`, each in its own package `org.fuin.porelo.app.<area>` (`app-test-support` in
 `org.fuin.porelo.app.testsupport`, `app-task-state` in `org.fuin.porelo.app.taskstate`); `app` keeps
 `org.fuin.porelo.app`. Below the areas lie the shared modules, from the bottom: `app-account` (what a command needs
-of its account without a container runtime: settings, names, file locks, input, the vault's connection), `app-kernel` (the
+of its account without a container runtime: settings, names, file locks, input, the vault's connection, the proposal of a
+project from a checkout), `app-kernel` (the
 paths and the values two or more areas pass; it names no picocli, writes no file and starts no process), `app-cli` (error
 lines, version, console text), `app-signing` (signature checks, the pinned host key, the signing shim), `app-mailbox` (a
 task's mailbox, the installed transports and filters), `app-base` (the context, the vault session, credentials), `app-task-state` (the task runner, reservations, identities, history and task records) and `app-model` (what

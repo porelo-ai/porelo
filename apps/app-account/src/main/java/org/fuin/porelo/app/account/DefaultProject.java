@@ -11,7 +11,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.contracts.base.Json;
-import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.wire.Directories;
@@ -34,7 +33,7 @@ import org.jspecify.annotations.Nullable;
 public final class DefaultProject {
 
     /** Its name, fixed and reserved: no other project may take it. */
-    public static final String NAME = "default";
+    public static final String NAME = DefaultNames.PROJECT;
 
     /** The base image a task in it runs on. */
     static final String BASE_IMAGE = "ubuntu:24.04";
@@ -223,47 +222,21 @@ public final class DefaultProject {
      * @return The entries; empty before the first.
      */
     public List<Entry> entries() {
-        final Path file = record();
-        if (!Files.isRegularFile(file)) {
-            return List.of();
-        }
-        try {
-            final List<Entry> entries = new ArrayList<>();
-            if (Json.parse(Files.readString(file, StandardCharsets.UTF_8))
-                    instanceof List<?> listed) {
-                for (final Object each : listed) {
-                    if (each instanceof Map<?, ?> entry
-                            && entry.get("name") instanceof String name
-                            && entry.get("upstream") instanceof String upstream) {
-                        final String checkout =
-                                entry.get("checkout") instanceof String given ? given : "";
-                        // Anything but a recorded ASKED, an older record's absent field among
-                        // them, reads as never asked.
-                        entries.add(
-                                new Entry(
-                                        name,
-                                        upstream,
-                                        checkout,
-                                        entry.get("remote") instanceof String remote
-                                                ? remote
-                                                : upstream,
-                                        Proposal.ASKED.name().equals(entry.get("proposal"))
-                                                ? Proposal.ASKED
-                                                : Proposal.UNASKED));
-                    }
-                }
-            }
-            return List.copyOf(entries);
-        } catch (IOException | RuntimeException ex) {
-            throw new IllegalStateException(
-                    "the repositories of '"
-                            + NAME
-                            + "' cannot be read from "
-                            + file
-                            + ": "
-                            + ex.getMessage(),
-                    ex);
-        }
+        return names().recorded().stream().map(DefaultProject::entry).toList();
+    }
+
+    private static Entry entry(final DefaultNames.Recorded recorded) {
+        final Map<?, ?> fields = recorded.fields();
+        return new Entry(
+                recorded.name(),
+                recorded.upstream(),
+                fields.get("checkout") instanceof String checkout ? checkout : "",
+                fields.get("remote") instanceof String remote ? remote : recorded.upstream(),
+                // Anything but a recorded ASKED, an older record's absent field among them, reads
+                // as never asked.
+                Proposal.ASKED.name().equals(fields.get("proposal"))
+                        ? Proposal.ASKED
+                        : Proposal.UNASKED);
     }
 
     /**
@@ -275,7 +248,9 @@ public final class DefaultProject {
      */
     public @Nullable Entry withUpstream(final String upstream) {
         entries().stream()
-                .filter(entry -> unclear(entry) && nameFits(entry.name()))
+                .filter(
+                        entry ->
+                                unclear(entry) && DefaultNames.fits(entry.name(), entry.upstream()))
                 .filter(entry -> RepositoryAddress.same(entry.upstream(), upstream))
                 .findFirst()
                 .ifPresent(
@@ -286,19 +261,6 @@ public final class DefaultProject {
                 .filter(entry -> RepositoryAddress.same(entry.upstream(), upstream))
                 .findFirst()
                 .orElse(null);
-    }
-
-    /**
-     * Returns the name a checkout has in it, or the one a start from it would add it under: its
-     * directory's, spelled as a repository name, the next free one when another has it.
-     *
-     * @param checkout The checkout's top directory, as a start in it records it.
-     * @return The name.
-     * @throws UnclearAddress As {@link #withUpstream} does.
-     */
-    public String nameFor(final String checkout) {
-        final Entry entry = withUpstream(checkout);
-        return entry != null ? entry.name() : unused(RepositoryAddress.nameOf(checkout), entries());
     }
 
     /**
@@ -385,12 +347,12 @@ public final class DefaultProject {
         final String chosen =
                 name != null && !name.isBlank()
                         ? name
-                        : unused(
+                        : DefaultNames.unused(
                                 RepositoryAddress.nameOf(
                                         !checkout.isBlank()
                                                 ? checkout
                                                 : remote.isBlank() ? upstream : remote),
-                                entries);
+                                entries.stream().map(Entry::name).toList());
         if (!chosen.matches(Repository.NAME_PATTERN) || chosen.equals(NAME)) {
             throw new Refused(
                     "'"
@@ -480,7 +442,7 @@ public final class DefaultProject {
     public List<Entry> usableEntries() {
         final java.util.Set<String> names = new java.util.HashSet<>();
         return entries().stream()
-                .filter(entry -> nameFits(entry.name()) && upstreamFits(entry.upstream()))
+                .filter(entry -> DefaultNames.fits(entry.name(), entry.upstream()))
                 .filter(entry -> !unclear(entry))
                 .filter(entry -> names.add(entry.name()))
                 .toList();
@@ -506,21 +468,7 @@ public final class DefaultProject {
      * @return Whether it does.
      */
     public static boolean unclear(final Entry entry) {
-        return AddressCredential.of(entry.upstream()) == AddressCredential.UNCLEAR
-                || AddressCredential.of(entry.remote()) == AddressCredential.UNCLEAR;
-    }
-
-    private static boolean nameFits(final String name) {
-        return name.matches(Repository.NAME_PATTERN) && !NAME.equals(name);
-    }
-
-    private static boolean upstreamFits(final String upstream) {
-        try {
-            Repository.refuseAsOption(upstream, "upstream");
-            return !upstream.isBlank();
-        } catch (org.fuin.porelo.core.project.ProjectException ex) {
-            return false;
-        }
+        return DefaultNames.unclear(entry.upstream(), entry.remote());
     }
 
     /**
@@ -588,7 +536,11 @@ public final class DefaultProject {
     }
 
     private Path record() {
-        return parts.paths().get().xdg().state().resolve(NAME).resolve("repositories.json");
+        return names().record();
+    }
+
+    private DefaultNames names() {
+        return new DefaultNames(parts.paths().get().xdg().state());
     }
 
     private void write(final List<Entry> entries) {
@@ -646,29 +598,6 @@ public final class DefaultProject {
                     }
                     return null;
                 });
-    }
-
-    private static String unused(final String wanted, final List<Entry> entries) {
-        String candidate = wanted;
-        for (int number = 2; candidate.equals(NAME) || taken(candidate, entries); number++) {
-            candidate = numbered(wanted, number);
-        }
-        return candidate;
-    }
-
-    /** A name with its number, the name cut so both fit in a repository name's 63 characters. */
-    private static String numbered(final String wanted, final int number) {
-        final String suffix = "-" + number;
-        final String base =
-                wanted.substring(0, Math.min(wanted.length(), 63 - suffix.length()))
-                        // A cut may leave a '.' or '-' the number would follow, which no name
-                        // holds.
-                        .replaceAll("[.-]+$", "");
-        return base + suffix;
-    }
-
-    private static boolean taken(final String name, final List<Entry> entries) {
-        return entries.stream().anyMatch(entry -> entry.name().equals(name));
     }
 
     /**

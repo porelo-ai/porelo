@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.EcosystemDetector;
+import org.fuin.porelo.app.account.LocalGit;
 import org.fuin.porelo.app.account.UnclearAddress;
 import org.fuin.porelo.app.base.AdapterRows;
 import org.fuin.porelo.app.base.PoreloContext;

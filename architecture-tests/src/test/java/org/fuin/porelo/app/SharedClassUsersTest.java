@@ -74,7 +74,7 @@ class SharedClassUsersTest {
                     Module.app("app-test-support", "testsupport"));
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 69;
+    private static final int FROZEN_BOUND = 68;
 
     /** The classes fewer than two areas use today, by module: they only go. */
     private static final Set<String> FROZEN =
@@ -82,7 +82,9 @@ class SharedClassUsersTest {
                             frozen(
                                     "app-account",
                                     "AccountConfig",
+                                    "AdapterDone",
                                     "CredentialRenewal",
+                                    "EcosystemLookup",
                                     "HostVaultAccess",
                                     "ProjectPaths",
                                     "UnattendedGit",
@@ -118,13 +120,11 @@ class SharedClassUsersTest {
                                     "StateScan"),
                             frozen(
                                     "app-model",
-                                    "AdapterDone",
                                     "AgentEnding",
                                     "AgentWaiting",
                                     "CheckoutProject",
                                     "CredentialIds",
                                     "CredentialLifetime",
-                                    "EcosystemLookup",
                                     "ForgeIdentity",
                                     "HostCentralStateCommand",
                                     "HostForgeAddress",
@@ -139,7 +139,6 @@ class SharedClassUsersTest {
                                     "MirrorTree",
                                     "NeedMaps",
                                     "NoAgent",
-                                    "OfferedCredentials",
                                     "OldForgeEntries",
                                     "ProjectApprovals",
                                     "ProjectGrant",

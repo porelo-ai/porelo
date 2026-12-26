@@ -2,7 +2,7 @@ package org.fuin.porelo.core.process;
 
 import java.nio.file.Path;
 import java.util.List;
-import org.fuin.porelo.core.project.RemoteAddress;
+import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
 
 /** The git repository a command was started in. */
@@ -44,10 +44,15 @@ public final class LocalRepository {
      * @param runner Runs git.
      * @param repository The repository.
      * @param name The remote's name.
+     * @param form Made of the address git uses and the one the settings name.
+     * @param <T> What holds both, and keeps a password in them from being shown.
      * @return Its address, both forms "" when there is no such remote.
      */
-    public static RemoteAddress remote(
-            final CommandRunner runner, final Path repository, final String name) {
+    public static <T> T remote(
+            final CommandRunner runner,
+            final Path repository,
+            final String name,
+            final BiFunction<String, String, T> form) {
         final CommandResult answered =
                 name.startsWith("-")
                         ? null
@@ -61,8 +66,7 @@ public final class LocalRepository {
                                         name));
         final String address =
                 answered != null && answered.successful() ? answered.standardOutput().strip() : "";
-        return new RemoteAddress(
-                address, address.isEmpty() ? "" : configured(runner, repository, name));
+        return form.apply(address, address.isEmpty() ? "" : configured(runner, repository, name));
     }
 
     /** The first address the settings name, an empty one taking back those before it, or "". */

@@ -108,6 +108,19 @@ class DefaultProjectTest {
                 .doesNotThrowAnyException();
     }
 
+    /** Harm: a checkout on Windows is proposed under its whole path. */
+    @ParameterizedTest
+    @CsvSource({
+        "C:\\work\\shop, shop",
+        "C:\\work\\Shop.git\\, shop",
+        "\\\\server\\work\\shop, shop",
+        "/work/odd\\shop, odd-shop"
+    })
+    void aFolderOfWindowsGivesItsOwnNameAndABackslashElsewhereSplitsNothing(
+            String checkout, String expected) {
+        assertThat(RepositoryAddress.nameOf(checkout)).isEqualTo(expected);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {".", "-"})
     void truncatingADerivedNameStillEndsWithALetterOrDigit(String punctuation) {
@@ -385,7 +398,9 @@ class DefaultProjectTest {
                 .as("the others stay usable")
                 .containsExactly(DefaultProject.NAME, "good");
 
-        assertThat(project.remove("app")).as("it can be taken out").isNotNull();
+        assertThat(new DefaultProjectUpkeep(context).remove("app"))
+                .as("it can be taken out")
+                .isNotNull();
         assertThat(holdingTheMark(checkout)).isEmpty();
         assertThat(WorkOrigin.fromCheckout(context, checkout).repository()).isEqualTo("app");
     }

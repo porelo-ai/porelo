@@ -254,6 +254,8 @@ class ModuleRelationsTest {
                             module(
                                     "apps/app-account",
                                     "porelo-app-account",
+                                    "porelo-build-api",
+                                    "porelo-core-file",
                                     "porelo-contracts-base",
                                     "porelo-contracts-http",
                                     "porelo-contracts-daemon",

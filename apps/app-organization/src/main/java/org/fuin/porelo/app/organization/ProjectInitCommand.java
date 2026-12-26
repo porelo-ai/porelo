@@ -6,17 +6,17 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.DefaultNames;
 import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.app.account.LocalGit;
 import org.fuin.porelo.app.account.Offer;
+import org.fuin.porelo.app.account.OfferedCredentials;
 import org.fuin.porelo.app.account.PoreloBinary;
+import org.fuin.porelo.app.account.ProjectProposal;
 import org.fuin.porelo.app.account.TerminalQuestions;
 import org.fuin.porelo.app.account.UnclearAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.CredentialDeclarations;
-import org.fuin.porelo.app.model.OfferedCredentials;
-import org.fuin.porelo.app.model.ProjectProposal;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -117,7 +117,7 @@ public class ProjectInitCommand extends OrgReading {
             if (!chosen.matches(Repository.NAME_PATTERN)) {
                 final Path top = LocalGit.topLevel(machine.runner(), checkout);
                 chosen =
-                        new DefaultProject(machine)
+                        new DefaultNames(machine.paths().xdg().state())
                                 .nameFor((top == null ? checkout : top).toString());
             }
         }
@@ -148,7 +148,12 @@ public class ProjectInitCommand extends OrgReading {
         // A yes is refused, as it would change a file that exists: nothing is made, so nothing is
         // looked up, and the proxy goes nowhere.
         final List<String> notes =
-                made.propose(machine, checkout, detector, !yes, done -> plugins.add(done.asMap()));
+                made.propose(
+                        proposing(machine),
+                        checkout,
+                        detector,
+                        !yes,
+                        done -> plugins.add(done.asMap()));
         final Map<String, @Nullable Object> answer = made.answer();
         answer.put("plugins", plugins);
         answer.put("notes", notes);
@@ -174,6 +179,18 @@ public class ProjectInitCommand extends OrgReading {
                         entry);
         }
         return answer;
+    }
+
+    private static ProjectProposal.Machine proposing(final PoreloContext machine) {
+        return new ProjectProposal.Machine(
+                machine.environment(),
+                machine.paths().xdg().home(),
+                machine.paths().adapterRoots(),
+                machine.limits(),
+                () ->
+                        machine.credentialRegistry().all().stream()
+                                .map(org.fuin.porelo.core.credential.Credential::id)
+                                .toList());
     }
 
     private static boolean holdsPassword(final String address) {
@@ -318,7 +335,8 @@ public class ProjectInitCommand extends OrgReading {
                                     plugin, checkout, home, each.offer().id(), machine.limits());
                     secrets.put(each.offer().id(), secret);
                 }
-                OfferedCredentials.store(machine, record, secret);
+                // As 'porelo credentials declare' stores it, the secret to the vault at once.
+                new CredentialDeclarations(machine).store(record, secret, false);
                 saying("stored the credential '" + id + "'");
             } catch (org.fuin.porelo.ecosystem.api.OfferGone ex) {
                 saying("'" + id + "' was not stored: its secret is no longer in your settings");

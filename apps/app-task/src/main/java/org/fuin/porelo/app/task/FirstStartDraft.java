@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.fuin.porelo.app.account.DefaultNames;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.CheckoutProject;
@@ -152,7 +153,7 @@ final class FirstStartDraft {
 
     /** Keeps the draft and its allowance under the name a default start gives the checkout. */
     String repositoryName(final Path top) {
-        return new DefaultProject(context).nameFor(top.toString());
+        return new DefaultNames(context.paths().xdg().state()).nameFor(top.toString());
     }
 
     /**

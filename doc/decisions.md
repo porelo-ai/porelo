@@ -1324,7 +1324,8 @@ below the areas are still shared, so two agents still meet there; how they are c
 ## The shared ground is split by what changes together
 
 The code every area shares is eight modules, each depending only on the ones below it: `app-account` (what a command
-needs of its account without a container runtime: settings, names, file locks, input, the vault's connection), then
+needs of its account without a container runtime: settings, names, file locks, input, the vault's connection, the
+proposal of a project from a checkout), then
 `app-kernel` (the paths and the values two or more areas pass) and `app-signing` (signature checks, the pinned host
 key, the signing shim), each on `app-account` alone; `app-cli` (error lines, version, console text) and `app-mailbox`
 (a task's mailbox, the installed transports and filters), each on `app-kernel` alone; `app-base` (the context, the

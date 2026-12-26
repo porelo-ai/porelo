@@ -18,6 +18,8 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.LocalRepository;
+import org.fuin.porelo.core.project.RemoteAddress;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -233,7 +235,8 @@ public final class SubtreeHistory {
      *     none or a password cannot be told apart in it.
      */
     public String origin() {
-        final String plain = LocalRepository.remote(runner, repository, "origin").plain();
+        final String plain =
+                LocalRepository.remote(runner, repository, "origin", RemoteAddress::new).plain();
         return plain == null || plain.isEmpty() ? "" : address(plain);
     }
 
@@ -416,7 +419,9 @@ public final class SubtreeHistory {
                 .forEach(
                         name -> {
                             final String plain =
-                                    LocalRepository.remote(runner, repository, name).plain();
+                                    LocalRepository.remote(
+                                                    runner, repository, name, RemoteAddress::new)
+                                            .plain();
                             if (plain != null && !plain.isEmpty()) {
                                 addresses.put(name, address(plain));
                             }

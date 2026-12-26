@@ -21,7 +21,7 @@ public final class LocalGit {
      * @return Its origin.
      */
     public static RemoteAddress origin(final CommandRunner runner, final Path checkout) {
-        return LocalRepository.remote(runner, checkout, "origin");
+        return LocalRepository.remote(runner, checkout, "origin", RemoteAddress::new);
     }
 
     /**

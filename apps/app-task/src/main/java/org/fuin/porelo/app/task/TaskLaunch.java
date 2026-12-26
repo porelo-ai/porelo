@@ -7321,8 +7321,8 @@ public final class TaskLaunch {
                             + "       porelo task start --repository "
                             + project.workRepositoryNames().get(0));
         }
-        if (org.fuin.porelo.app.model.DefaultProject.is(project.name())) {
-            new org.fuin.porelo.app.model.DefaultProject(context)
+        if (org.fuin.porelo.app.account.DefaultProject.is(project.name())) {
+            new org.fuin.porelo.app.account.DefaultProject(context)
                     .refuseUnclear(request.repository());
         }
         final org.fuin.porelo.core.project.Repository chosen =

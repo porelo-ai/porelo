@@ -86,7 +86,8 @@ Such a package must turn off Windows' redirection of files below `AppData`, or i
   start of a line, such as `java.lang.NullPointerException`, is shown, since the rest may quote a settings file.
 - `porelo project init CHECKOUT --json` asks every usable adapter to detect settings in the checkout and the
   account's home. It reports refused and unreadable adapters without stopping the others. An adapter that does not
-  recognize the checkout contributes no findings.
+  recognize the checkout contributes no findings. Where none is installed, `notes` says that nothing about the
+  project's tools is proposed.
 - For existing readers, the JSON answer keeps `plugins` for discovery outcomes and `plugin` for the source of each
   finding and unplaced item.
 - Detection saves no proposal, writes no checkout file, involves no daemon operation, and removes its temporary

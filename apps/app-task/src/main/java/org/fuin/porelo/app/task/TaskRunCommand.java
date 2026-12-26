@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.EcosystemDetector;
+import org.fuin.porelo.app.account.EcosystemLookup;
 import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.ProjectSource;
@@ -18,7 +19,6 @@ import org.fuin.porelo.app.kernel.ConversationName;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.DefaultProjectUpkeep;
 import org.fuin.porelo.app.model.DefaultProposal;
-import org.fuin.porelo.app.model.EcosystemLookup;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.NoAgent;
 import org.fuin.porelo.app.model.RunLimit;
@@ -1846,8 +1846,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 final org.fuin.porelo.core.project.Project named =
                         context.projectReader().read(projectFile);
                 try {
-                    if (org.fuin.porelo.app.model.DefaultProject.is(named.name())) {
-                        new org.fuin.porelo.app.model.DefaultProject(context)
+                    if (org.fuin.porelo.app.account.DefaultProject.is(named.name())) {
+                        new org.fuin.porelo.app.account.DefaultProject(context)
                                 .refuseUnclear(repository);
                     }
                     repository = GateSupport.repository(named, repository).name();

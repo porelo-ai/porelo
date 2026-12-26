@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.GitCredentialNames;
+import org.fuin.porelo.app.account.LocalGit;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.PoreloContext;

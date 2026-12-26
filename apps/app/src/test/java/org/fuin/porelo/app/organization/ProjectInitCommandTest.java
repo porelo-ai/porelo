@@ -260,12 +260,41 @@ class ProjectInitCommandTest {
                 .doesNotContain(FailingEcosystem.SECRET);
     }
 
+    /** Harm: without any adapter the answer reads as if the project needed no tools. */
+    @Test
+    void withoutAnyAdapterEveryListIsAnsweredAndTheNotesSayThatNoneIsInstalled() throws Exception {
+        final var answer = answer(checkout("https://example.org/sample.git"));
+
+        assertThat(answer.get("repository")).isEqualTo("sample");
+        assertThat(answer.get("upstream")).isEqualTo("https://example.org/sample.git");
+        for (final String list :
+                List.of(
+                        "plugins",
+                        "values",
+                        "disagreements",
+                        "unplaced",
+                        "not_placed",
+                        "credentials_offered",
+                        "credentials_not_offered",
+                        "refused")) {
+            assertThat(answer.get(list)).as(list).isEqualTo(List.of());
+        }
+        assertThat(answer.get("notes"))
+                .isEqualTo(
+                        List.of(
+                                "No build-tool adapter is installed here, so nothing about the"
+                                        + " project's tools is proposed."));
+    }
+
     @Test
     void theJsonAnswerKeepsItsSourceAndDiscoveryFieldNames() throws Exception {
         localDetection = true;
         install("healthy");
         final var answer = answer(checkout("https://example.org/sample.git"));
 
+        assertThat(Json.write(answer.get("notes")))
+                .as("an adapter is installed")
+                .doesNotContain("No build-tool adapter");
         assertThat(answer.get("plugins"))
                 .as("existing readers still find the discovery outcomes")
                 .isEqualTo(List.of(Map.of("name", "healthy", "state", "recognized", "why", "")));

@@ -1,4 +1,4 @@
-package org.fuin.porelo.app.model;
+package org.fuin.porelo.app.account;
 
 import java.io.StringReader;
 import java.util.ArrayList;
@@ -8,8 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import org.fuin.porelo.app.account.EcosystemDetector;
-import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.project.ContainerImage;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.ToolRepository;
@@ -189,10 +187,32 @@ public final class ProjectProposal {
     }
 
     /**
+     * What a proposal takes of the machine it is made on.
+     *
+     * @param environment Reads a variable, {@code null} when unset.
+     * @param home The person's home.
+     * @param adapterRoots The adapter directories, the account's own first.
+     * @param limits The factors of the account's time limits.
+     * @param credentialIds Reads the ids of the credentials recorded, when an adapter is asked for
+     *     its offers.
+     */
+    public record Machine(
+            java.util.function.UnaryOperator<String> environment,
+            java.nio.file.Path home,
+            List<java.nio.file.Path> adapterRoots,
+            org.fuin.porelo.wire.LimitFactors limits,
+            java.util.function.Supplier<List<String>> credentialIds) {}
+
+    /** Said where no adapter is asked: the answer otherwise looks as if nothing were needed. */
+    private static final String NO_ADAPTER =
+            "No build-tool adapter is installed here, so nothing about the project's tools is"
+                    + " proposed.";
+
+    /**
      * Asks every installed adapter about a directory and adds what each recognizes: the one loop
      * {@code porelo project init} prints and the daemon's {@code ProposeProject} streams.
      *
-     * @param machine This machine.
+     * @param machine What it takes of this machine.
      * @param checkout The directory the adapters read, never written.
      * @param detector Who asks them.
      * @param lookUp Whether each adapter looks up what it read, through the person's proxy.
@@ -202,7 +222,7 @@ public final class ProjectProposal {
      * @throws org.fuin.porelo.ecosystem.api.EcosystemException When the adapters cannot be listed.
      */
     public List<String> propose(
-            final PoreloContext machine,
+            final Machine machine,
             final java.nio.file.Path checkout,
             final EcosystemDetector detector,
             final boolean lookUp,
@@ -211,11 +231,15 @@ public final class ProjectProposal {
         final List<String> notes = new ArrayList<>();
         // A draft is made: each plugin looks up what it read, through this person's proxy.
         final Map<String, String> proxies = EcosystemLookup.proxies(machine.environment());
-        final java.nio.file.Path home = machine.paths().xdg().home();
+        final java.nio.file.Path home = machine.home();
         final EcosystemDetector asking = detector.limitedBy(machine.limits());
-        for (var description :
+        final var installed =
                 org.fuin.porelo.ecosystem.api.InstalledEcosystems.all(
-                        machine.paths().adapterRoots(), machine.limits())) {
+                        machine.adapterRoots(), machine.limits());
+        if (installed.isEmpty()) {
+            notes.add(NO_ADAPTER);
+        }
+        for (var description : installed) {
             final String refusal = description.refusal();
             if (refusal != null) {
                 done.accept(new AdapterDone(description.name(), AdapterDone.REFUSED, refusal));
@@ -259,7 +283,7 @@ public final class ProjectProposal {
      * could not say is a note.
      */
     private List<String> offers(
-            final PoreloContext machine,
+            final Machine machine,
             final EcosystemDetector asking,
             final org.fuin.porelo.ecosystem.api.InstalledEcosystems.Description plugin,
             final java.nio.file.Path checkout,
@@ -270,8 +294,8 @@ public final class ProjectProposal {
         }
         final List<String> notes = new ArrayList<>();
         try {
-            final java.util.Set<String> taken = new java.util.HashSet<>();
-            machine.credentialRegistry().all().forEach(each -> taken.add(each.id()));
+            final java.util.Set<String> taken =
+                    new java.util.HashSet<>(machine.credentialIds().get());
             offered.forEach(each -> taken.add(each.id()));
             final org.fuin.porelo.ecosystem.api.Offers found =
                     asking.offeredCredentials(plugin, checkout, home, machine.limits());
@@ -347,7 +371,7 @@ public final class ProjectProposal {
      * @param value A value, as the answer holds it.
      * @return It with its part, its adapter named so.
      */
-    Map<String, Object> wireValue(final Object value) {
+    public Map<String, Object> wireValue(final Object value) {
         final Map<?, ?> held = (Map<?, ?>) value;
         final Finding.Part part = parts.get(held);
         final Map<String, Object> wire = new LinkedHashMap<>();
@@ -539,7 +563,7 @@ public final class ProjectProposal {
      *
      * @return The image, with neither a base image nor a file of lines.
      */
-    Image image() {
+    public Image image() {
         return new Image(null, env, run.isEmpty() ? null : run, null);
     }
 
