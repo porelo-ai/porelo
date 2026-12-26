@@ -37,9 +37,12 @@ Feature: The build of what an online task pushed
         # The push: the branch now points at a commit, whose build runs.
         When a script runs about the task:
             """
+            answers=~/.local/share/porelo/adapters/stub-forge/answers.json
             branch=$(porelo task status {task} --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["forgeBranch"])')
+            # Moved into place, never written there: the task's watcher may read it at any moment.
             printf '{"heads": {"%s": "%s"}, "builds": {"%s": {"verdict": "running"}}}' "$branch" "$(printf 'c%.0s' $(seq 40))" \
-                "$(printf 'c%.0s' $(seq 40))" > ~/.local/share/porelo/adapters/stub-forge/answers.json
+                "$(printf 'c%.0s' $(seq 40))" > "$answers.new"
+            mv -f "$answers.new" "$answers"
             """
         Then within 90 seconds this script about the task exits zero:
             """
@@ -49,11 +52,13 @@ Feature: The build of what an online task pushed
             """
             branch=$(porelo task status {task} --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["forgeBranch"])')
             sha=$(printf 'c%.0s' $(seq 40))
-            cat > ~/.local/share/porelo/adapters/stub-forge/answers.json <<EOF
+            answers=~/.local/share/porelo/adapters/stub-forge/answers.json
+            cat > "$answers.new" <<EOF
             {"heads": {"$branch": "$sha"}, "builds": {"$sha": {"verdict": "failure", "jobs": [
               {"name": "Build / unit tests", "result": "failure", "log": "MARKER-builds FooTest expected 1 but was 2\n"},
               {"name": "Build / lint", "result": "success", "log": "lint ok\n"}]}}}
             EOF
+            mv -f "$answers.new" "$answers"
             """
         Then within 90 seconds this script about the task exits zero:
             """

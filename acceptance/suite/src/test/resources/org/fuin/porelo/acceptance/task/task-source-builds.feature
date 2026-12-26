@@ -51,7 +51,10 @@ Feature: The builds of each repository an online task pushed to
             # Left by a scenario in which the forge refused.
             said.pop("refuse", None)
             said.update(json.loads(sys.argv[1]))
-            file.write_text(json.dumps(said))
+            # Moved into place, never written there: a task's watcher may read it at any moment.
+            fresh = file.with_name("answers.json.new")
+            fresh.write_text(json.dumps(said))
+            fresh.replace(file)
             EOF
             }
             # sources <method> <directory> [address] [build source]: one call to the daemon about the project's repository
