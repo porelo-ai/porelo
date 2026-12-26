@@ -5,7 +5,7 @@ Package: [[name]]
 Version: [[agent.package.version]]
 Section: utils
 Priority: optional
-Architecture: amd64
+Architecture: [[porelo.arch.deb]]
 Maintainer: Michael Schnell <michael@fuin.org>
 Homepage: https://github.com/porelo-ai/porelo
 Depends: porelo

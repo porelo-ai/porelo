@@ -6,6 +6,7 @@ hosts:
     mechanism: pinned_fetch
     pins:
       - file: pins/shfmt
+      - file: pins/shfmt-arm64
 
   - host: repo.maven.apache.org
     kind: file

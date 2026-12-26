@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
  */
 class PackageVersionTest {
 
-    private static String property(final String name) {
+    static String property(final String name) {
         final String value = System.getProperty(name);
         assertThat(value).as(name + " is set by -Pdist").isNotNull();
         return value;
@@ -42,7 +42,7 @@ class PackageVersionTest {
      * The newest file of a kind in a build's target: the one this build wrote, where earlier ones
      * lie beside it.
      */
-    private static Path newest(final String directory, final String glob) throws IOException {
+    static Path newest(final String directory, final String glob) throws IOException {
         try (Stream<Path> files = Files.list(Path.of(directory))) {
             return files.filter(
                             file ->
@@ -66,7 +66,7 @@ class PackageVersionTest {
      * What a command printed; its complaints apart, since rpm warns of a database a Debian host
      * does not have.
      */
-    private static String run(final String... command) throws Exception {
+    static String run(final String... command) throws Exception {
         final Path complaints = Files.createTempFile("porelo-check", ".err");
         try {
             final Process process =

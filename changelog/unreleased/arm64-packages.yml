@@ -1,0 +1,2 @@
+title: "Porelo's packages are published for arm64 (aarch64) beside x86-64: `porelo` and `porelo-host` as `.deb` and `porelo` as `.rpm`, each version for both architectures or for none, installed from the same repositories with the same lines"
+type: added

@@ -53,6 +53,7 @@
                     <excludes>
                         <exclude>**/NativeProjectFileTest.java</exclude>
                         <exclude>**/NativeSocketPollersTest.java</exclude>
+                        <exclude>**/PackageArchitectureTest.java</exclude>
                         <exclude>**/PackageVersionTest.java</exclude>
                     </excludes>
                 </configuration>
@@ -95,7 +96,7 @@
                                 </goals>
                                 <configuration>
                                     <skipTests>false</skipTests>
-                                    <test>NativeProjectFileTest,NativeSocketPollersTest,PackageVersionTest</test>
+                                    <test>NativeProjectFileTest,NativeSocketPollersTest,PackageArchitectureTest,PackageVersionTest</test>
                                 </configuration>
                             </execution>
                         </executions>

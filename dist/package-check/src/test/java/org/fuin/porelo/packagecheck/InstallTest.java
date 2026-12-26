@@ -26,6 +26,10 @@ class InstallTest {
             PORELO-OK
             STEP: reporting the installed version
             REPORTED:porelo 0.1.0~snapshot.177
+            DAEMON-VERSION
+            HOOK-STARTS-nft
+            HOOK-STARTS-supervisor
+            HOOK-STARTS-reader
             STEP: porelo setup
             SETUP-OK
             STEP: checking the packaged hook descriptors

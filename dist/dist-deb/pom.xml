@@ -160,7 +160,7 @@
                                 </goals>
                                 <configuration>
                                     <name>${package.name}</name>
-                                    <deb>${project.build.directory}/${package.name}_${porelo.package.version}_amd64.deb</deb>
+                                    <deb>${project.build.directory}/${package.name}_${porelo.package.version}_${porelo.arch.deb}.deb</deb>
                                     <controlDir>${project.basedir}/src/deb/control</controlDir>
                                     <skipPOMs>false</skipPOMs>
                                     <dataSet>
@@ -410,7 +410,7 @@
                                 </goals>
                                 <configuration>
                                     <name>porelo-host</name>
-                                    <deb>${project.build.directory}/porelo-host_${porelo.package.version}_amd64.deb</deb>
+                                    <deb>${project.build.directory}/porelo-host_${porelo.package.version}_${porelo.arch.deb}.deb</deb>
                                     <controlDir>${project.basedir}/src/deb-host/control</controlDir>
                                     <skipPOMs>false</skipPOMs>
                                     <dataSet>

@@ -149,6 +149,72 @@ jobs:
               with:
                   key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
 
+    # The arm64 packages: built, held to their linkage, installed and started on GitHub's own arm64 runner, with no machine
+    # rented. Publish takes them from here, so each architecture's packages carry this run's number.
+    packages-arm64:
+        name: arm64
+        # Pinned: the packages' C library floor is measured on what this builds.
+        runs-on: ubuntu-24.04-arm
+        # Nine native images, the packages, and the installs with their mirrors tried in turn.
+        timeout-minutes: 105
+        if: github.server_url == 'https://github.com'
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            # A cache of its own, with the native and the packaging plugins.
+            - name: The pinned GraalVM
+              id: pinned-jdk
+              uses: ./.github/actions/pinned-jdk
+              with:
+                  maven-cache-name: packages-
+
+            - name: Build the native binaries
+              run: sh ci/leg-build.sh ${{ github.run_number }}
+
+            # Plain jars, for the packaging to resolve, as Publish installs them.
+            - name: Build and install
+              run: >-
+                  ./mvnw -B install -s settings.xml -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
+                  -Dporelo.snapshot.run=${{ github.run_number }}
+
+            # With the check of what the binaries link and of the architecture each package names.
+            - name: Build the packages
+              run: >-
+                  ./mvnw -B -s settings.xml -Pdist verify -DskipTests
+                  -pl agents/stub,dist/dist-deb,dist/dist-rpm,dist/dist-check
+                  -Dporelo.snapshot.run=${{ github.run_number }}
+
+            # A dispatch with publish_only skips it with every other test: the packages were checked before the push.
+            - name: Check the packages
+              if: github.event.inputs.publish_only != 'true'
+              uses: ./.github/actions/package-check
+
+            # A folder of their own: Publish builds its x86-64 packages under dist, where a check takes the one file it finds.
+            - name: Gather the packages
+              run: |
+                  set -eu
+                  mkdir arm64-packages
+                  cp dist/dist-deb/target/*.deb dist/dist-rpm/target/*.rpm arm64-packages/
+                  # The bill beside the x86-64 one, so its name says which package it lists.
+                  cp target/porelo.cdx.json arm64-packages/porelo-arm64.cdx.json
+                  ls -l arm64-packages
+
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: arm64-packages
+                  path: arm64-packages/
+                  retention-days: 1
+                  if-no-files-found: error
+
+            - if: always()
+              uses: ./.github/actions/maven-cache-save
+              with:
+                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
+
     # Each library's own native test: an image of the module's Native*Test classes with only the metadata its jars
     # ship. A library whose metadata misses what its users reach fails here, not in somebody's image.
     native-tests:
@@ -443,13 +509,16 @@ jobs:
         runs-on: ubuntu-24.04
         # Four mirrors of three minutes for Ubuntu, four of five for Debian, and a fetch that is tried again for 15.
         timeout-minutes: 90
-        needs: [build, native-tests, proven, legs, gvisor-legs, native]
+        needs: [build, packages-arm64, native-tests, proven, legs, gvisor-legs, native]
         # With the legs passed, or taken from a proof and the binaries built on the runner; a release with its gVisor
         # legs passed too, which no other push runs.
+        # The arm64 packages passed as well, so a version is published for both architectures or for none: '!cancelled()'
+        # lets this job start whatever a job in 'needs' answered, so each one is asked for its result.
         # A forge that publishes no packages deploys jars after the Build alone. A dispatch on main with publish_only
-        # publishes after the native binaries alone, with no test run.
+        # publishes after the native binaries and the arm64 packages, with no test run.
         if: >-
-            !cancelled() && ((needs.build.result == 'success' && needs.native-tests.result == 'success'
+            !cancelled() && (needs.packages-arm64.result == 'success' || vars.PORELO_PUBLISH == 'false')
+            && ((needs.build.result == 'success' && needs.native-tests.result == 'success'
                 && (needs.legs.result == 'success'
                     || (needs.proven.outputs.proven == 'yes' && needs.native.result == 'success')
                     || vars.PORELO_PUBLISH == 'false')
@@ -560,79 +629,35 @@ jobs:
               run: ./mvnw -B -s settings.xml -Pdist verify -DskipTests -pl agents/stub,dist/dist-deb,dist/dist-rpm,dist/dist-check
                   -Dporelo.snapshot.run=${{ github.run_number }}
 
-            # The package lists of each image's last update that worked, and the packages its last install fetched:
-            # an update a mirror fails installs from them (2026-11-11, two Publish runs ended on one Ubuntu mirror).
-            # One entry a day. An older one is no longer read once a newer one exists, and GitHub drops it seven
-            # days after its last read, so the cache never grows past a week of entries.
-            - name: The day the package check's cache is kept for
-              id: packages-day
-              if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
-              run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
-
-            - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              id: packages-cache
-              if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
-              with:
-                  path: ${{ runner.temp }}/package-check-cache
-                  key: package-check-${{ runner.os }}-${{ steps.packages-day.outputs.day }}
-                  restore-keys: package-check-${{ runner.os }}-
-
-            # The check's images, by the digests its pom pins; podman then pulls none.
-            - name: The package check's images
-              id: check-images
-              if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
-              run: |
-                  set -eu
-                  pin() { sed -n "s|^ *<check\\.image\\.$1>\\(.*\\)</check\\.image\\.$1>\$|\\1|p" dist/package-check/pom.xml; }
-                  {
-                      echo 'references<<END'
-                      for image in ubuntu debian fedora fedora.oldest; do
-                          name=$(pin "$image") digest=$(pin "$image.digest")
-                          case "$name@$digest" in
-                              *.*/*@sha256:*) echo "$name@$digest" ;;
-                              *) echo "::error::dist/package-check/pom.xml pins no image $image" >&2; exit 1 ;;
-                          esac
-                      done
-                      echo END
-                  } > "$RUNNER_TEMP/references"
-                  cat "$RUNNER_TEMP/references" >> "$GITHUB_OUTPUT"
-
-            - uses: ./.github/actions/porelo-fetch/image
-              if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
-              with:
-                  references: ${{ steps.check-images.outputs.references }}
-                  # Installed only where the runner's image has none.
-                  skopeo-version: 1.13.3+ds1-2ubuntu0.24.04.3
-
-            - name: The package check's images loaded
-              if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
-              env:
-                  REFERENCES: ${{ steps.check-images.outputs.references }}
-              run: |
-                  set -eu
-                  while read -r reference; do
-                      [ -n "$reference" ] || continue
-                      bash .github/actions/porelo-fetch/porelo-image.sh load "$reference" "$RUNNER_TEMP/porelo-images"
-                  done <<< "$REFERENCES"
-
-            # Checks the two packages against each other and installs both in a clean Debian and a clean Fedora.
-            # The check is a module of this tree, so the places it reads move with the modules that write them.
             # A dispatch with publish_only skips it with every other test: the packages were checked before the push.
             - name: Check the packages
               if: vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
-              env:
-                  PORELO_PACKAGE_CHECK_CACHE: ${{ runner.temp }}/package-check-cache
-              run: ./mvnw -B -q -s settings.xml -Ptools -pl dist/package-check compile exec:java@package-check
+              uses: ./.github/actions/package-check
 
-            # Saved whatever the check found: what it keeps is only what worked. Once a day; a later run of the day
-            # starts from it and updates against the live mirror as before.
-            - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              if: >-
-                  !cancelled() && vars.PORELO_PUBLISH != 'false' && github.event.inputs.publish_only != 'true'
-                  && steps.packages-cache.outputs.cache-hit != 'true'
+            # In a folder of their own, beside the packages built here: with the arm64 bill of materials under its own name.
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              if: vars.PORELO_PUBLISH != 'false'
               with:
-                  path: ${{ runner.temp }}/package-check-cache
-                  key: package-check-${{ runner.os }}-${{ steps.packages-day.outputs.day }}
+                  name: arm64-packages
+                  path: arm64-packages
+
+            # Every package in the version and the formats built here, before anything is published.
+            - name: Both architectures have the same packages
+              if: vars.PORELO_PUBLISH != 'false'
+              run: |
+                  set -eu
+                  names() { (cd "$1" && ls | sed -n "s/$2\$//p" | sort); }
+                  for kind in deb:_amd64:_arm64 rpm:.x86_64:.aarch64; do
+                      IFS=: read -r format here there <<< "$kind"
+                      x86_64=$(names "dist/dist-$format/target" "$here\\.$format")
+                      arm64=$(names arm64-packages "$there\\.$format")
+                      if [ -z "$x86_64" ] || [ "$x86_64" != "$arm64" ]; then
+                          echo "::error::the .$format packages differ: x86-64 has '$x86_64', arm64 has '$arm64'"
+                          exit 1
+                      fi
+                      echo "$x86_64"
+                  done
+                  [ -s arm64-packages/porelo-arm64.cdx.json ] || { echo "::error::no arm64 bill of materials"; exit 1; }
 
             # Both halves, after the checks and as close together as the job can put them. They still
             # cannot be made atomic: measured on 2026-09-11, the deb followed the jars by 15m42s, and a
@@ -683,30 +708,37 @@ jobs:
                   set -eux
                   . .github/scripts/artifactory.sh
                   art_login
-                  INDEX="$RUNNER_TEMP/release-index"
-                  CODE=404
-                  if [ "$CHANNEL" = releases ]; then
-                      CODE=$(art_read "${JF_URL}/artifactory/porelo-dist-deb/dists/releases/main/binary-amd64/Packages" "$INDEX")
-                  fi
-                  case "$CODE" in
-                      200) ;;
-                      404) : > "$INDEX" ;;
-                      *) echo "::error::the release index answered HTTP $CODE"; exit 1 ;;
-                  esac
-                  for f in dist/dist-deb/target/*.deb; do
+                  # Both indexes before the first upload: nothing is replaced for either architecture.
+                  for f in dist/dist-deb/target/*.deb arm64-packages/*.deb; do
                       PACKAGE="$(dpkg-deb -f "$f" Package)"
+                      ARCHITECTURE="$(dpkg-deb -f "$f" Architecture)"
+                      INDEX="$RUNNER_TEMP/release-index-$ARCHITECTURE"
+                      if [ ! -e "$INDEX" ]; then
+                          CODE=404
+                          if [ "$CHANNEL" = releases ]; then
+                              CODE=$(art_read "${JF_URL}/artifactory/porelo-dist-deb/dists/releases/main/binary-$ARCHITECTURE/Packages" "$INDEX")
+                          fi
+                          case "$CODE" in
+                              200) ;;
+                              404) : > "$INDEX" ;;
+                              *) echo "::error::the release index for $ARCHITECTURE answered HTTP $CODE"; exit 1 ;;
+                          esac
+                      fi
                       if grep -qF "Filename: pool/main/p/$PACKAGE/$(basename "$f")" "$INDEX"; then
-                          echo "::error::$PACKAGE is published already"; exit 1
+                          echo "::error::$PACKAGE is published already for $ARCHITECTURE"; exit 1
                       fi
                   done
-                  DEB_PROPS="deb.distribution=${CHANNEL};deb.component=main;deb.architecture=amd64"
-                  for f in dist/dist-deb/target/*.deb; do
+                  for f in dist/dist-deb/target/*.deb arm64-packages/*.deb; do
                       PACKAGE="$(dpkg-deb -f "$f" Package)"
-                      art_put "$f" "porelo-dist-deb/pool/main/p/$PACKAGE/" "$DEB_PROPS"
+                      ARCHITECTURE="$(dpkg-deb -f "$f" Architecture)"
+                      [ -n "$ARCHITECTURE" ] || { echo "::error::$f names no architecture"; exit 1; }
+                      art_put "$f" "porelo-dist-deb/pool/main/p/$PACKAGE/" \
+                          "deb.distribution=${CHANNEL};deb.component=main;deb.architecture=$ARCHITECTURE"
                   done
-                  for f in dist/dist-rpm/target/*.rpm; do art_put "$f" "porelo-dist-rpm/${CHANNEL}/"; done
+                  for f in dist/dist-rpm/target/*.rpm arm64-packages/*.rpm; do art_put "$f" "porelo-dist-rpm/${CHANNEL}/"; done
                   # Porelo's own test agent has a place of its own, by version and readable by anybody who runs a test: no
-                  # package index holds it, so that installing 'porelo*' never offers it. The 20 newest stay, and a reader moves its named version with its other pins.
+                  # package index holds it, so that installing 'porelo*' never offers it. For x86-64 alone.
+                  # The 20 newest stay, and a reader moves its named version with its other pins.
                   if [ "$CHANNEL" != releases ]; then
                       STUB_VERSION="$(basename agents/stub/target/*.deb | sed -n 's/^porelo-agent-stub_\(.*\)_amd64\.deb$/\1/p')"
                       [ -n "$STUB_VERSION" ] || { echo "::error::no version from the stub's package"; exit 1; }
@@ -726,8 +758,10 @@ jobs:
                   fi
 
                   # The bill beside the package, so it can be read without installing anything.
-                  art_put target/porelo.cdx.json "porelo-dist-deb/pool/main/p/porelo/"
-                  art_put target/porelo.cdx.json "porelo-dist-rpm/${CHANNEL}/"
+                  for f in target/porelo.cdx.json arm64-packages/porelo-arm64.cdx.json; do
+                      art_put "$f" "porelo-dist-deb/pool/main/p/porelo/"
+                      art_put "$f" "porelo-dist-rpm/${CHANNEL}/"
+                  done
 
                   # The setup script, versioned with the packages it installs. A machine being
                   # prepared has no daemon to ask, so this is the one Porelo interface that is a file: the
@@ -780,10 +814,11 @@ jobs:
                   FAILED=0
                   # The file just uploaded, not any version of the package: an index that still lists an
                   # older one would otherwise pass.
-                  for f in dist/dist-deb/target/*.deb; do
+                  for f in dist/dist-deb/target/*.deb arm64-packages/*.deb; do
                       PACKAGE="$(dpkg-deb -f "$f" Package)"
-                      await "the Debian index for $PACKAGE" \
-                          "/porelo-dist-deb/dists/${CHANNEL}/main/binary-amd64/Packages" \
+                      ARCHITECTURE="$(dpkg-deb -f "$f" Architecture)"
+                      await "the $ARCHITECTURE Debian index for $PACKAGE" \
+                          "/porelo-dist-deb/dists/${CHANNEL}/main/binary-$ARCHITECTURE/Packages" \
                           "Filename: pool/main/p/$PACKAGE/$(basename "$f")" || FAILED=1
                   done
                   await "the RPM index" \
