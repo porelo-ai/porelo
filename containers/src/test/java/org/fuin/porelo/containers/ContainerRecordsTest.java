@@ -20,6 +20,8 @@ class ContainerRecordsTest {
 
     private static final String HOLDER = "77ab".repeat(16);
 
+    private static final String NETWORK = "99cd".repeat(16);
+
     @TempDir private Path directory;
 
     private Path folder;
@@ -46,7 +48,9 @@ class ContainerRecordsTest {
                 List.of(80),
                 Map.of(5432, 0),
                 Map.of(5432, 40_001),
+                true,
                 HOLDER,
+                new NetworkRecord.Joined(NETWORK, "net", List.of("one", "two"), "10.89.0.2"),
                 List.of("one"),
                 17,
                 ContainerState.STARTED);
@@ -106,11 +110,71 @@ class ContainerRecordsTest {
                 .isInstanceOf(IOException.class);
     }
 
+    private static NetworkRecord network(final String id, final String name) {
+        return new NetworkRecord(
+                new Engine.Network(
+                        id,
+                        "beside-0123456789ab-0123456789abcdef",
+                        "por0123456789ab",
+                        List.of("10.89.0.1", "fd00::1")),
+                name,
+                Map.of("a", ""),
+                17,
+                false);
+    }
+
+    @Test
+    void aNetworkLiesBesideTheContainersAndIsFoundAsTheyAre() throws IOException {
+        records.put(record(ID, "db"));
+        records.networks().put(network(NETWORK, "net"));
+        records.networks().put(network("99ce".repeat(16), "other"));
+
+        final ContainerRecords read = ContainerRecords.open(folder);
+
+        assertThat(read.all()).as("the containers alone").isEqualTo(List.of(record(ID, "db")));
+        assertThat(read.networks().find(NETWORK)).isEqualTo(network(NETWORK, "net"));
+        assertThat(read.networks().find("net").id()).isEqualTo(NETWORK);
+        assertThat(read.networks().find("99cd").id()).isEqualTo(NETWORK);
+        assertThatThrownBy(() -> read.networks().find("99"))
+                .isInstanceOf(Refused.class)
+                .hasMessageContaining("more than one");
+        for (final String other : List.of("", "ne", "/net", "podman", ID)) {
+            assertThatThrownBy(() -> read.networks().find(other))
+                    .as(other)
+                    .isInstanceOf(Refused.class)
+                    .hasMessageContaining("No such network");
+        }
+    }
+
+    // Harm: a record somebody changed has podman or nft told of a network that is not Porelo's.
+    @Test
+    void aNetworkOfAnotherFormIsNoRecord() throws IOException {
+        records.networks().put(network(NETWORK, "net"));
+        final Path file = folder.resolve("network-" + NETWORK + ".json");
+        final String good = Files.readString(file);
+        for (final String bad :
+                List.of(
+                        "{}",
+                        good.replace("por0123456789ab", "eth0"),
+                        good.replace("beside-0123456789ab-0123456789abcdef", "podman"),
+                        good.replace(NETWORK, "99ce".repeat(16)),
+                        good.replace("\"created\"", "\"more\":1,\"created\""))) {
+            Files.writeString(file, bad);
+            assertThatThrownBy(() -> ContainerRecords.open(folder))
+                    .as(bad)
+                    .isInstanceOf(IOException.class);
+        }
+    }
+
     @Test
     void aRemovalThatWasCutOffIsFinishedAtTheNextReading() throws IOException {
         records.put(record(ID, "db").with(ContainerState.REMOVED));
+        records.networks().put(network(NETWORK, "net").gone());
 
-        assertThat(ContainerRecords.open(folder).all()).isEmpty();
+        final ContainerRecords read = ContainerRecords.open(folder);
+        assertThat(read.all()).isEmpty();
+        assertThat(read.networks().all()).isEmpty();
+        assertThat(folder.resolve("network-" + NETWORK + ".json")).doesNotExist();
         assertThat(folder.resolve(ID + ".json")).doesNotExist();
     }
 }

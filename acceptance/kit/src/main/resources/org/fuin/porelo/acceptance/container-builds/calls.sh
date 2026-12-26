@@ -30,10 +30,23 @@ print(json.dumps({"Image": "postgres:16-alpine", "Entrypoint": ["sh", "-c"], "Cm
         "$2" ${3:+"$3"})" | id_of
 }
 
+# make_in NETWORK NAME ALIAS SCRIPT makes one in a network of the build, without a port.
+make_in() {
+    call POST "/containers/create?name=$2" "$(python3 -c '
+import json, sys
+print(json.dumps({"Image": "postgres:16-alpine", "Entrypoint": ["sh", "-c"], "Cmd": [sys.argv[3]],
+                  "HostConfig": {"NetworkMode": sys.argv[1]},
+                  "NetworkingConfig": {"EndpointsConfig": {sys.argv[1]: {"Aliases": [sys.argv[2]]}}}}))' \
+        "$1" "$3" "$4")" | id_of
+}
+
 begin() { call POST "/containers/$1/start"; }
 
 # port_of ID prints the port of the task that stands for the container's port 8000.
 port_of() { call GET "/containers/$1/json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["NetworkSettings"]["Ports"]["8000/tcp"][0]["HostPort"])'; }
+
+# address_in ID NETWORK prints the address a container has in a network of the build.
+address_in() { call GET "/containers/$1/json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["NetworkSettings"]["Networks"][sys.argv[1]]["IPAddress"])' "$2"; }
 
 # prepare ID SCRIPT prints the id of an exec, whose output comes without Docker's frames.
 prepare() {

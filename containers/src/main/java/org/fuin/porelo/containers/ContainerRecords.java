@@ -30,8 +30,11 @@ public final class ContainerRecords {
 
     private final Map<String, ContainerRecord> records = new ConcurrentHashMap<>();
 
+    private final NetworkRecords networks;
+
     private ContainerRecords(final Path folder) {
         this.folder = folder;
+        this.networks = new NetworkRecords(folder);
     }
 
     /**
@@ -64,12 +67,26 @@ public final class ContainerRecords {
                     // Never answered to the build: the container it tells of is found by its label.
                     continue;
                 }
-                read.load(file, name);
+                if (name.startsWith(NetworkRecords.BEGINNING)) {
+                    read.networks.load(file, name);
+                } else {
+                    read.load(file, name);
+                }
             }
         } catch (java.nio.file.DirectoryIteratorException ex) {
             throw ex.getCause();
         }
         return read;
+    }
+
+    /** The records of the task's networks, which lie in the same folder. */
+    NetworkRecords networks() {
+        return networks;
+    }
+
+    /** Whether a container has a record. */
+    boolean has(final String id) {
+        return records.containsKey(id);
     }
 
     private void load(final Path file, final String name) throws IOException {

@@ -2,11 +2,13 @@ package org.fuin.porelo.containers;
 
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -51,8 +53,9 @@ public interface Engine {
      * @param variables The variables whose values hold no line break, by name.
      * @param secrets The other variables, by name, each with the podman secret that holds it.
      * @param cgroupParent The slice it goes into, or {@code null} for podman's own choice.
-     * @param holder The full id of the holder whose network it joins, which makes it a container
-     *     under gVisor, or {@code null} for a standard one with a network of its own.
+     * @param gvisor Whether it runs under gVisor.
+     * @param holder The full id of the holder whose network it joins, or {@code null} for none but
+     *     a loopback of its own.
      * @param carrier The program that is mounted into it to carry connections.
      */
     record Creation(
@@ -65,6 +68,7 @@ public interface Engine {
             Map<String, String> variables,
             Map<String, String> secrets,
             @Nullable String cgroupParent,
+            boolean gvisor,
             @Nullable String holder,
             ContainerPolicy.Carrier carrier) {
 
@@ -80,6 +84,63 @@ public interface Engine {
                     + "]";
         }
     }
+
+    /**
+     * A network as podman has it. Its names are Porelo's own and never a build's.
+     *
+     * @param id The full id podman gave it.
+     * @param name The name podman knows it by. A network is removed by it: podman takes one away
+     *     from under its containers when it is named by its id.
+     * @param bridge The interface it is on this host.
+     * @param gateways The addresses podman's name server has in it.
+     */
+    record Network(String id, String name, String bridge, List<String> gateways) {
+
+        private static final Pattern ID = Pattern.compile("[0-9a-f]{64}");
+
+        private static final Pattern NAME = Pattern.compile("beside-[0-9a-f]{12}-[0-9a-f]{16}");
+
+        private static final Pattern BRIDGE = Pattern.compile("por[0-9a-f]{12}");
+
+        /** Constructor that lets nothing pass that could be an option of podman or nft. */
+        public Network {
+            if (!ID.matcher(id).matches()
+                    || !NAME.matcher(name).matches()
+                    || !BRIDGE.matcher(bridge).matches()) {
+                throw new IllegalArgumentException("not a network Porelo made");
+            }
+            gateways = List.copyOf(gateways);
+            for (final String each : gateways) {
+                // It refuses all but an address written out, and asks no name server.
+                InetAddress.ofLiteral(each);
+                if (each.indexOf('%') >= 0) {
+                    throw new IllegalArgumentException("not a network's gateway");
+                }
+            }
+        }
+    }
+
+    /**
+     * How a holder is in a network.
+     *
+     * @param network The network.
+     * @param names The names it is reached by there.
+     */
+    record Place(Network network, List<String> names) {
+
+        /** Constructor that keeps its own copy. */
+        public Place {
+            names = List.copyOf(names);
+        }
+    }
+
+    /**
+     * What a task's label finds.
+     *
+     * @param id The full id.
+     * @param holder Whether it is a holder, which goes only after the container in its network.
+     */
+    record Labelled(String id, boolean holder) {}
 
     /**
      * How a container is now.
@@ -186,15 +247,17 @@ public interface Engine {
     String create(Creation creation);
 
     /**
-     * Makes a holder and starts nothing: a standard container that only sleeps, and has a network
-     * of its own with nothing but a loopback, for one container under gVisor to join.
+     * Makes a holder and starts nothing: a standard container that only sleeps, for one other
+     * container to join its network.
      *
      * @param task The full id of the task's own container, which its label names.
      * @param image The id of the image of the task's own container.
      * @param cgroupParent The slice it goes into, or {@code null} for podman's own choice.
+     * @param place The network it is in, or {@code null} for nothing but a loopback.
      * @return Its full id.
      */
-    String createHolder(String task, String image, @Nullable String cgroupParent);
+    String createHolder(
+            String task, String image, @Nullable String cgroupParent, @Nullable Place place);
 
     /**
      * Starts a holder.
@@ -278,9 +341,51 @@ public interface Engine {
      * container.
      *
      * @param task The full id of the task's own container.
-     * @return The full ids.
+     * @return What was found.
      */
-    List<String> labelled(String task);
+    List<Labelled> labelled(String task);
+
+    /**
+     * Makes a network that leads nowhere outside, and carries the label of a task's containers.
+     *
+     * @param task The full id of the task's own container.
+     * @return It.
+     */
+    Network createNetwork(String task);
+
+    /**
+     * Has a network's containers reach nothing of this host but the name server, and makes sure of
+     * it. It holds as long as a container of any network runs, so each start asks for it anew.
+     *
+     * @param network The network, which a started holder is in.
+     * @throws EngineException When the rule does not stand as it was put.
+     */
+    void guard(Network network);
+
+    /**
+     * Reads the address of a started holder.
+     *
+     * @param holder The holder.
+     * @param network The network it is in.
+     * @return Its address there.
+     */
+    String address(String holder, Network network);
+
+    /**
+     * Removes a network and its rule; one that is gone already is no failure, one with a container
+     * in it is.
+     *
+     * @param network The network, in which nothing runs.
+     */
+    void removeNetwork(Network network);
+
+    /**
+     * Finds the networks that carry the label of a task's containers.
+     *
+     * @param task The full id of the task's own container.
+     * @return The networks.
+     */
+    List<Network> networks(String task);
 
     /**
      * Makes a secret that carries the label of a task's containers.

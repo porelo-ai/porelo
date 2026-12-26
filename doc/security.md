@@ -641,18 +641,31 @@ uses them is in [Running](running.md#containers-a-build-starts-for-its-tests); w
 | Subject | What holds |
 |---|---|
 | Image | Only one the project names, compared by its full name. It is resolved at the task's start, and each container is made from that image's id. |
-| Network | None: it has its own loopback alone. It reaches no address outside, not the host, not the task and no other container. |
+| Network | None but one its build made: without one it has its own loopback alone. It reaches no address outside, not the host, not the task and no container but those in the same network. |
 | Folders | None of the host, but `/.porelo`, read-only, with Porelo's program that carries connections in. A volume the image declares is ignored. |
 | Capabilities | `SETUID` and `SETGID` alone, which images such as `postgres` need to leave root; `no-new-privileges`; never privileged, no device. |
-| Namespaces | Its own; never the host's or another container's. Under gVisor Porelo makes a second container for each, which only sleeps and holds its empty network. |
+| Namespaces | Its own; never the host's or another container's. Under gVisor, and in a network, Porelo makes a second container for each, which only sleeps and holds its network. |
 | Memory, processors, processes | The task's own limits, shared by the task and all its containers together. |
-| Number and log | At most 32 containers of a task at once; a log of at most 10 MB for each. |
+| Number and log | At most 32 containers and 16 networks of a task at once; a log of at most 10 MB for each. |
 | Kernel | The task's runtime: under [gVisor](#a-task-under-gvisor) when the task is. |
 | Variables | Handed to podman through an owner-only file or a podman secret, never in a command line. |
-| End | With the task. A stop removes them, and the next start, resume or removal ends what a crash left. |
+| End | With the task. A stop removes them and their networks, and the next start, resume or removal ends what a crash left. |
 
 A request for more is refused with the name of what was refused, a field Porelo does not know included. The server acts
-on this task's containers only; any other, the person's own included, does not exist for the build.
+on this task's containers and networks only; any other, the person's own included, does not exist for the build.
+
+### A network between a build's containers
+
+- **Internal:** Porelo makes it as an internal network of podman, with names of its own; the build's names stay in the
+  task's records. Only containers of the same task can be in it.
+- **A rule at the network's bridge:** podman's rootless networks share one namespace, and a container in one could
+  reach what listens there. So everything a network's containers send to that namespace is dropped, by IPv4 and IPv6,
+  but port 53 of the network's own gateway, where podman's name server answers. The name server of any other network,
+  which may ask servers outside, is not reached. The rule stands outside the containers, which cannot change it.
+- **No start without it:** the rule is loaded and read back each time a container joins, before anything of its image
+  runs. When it does not stand as it was put, the container is removed and the build is told.
+- **Names:** podman's name server knows the names of the same network. For a name outside, or one in another network, it
+  says that there is none.
 
 ### What stays open
 

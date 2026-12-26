@@ -1,12 +1,15 @@
 package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import org.fuin.porelo.containers.ContainerCleanup;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,6 +65,21 @@ class TaskServeContainersCommandTest {
         assertThat(err.toString().lines().count())
                 .isEqualTo(TaskServeContainersCommand.MOST_LINES + 1);
         assertThat(err.toString()).endsWith("not written any more" + System.lineSeparator());
+    }
+
+    @Test
+    void aNetworkThatIsLeftAloneIsNamedInItsLog() {
+        // Harm: the log says that something is left, and not what.
+        assertThatThrownBy(
+                        () ->
+                                TaskServeContainersCommand.requireNothing(
+                                        new ContainerCleanup.Left(
+                                                List.of(),
+                                                List.of(),
+                                                List.of("beside-1"),
+                                                List.of("in use"))))
+                .isInstanceOf(IOException.class)
+                .hasMessage("what a build of the task started is left: networks beside-1; in use");
     }
 
     @Test

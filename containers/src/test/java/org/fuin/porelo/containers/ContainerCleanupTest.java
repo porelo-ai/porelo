@@ -33,18 +33,34 @@ class ContainerCleanupTest {
     // Harm: a sleeping container stays on this host for each server that was killed.
     @Test
     void aHolderWithoutItsContainerGoesToo() {
-        engine.createHolder(TestServer.TASK, TestServer.TASK_IMAGE, null);
+        engine.createHolder(TestServer.TASK, TestServer.TASK_IMAGE, null, null);
 
         assertThat(cleanup.clean(TestServer.TASK).nothing()).isTrue();
 
         assertThat(engine.containers).isEmpty();
     }
 
+    // Harm: a person is told that something is left, and not what.
+    @Test
+    void whatIsLeftIsSaidByItsKindsAndThenWhy() {
+        assertThat(
+                        new ContainerCleanup.Left(
+                                        List.of("c1", "c2"),
+                                        List.of("s"),
+                                        List.of("n"),
+                                        List.of("why"))
+                                .said())
+                .isEqualTo("containers c1 c2, secrets s, networks n; why");
+        assertThat(new ContainerCleanup.Left(List.of(), List.of(), List.of("n"), List.of()).said())
+                .isEqualTo("networks n");
+    }
+
     // Podman lets no container go that another's network depends on.
     @Test
     void aHolderGoesAfterItsContainerInWhateverOrderTheyAreFound() {
         for (int i = 0; i < 8; i++) {
-            final String holder = engine.createHolder(TestServer.TASK, TestServer.TASK_IMAGE, null);
+            final String holder =
+                    engine.createHolder(TestServer.TASK, TestServer.TASK_IMAGE, null, null);
             engine.create(
                     new Engine.Creation(
                             TestServer.TASK,
@@ -56,13 +72,65 @@ class ContainerCleanupTest {
                             Map.of(),
                             Map.of(),
                             null,
+                            true,
                             holder,
                             TestServer.NO_CARRIER));
         }
 
+        final List<String> holders = engine.holders();
+
         assertThat(cleanup.clean(TestServer.TASK).nothing()).isTrue();
 
         assertThat(engine.containers).isEmpty();
+        final List<String> removals =
+                engine.asked.stream().filter(each -> each.startsWith("remove ")).toList();
+        assertThat(removals).as("each asked for once").hasSize(16);
+        assertThat(removals.subList(8, 16))
+                .containsExactlyInAnyOrderElementsOf(
+                        holders.stream().map(each -> "remove " + each).toList());
+    }
+
+    // Harm: a network's rule goes while a container still runs in it, which then reaches this host.
+    @Test
+    void aNetworkGoesOnlyOnceNoContainerIsLeft() {
+        final Engine.Network network = engine.createNetwork(TestServer.TASK);
+        final Engine.Network other = engine.createNetwork(TestServer.OTHER_TASK);
+        final String holder =
+                engine.createHolder(
+                        TestServer.TASK,
+                        TestServer.TASK_IMAGE,
+                        null,
+                        new Engine.Place(network, List.of("db")));
+        engine.failing.add("remove");
+
+        final ContainerCleanup.Left left = cleanup.clean(TestServer.TASK);
+
+        assertThat(left.containers()).containsExactly(holder);
+        assertThat(left.networks()).containsExactly(network.name());
+        assertThat(left.reasons().toString()).contains(network.name());
+        assertThat(engine.asked).doesNotContain("unnetwork " + network.id());
+
+        engine.failing.clear();
+        assertThat(cleanup.clean(TestServer.TASK).nothing()).isTrue();
+        assertThat(engine.networks).as("another task's stays").containsOnlyKeys(other.id());
+    }
+
+    @Test
+    void aNetworkThatStaysIsNamedAndTriedAgain() {
+        final Engine.Network network = engine.createNetwork(TestServer.TASK);
+        engine.failing.add("unnetwork");
+
+        final ContainerCleanup.Left left = cleanup.clean(TestServer.TASK);
+
+        assertThat(left.nothing()).isFalse();
+        assertThat(left.networks()).containsExactly(network.name());
+        assertThat(left.reasons())
+                .containsExactly(
+                        "the network "
+                                + network.name()
+                                + " is left: podman unnetwork failed: planted");
+        engine.failing.clear();
+        assertThat(cleanup.clean(TestServer.TASK).nothing()).isTrue();
     }
 
     // Harm: a removal podman refused is reported as done.

@@ -40,7 +40,7 @@ No — it gets fewer rights:
 - No host access and no real credentials.
 - Only allowed network destinations.
 - In a `guarded` project, every change is reviewed before it leaves.
-- Anything the agent starts (such as a browser or a language server) runs inside the same container. Only [the containers a build starts](security.md#the-containers-a-build-starts) run beside it, from images the project names, with no network.
+- Anything the agent starts (such as a browser or a language server) runs inside the same container. Only [the containers a build starts](security.md#the-containers-a-build-starts) run beside it, from images the project names, with no network but one between themselves.
 
 ### Approval per command, or none?
 

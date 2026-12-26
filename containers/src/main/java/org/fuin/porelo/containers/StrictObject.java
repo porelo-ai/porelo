@@ -216,20 +216,6 @@ final class StrictObject {
         }
     }
 
-    /**
-     * Refuses every member with a value but some, for an object whose names are the build's own.
-     *
-     * @param known The names that were read.
-     * @param why What is said of any other.
-     */
-    void endBut(final Set<String> known, final String why) {
-        for (final Map.Entry<String, @Nullable Object> each : members.entrySet()) {
-            if (!known.contains(each.getKey()) && !empty(each.getValue())) {
-                throw new Refused(403, prefix + shown(each.getKey()) + " is refused: " + why);
-            }
-        }
-    }
-
     /** A name the build chose, cut and without control characters, for a message. */
     static String shown(final String name) {
         final String plain = name.replaceAll("\\p{Cntrl}", "?");

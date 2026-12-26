@@ -17,10 +17,10 @@ import org.junit.jupiter.api.Test;
  * only where the block is enforced: in the hooks and in shield.
  *
  * <p>Shield counts as the nft implementation because its package holds the ruleset, the live sets'
- * editor and the one way into a task's namespace behind the enforcement interface. One more place
- * is allowed: the messaging helpers' transport fence, which fences a helper in its own pasta
- * namespace and is not a task's block. Everything else asks the enforcement, so a new spelling
- * elsewhere fails here.
+ * editor and the one way into a task's namespace behind the enforcement interface. Two more places
+ * are allowed: the messaging helpers' transport fence, which fences a helper in its own pasta
+ * namespace, and the rule of a build's network. Neither is a task's block. Everything else asks the
+ * enforcement, so a new spelling elsewhere fails here.
  *
  * <p>A source scan of string literals, never of comments, since comments name the programs in many
  * files. A literal counts when it is exactly a program's name or begins with it and a space: a file
@@ -38,7 +38,10 @@ class NetworkProgramsPlaceTest {
                     "shield/src/main/java/org/fuin/porelo/shield/",
                     // A messaging helper's own fence in its own namespace, not a task's block.
                     "apps/app-messaging/src/main/java/org/fuin/porelo/app/messaging/"
-                            + "TransportFence.java");
+                            + "TransportFence.java",
+                    // The rule of a build's network, in the namespace podman's networks share: no
+                    // task's block, and no process of a task is in it.
+                    "containers/src/main/java/org/fuin/porelo/containers/PodmanEngine.java");
 
     private static final Pattern LITERAL = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"");
 

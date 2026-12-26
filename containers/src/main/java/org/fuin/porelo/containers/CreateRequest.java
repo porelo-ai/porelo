@@ -1,6 +1,7 @@
 package org.fuin.porelo.containers;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,6 +26,9 @@ import org.jspecify.annotations.Nullable;
  * @param exposed The ports the build only exposes.
  * @param publishAll Whether every exposed port is wanted at the task, the image's too.
  * @param ports The ports wanted at the task, each with the task's own port, 0 for a free one.
+ * @param networks Every name and id it gives for the network the container is to join, empty for
+ *     none. Whether they mean one is seen in the task's records.
+ * @param aliases The names the container is reached by there, beside its own.
  */
 record CreateRequest(
         ContainerPolicy.Image image,
@@ -36,7 +40,17 @@ record CreateRequest(
         @Nullable String workingDir,
         Set<Integer> exposed,
         boolean publishAll,
-        Map<Integer, Integer> ports) {
+        Map<Integer, Integer> ports,
+        List<String> networks,
+        List<String> aliases) {
+
+    /** Why a second network is refused. */
+    static final String ONE_NETWORK = "a container joins one network";
+
+    /** How many names of the build's own a container has in its network at most. */
+    private static final int ALIASES = 16;
+
+    private static final String ADDRESS = "Porelo alone chooses a container's place in a network";
 
     /** The longest single argument Linux hands a program, its end included. */
     private static final int LONGEST_ARGUMENT = 128 * 1024 - 1;
@@ -84,8 +98,11 @@ record CreateRequest(
                     Map.entry("CgroupnsMode", NAMESPACE),
                     Map.entry("Links", "containers are not linked"));
 
+    /** Docker's word for whatever network a container gets when nothing is said of it. */
+    private static final String UNSAID = "default";
+
     /** Docker's usual network, in whose place Porelo gives none, and none itself. */
-    private static final Set<String> USUAL = Set.of("default", "bridge", "none");
+    private static final Set<String> USUAL = Set.of("bridge", "none");
 
     /** Constructor that keeps its own copies. */
     CreateRequest {
@@ -93,6 +110,8 @@ record CreateRequest(
         labels = Map.copyOf(labels);
         exposed = Set.copyOf(exposed);
         ports = Map.copyOf(ports);
+        networks = List.copyOf(networks);
+        aliases = List.copyOf(aliases);
     }
 
     /**
@@ -113,12 +132,21 @@ record CreateRequest(
         body.flag("Tty");
         body.flag("OpenStdin");
         body.flag("StdinOnce");
-        body.flag("NetworkDisabled");
+        final boolean without = body.flag("NetworkDisabled");
         final StrictObject host = body.object("HostConfig");
         final Map<Integer, Integer> ports = ports(host.object("PortBindings"));
         final boolean publishAll = host.flag("PublishAllPorts");
+        final Set<String> networks = new LinkedHashSet<>();
+        final Set<String> aliases = new LinkedHashSet<>();
+        final String mode = host.text("NetworkMode");
+        final boolean usual =
+                network(body.object("NetworkingConfig"), networks, aliases)
+                        | mode(mode, networks)
+                        | without;
+        if (usual && !networks.isEmpty()) {
+            throw new Refused(403, ONE_NETWORK);
+        }
         host(host);
-        network(body.object("NetworkingConfig"));
         final Set<Integer> exposed = new TreeSet<>();
         final StrictObject named = body.object("ExposedPorts");
         for (final String each : named.names()) {
@@ -136,19 +164,32 @@ record CreateRequest(
                         matching("WorkingDir", body.text("WorkingDir"), FOLDER),
                         exposed,
                         publishAll,
-                        ports);
+                        ports,
+                        List.copyOf(networks),
+                        List.copyOf(aliases));
         body.end(WHY);
         return read;
     }
 
-    private static void host(final StrictObject host) {
-        final String network = host.text("NetworkMode");
-        if (network != null && !USUAL.contains(network)) {
+    /** Reads the network a build names first, and tells whether it is one of Docker's own. */
+    private static boolean mode(final @Nullable String mode, final Set<String> networks) {
+        if (mode == null || UNSAID.equals(mode)) {
+            return false;
+        }
+        if (USUAL.contains(mode)) {
+            return true;
+        }
+        if (!NetworkRequest.meant(mode)) {
             throw new Refused(
                     403,
-                    "HostConfig.NetworkMode is refused: a task's containers have no network, and"
-                            + " their ports are reached at the task's localhost");
+                    "HostConfig.NetworkMode is refused: a container joins no network but one its"
+                            + " build made, and its ports are reached at the task's localhost");
         }
+        networks.add(mode);
+        return false;
+    }
+
+    private static void host(final StrictObject host) {
         // The task's own limits hold its containers too, and Porelo removes them with the task.
         host.flag("AutoRemove");
         host.number("ShmSize");
@@ -165,19 +206,63 @@ record CreateRequest(
         host.end(HOST_WHY);
     }
 
-    private static void network(final StrictObject config) {
+    /**
+     * Reads the networks a build describes, and tells whether one of Docker's own is among them.
+     */
+    private static boolean network(
+            final StrictObject config, final Set<String> networks, final Set<String> aliases) {
         final StrictObject endpoints = config.object("EndpointsConfig");
+        boolean usual = false;
         for (final String each : endpoints.names()) {
             final StrictObject endpoint = endpoints.object(each);
+            final List<String> names = endpoint.texts("Aliases");
+            final String id = endpoint.text("NetworkID");
+            endpoint.end(
+                    Map.of(
+                            "Links", "containers are not linked",
+                            "IPAMConfig", ADDRESS,
+                            "IPAddress", ADDRESS,
+                            "MacAddress", ADDRESS,
+                            "DriverOpts", ADDRESS));
+            if (UNSAID.equals(each)) {
+                continue;
+            }
             if (USUAL.contains(each)) {
-                endpoint.texts("Aliases");
-                endpoint.text("NetworkID");
-                endpoint.end(Map.of());
+                usual = true;
+                continue;
+            }
+            if (!NetworkRequest.meant(each)) {
+                throw new Refused(
+                        403,
+                        "NetworkingConfig.EndpointsConfig."
+                                + StrictObject.shown(each)
+                                + " is refused: a container joins no network but one its build"
+                                + " made");
+            }
+            networks.add(each);
+            if (id != null) {
+                networks.add(id);
+            }
+            if (names != null) {
+                names.forEach(name -> aliases.add(alias(name)));
             }
         }
-        // What is left is another network, refused by its name, unless nothing is said of it.
-        endpoints.endBut(USUAL, "a task's containers have no network");
+        if (aliases.size() > ALIASES) {
+            throw new Refused(400, "a container has at most " + ALIASES + " aliases");
+        }
         config.end(Map.of());
+        return usual;
+    }
+
+    private static String alias(final String name) {
+        if (!NetworkRequest.alias(name)) {
+            throw new Refused(
+                    400,
+                    "'"
+                            + StrictObject.shown(name)
+                            + "' is no alias: one has at most 63 letters, digits, _, . and -");
+        }
+        return name;
     }
 
     private static Map<Integer, Integer> ports(final StrictObject bindings) {

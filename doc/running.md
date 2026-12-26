@@ -537,7 +537,7 @@ Then start a new task and run the build there as it is:
 - **At a first start**, Porelo proposes the images it finds in your build. It names each place it could not read.
 - **When a build is refused**, its own output says why, such as `the image 'redis:7' is not one of this project's`.
 - **After you change the list**, start a new task. A running or resumed task keeps the old one.
-- **Some things do not work**, such as health checks, folders of your machine, and networks between containers.
+- **Some things do not work**, such as health checks and folders of your machine.
 
 In detail: [containers a build starts](running-details.md#containers-a-build-starts-for-its-tests), and
 [what such a container may do](security.md#the-containers-a-build-starts).

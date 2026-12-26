@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -83,7 +85,13 @@ class CreateRequestTest {
                 "\"Volumes\":{\"/x\":{\"a\":1}}",
                 "\"Healthcheck\":{\"Test\":[\"CMD\",\"true\"]}",
                 "\"hostConfig\":{\"Privileged\":true}",
-                "\"NetworkingConfig\":{\"EndpointsConfig\":{\"other\":{\"Aliases\":[\"db\"]}}}",
+                "\"NetworkingConfig\":{\"EndpointsConfig\":{\"host\":{}}}",
+                "\"NetworkingConfig\":{\"EndpointsConfig\":{\"n\":{\"Links\":[\"a:b\"]}}}",
+                "\"NetworkingConfig\":{\"EndpointsConfig\":{\"n\":{\"Aliases\":[\"a,ip=1\"]}}}",
+                "\"NetworkingConfig\":{\"EndpointsConfig\":{\"n\":{\"IPAMConfig\":"
+                        + "{\"IPv4Address\":\"10.0.0.9\"}}}}",
+                "\"NetworkingConfig\":{\"EndpointsConfig\":{\"n\":{\"MacAddress\":\"a\"}}}",
+                "\"NetworkingConfig\":{\"EndpointsConfig\":{\"n\":{\"DriverOpts\":{\"a\":\"b\"}}}}",
                 "\"NetworkingConfig\":{\"EndpointsConfig\":{\"bridge\":{\"Links\":[\"a:b\"]}}}",
                 "\"NetworkingConfig\":{\"Other\":1}",
                 "\"ExposedPorts\":{\"53/udp\":{}}",
@@ -117,7 +125,7 @@ class CreateRequestTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"host", "container:abc", "other"})
+    @ValueSource(strings = {"host", "container:abc", "container", "n:alias=x", "-n", "ns:/x"})
     void aNetworkIsRefused(final String mode) {
         assertThatThrownBy(
                         () ->
@@ -140,6 +148,66 @@ class CreateRequestTest {
                                         + mode
                                         + "\"}}"))
                 .isNotNull();
+    }
+
+    private static String joining(final String mode, final String endpoints) {
+        return "{\"Image\":\"postgres:16\",\"HostConfig\":{\"NetworkMode\":\""
+                + mode
+                + "\"},\"NetworkingConfig\":{\"EndpointsConfig\":{"
+                + endpoints
+                + "}}}";
+    }
+
+    @Test
+    void aNetworkIsNamedByItsModeOrItsEndpoint() {
+        assertThat(read(joining("n", "")).networks()).containsExactly("n");
+        final CreateRequest both =
+                read(
+                        joining(
+                                "default",
+                                "\"n\":{\"Aliases\":[\"db\",\"db\",\"a.b-c_d\"],"
+                                        + "\"NetworkID\":\"12ab\",\"IPAMConfig\":null}"));
+        assertThat(both.networks()).containsExactly("n", "12ab");
+        assertThat(both.aliases()).containsExactly("db", "a.b-c_d");
+        assertThat(read(joining("", "\"n\":null")).networks())
+                .as("named with nothing said of it")
+                .containsExactly("n");
+    }
+
+    @Test
+    void aNetworkBesideOneOfDockersOwnIsTwo() {
+        for (final String two :
+                List.of(
+                        joining("bridge", "\"n\":{}"),
+                        joining("none", "\"n\":{}"),
+                        joining("n", "\"bridge\":{}"))) {
+            assertThatThrownBy(() -> read(two))
+                    .as(two)
+                    .isInstanceOf(Refused.class)
+                    .hasMessage(CreateRequest.ONE_NETWORK);
+        }
+    }
+
+    @Test
+    void aliasesAreBounded() {
+        final String sixteen =
+                IntStream.range(0, 16)
+                        .mapToObj(each -> "\"a" + each + "\"")
+                        .collect(Collectors.joining(","));
+        assertThat(read(joining("n", "\"n\":{\"Aliases\":[" + sixteen + "]}")).aliases())
+                .hasSize(16);
+        assertThatThrownBy(() -> read(joining("n", "\"n\":{\"Aliases\":[" + sixteen + ",\"b\"]}")))
+                .isInstanceOf(Refused.class)
+                .hasMessageContaining("at most 16");
+        assertThatThrownBy(
+                        () ->
+                                read(
+                                        joining(
+                                                "n",
+                                                "\"n\":{\"Aliases\":[\""
+                                                        + "a".repeat(64)
+                                                        + "\"]}")))
+                .isInstanceOf(Refused.class);
     }
 
     // Harm: every build is refused, since its tool sends all members it knows with no value.

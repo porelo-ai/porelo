@@ -5,6 +5,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +29,7 @@ import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.Scope;
 import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.SystemProgram;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -38,6 +40,14 @@ public final class PodmanEngine implements Engine {
 
     /** The label that names the task's own container on everything made for it. */
     public static final String LABEL = "org.fuin.porelo.beside";
+
+    /**
+     * The label that tells a holder from the other containers. Each is made with it, since podman
+     * takes over a label of the image that no option sets.
+     */
+    static final String HOLDER = "org.fuin.porelo.holder";
+
+    private static final String YES = "yes";
 
     /** The variables podman gets, each from Porelo's own environment. */
     private static final String VARIABLES = "variables-";
@@ -89,6 +99,11 @@ public final class PodmanEngine implements Engine {
                     + "\"Architecture\":{{json .Architecture}},\"Os\":{{json .Os}},"
                     + "\"Created\":{{json .Created}},\"Size\":{{json .Size}}}";
 
+    private static final String NETWORK =
+            "{\"id\":{{json .ID}},\"name\":{{json .Name}},"
+                    + "\"network_interface\":{{json .NetworkInterface}},"
+                    + "\"internal\":{{json .Internal}},\"subnets\":{{json .Subnets}}}";
+
     private static final String SECRET =
             "{\"Name\":{{json .Spec.Name}},\"Labels\":{{json .Spec.Labels}}}";
 
@@ -116,6 +131,8 @@ public final class PodmanEngine implements Engine {
 
     private final Function<String, @Nullable String> own;
 
+    private final Function<String, Path> programs;
+
     /**
      * Constructor.
      *
@@ -137,7 +154,21 @@ public final class PodmanEngine implements Engine {
             final LimitFactors limits,
             final List<String> gvisor)
             throws IOException {
+        this(runner, executable, folder, own, limits, gvisor, SystemProgram::find);
+    }
+
+    /** Constructor for a test with a program of its own in nft's place. */
+    PodmanEngine(
+            final CommandRunner runner,
+            final String executable,
+            final Path folder,
+            final Function<String, @Nullable String> own,
+            final LimitFactors limits,
+            final List<String> gvisor,
+            final Function<String, Path> programs)
+            throws IOException {
         OwnFiles.requireFolder(folder);
+        this.programs = programs;
         this.runner = runner;
         this.executable = executable;
         this.folder = folder;
@@ -215,14 +246,17 @@ public final class PodmanEngine implements Engine {
 
     @Override
     public String createHolder(
-            final String task, final String image, final @Nullable String cgroupParent) {
+            final String task,
+            final String image,
+            final @Nullable String cgroupParent,
+            final @Nullable Place place) {
         final List<String> arguments =
                 new ArrayList<>(
                         List.of(
                                 noHooks(),
                                 "create",
                                 "--pull=never",
-                                "--network=none",
+                                "--network=" + (place == null ? "none" : in(place)),
                                 "--cap-drop=ALL",
                                 "--security-opt=no-new-privileges",
                                 "--read-only=true",
@@ -234,7 +268,8 @@ public final class PodmanEngine implements Engine {
                                 "--http-proxy=false",
                                 "--env-host=false",
                                 "--name=" + name(id(task)),
-                                "--label=" + LABEL + "=" + task));
+                                "--label=" + LABEL + "=" + task,
+                                "--label=" + HOLDER + "=" + YES));
         if (cgroupParent != null) {
             arguments.add("--cgroup-parent=" + cgroupParent);
         }
@@ -242,6 +277,18 @@ public final class PodmanEngine implements Engine {
         arguments.add(id(image));
         arguments.add("infinity");
         return made(arguments);
+    }
+
+    /** Podman's own way to name a network and what a container is called there. */
+    private static String in(final Place place) {
+        final List<String> names = new ArrayList<>();
+        for (final String each : place.names()) {
+            if (!NetworkRequest.alias(each)) {
+                throw new IllegalArgumentException("not a name a container is reached by");
+            }
+            names.add("alias=" + each);
+        }
+        return place.network().name() + (names.isEmpty() ? "" : ":" + String.join(",", names));
     }
 
     /** What stands before podman's own word for a container under gVisor. */
@@ -256,12 +303,12 @@ public final class PodmanEngine implements Engine {
         final String task = id(creation.task());
         final List<String> arguments = new ArrayList<>();
         final String holder = creation.holder();
-        if (holder != null) {
+        if (creation.gvisor()) {
             arguments.addAll(underGvisor());
         }
         arguments.add(noHooks());
         arguments.add("create");
-        if (holder != null) {
+        if (creation.gvisor()) {
             // gVisor refuses a container with an SELinux label.
             arguments.add("--security-opt=label=disable");
         }
@@ -270,6 +317,7 @@ public final class PodmanEngine implements Engine {
         arguments.addAll(FIXED);
         arguments.add("--name=" + name(task));
         arguments.add("--label=" + LABEL + "=" + task);
+        arguments.add("--label=" + HOLDER + "=no");
         if (creation.cgroupParent() != null) {
             arguments.add("--cgroup-parent=" + creation.cgroupParent());
         }
@@ -387,7 +435,12 @@ public final class PodmanEngine implements Engine {
 
     @Override
     public void stop(final String id, final Duration grace) {
-        asked("stop", "--time=" + grace.toSeconds(), id(id));
+        final CommandResult result =
+                run(command(podman("stop", "--time=" + grace.toSeconds(), id(id))));
+        // Podman may end the program and fail at the network after it.
+        if (!result.successful() && inspect(id).map(Seen::running).orElse(true)) {
+            succeeded(result, "stop");
+        }
     }
 
     @Override
@@ -402,7 +455,10 @@ public final class PodmanEngine implements Engine {
                                         "--volumes",
                                         "--time=" + REMOVAL_GRACE,
                                         id(id))));
-        if (!missing(result, "no such container")) {
+        // Podman may remove the container and fail at the network after it.
+        if (!result.successful()
+                && !missing(result, "no such container")
+                && inspect(id).isPresent()) {
             succeeded(result, "rm");
         }
     }
@@ -435,15 +491,194 @@ public final class PodmanEngine implements Engine {
     }
 
     @Override
-    public List<String> labelled(final String task) {
+    public List<Labelled> labelled(final String task) {
         final String said =
                 asked("ps", "--all", "--filter=label=" + LABEL + "=" + id(task), "--format=json");
-        final List<String> found = new ArrayList<>();
+        final List<Labelled> found = new ArrayList<>();
         for (final Object each : list(said)) {
             if (each instanceof Map<?, ?> container
                     && container.get("Labels") instanceof Map<?, ?> labels
                     && task.equals(labels.get(LABEL))) {
-                found.add(id(text(container.get("Id"))));
+                found.add(
+                        new Labelled(
+                                id(text(container.get("Id"))), YES.equals(labels.get(HOLDER))));
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    @Override
+    public Network createNetwork(final String task) {
+        final String name = name(id(task));
+        final String bridge = "por" + unique().substring(0, 12);
+        try {
+            asked(
+                    "network",
+                    "create",
+                    "--driver=bridge",
+                    "--internal",
+                    "--interface-name=" + bridge,
+                    "--label=" + LABEL + "=" + task,
+                    name);
+            final Map<?, ?> seen =
+                    object(
+                            asked("network", "inspect", "--format=" + NETWORK, name),
+                            "a new network");
+            final Network made = network(seen);
+            if (!made.name().equals(name)
+                    || !made.bridge().equals(bridge)
+                    || !Boolean.TRUE.equals(seen.get("internal"))
+                    || made.gateways().isEmpty()) {
+                throw new EngineException("podman made another network than it was asked for");
+            }
+            return made;
+        } catch (EngineException ex) {
+            // One that failed half way, as at podman's time limit, may have left it all the same.
+            throw undone(ex, name, () -> withoutNetwork(name));
+        }
+    }
+
+    /**
+     * Takes back a network that could not be made, and names it where it stays.
+     *
+     * @param why Why it was not made.
+     * @param name The name podman knows it by.
+     * @param removal Removes it.
+     * @return What to throw.
+     */
+    static EngineException undone(
+            final EngineException why, final String name, final Runnable removal) {
+        try {
+            removal.run();
+            return why;
+        } catch (EngineException ex) {
+            return new EngineException(
+                    why.getMessage()
+                            + "; the network "
+                            + name
+                            + " may be left until the task ends: "
+                            + ex.getMessage(),
+                    why);
+        }
+    }
+
+    private static Network network(final Map<?, ?> read) {
+        try {
+            return new Network(
+                    text(read.get("id")),
+                    text(read.get("name")),
+                    text(read.get("network_interface")),
+                    gateways(read.get("subnets")));
+        } catch (IllegalArgumentException ex) {
+            throw new EngineException("podman names a network that Porelo did not make", ex);
+        }
+    }
+
+    private static List<String> gateways(final @Nullable Object subnets) {
+        final List<String> found = new ArrayList<>();
+        if (subnets instanceof List<?> all) {
+            for (final Object each : all) {
+                if (each instanceof Map<?, ?> subnet
+                        && subnet.get("gateway") instanceof String at) {
+                    found.add(at);
+                }
+            }
+        }
+        return found;
+    }
+
+    @Override
+    public void guard(final Network network) {
+        final String bridge = network.bridge();
+        // The holder runs, so the namespace stays: a rule put before its first user goes with it.
+        succeeded(load(NetworkRule.put(network)), "unshare for nft");
+        // Read back, since a load that did nothing can end as one that did all.
+        final CommandResult listed =
+                run(command(shared("--json", "list", "table", "inet", bridge)));
+        if (!listed.successful() || !NetworkRule.stands(network, listed.standardOutput())) {
+            throw new EngineException(
+                    "the rule that keeps a network's containers from this host does not stand, so"
+                            + " none is started in it");
+        }
+    }
+
+    private CommandResult load(final String rules) {
+        return run(
+                command(shared("-f", "-")).withBinaryInput(rules.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** Runs nft in the namespace podman's networks share. */
+    private List<String> shared(final String... arguments) {
+        final Path nft;
+        try {
+            nft = programs.apply("nft");
+        } catch (UncheckedIOException ex) {
+            throw new EngineException("a build's network needs nft: " + ex.getMessage(), ex);
+        }
+        final List<String> all = podman("unshare", "--rootless-netns", nft.toString());
+        all.addAll(List.of(arguments));
+        return all;
+    }
+
+    @Override
+    public String address(final String holder, final Network network) {
+        final Map<?, ?> networks =
+                object(
+                        asked(
+                                "container",
+                                "inspect",
+                                "--format={{json .NetworkSettings.Networks}}",
+                                id(holder)),
+                        "a container's networks");
+        final String address =
+                networks.get(network.name()) instanceof Map<?, ?> own
+                        ? text(own.get("IPAddress"))
+                        : "";
+        if (address.isEmpty()) {
+            throw new EngineException("podman names no address of a container in its network");
+        }
+        return address;
+    }
+
+    @Override
+    public void removeNetwork(final Network network) {
+        // The rule first: a network that stays is found by its label and removed again.
+        withoutRule(network.bridge());
+        withoutNetwork(network.name());
+    }
+
+    /**
+     * Takes a rule away, or finds that it is gone. With its last user the namespace goes, and each
+     * rule in it. Podman may fail at that after nft did its work, and then says nothing of nft's
+     * own end, so what is there now is asked for.
+     */
+    private void withoutRule(final String bridge) {
+        final CommandResult result = load(NetworkRule.taken(bridge));
+        if (!result.successful()
+                && !NetworkRule.gone(
+                        bridge,
+                        run(command(shared("--json", "list", "tables"))).standardOutput())) {
+            succeeded(result, "unshare for nft");
+        }
+    }
+
+    private void withoutNetwork(final String name) {
+        final CommandResult result = run(command(podman("network", "rm", name)));
+        if (!missing(result, "network not found")) {
+            succeeded(result, "network rm");
+        }
+    }
+
+    @Override
+    public List<Network> networks(final String task) {
+        final String said =
+                asked("network", "ls", "--filter=label=" + LABEL + "=" + id(task), "--format=json");
+        final List<Network> found = new ArrayList<>();
+        for (final Object each : list(said)) {
+            if (each instanceof Map<?, ?> network
+                    && network.get("labels") instanceof Map<?, ?> labels
+                    && task.equals(labels.get(LABEL))) {
+                found.add(network(network));
             }
         }
         return List.copyOf(found);
@@ -698,9 +933,9 @@ public final class PodmanEngine implements Engine {
                 return list;
             }
         } catch (JsonException ex) {
-            throw new EngineException("podman's list of containers cannot be read", ex);
+            throw new EngineException("podman's list cannot be read", ex);
         }
-        throw new EngineException("podman's list of containers cannot be read");
+        throw new EngineException("podman's list cannot be read");
     }
 
     private static List<String> texts(final @Nullable Object value) {

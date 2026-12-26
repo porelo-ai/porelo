@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloBinary;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
@@ -204,16 +203,7 @@ final class ContainerService {
                             .clean(id(context, container));
             return left.nothing()
                     ? null
-                    : "containers a build of "
-                            + container
-                            + " started are left: "
-                            + String.join(", ", left.containers())
-                            + (left.secrets().isEmpty()
-                                    ? ""
-                                    : " and secrets " + String.join(", ", left.secrets()))
-                            + left.reasons().stream()
-                                    .map(reason -> "; " + reason)
-                                    .collect(Collectors.joining());
+                    : "what a build of " + container + " started is left: " + left.said();
         } catch (final IOException | EngineException | CommandException ex) {
             return "whether a build of "
                     + container

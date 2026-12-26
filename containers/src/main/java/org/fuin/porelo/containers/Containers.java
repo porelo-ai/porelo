@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,6 +40,8 @@ final class Containers implements AutoCloseable {
 
     private final Consumer<String> log;
 
+    private final Networks networks;
+
     private final Map<String, ReentrantLock> locks = new ConcurrentHashMap<>();
 
     /** The names of the containers that are being made. */
@@ -59,6 +62,24 @@ final class Containers implements AutoCloseable {
         this.engine = parts.engine();
         this.forwards = parts.forwards();
         this.log = parts.log();
+        this.networks = new Networks(parts);
+    }
+
+    /** The task's networks, to look at; what changes one goes through this class. */
+    Networks networks() {
+        return networks;
+    }
+
+    NetworkRecord createNetwork(final NetworkRequest asked) {
+        return changing(() -> networks.create(asked));
+    }
+
+    void removeNetwork(final String asked) {
+        changing(() -> networks.remove(asked));
+    }
+
+    List<String> pruneNetworks(final List<NetworkRecord> some) {
+        return changing(() -> networks.prune(some));
     }
 
     ContainerRecord find(final String asked) {
@@ -108,13 +129,25 @@ final class Containers implements AutoCloseable {
         if (!wanted.isEmpty() && !NAME.matcher(wanted).matches()) {
             throw new Refused(400, "a container's name holds letters, digits, _, . and - alone");
         }
+        if (!wanted.isEmpty() && !asked.networks().isEmpty() && !NetworkRequest.alias(wanted)) {
+            throw new Refused(
+                    400, "the name of a container in a network has at most 63 characters");
+        }
         return changing(
                 () -> {
-                    reserve(wanted);
+                    final NetworkRecord network = networks.join(asked.networks());
                     try {
-                        return made(asked, wanted);
+                        if (network != null) {
+                            settled(network.id());
+                        }
+                        reserve(wanted);
+                        try {
+                            return made(asked, wanted, network);
+                        } finally {
+                            release(wanted);
+                        }
                     } finally {
-                        release(wanted);
+                        networks.joined(network);
                     }
                 });
     }
@@ -142,7 +175,8 @@ final class Containers implements AutoCloseable {
         return wanted.isEmpty() ? "?" + Thread.currentThread().threadId() : wanted;
     }
 
-    private ContainerRecord made(final CreateRequest asked, final String wanted) {
+    private ContainerRecord made(
+            final CreateRequest asked, final String wanted, final @Nullable NetworkRecord network) {
         final Variables variables = Variables.of(asked.variables());
         final Engine.Image image = engine.image(asked.image().id());
         final List<String> entrypoint =
@@ -160,8 +194,13 @@ final class Containers implements AutoCloseable {
         String holder = null;
         boolean done = false;
         try {
-            if (policy.gvisor()) {
-                holder = engine.createHolder(task, policy.taskImage(), policy.cgroupParent());
+            if (policy.gvisor() || network != null) {
+                holder =
+                        engine.createHolder(
+                                task,
+                                policy.taskImage(),
+                                policy.cgroupParent(),
+                                network == null ? null : place(network, wanted, asked.aliases()));
             }
             variables
                     .secrets()
@@ -178,10 +217,21 @@ final class Containers implements AutoCloseable {
                                     variables.plain(),
                                     secrets,
                                     policy.cgroupParent(),
+                                    policy.gvisor(),
                                     holder,
                                     policy.carrier()));
             final ContainerRecord record =
-                    record(id, wanted, asked, image, entrypoint, command, holder, secrets);
+                    record(
+                            id,
+                            wanted,
+                            asked,
+                            image,
+                            entrypoint,
+                            command,
+                            policy.gvisor(),
+                            holder,
+                            network,
+                            secrets);
             try {
                 records.put(record);
             } catch (RuntimeException ex) {
@@ -202,6 +252,17 @@ final class Containers implements AutoCloseable {
         }
     }
 
+    /** A container is reached by its own name, where the build gave one, and by its aliases. */
+    private static Engine.Place place(
+            final NetworkRecord network, final String wanted, final List<String> aliases) {
+        final Set<String> names = new LinkedHashSet<>();
+        if (!wanted.isEmpty()) {
+            names.add(wanted);
+        }
+        names.addAll(aliases);
+        return new Engine.Place(network.network(), List.copyOf(names));
+    }
+
     private static ContainerRecord record(
             final String id,
             final String wanted,
@@ -209,7 +270,9 @@ final class Containers implements AutoCloseable {
             final Engine.Image image,
             final List<String> entrypoint,
             final List<String> command,
+            final boolean gvisor,
             final @Nullable String holder,
+            final @Nullable NetworkRecord network,
             final Map<String, String> secrets) {
         final Map<Integer, Integer> ports = new TreeMap<>(asked.ports());
         final Set<Integer> exposed = new TreeSet<>(asked.exposed());
@@ -234,7 +297,12 @@ final class Containers implements AutoCloseable {
                 List.copyOf(exposed),
                 ports,
                 Map.of(),
+                gvisor,
                 holder,
+                network == null
+                        ? null
+                        : new NetworkRecord.Joined(
+                                network.id(), network.name(), asked.aliases(), ""),
                 List.copyOf(secrets.values()),
                 Instant.now().getEpochSecond(),
                 ContainerState.RECORDED);
@@ -247,38 +315,70 @@ final class Containers implements AutoCloseable {
      * @return {@code false} when it runs already.
      */
     boolean start(final String asked) {
-        final String id = records.find(asked).id();
+        final ContainerRecord wanted = records.find(asked);
+        final String id = wanted.id();
         return changing(
-                () ->
-                        locked(
-                                id,
-                                () -> {
-                                    final ContainerRecord record = look(id).record();
-                                    return switch (record.state()) {
-                                        case STARTED -> false;
-                                        case RECORDED -> {
-                                            begin(record);
-                                            yield true;
-                                        }
-                                        default ->
-                                                throw new Refused(
-                                                        409,
-                                                        "the container "
-                                                                + record.name()
-                                                                + " has ended, and an ended one is"
-                                                                + " not started again: create a new"
-                                                                + " one");
-                                    };
-                                }));
+                () -> {
+                    // Before this one is locked, so that two starts never wait for each other.
+                    if (wanted.network() != null) {
+                        settled(wanted.network().id());
+                    }
+                    return locked(
+                            id,
+                            () -> {
+                                final ContainerRecord record = look(id).record();
+                                return switch (record.state()) {
+                                    case STARTED -> false;
+                                    case RECORDED -> {
+                                        begin(record);
+                                        yield true;
+                                    }
+                                    default ->
+                                            throw new Refused(
+                                                    409,
+                                                    "the container "
+                                                            + record.name()
+                                                            + " has ended, and an ended one is"
+                                                            + " not started again: create a new"
+                                                            + " one");
+                                };
+                            });
+                });
     }
 
-    private void begin(final ContainerRecord record) {
-        final String id = record.id();
+    /**
+     * Returns the containers in a network once those that ended by themselves have left it: until
+     * somebody looks, the holder of such a one keeps its names and its address there.
+     *
+     * @param network The network's id.
+     * @return Their records.
+     */
+    List<ContainerRecord> settled(final String network) {
+        for (final ContainerRecord each : networks.in(network)) {
+            if (each.state() == ContainerState.STARTED) {
+                try {
+                    look(each.id());
+                } catch (Refused ex) {
+                    // It was removed meanwhile.
+                    continue;
+                }
+            }
+        }
+        return networks.in(network);
+    }
+
+    private void begin(final ContainerRecord asked) {
+        final String id = asked.id();
+        ContainerRecord record = asked;
         boolean started = false;
         try {
             final String holder = record.holder();
             if (holder != null) {
                 engine.startHolder(holder);
+                final NetworkRecord.Joined network = record.network();
+                if (network != null) {
+                    record = guarded(record, holder, network);
+                }
             }
             engine.prepare(id, slice(record));
             records.put(record.with(ContainerState.PREPARED));
@@ -292,14 +392,36 @@ final class Containers implements AutoCloseable {
             started = true;
             records.put(record.with(ContainerState.STARTED, bound, forget(record.secrets())));
         } finally {
-            if (!started) {
+            if (!started && records.has(id)) {
                 ended(record, true);
             }
         }
     }
 
+    /**
+     * Has the rule of a container's network stand before anything of the container runs. Where it
+     * does not, the container goes with its holder.
+     */
+    private ContainerRecord guarded(
+            final ContainerRecord record, final String holder, final NetworkRecord.Joined joined) {
+        try {
+            final Engine.Network network = networks.find(joined.id()).network();
+            engine.guard(network);
+            return record.at(joined.at(engine.address(holder, network)));
+        } catch (RuntimeException ex) {
+            suppressed(ex, () -> withdrawn(record));
+            throw ex;
+        }
+    }
+
+    private void withdrawn(final ContainerRecord record) {
+        engine.remove(record.id());
+        withoutHolder(record);
+        gone(record);
+    }
+
     private @Nullable String slice(final ContainerRecord record) {
-        return record.holder() == null ? null : policy.cgroupParent();
+        return record.gvisor() ? policy.cgroupParent() : null;
     }
 
     private int opened(final String id, final int port, final int wanted) {
@@ -365,7 +487,7 @@ final class Containers implements AutoCloseable {
         }
     }
 
-    private static void suppressed(final RuntimeException first, final Runnable work) {
+    static void suppressed(final RuntimeException first, final Runnable work) {
         try {
             work.run();
         } catch (RuntimeException ex) {

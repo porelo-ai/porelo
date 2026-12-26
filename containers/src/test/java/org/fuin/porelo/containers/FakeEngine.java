@@ -32,6 +32,9 @@ final class FakeEngine implements Engine {
         /** Set for a holder alone. */
         volatile boolean holds;
 
+        /** Where a holder is, or null. */
+        volatile Place place;
+
         volatile String status = "created";
 
         volatile int exitCode;
@@ -52,6 +55,14 @@ final class FakeEngine implements Engine {
 
     final Map<String, byte[]> values = new ConcurrentHashMap<>();
 
+    /** The networks by id, each with the task it is labelled with. */
+    final Map<String, String> networkTasks = new ConcurrentHashMap<>();
+
+    final Map<String, Network> networks = new ConcurrentHashMap<>();
+
+    /** A creation of a network waits for it where one is set. */
+    volatile CountDownLatch holdNetwork;
+
     /** Every call that names a container, as its verb and the id. */
     final List<String> asked = new CopyOnWriteArrayList<>();
 
@@ -71,6 +82,9 @@ final class FakeEngine implements Engine {
 
     /** Runs before a holder starts. */
     volatile Runnable whenHeld = () -> {};
+
+    /** Runs at the beginning of a create. */
+    volatile Runnable whenCreating = () -> {};
 
     volatile String printed = "";
 
@@ -113,6 +127,7 @@ final class FakeEngine implements Engine {
     @Override
     public String create(final Creation creation) {
         creating.countDown();
+        whenCreating.run();
         if (holdCreate != null) {
             try {
                 holdCreate.await();
@@ -144,6 +159,7 @@ final class FakeEngine implements Engine {
                                 Map.of(),
                                 Map.of(),
                                 null,
+                                false,
                                 null,
                                 TestServer.NO_CARRIER));
         containers.get(id).status = "running";
@@ -151,7 +167,8 @@ final class FakeEngine implements Engine {
     }
 
     @Override
-    public String createHolder(final String task, final String image, final String cgroupParent) {
+    public String createHolder(
+            final String task, final String image, final String cgroupParent, final Place place) {
         ask("holder", image);
         final String id =
                 add(
@@ -165,9 +182,11 @@ final class FakeEngine implements Engine {
                                 Map.of(),
                                 Map.of(),
                                 cgroupParent,
+                                false,
                                 null,
                                 TestServer.NO_CARRIER));
         containers.get(id).holds = true;
+        containers.get(id).place = place;
         return id;
     }
 
@@ -383,16 +402,76 @@ final class FakeEngine implements Engine {
     }
 
     @Override
-    public List<String> labelled(final String task) {
+    public List<Labelled> labelled(final String task) {
         ask("list", task);
-        final List<String> found = new ArrayList<>();
+        final List<Labelled> found = new ArrayList<>();
         containers.forEach(
                 (id, made) -> {
                     if (made.creation.task().equals(task)) {
-                        found.add(id);
+                        found.add(new Labelled(id, made.holds));
                     }
                 });
         return found;
+    }
+
+    @Override
+    public Network createNetwork(final String task) {
+        creating.countDown();
+        if (holdNetwork != null) {
+            try {
+                holdNetwork.await();
+            } catch (InterruptedException ex) {
+                throw new EngineException("interrupted", ex);
+            }
+        }
+        ask("network", task);
+        final int number = next.getAndIncrement();
+        final Network network =
+                new Network(
+                        id(number),
+                        "beside-" + task.substring(0, 12) + "-" + String.format("%016x", number),
+                        "por" + String.format("%012x", number),
+                        List.of("10.89.0.254"));
+        networks.put(network.id(), network);
+        networkTasks.put(network.id(), task);
+        return network;
+    }
+
+    /** The holders in a network. */
+    List<Made> in(final Network network) {
+        return containers.values().stream()
+                .filter(each -> each.place != null && each.place.network().equals(network))
+                .toList();
+    }
+
+    @Override
+    public void guard(final Network network) {
+        ask("guard", network.id());
+        if (in(network).stream().noneMatch(Made::running)) {
+            throw new EngineException("podman unshare failed: no bridge without a holder");
+        }
+    }
+
+    @Override
+    public String address(final String holder, final Network network) {
+        ask("address", holder);
+        return "10.89.0." + in(network).size();
+    }
+
+    @Override
+    public void removeNetwork(final Network network) {
+        ask("unnetwork", network.id());
+        if (!in(network).isEmpty()) {
+            throw new EngineException("podman network rm failed: network is being used");
+        }
+        networks.remove(network.id());
+    }
+
+    @Override
+    public List<Network> networks(final String task) {
+        return networks.values().stream()
+                .filter(each -> task.equals(networkTasks.get(each.id())))
+                .toList();
     }
 
     @Override

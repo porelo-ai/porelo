@@ -81,7 +81,7 @@ Feature: A build in a task starts the containers its project names
             | another image    | name it in the project file under containers.images              |
             | a host folder    | Binds is refused: a task's containers get no folder              |
             | privileged       | Privileged is refused: a task's containers are never privileged  |
-            | the host network | NetworkMode is refused: a task's containers have no network      |
+            | the host network | NetworkMode is refused: a container joins no network but one    |
 
     Scenario: a program in a container reaches no address outside and not the host
         Given a project called "boxed" of class "guarded" whose builds start containers
@@ -123,6 +123,79 @@ Feature: A build in a task starts the containers its project names
         And its output contains "the host: closed"
         And its output contains "the host as its task reaches it: closed"
         And its output contains "an address outside: closed"
+
+    Scenario: containers in a network of their build find each other by name and reach nothing of this host
+        Given a project called "boxed" of class "guarded" whose builds start containers
+        When a task called "joined" is started in "boxed" without an agent and left running
+        And a script runs about the task:
+            """
+            podman exec --user agent {task} sh -c '
+                . /opt/container-builds/calls.sh
+                for each in shop other; do call POST /networks/create "{\"Name\":\"$each\"}" > /dev/null; done
+                one=$(make_in shop db database "exec nc -lk -p 5432 -e true") && begin "$one"
+                two=$(make_in other far elsewhere "exec nc -lk -p 5432 -e true") && begin "$two"
+                three=$(make_in shop asks asking "exec sleep 3600") && begin "$three"
+                echo "$three" > /tmp/asks
+                tries() { inside "$1" "for i in 1 2 3 4 5; do nc -z -w 5 $2 5432 && echo \"$2 from $3: reached\" && exit; sleep 1; done; echo \"$2 from $3: closed\""; }
+                tries "$three" database shop
+                tries "$three" db shop
+                tries "$two" elsewhere other
+                far=$(address_in "$two" other)
+                tries "$two" "$far" "its own address, other"
+                tries "$three" "$far" "that address, shop"
+                # Asked by itself: a name that is found and a port that does not answer look alike above.
+                names() { inside "$1" "getent hosts $2 > /dev/null && echo \"the name $2 from $3: found\" || echo \"the name $2 from $3: none\""; }
+                names "$three" database shop
+                names "$three" elsewhere shop
+                names "$three" example.com shop
+                inside "$three" "sed -n s/nameserver.//p /etc/resolv.conf" | tr -d "\r" > /tmp/gateway'
+            work=$(mktemp -d)
+            gateway=$(podman exec --user agent {task} cat /tmp/gateway)
+            # A program in the namespace that podman's networks share, which every network's gateway leads to.
+            podman unshare --rootless-netns python3 -I - "$work" <<'PY' &
+            import os, socket, sys
+            server = socket.create_server(("0.0.0.0", 0))
+            with open(sys.argv[1] + "/new", "w") as said:
+                said.write("%d %d\n" % (os.getpid(), server.getsockname()[1]))
+            os.rename(sys.argv[1] + "/new", sys.argv[1] + "/said")
+            while True:
+                server.accept()[0].close()
+            PY
+            for i in $(seq 50); do [ -s "$work/said" ] && break; sleep 0.2; done
+            read -r listener port < "$work/said"
+            trap 'kill $listener' EXIT
+            podman unshare --rootless-netns timeout 10 bash -c "echo > /dev/tcp/$gateway/$port" && echo "from beside it, the gateway answers"
+            podman exec --user agent {task} sh -c '
+                . /opt/container-builds/calls.sh
+                inside "$(cat /tmp/asks)" "nc -z -w 5 $1 53 && echo \"the name server: reached\"; nc -z -w 5 $1 $2 && echo \"the gateway: reached\" || echo \"the gateway: closed\""
+                call DELETE /networks/shop
+            ' sh "$gateway" "$port"
+            """
+        Then its output contains "database from shop: reached"
+        And its output contains "db from shop: reached"
+        And its output contains "elsewhere from other: reached"
+        And its output contains "from its own address, other: reached"
+        And its output contains "from that address, shop: closed"
+        And its output contains "the name database from shop: found"
+        And its output contains "the name elsewhere from shop: none"
+        And its output contains "the name example.com from shop: none"
+        And its output contains "from beside it, the gateway answers"
+        And its output contains "the name server: reached"
+        And its output contains "the gateway: closed"
+        And its output contains "the network shop has containers in it: remove them first"
+        When a script runs about the task:
+            """
+            id=$(podman container inspect --format '{{.Id}}' {task})
+            networks() { echo "$1: networks $(podman network ls --quiet --filter "label=org.fuin.porelo.beside=$id" | wc -l)"; }
+            networks running
+            porelo task stop {task} > /dev/null 2>&1; echo "the stop ended with $?"
+            networks stopped
+            echo "stopped: containers $(podman ps --all --quiet --filter "label=org.fuin.porelo.beside=$id" | wc -l)"
+            """
+        Then its output contains "running: networks 2"
+        And its output contains "the stop ended with 0"
+        And its output contains "stopped: networks 0"
+        And its output contains "stopped: containers 0"
 
     # The network between a task and its host can drop the rest of a long answer once the client has closed its half.
     Scenario: long answers arrive whole, many at once, after the client has ended its half

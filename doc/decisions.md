@@ -1497,8 +1497,8 @@ images the project names, and has podman make the container beside the task. Wha
 **Accepted exposure:** the images are the project's choice, and Porelo does not judge what is in them. Any program in the
 task, the agent included, can start a container of any of them, with a command and variables of its own.
 
-**Why it stays:** the server cannot tell a build from the agent that runs it. Such a container has no network and no
-folder of the person, and takes from the task's own limits.
+**Why it stays:** the server cannot tell a build from the agent that runs it. Such a container has no network but
+one between the containers of its own task, and no folder of the person, and takes from the task's own limits.
 
 **What would change the answer:** a container that needs a network to the outside, a folder of the host or a privilege.
 Each would be a decision of its own.

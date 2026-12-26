@@ -1,2 +1,2 @@
-title: A build in a task starts the containers its tests need, with Testcontainers or the docker-maven-plugin, from the images the project file names under containers.images; Porelo runs them beside the task, without a network and within the task's own limits.
+title: A build in a task starts the containers its tests need, with Testcontainers or the docker-maven-plugin, from the images the project file names under containers.images; Porelo runs them beside the task, with no network but one between themselves and within the task's own limits.
 type: added

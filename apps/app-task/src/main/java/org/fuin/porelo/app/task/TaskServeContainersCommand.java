@@ -213,14 +213,10 @@ public class TaskServeContainersCommand implements Callable<Integer>, PoreloFact
         }
     }
 
-    private static void requireNothing(final ContainerCleanup.Left left) throws IOException {
+    /** Fails, naming what is left, unless nothing is. */
+    static void requireNothing(final ContainerCleanup.Left left) throws IOException {
         if (!left.nothing()) {
-            throw new IOException(
-                    "containers or secrets of a build are left: "
-                            + left.containers()
-                            + left.secrets()
-                            + " "
-                            + String.join("; ", left.reasons()));
+            throw new IOException("what a build of the task started is left: " + left.said());
         }
     }
 

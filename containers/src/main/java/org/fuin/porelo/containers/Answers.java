@@ -1,6 +1,7 @@
 package org.fuin.porelo.containers;
 
 import java.time.DateTimeException;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -194,7 +195,10 @@ final class Answers {
                 "RestartCount", 0,
                 "Driver", "overlay",
                 "Mounts", List.of(),
-                "HostConfig", object("NetworkMode", "bridge"),
+                "HostConfig",
+                        object(
+                                "NetworkMode",
+                                record.network() == null ? "bridge" : record.network().name()),
                 "Config",
                         object(
                                 "Image", record.image(),
@@ -209,18 +213,72 @@ final class Answers {
                 "NetworkSettings",
                         object(
                                 "IPAddress",
-                                "127.0.0.1",
+                                record.network() == null ? "127.0.0.1" : "",
                                 "Gateway",
                                 "",
                                 "Ports",
                                 ports,
                                 "Networks",
-                                object(
-                                        "bridge",
-                                        object(
-                                                "NetworkID", "task",
-                                                "IPAddress", "127.0.0.1",
-                                                "Gateway", ""))));
+                                networks(record)));
+    }
+
+    private static Object networks(final ContainerRecord record) {
+        final NetworkRecord.Joined joined = record.network();
+        return joined == null
+                ? object(
+                        "bridge",
+                        object("NetworkID", "task", "IPAddress", "127.0.0.1", "Gateway", ""))
+                : object(
+                        joined.name(),
+                        object(
+                                "NetworkID", joined.id(),
+                                "Aliases", joined.aliases(),
+                                "IPAddress", joined.address(),
+                                "Gateway", ""));
+    }
+
+    /**
+     * A network, with those of its containers that run.
+     *
+     * @param record The network.
+     * @param in The containers in it, empty for a list, where Docker names none.
+     */
+    static Object network(final NetworkRecord record, final List<ContainerRecord> in) {
+        final Map<String, Object> containers = new LinkedHashMap<>();
+        for (final ContainerRecord each : in) {
+            final NetworkRecord.Joined joined = each.network();
+            if (joined != null && !joined.address().isEmpty()) {
+                containers.put(
+                        each.id(), object("Name", each.name(), "IPv4Address", joined.address()));
+            }
+        }
+        return object(
+                "Name",
+                record.name(),
+                "Id",
+                record.id(),
+                "Created",
+                Instant.ofEpochSecond(record.created()).toString(),
+                "Scope",
+                "local",
+                "Driver",
+                "bridge",
+                "EnableIPv6",
+                false,
+                "Internal",
+                true,
+                "Attachable",
+                false,
+                "Ingress",
+                false,
+                "IPAM",
+                object("Driver", "default", "Options", Map.of(), "Config", List.of()),
+                "Containers",
+                containers,
+                "Options",
+                Map.of(),
+                "Labels",
+                record.labels());
     }
 
     static Object summary(final Containers.Look look) {

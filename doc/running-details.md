@@ -1111,13 +1111,30 @@ The words reach the build as the answer of its container tool, which prints them
 | An image the project does not name | `the image 'redis:7' is not one of this project's: name it in the project file under containers.images and start the task anew` |
 | A folder of the host | `HostConfig.Binds is refused: a task's containers get no folder, volume or mount` |
 | A privileged container | `HostConfig.Privileged is refused: a task's containers are never privileged` |
-| A network of its own, or the host's | `HostConfig.NetworkMode is refused: a task's containers have no network, and their ports are reached at the task's localhost` |
+| The host's network, or another container's | `HostConfig.NetworkMode is refused: a container joins no network but one its build made, and its ports are reached at the task's localhost` |
+| A second network for a container | `a container joins one network` |
+| To join a running container to a network | `POST /networks/shop/connect is refused: a container joins its network when it is created, and stays in it` |
+| To remove a network with containers in it | `the network shop has containers in it: remove them first` |
+| One network too many | `a task has at most 16 networks at once: remove one first` |
+| A listing filtered by a pattern of names | `filters.name is refused: a name is compared as it is, whole between ^ and $, and no other pattern is read` |
 | A health check | `Healthcheck is refused: Porelo runs no healthcheck, so nothing here ever becomes healthy` |
 | A UDP port | `the port 53/udp is refused: only TCP ports reach a task's container` |
 | To start an ended container again | `the container db has ended, and an ended one is not started again: create a new one` |
 | To build an image | `an image is not built in a task: name a ready one in the project file under containers.images` |
 | One container too many | `a task has at most 32 containers at once: remove one first` |
-| A call that is not served | `POST /networks/create is not served in a task` |
+| A call that is not served | `POST /volumes/create is not served in a task` |
+
+### Networks between containers
+
+A build can make networks and create its containers in them, as Testcontainers does with `withNetwork` and
+`withNetworkAliases`. Containers in one network find each other by their aliases, and by their names where the build
+gave them.
+
+- **Internal, whatever the build asks:** such a network leads nowhere outside, and an inspect of it says so.
+- **One network for each container**, chosen when it is created, with at most 16 aliases.
+- **The ports stay where they are:** a container in a network is reached from the task at the task's `127.0.0.1`, like
+  any other.
+- **Its addresses are Porelo's choice:** a subnet, a fixed address and a driver's options are refused.
 
 ### What does not work
 
@@ -1126,7 +1143,7 @@ The words reach the build as the answer of its container tool, which prints them
 - **Starting an ended container again:** create a new one.
 - **A folder of the host**, a volume, or a temporary file system.
 - **Pulling an image that is not named:** a pull of a named one is answered at once and fetches nothing.
-- **Networks between containers, and copying files into one or out of it:** not there yet.
+- **Copying files into a container or out of it:** not there yet.
 - **Building an image**, and any signal but `SIGKILL`; a stop waits at most 10 seconds.
 - **A restart policy, and limits for one container:** taken without an error and without effect.
 

@@ -23,8 +23,10 @@ import org.jspecify.annotations.Nullable;
  * @param exposed The ports it exposes and the task does not reach.
  * @param ports The ports the task reaches, each with the task's port it asked for, 0 for any.
  * @param bound The same ports with the task's port each has, once it is started.
+ * @param gvisor Whether it runs under gVisor.
  * @param holder The full id of the holder whose network it is in, which is made for it alone and
- *     never shown to the build, or {@code null} for one with a network of its own.
+ *     never shown to the build, or {@code null} for one with nothing but a loopback of its own.
+ * @param network How it is in a network of the task, or {@code null} when it is in none.
  * @param secrets The podman secrets made for it that are not removed yet.
  * @param created When it was made, in seconds since 1970.
  * @param state How far it is.
@@ -42,7 +44,9 @@ public record ContainerRecord(
         List<Integer> exposed,
         Map<Integer, Integer> ports,
         Map<Integer, Integer> bound,
+        boolean gvisor,
         @Nullable String holder,
+        NetworkRecord.@Nullable Joined network,
         List<String> secrets,
         long created,
         ContainerState state) {
@@ -75,7 +79,10 @@ public record ContainerRecord(
                 exposed,
                 ports,
                 open,
+                gvisor,
                 holder,
+                // Podman gives an ended one's address to another.
+                network != null && reached == ContainerState.ENDED ? network.at("") : network,
                 kept,
                 created,
                 reached);
@@ -83,6 +90,29 @@ public record ContainerRecord(
 
     ContainerRecord with(final ContainerState reached) {
         return with(reached, bound, secrets);
+    }
+
+    /** The same container with the address it has in its network now. */
+    ContainerRecord at(final NetworkRecord.Joined now) {
+        return new ContainerRecord(
+                id,
+                name,
+                image,
+                imageId,
+                entrypoint,
+                command,
+                user,
+                workingDir,
+                labels,
+                exposed,
+                ports,
+                bound,
+                gvisor,
+                holder,
+                now,
+                secrets,
+                created,
+                state);
     }
 
     Map<String, Object> written() {
@@ -99,8 +129,12 @@ public record ContainerRecord(
         written.put("exposed", exposed.stream().map(String::valueOf).toList());
         written.put("ports", numbers(ports));
         written.put("bound", numbers(bound));
+        written.put("gvisor", gvisor);
         if (holder != null) {
             written.put("holder", holder);
+        }
+        if (network != null) {
+            written.put("network", network.written());
         }
         written.put("secrets", secrets);
         written.put("created", created);
@@ -130,7 +164,11 @@ public record ContainerRecord(
                         orNone(from.texts("exposed")).stream().map(Integer::valueOf).toList(),
                         ports(from.object("ports")),
                         ports(from.object("bound")),
+                        from.flag("gvisor"),
                         from.text("holder"),
+                        from.given("network")
+                                ? NetworkRecord.Joined.read(from.object("network"))
+                                : null,
                         orNone(from.texts("secrets")),
                         from.number("created"),
                         ContainerState.valueOf(from.required("state")));

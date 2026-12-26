@@ -49,7 +49,19 @@ class PodmanEngineTest {
                 "exec --interactive")
                     if [ -f "$here/notice" ]; then printf 'whole'; /bin/cat "$here/notice" >&2; fi
                     /bin/cat; printf 'last' ;;
+                "unshare --rootless-netns")
+                    [ "$6" = tables ] && /bin/cat "$here/tables" && exit 126
+                    [ "$4" = -f ] && /bin/cat >> "$here/rules" && exit "$(/bin/cat "$here/loads")"
+                    /bin/cat "$here/listed"; exit 0 ;;
+                "network inspect")
+                    name=$(/bin/sed -n 's/^beside-/&/p' "$here/arguments" | /usr/bin/head -n 1)
+                    bridge=$(/bin/sed -n 's/^--interface-name=//p' "$here/arguments")
+                    printf '{"id":"%%s","name":"%%s","network_interface":"%%s","internal":%%s,"subnets":%%s}' \\
+                        "$(/usr/bin/head -n 1 "$here/answer")" "$name" "$bridge" \\
+                        "$(/bin/cat "$here/internal")" "$(/bin/cat "$here/subnets")"
+                    exit 0 ;;
             esac
+            [ -f "$here/code-$1" ] && echo "Error: rootless netns: planted" >&2 && exit "$(/bin/cat "$here/code-$1")"
             [ -f "$here/errors" ] && /bin/cat "$here/errors" >&2
             [ -f "$here/answer" ] && /bin/cat "$here/answer"
             [ -f "$here/code" ] && exit "$(/bin/cat "$here/code")"
@@ -79,6 +91,12 @@ class PodmanEngineTest {
                 directory.resolve("podman"), PosixFilePermissions.fromString("rwx------"));
         engine = engine(List.of("--runtime", "/runsc"));
         answer(ID + "\n");
+        Files.writeString(directory.resolve("loads"), "0");
+        Files.writeString(directory.resolve("listed"), NetworkRuleTest.LISTED);
+        Files.writeString(directory.resolve("internal"), "true");
+        Files.writeString(
+                directory.resolve("subnets"),
+                "[{\"subnet\":\"10.89.0.0/24\",\"gateway\":\"10.89.0.1\"}]");
     }
 
     private PodmanEngine engine(final List<String> gvisor) throws IOException {
@@ -88,7 +106,8 @@ class PodmanEngineTest {
                 folder,
                 own::get,
                 LimitFactors.DEFAULT,
-                gvisor);
+                gvisor,
+                name -> Path.of("/usr/sbin", name));
     }
 
     private void answer(final String text) throws IOException {
@@ -111,6 +130,7 @@ class PodmanEngineTest {
     private static Engine.Creation creation(
             final List<String> command,
             final Map<String, String> variables,
+            final boolean gvisor,
             final @Nullable String holder) {
         return new Engine.Creation(
                 TASK,
@@ -122,13 +142,20 @@ class PodmanEngineTest {
                 variables,
                 Map.of("KEY", "secret-1"),
                 "porelo-task.slice",
+                gvisor,
                 holder,
                 TestServer.NO_CARRIER);
     }
 
     @Test
     void aContainerHasNoNetworkNoRightsAndNoOptionOfTheBuild() throws Exception {
-        assertThat(engine.create(creation(List.of("--privileged", "-v", "/:/x"), Map.of(), null)))
+        assertThat(
+                        engine.create(
+                                creation(
+                                        List.of("--privileged", "-v", "/:/x"),
+                                        Map.of(),
+                                        false,
+                                        null)))
                 .isEqualTo(ID);
 
         final List<String> arguments = arguments();
@@ -162,7 +189,7 @@ class PodmanEngineTest {
 
     @Test
     void underGvisorAContainerJoinsItsHoldersNetworkAndHasTheTasksRuntime() throws Exception {
-        engine.create(creation(List.of(), Map.of(), HOLDER));
+        engine.create(creation(List.of(), Map.of(), true, HOLDER));
 
         final List<String> arguments = arguments();
         assertThat(arguments).startsWith("--runtime", "/runsc");
@@ -171,14 +198,15 @@ class PodmanEngineTest {
                 .as("gVisor refuses a container with an SELinux label")
                 .contains("--security-opt=label=disable");
         assertThat(arguments).doesNotContain("--network=none");
-        assertThatThrownBy(() -> engine(List.of()).create(creation(List.of(), Map.of(), HOLDER)))
+        assertThatThrownBy(
+                        () -> engine(List.of()).create(creation(List.of(), Map.of(), true, HOLDER)))
                 .as("never made under the standard runtime instead")
                 .isInstanceOf(EngineException.class);
     }
 
     @Test
     void aHolderIsAStandardContainerThatOnlySleeps() throws Exception {
-        assertThat(engine.createHolder(TASK, TestServer.TASK_IMAGE, "porelo-task.slice"))
+        assertThat(engine.createHolder(TASK, TestServer.TASK_IMAGE, "porelo-task.slice", null))
                 .isEqualTo(ID);
 
         final List<String> arguments = arguments();
@@ -192,6 +220,242 @@ class PodmanEngineTest {
                 .doesNotContain("--runtime", "--security-opt=label=disable")
                 .noneMatch(each -> each.startsWith("--volume") || each.startsWith("--cap-add"));
         assertThat(arguments).endsWith(TestServer.TASK_IMAGE, "infinity", "--end--");
+    }
+
+    private static final Engine.Network NETWORK =
+            new Engine.Network(
+                    "99cd".repeat(16),
+                    "beside-0123456789ab-0123456789abcdef",
+                    NetworkRuleTest.BRIDGE,
+                    List.of("10.89.0.1"));
+
+    @Test
+    void aStandardContainerBehindAHolderKeepsItsRuntimeAndItsLabel() throws Exception {
+        engine.create(creation(List.of(), Map.of(), false, HOLDER));
+
+        assertThat(arguments())
+                .contains("--network=container:" + HOLDER, "--label=" + PodmanEngine.HOLDER + "=no")
+                .doesNotContain("--runtime", "--security-opt=label=disable");
+    }
+
+    @Test
+    void aHolderIsInItsNetworkUnderEachName() throws Exception {
+        engine.createHolder(
+                TASK, TestServer.TASK_IMAGE, null, new Engine.Place(NETWORK, List.of("db", "a.b")));
+
+        assertThat(arguments())
+                .contains(
+                        "--network=" + NETWORK.name() + ":alias=db,alias=a.b",
+                        "--label=" + PodmanEngine.HOLDER + "=yes")
+                .doesNotContain("--network=none");
+        assertThatThrownBy(
+                        () ->
+                                engine.createHolder(
+                                        TASK,
+                                        TestServer.TASK_IMAGE,
+                                        null,
+                                        new Engine.Place(NETWORK, List.of("db,ip=10.0.0.1"))))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aNetworkIsInternalAndHasNamesOfPorelosOwn() throws Exception {
+        final Engine.Network made = engine.createNetwork(TASK);
+
+        assertThat(made.id()).isEqualTo(ID);
+        assertThat(made.gateways()).containsExactly("10.89.0.1");
+        assertThat(arguments())
+                .startsWith("network", "create")
+                .contains(
+                        "--internal",
+                        "--driver=bridge",
+                        "--interface-name=" + made.bridge(),
+                        "--label=" + PodmanEngine.LABEL + "=" + TASK,
+                        made.name());
+        assertThat(made.bridge()).hasSize(15);
+    }
+
+    // Harm: a network that leads outside is used as if it did not.
+    @Test
+    void aNetworkThatIsNotAsAskedForIsRemoved() throws Exception {
+        Files.writeString(directory.resolve("internal"), "false");
+
+        assertThatThrownBy(() -> engine.createNetwork(TASK)).isInstanceOf(EngineException.class);
+
+        assertThat(arguments()).containsSubsequence("network", "create", "network", "rm");
+    }
+
+    // Harm: no name server is let through, or one is that nobody named.
+    @Test
+    void aNetworkWithoutAGatewayIsRemoved() throws Exception {
+        for (final String subnets : List.of("null", "[]", "[{\"gateway\":\"example.com\"}]")) {
+            Files.writeString(directory.resolve("subnets"), subnets);
+
+            assertThatThrownBy(() -> engine.createNetwork(TASK))
+                    .as(subnets)
+                    .isInstanceOf(EngineException.class);
+        }
+
+        assertThat(arguments().stream().filter("rm"::equals)).hasSize(3);
+    }
+
+    // Harm: networks that podman made before it failed pile up beside the bound of a task.
+    @Test
+    void aNetworkWhoseMakingFailedHalfWayIsRemovedOrNamed() throws Exception {
+        fail(125, "Error: network not found");
+        assertThatThrownBy(() -> engine.createNetwork(TASK))
+                .isInstanceOf(EngineException.class)
+                .hasMessageNotContaining("may be left");
+        final List<String> arguments = arguments();
+        final String name = arguments.get(arguments.indexOf("--end--") - 1);
+        assertThat(arguments).containsSubsequence("--end--", "network", "rm", name);
+
+        fail(125, "Error: planted");
+        assertThatThrownBy(() -> engine.createNetwork(TASK))
+                .isInstanceOf(EngineException.class)
+                .hasMessageMatching(
+                        "(?s).*planted.*the network beside-\\S+ may be left.*planted.*");
+    }
+
+    @Test
+    void theRuleIsLoadedThroughAPipeAndReadBack() throws Exception {
+        engine.guard(NETWORK);
+
+        assertThat(noted("rules")).isEqualTo(NetworkRule.put(NETWORK));
+        assertThat(arguments())
+                .containsExactly(
+                        "unshare",
+                        "--rootless-netns",
+                        "/usr/sbin/nft",
+                        "-f",
+                        "-",
+                        "--end--",
+                        "unshare",
+                        "--rootless-netns",
+                        "/usr/sbin/nft",
+                        "--json",
+                        "list",
+                        "table",
+                        "inet",
+                        NETWORK.bridge(),
+                        "--end--");
+    }
+
+    // Harm: nft that loaded nothing and ended well passes for a rule.
+    @Test
+    void aRuleThatIsNotListedAsItWasPutOrDoesNotLoadIsNone() throws Exception {
+        Files.writeString(directory.resolve("listed"), "{\"nftables\":[]}");
+        assertThatThrownBy(() -> engine.guard(NETWORK))
+                .isInstanceOf(EngineException.class)
+                .hasMessageContaining("does not stand");
+
+        Files.writeString(directory.resolve("listed"), NetworkRuleTest.LISTED);
+        Files.writeString(directory.resolve("loads"), "1");
+        assertThatThrownBy(() -> engine.guard(NETWORK)).isInstanceOf(EngineException.class);
+    }
+
+    @Test
+    void aNetworkGoesByItsNameAfterItsRuleAndOneInUseStays() throws Exception {
+        engine.removeNetwork(NETWORK);
+        assertThat(noted("rules")).isEqualTo(NetworkRule.taken(NETWORK.bridge()));
+        assertThat(arguments())
+                .as("podman takes one in use away when it is named by its id")
+                .containsSubsequence("unshare", "network", "rm", NETWORK.name())
+                .doesNotContain(NETWORK.id(), "--force", "-f=true");
+
+        fail(1, "Error: unable to find network with name or ID x: network not found");
+        engine.removeNetwork(NETWORK);
+        fail(2, "Error: \"x\" has associated containers with it: network is being used");
+        assertThatThrownBy(() -> engine.removeNetwork(NETWORK)).isInstanceOf(EngineException.class);
+    }
+
+    // Harm: a network stays for ever, since podman fails when its shared namespace goes.
+    @Test
+    void aRuleThatWentWithItsNamespaceIsGone() throws Exception {
+        Files.writeString(directory.resolve("loads"), "126");
+        Files.writeString(
+                directory.resolve("tables"), "{\"nftables\":[{\"metainfo\":{\"version\":\"1\"}}]}");
+
+        engine.removeNetwork(NETWORK);
+
+        assertThat(arguments()).containsSubsequence("list", "tables", "network", "rm");
+    }
+
+    // Harm: an error of nft itself passes for a rule that is gone.
+    @Test
+    void aRuleThatIsStillThereOrCannotBeAskedForKeepsItsNetwork() throws Exception {
+        Files.writeString(directory.resolve("loads"), "126");
+        for (final String tables : List.of(NetworkRuleTest.LISTED, "")) {
+            Files.writeString(directory.resolve("tables"), tables);
+
+            assertThatThrownBy(() -> engine.removeNetwork(NETWORK))
+                    .isInstanceOf(EngineException.class);
+        }
+
+        assertThat(arguments()).doesNotContain("rm");
+    }
+
+    // Harm: a container that is gone is reported as one that could not be removed.
+    @Test
+    void whatPodmanDidBeforeItFailedAtTheNetworkCounts() throws Exception {
+        for (final String verb : List.of("rm", "stop")) {
+            Files.writeString(directory.resolve("code-" + verb), "125");
+        }
+        answer(SEEN.formatted("exited", false));
+        engine.stop(ID, Duration.ZERO);
+        assertThatThrownBy(() -> engine.remove(ID))
+                .as("it is there")
+                .isInstanceOf(EngineException.class)
+                .hasMessageContaining("planted");
+
+        answer(SEEN.formatted("running", true));
+        assertThatThrownBy(() -> engine.stop(ID, Duration.ZERO))
+                .isInstanceOf(EngineException.class)
+                .hasMessageContaining("planted");
+
+        fail(125, "Error: no such container");
+        engine.remove(ID);
+        assertThatThrownBy(() -> engine.stop(ID, Duration.ZERO))
+                .isInstanceOf(EngineException.class);
+    }
+
+    private static final String SEEN =
+            "{\"State\":{\"Status\":\"%s\",\"Running\":%s,\"ExitCode\":0},\"Created\":\"x\"}";
+
+    @Test
+    void theAddressIsReadFromTheHoldersOwnNetwork() throws Exception {
+        answer("{\"" + NETWORK.name() + "\":{\"IPAddress\":\"10.89.0.2\"}}");
+        assertThat(engine.address(HOLDER, NETWORK)).isEqualTo("10.89.0.2");
+
+        answer("{\"" + NETWORK.name() + "\":{\"IPAddress\":\"\"}}");
+        assertThatThrownBy(() -> engine.address(HOLDER, NETWORK))
+                .isInstanceOf(EngineException.class);
+    }
+
+    private static String network(final String task) {
+        return "{\"name\":\""
+                + NETWORK.name()
+                + "\",\"id\":\""
+                + NETWORK.id()
+                + "\",\"network_interface\":\""
+                + NETWORK.bridge()
+                + "\",\"subnets\":[{\"gateway\":\"10.89.0.1\"}],\"labels\":{\""
+                + PodmanEngine.LABEL
+                + "\":\""
+                + task
+                + "\"}}";
+    }
+
+    @Test
+    void onlyTheTasksOwnNetworksAreFound() throws Exception {
+        answer(
+                "["
+                        + network(TASK)
+                        + ","
+                        + network(TestServer.OTHER_TASK)
+                        + ",{\"name\":\"podman\"}]");
+
+        assertThat(engine.networks(TASK)).containsExactly(NETWORK);
     }
 
     // Harm: gVisor makes no control group, so a container runs without the task's bounds.
@@ -288,7 +552,7 @@ class PodmanEngineTest {
                         "CONTAINERS_CONF", "/evil.conf",
                         "PASSWORD", "hunter2 #\"'\\ ");
 
-        engine.create(creation(List.of(), variables, null));
+        engine.create(creation(List.of(), variables, false, null));
 
         assertThat(noted("environment"))
                 .contains("HOME=/home/person", "PATH=/usr/bin:/bin")
@@ -305,7 +569,7 @@ class PodmanEngineTest {
 
     @Test
     void theFileOfVariablesIsGoneAfterACreateAndAFailedOne() throws Exception {
-        final Engine.Creation creation = creation(List.of(), Map.of("A", "hunter2"), null);
+        final Engine.Creation creation = creation(List.of(), Map.of("A", "hunter2"), false, null);
         engine.create(creation);
         assertThat(folder).isEmptyDirectory();
 
@@ -374,7 +638,13 @@ class PodmanEngineTest {
                         + "7".repeat(64)
                         + "\",\"Labels\":null}]");
 
-        assertThat(engine.labelled(TASK)).containsExactly(ID);
+        assertThat(engine.labelled(TASK)).containsExactly(new Engine.Labelled(ID, false));
+        answer(
+                "["
+                        + listed(ID, TASK)
+                                .replace("\"}}", "\",\"" + PodmanEngine.HOLDER + "\":\"yes\"}}")
+                        + "]");
+        assertThat(engine.labelled(TASK)).containsExactly(new Engine.Labelled(ID, true));
         assertThatThrownBy(() -> engine.labelled("")).isInstanceOf(IllegalArgumentException.class);
     }
 

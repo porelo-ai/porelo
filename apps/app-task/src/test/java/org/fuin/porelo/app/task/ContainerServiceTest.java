@@ -145,8 +145,22 @@ class ContainerServiceTest {
         final String left = "f".repeat(64);
         engine.containers.add(left);
 
-        assertThat(clean()).contains(TASK).contains(left);
+        assertThat(clean())
+                .isEqualTo("what a build of " + TASK + " started is left: containers " + left);
         assertThat(engine.asked).contains("remove " + left);
+    }
+
+    @Test
+    void theEndNamesANetworkThatStays() throws IOException {
+        ContainerService.settle(context, TASK, project("postgres:16"));
+        final String network = "beside-0123456789ab-0123456789abcdef";
+        engine.networks.add(
+                new Engine.Network("f".repeat(64), network, "por0123456789ab", List.of()));
+
+        // Named before any reason, which podman may give without the name.
+        assertThat(clean())
+                .startsWith(
+                        "what a build of " + TASK + " started is left: networks " + network + ";");
     }
 
     @Test
@@ -173,6 +187,8 @@ class ContainerServiceTest {
 
         final List<String> containers = new ArrayList<>();
 
+        final List<Engine.Network> networks = new ArrayList<>();
+
         /** What was asked, each as the method and what it names. */
         final List<String> asked = new ArrayList<>();
 
@@ -192,9 +208,11 @@ class ContainerServiceTest {
                 throw new EngineException("no");
             }
             return switch (method) {
-                case "labelled" -> List.copyOf(containers);
+                case "labelled" ->
+                        containers.stream().map(each -> new Engine.Labelled(each, false)).toList();
                 case "secrets" -> List.of();
-                case "remove" -> null;
+                case "networks" -> List.copyOf(networks);
+                case "remove", "removeNetwork" -> null;
                 default -> throw new AssertionError(method);
             };
         }

@@ -365,10 +365,10 @@ class CallsTest {
 
     @Test
     void whatIsNotServedSaysWhichCallItIs() throws Exception {
-        final var networks = server.call("POST", V + "/networks/create", "{\"Name\":\"n\"}");
-        assertThat(networks.status()).isEqualTo(501);
-        assertThat((String) networks.at("message"))
-                .isEqualTo("Porelo: POST /networks/create is not served in a task");
+        final var volumes = server.call("POST", V + "/volumes/create", "{\"Name\":\"n\"}");
+        assertThat(volumes.status()).isEqualTo(501);
+        assertThat((String) volumes.at("message"))
+                .isEqualTo("Porelo: POST /volumes/create is not served in a task");
         assertThat(server.call("PUT", V + "/containers/x/archive?path=/", "").status())
                 .isEqualTo(501);
         final var build = server.call("POST", V + "/build?t=x", "tar");

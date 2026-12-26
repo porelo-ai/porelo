@@ -73,12 +73,23 @@ final class Calls implements AutoCloseable {
                             Set.of("platform"),
                             this::pull),
                     Route.of("POST", "/images/prune", NONE, Set.of("filters"), this::pruneImages),
+                    Route.of("GET", "/networks", Set.of("filters"), NONE, this::listNetworks),
+                    Route.of("POST", "/networks/create", NONE, NONE, this::createNetwork),
                     Route.of(
                             "POST",
                             "/networks/prune",
-                            NONE,
                             Set.of("filters"),
+                            NONE,
                             this::pruneNetworks),
+                    Route.of(
+                            "GET",
+                            "/networks/{}",
+                            NONE,
+                            Set.of("verbose", "scope"),
+                            this::inspectNetwork),
+                    Route.of("DELETE", "/networks/{}", NONE, NONE, this::removeNetwork),
+                    Route.of("POST", "/networks/{}/connect", NONE, NONE, Calls::changeNetwork),
+                    Route.of("POST", "/networks/{}/disconnect", NONE, NONE, Calls::changeNetwork),
                     Route.of("POST", "/volumes/prune", NONE, Set.of("filters"), this::pruneVolumes),
                     Route.of(
                             "GET",
@@ -239,7 +250,55 @@ final class Calls implements AutoCloseable {
     private void pruneNetworks(final Call call, final String part, final Reply reply)
             throws IOException {
         call.nothing();
-        reply.json(200, Map.of("NetworksDeleted", List.of()));
+        final Filters filters = Filters.read(call.text("filters"), Set.of("label"));
+        reply.json(
+                200,
+                Map.of(
+                        "NetworksDeleted",
+                        containers.pruneNetworks(
+                                containers.networks().all().stream()
+                                        .filter(each -> filters.labels(each.labels()))
+                                        .toList())));
+    }
+
+    private void listNetworks(final Call call, final String part, final Reply reply)
+            throws IOException {
+        call.nothing();
+        final Filters filters = Filters.read(call.text("filters"), Set.of("label", "name", "id"));
+        reply.json(
+                200,
+                containers.networks().all().stream()
+                        .filter(filters::meets)
+                        .map(each -> Answers.network(each, List.of()))
+                        .toList());
+    }
+
+    private void createNetwork(final Call call, final String part, final Reply reply)
+            throws IOException {
+        final NetworkRecord made = containers.createNetwork(NetworkRequest.read(call.json()));
+        reply.json(201, Map.of("Id", made.id(), "Warning", ""));
+    }
+
+    private void inspectNetwork(final Call call, final String name, final Reply reply)
+            throws IOException {
+        call.nothing();
+        final NetworkRecord network = containers.networks().find(name);
+        reply.json(200, Answers.network(network, containers.settled(network.id())));
+    }
+
+    private void removeNetwork(final Call call, final String name, final Reply reply)
+            throws IOException {
+        call.nothing();
+        containers.removeNetwork(name);
+        reply.empty(204);
+    }
+
+    private static void changeNetwork(final Call call, final String name, final Reply reply) {
+        throw new Refused(
+                403,
+                call.named()
+                        + " is refused: a container joins its network when it is created, and"
+                        + " stays in it");
     }
 
     private void pruneVolumes(final Call call, final String part, final Reply reply)
@@ -289,7 +348,7 @@ final class Calls implements AutoCloseable {
         final Filters filters = Filters.read(call.text("filters"), Set.of("label"));
         final List<String> removed = new ArrayList<>();
         for (final ContainerRecord each : containers.all()) {
-            if (filters.labels(each)) {
+            if (filters.labels(each.labels())) {
                 final Containers.@Nullable Look look = still(each.id());
                 if (look != null && look.record().state() == ContainerState.ENDED) {
                     containers.remove(each.id(), false);

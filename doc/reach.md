@@ -34,8 +34,8 @@ command opens it, it listens on this machine's `127.0.0.1` and `::1` and on no o
 carries only connections of the account that opened it, and its half in the task listens on no port,
 so nothing in the task can open a connection through it. Each forward is journaled. What a page from it can reach is in [security](security.md#a-page-opened-from-a-task).
 
-**The containers a build starts** widen nothing a task can connect to: they have no network and no folder of the host, so
-nothing gets out through one. The task reaches Porelo's server for them at `127.0.0.1:2375`, and their ports at its own
+**The containers a build starts** widen nothing a task can connect to: a network of theirs joins them to each other alone,
+and they have no folder of the host, so nothing gets out through one. The task reaches Porelo's server for them at `127.0.0.1:2375`, and their ports at its own
 `127.0.0.1`. What stays open: the images are the project's choice, and any program in the task can start any container
 the project allows. Each bound is in [security](security.md#the-containers-a-build-starts).
 
