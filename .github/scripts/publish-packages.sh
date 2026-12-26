@@ -258,7 +258,7 @@ publish_in_rpm() { # <channel's path> <file name>
     publish_read "$1/repodata/repomd.xml" "$work/publish-repomd" || return
     data=$(tr -d '\n' <"$work/publish-repomd" | grep -o '<data type="primary">.*' | sed 's|</data>.*||')
     primary=$(sed -n 's|.*<location href="\([^"]*\)".*|\1|p' <<<"$data")
-    checksum=$(sed -n 's|.*<checksum type="\([a-z0-9]*\)">\([0-9a-f]*\)</checksum>.*|\1 \2|p' <<<"$data")
+    checksum=$(sed -n 's|.*<checksum type="\([a-z0-9]*\)"[^>]*>\([0-9a-f]*\)</checksum>.*|\1 \2|p' <<<"$data")
     [ -n "$primary" ] || return 1
     case $checksum in
     'sha '* | 'sha1 '*) tool=sha1sum ;;

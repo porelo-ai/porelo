@@ -3,6 +3,8 @@ package org.fuin.porelo.ci;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -24,6 +26,10 @@ import org.junit.jupiter.api.io.TempDir;
 class PublishPackagesTest {
 
     private static final Path ROOT = Path.of("").toAbsolutePath().getParent();
+
+    /** The checksum of the primary metadata in the server's kept answer. */
+    private static final String ANSWERED =
+            "5d0ebd3553256eaefe28701bd4095ecfef0422cb9dc417ab6c86b358ddde12d0";
 
     private static final String REPODATA = "channel/porelo-dist-rpm/snapshots/repodata/";
 
@@ -391,12 +397,16 @@ class PublishPackagesTest {
         Files.writeString(
                 repomd,
                 Files.readString(repomd)
-                        .replaceFirst("(sha256\">)[0-9a-f]{64}", "$1" + "0".repeat(64)));
+                        .replaceAll(
+                                "(<checksum type=\"sha256\" pkgid=\"YES\">)[0-9a-f]{64}",
+                                "$1" + "0".repeat(64)));
 
         final Result run = run("publish_indexed snapshots x86 arm");
 
         assertThat(run.exit()).isNotZero();
-        assertThat(run.output()).contains("the RPM index never listed", "checksum");
+        assertThat(run.output())
+                .contains(
+                        "the RPM index never listed", "has another checksum than repomd.xml names");
     }
 
     @Test
@@ -448,33 +458,31 @@ class PublishPackagesTest {
         }
     }
 
-    /** Writes the RPM metadata as the channel's server does. */
+    /**
+     * Writes the RPM metadata as the channel's server does: around the primary metadata stands one
+     * of its own answers, unchanged but for the name and checksum of that file.
+     */
     private void rpms(final String... names) throws Exception {
         final StringBuilder primary = new StringBuilder("<metadata>\n");
         for (final String name : names) {
             primary.append("<package><location href=\"").append(name).append("\"/></package>\n");
         }
-        write(REPODATA + "abc-primary.xml", primary + "</metadata>\n");
-        assertThat(run("gzip " + REPODATA + "abc-primary.xml").exit()).isZero();
-        final byte[] packed = Files.readAllBytes(dir.resolve(REPODATA + "abc-primary.xml.gz"));
-        write(
-                REPODATA + "repomd.xml",
-                """
-                <repomd>
-                  <data type="filelists"><location href="repodata/abc-filelists.xml.gz"/></data>
-                  <data type="primary">
-                    <checksum type="sha256">%s</checksum>
-                    <open-checksum type="sha256">abc</open-checksum>
-                    <location href="repodata/abc-primary.xml.gz"/>
-                  </data>
-                  <data type="other"><location href="repodata/abc-other.xml.gz"/></data>
-                </repomd>
-                """
-                        .formatted(
-                                HexFormat.of()
-                                        .formatHex(
-                                                MessageDigest.getInstance("SHA-256")
-                                                        .digest(packed))));
+        write(REPODATA + "primary.xml", primary + "</metadata>\n");
+        assertThat(run("gzip " + REPODATA + "primary.xml").exit()).isZero();
+        final Path packed = dir.resolve(REPODATA + "primary.xml.gz");
+        final String checksum =
+                HexFormat.of()
+                        .formatHex(
+                                MessageDigest.getInstance("SHA-256")
+                                        .digest(Files.readAllBytes(packed)));
+        Files.move(packed, packed.resolveSibling(checksum + "-primary.xml.gz"));
+        final String answered;
+        try (InputStream in =
+                PublishPackagesTest.class.getResourceAsStream("artifactory-repomd.xml")) {
+            answered = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        assertThat(answered).as("the server's answer").contains(ANSWERED + "-primary.xml.gz");
+        write(REPODATA + "repomd.xml", answered.replace(ANSWERED, checksum));
     }
 
     /** Stands in for Maven, which runs porelo-release. */
