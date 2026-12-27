@@ -790,6 +790,39 @@ attached to a request for another. A tool whose address is compiled in and canno
   made, and so, for an unattended run, does a credential the vault does not hold.
 - A stopped task that starts again gets the same tokens back.
 
+### Reading a GitHub issue
+
+You want a task's agent to read a GitHub issue itself, with a token of yours that never enters the task.
+
+1. **Make the token at GitHub**: a fine-grained personal access token for only the repositories meant, with read access
+   to *Issues* and no other permission. **What the token may do, the task can do through the proxy**: with write access
+   to issues, the task could write comments under your name. GitHub lets every such token read all public repositories
+   besides.
+2. **Say where it goes** in `$XDG_DATA_HOME/porelo/destinations/github-issues.yaml`. You write this file; Porelo ships
+   none for a forge.
+
+   ```
+   name: github-issues
+   upstream: https://api.github.com
+   auth_header: Authorization
+   auth_prefix: "Bearer "
+   ```
+
+3. **Store the token:** run `porelo vault put issues` and paste it at the prompt.
+4. **Start the task in a project** with `porelo task start --credential issues=github-issues`, beside whatever else the
+   start names. A task in `default` takes no such credential.
+5. **Tell the agent** which issue to read, and how:
+
+   ```
+   curl -sS -H "Authorization: Bearer $PORELO_TOKEN_ISSUES" \
+       "$PORELO_URL_ISSUES/repos/<owner>/<repository>/issues/<number>"
+   ```
+
+   The issue's comments are at the same address with `/comments` after it.
+
+The proxy on the host reaches GitHub, and nothing is added to what the task itself can reach. `PORELO_TOKEN_ISSUES` is
+the task's own token, worthless anywhere else.
+
 ### An MCP server outside of Porelo
 
 A destination of `kind: mcp` is an MCP server, named under `mcp_servers:` in the project file, never under

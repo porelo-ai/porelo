@@ -76,7 +76,9 @@ final class KeywordExceptions {
                             "codex",
                             "github",
                             "gemini",
-                            "forgejo"),
+                            "forgejo",
+                            "issue",
+                            "issues"),
                     outside(
                             "doc/commands-details.md",
                             "page text describing an outside transport and its names",
