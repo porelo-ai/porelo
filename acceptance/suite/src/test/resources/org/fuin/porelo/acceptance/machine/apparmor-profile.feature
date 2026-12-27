@@ -16,7 +16,7 @@ Feature: The AppArmor profile a task runs in, on a machine Porelo was installed 
         Given the machine runs AppArmor
         And Porelo is installed machine-wide by its package
 
-    Scenario: the package's task profile is loaded under abi 5.0, compiles, and is loaded again after a restart
+    Scenario: the package's task profile is loaded under abi 4.0, compiles, and is loaded again after a restart
         # Unprivileged: the profile's file and the kernel's per-profile directories are readable by
         # anyone, and -Q -K compiles without loading anything or writing a cache.
         When a script runs:
@@ -24,14 +24,14 @@ Feature: The AppArmor profile a task runs in, on a machine Porelo was installed 
             PATH="$PATH:/usr/sbin:/sbin"
             profile=/etc/apparmor.d/porelo-task
             dpkg-query -S "$profile" 2>/dev/null | grep -q '^porelo:' && echo "the package put $profile there"
-            grep -qx 'abi <abi/5.0>,' "$profile" && echo "it is written under abi <abi/5.0>"
+            grep -qx 'abi <abi/4.0>,' "$profile" && echo "it is written under abi <abi/4.0>"
             for d in /sys/kernel/security/apparmor/policy/profiles/porelo-task.*; do
               [ "$(cat "$d/name" 2>/dev/null)" = porelo-task ] && echo "the kernel holds porelo-task in $(cat "$d/mode") mode"
             done
             apparmor_parser -Q -K "$profile" && echo "apparmor_parser compiles it"
             """
         Then its output contains "the package put /etc/apparmor.d/porelo-task there"
-        And its output contains "it is written under abi <abi/5.0>"
+        And its output contains "it is written under abi <abi/4.0>"
         And its output contains "the kernel holds porelo-task in enforce mode"
         And its output contains "apparmor_parser compiles it"
         # The package's postinst loaded it once; from here on it is the boot that has to.

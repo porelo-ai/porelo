@@ -134,9 +134,9 @@ final class AppArmorProfiles {
                         .toList();
         final List<String> abi = rules.stream().filter(line -> line.startsWith("abi ")).toList();
         report.check(
-                abi.equals(List.of("abi <abi/5.0>,")),
-                "porelo-task uses abi <abi/5.0>,",
-                "porelo-task needs abi <abi/5.0>,; found " + abi);
+                abi.equals(List.of("abi <abi/4.0>,")),
+                "porelo-task uses abi <abi/4.0>,",
+                "porelo-task needs abi <abi/4.0>,; found " + abi);
         final List<String> declarations =
                 rules.stream().filter(line -> line.startsWith("profile ")).toList();
         report.check(

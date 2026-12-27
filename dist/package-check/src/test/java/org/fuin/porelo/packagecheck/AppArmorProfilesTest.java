@@ -48,20 +48,21 @@ class AppArmorProfilesTest {
     }
 
     @Test
-    void holdsThisTreesTaskProfileToAbiFive() throws IOException {
+    void holdsThisTreesTaskProfileToAbiFour() throws IOException {
         assertThat(trees().get("porelo-task").lines().map(String::strip))
-                .as("the task's abstract socket peer rules use ABI 5.0")
-                .contains("abi <abi/5.0>,");
+                .as("ABI 4.0 holds the socket rules and is the newest one Debian 13 has")
+                .contains("abi <abi/4.0>,");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"abi <abi/4.0>,", "", "# abi <abi/5.0>,"})
-    void failsATaskProfileWithoutAbiFive(String abi) throws IOException {
-        AppArmorProfiles.task(taskReplacing("abi <abi/5.0>,", abi), out.report);
+    @ValueSource(strings = {"abi <abi/3.0>,", "abi <abi/5.0>,", "", "# abi <abi/4.0>,"})
+    void failsATaskProfileWithoutAbiFour(String abi) throws IOException {
+        AppArmorProfiles.task(taskReplacing("abi <abi/4.0>,", abi), out.report);
 
         assertThat(out.text())
-                .as("a missing or older ABI must not silently drop the socket lock")
-                .contains("FAIL  porelo-task needs abi <abi/5.0>,");
+                .as(
+                        "no ABI or an older one may drop the socket lock, a newer one does not load on Debian 13")
+                .contains("FAIL  porelo-task needs abi <abi/4.0>,");
     }
 
     @ParameterizedTest
@@ -199,7 +200,7 @@ class AppArmorProfilesTest {
                 .contains("FAIL  the deb holds no /etc/apparmor.d/porelo")
                 .contains("FAIL  the deb's /etc/apparmor.d/porelo-task is not apparmor/porelo-task")
                 .contains("FAIL  /etc/apparmor.d/porelo-task has a rule with no comment: unix,")
-                .contains("FAIL  porelo-task needs abi <abi/5.0>,")
+                .contains("FAIL  porelo-task needs abi <abi/4.0>,")
                 .contains("FAIL  porelo-task socket rules must be exactly ");
     }
 

@@ -172,8 +172,13 @@ Porelo's ([security](security.md#who-may-stand-in-for-porelos-sockets)). `doctor
 
 Where it reads `porelo-task is not loaded`, the package could not load the profiles, for instance because
 `apparmor_parser` was missing; the line names the command that loads them. Until the profiles load, a task runs outside
-`porelo-task`. `absent on this kernel` means the kernel does not mediate unix sockets; there is nothing to load. Installed into your account rather than from the package, load them
+`porelo-task`. Installed into your account rather than from the package, load them
 with `sudo apparmor/install-apparmor-profile.sh` from Porelo's source tree.
+
+`absent on this kernel` means the kernel does not mediate unix sockets, and there is nothing to load. **Debian 13 is
+such a system:** both profiles load there, at the install and at each boot, but its kernel does not hold the rule on
+sockets, so a task runs outside `porelo-task`, as on a machine with no second lock
+([security](security.md#other-machines)). On Ubuntu 26.04 the lock holds.
 
 ### Fedora and RHEL 10
 

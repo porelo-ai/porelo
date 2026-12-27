@@ -1,0 +1,2 @@
+title: "Porelo's AppArmor profile for tasks loads on Debian 13, at the install and at each boot, where it failed for naming a rule set that system does not have; its kernel does not hold the profile's rule on sockets, which porelo doctor says"
+type: fixed

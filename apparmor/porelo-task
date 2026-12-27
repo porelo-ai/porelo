@@ -24,9 +24,10 @@
 # Install:  sudo apparmor_parser -r -W /etc/apparmor.d/porelo /etc/apparmor.d/porelo-task
 # Remove:   sudo apparmor_parser -R /etc/apparmor.d/porelo-task /etc/apparmor.d/porelo
 
-# ABI 5.0 keeps the abstract unix socket peer rules in the parser's feature set; an older
-# feature set may drop the lock below altogether.
-abi <abi/5.0>,
+# ABI 4.0 is the newest that every supported system with AppArmor has; Debian 13 loads no profile
+# that names 5.0. Under 4.0 a kernel that mediates unix sockets, as Ubuntu 26.04's does, still
+# refuses a connect to a foreign abstract socket; an older ABI may drop that lock.
+abi <abi/4.0>,
 
 # The variables every profile is written with, such as @{PROC}.
 include <tunables/global>
