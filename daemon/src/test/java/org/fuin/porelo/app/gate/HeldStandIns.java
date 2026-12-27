@@ -1,5 +1,6 @@
 package org.fuin.porelo.app.gate;
 
+import java.io.ByteArrayInputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.time.Instant;
@@ -9,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.account.StandardInput;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.Decision;
 import org.fuin.porelo.gate.review.Direction;
@@ -289,6 +292,23 @@ public final class HeldStandIns {
      */
     public static Ran decide(final ReviewHolds holds, final String... arguments) {
         final GateDecideCommand command = new GateDecideCommand();
+        command.use(holds);
+        return run(command, arguments);
+    }
+
+    /**
+     * Runs {@code porelo gate edit} over a store.
+     *
+     * @param holds The store.
+     * @param input What its standard input holds.
+     * @param arguments The command's arguments.
+     * @return What it did.
+     */
+    public static Ran edit(final ReviewHolds holds, final byte[] input, final String... arguments) {
+        final GateEditCommand command = new GateEditCommand();
+        command.setContext(
+                PoreloContext.UNSET.reading(
+                        new StandardInput(new ByteArrayInputStream(input), false)));
         command.use(holds);
         return run(command, arguments);
     }

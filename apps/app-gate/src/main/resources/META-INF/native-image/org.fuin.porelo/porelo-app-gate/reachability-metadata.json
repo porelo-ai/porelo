@@ -309,6 +309,29 @@
       ]
     },
     {
+      "type": "org.fuin.porelo.app.gate.GateEditCommand",
+      "fields": [
+        {
+          "name": "digest"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.fuin.porelo.app.gate.GateHeldCommand",
       "fields": [
         {

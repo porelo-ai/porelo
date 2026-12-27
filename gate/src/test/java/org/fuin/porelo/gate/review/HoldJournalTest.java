@@ -205,6 +205,190 @@ class HoldJournalTest {
     }
 
     @Test
+    void anEditedTextHasANewDigestAndADecisionNamingTheEarlierOneIsRefused() throws Exception {
+        // Released on the earlier digest, words would go out that the person did not read.
+        final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final ReviewComment comment =
+                new ReviewComment(
+                        new LineAnchor("src/Main.java", Side.NEW, 3, 4),
+                        new Body("why"),
+                        new Suggestion("x"));
+        for (final ReviewItem item :
+                List.of(comment, reply("t-1", "why"), new ForgeReply("91", new Body("why")))) {
+            final Held held = holds.hold(run, TASK, Direction.OUTGOING, item, null, null, true);
+
+            final Held edited = holds.edit(TASK, held.id(), held.digest(), new Body("Why not?"));
+
+            final ReviewItem changed =
+                    switch (item) {
+                        case ReviewComment _ ->
+                                new ReviewComment(
+                                        comment.anchor(),
+                                        new Body("Why not?"),
+                                        comment.suggestion());
+                        case ReviewReply reply -> reply(reply.thread(), "Why not?");
+                        case ForgeReply reply ->
+                                new ForgeReply(reply.thread(), new Body("Why not?"));
+                        case ThreadResolve resolve -> resolve;
+                    };
+            assertThat(edited.item()).as("only the text changed").isEqualTo(changed);
+            assertThat(edited.digest())
+                    .as("the changed item's own digest")
+                    .isEqualTo(HoldJournal.digest(changed, PLACE, FIRST_HEAD))
+                    .isNotEqualTo(held.digest());
+            assertThat(edited)
+                    .as("marked edited, still undecided and unsigned, held when it was")
+                    .extracting(Held::edited, Held::state, Held::unsigned, Held::at)
+                    .containsExactly(true, HeldState.UNDECIDED, true, held.at());
+            assertThat(holds.find(TASK, held.id())).as("read back").contains(edited);
+            assertThatThrownBy(() -> holds.decide(TASK, held.id(), held.digest(), Decision.RELEASE))
+                    .as("a release naming the digest shown before the edit")
+                    .satisfies(e -> assertRefused(e, HoldRefused.Reason.DIGEST_CHANGED, held.id()));
+            assertThatThrownBy(() -> holds.edit(TASK, held.id(), held.digest(), new Body("Again?")))
+                    .as("a second edit naming the digest shown before the first")
+                    .satisfies(e -> assertRefused(e, HoldRefused.Reason.DIGEST_CHANGED, held.id()));
+            assertThat(holds.decide(TASK, held.id(), edited.digest(), Decision.RELEASE))
+                    .as("the changed item released")
+                    .isEqualTo(edited.releasedByOwner());
+        }
+        assertThat(new HoldJournal(dir.resolve("holds"), ticking()).due(LATER))
+                .as("due for their writes after a restart, still marked edited")
+                .hasSize(3)
+                .allSatisfy(
+                        held -> {
+                            assertThat(held.edited()).as("the mark").isTrue();
+                            assertThat(ReviewItem.text(held.item()))
+                                    .as("the text to be sent")
+                                    .isEqualTo(new Body("Why not?"));
+                        });
+    }
+
+    @Test
+    void onlyAnUndecidedOutgoingCommentOrReplyIsEdited() throws Exception {
+        final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final Held lapsed = holds.hold(run, TASK, Direction.OUTGOING, comment("a"), null, null);
+        final Run next = run(holds, PLACE, FIRST_HEAD);
+        final Held released = released(holds, next, "go");
+        final Held refused = decided(holds, next, "no", Decision.REFUSE);
+        final Held incoming = heldIncoming(holds, next, "c-1", reply("t-1", "in"), "bob");
+        final Held resolve =
+                holds.hold(next, TASK, Direction.OUTGOING, new ThreadResolve("91"), null, null);
+        final byte[] before = Files.readAllBytes(journal());
+        final Body text = new Body("other");
+
+        assertThatThrownBy(() -> holds.edit(TASK, lapsed.id(), lapsed.digest(), text))
+                .as("a lapsed item")
+                .satisfies(e -> assertRefused(e, HoldRefused.Reason.LAPSED, lapsed.id()));
+        for (final Held decided : List.of(released, refused)) {
+            assertThatThrownBy(() -> holds.edit(TASK, decided.id(), decided.digest(), text))
+                    .as("an item %s", decided.state())
+                    .satisfies(
+                            e ->
+                                    assertRefused(
+                                            e, HoldRefused.Reason.ALREADY_DECIDED, decided.id()));
+        }
+        assertThatThrownBy(() -> holds.edit(TASK, "nothing", released.digest(), text))
+                .as("an unknown id")
+                .satisfies(e -> assertRefused(e, HoldRefused.Reason.NO_SUCH_ITEM, "nothing"));
+        assertThatThrownBy(() -> holds.edit(OTHER_TASK, resolve.id(), resolve.digest(), text))
+                .as("another task's item")
+                .satisfies(e -> assertRefused(e, HoldRefused.Reason.NO_SUCH_ITEM, resolve.id()));
+        for (final Held never : List.of(incoming, resolve)) {
+            assertThatThrownBy(() -> holds.edit(TASK, never.id(), never.digest(), text))
+                    .as("an incoming item or a resolve")
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        assertThat(Files.readAllBytes(journal())).as("the journal").isEqualTo(before);
+    }
+
+    @Test
+    void anEditPassesTheAgentsTextRulesAndARefusalNamesTheRuleNeverTheText() throws Exception {
+        final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final Held held = holds.hold(run, TASK, Direction.OUTGOING, comment("why"), null, null);
+
+        assertTextRefused(holds, held, " \n", ReviewError.TEXT_REFUSED, "empty");
+        assertTextRefused(
+                holds, held, "marker\u001b[2J", ReviewError.TEXT_REFUSED, "control character");
+        assertTextRefused(
+                holds, held, "marker\u202e", ReviewError.TEXT_REFUSED, "format character");
+        assertTextRefused(
+                holds,
+                held,
+                "x".repeat(CommentFields.MAX_TEXT_BYTES + 1),
+                ReviewError.TOO_LARGE,
+                "text 8 KiB");
+        assertThat(holds.find(TASK, held.id())).as("the item after them all").contains(held);
+        assertThat(
+                        holds.edit(
+                                        TASK,
+                                        held.id(),
+                                        held.digest(),
+                                        new Body("x".repeat(CommentFields.MAX_TEXT_BYTES)))
+                                .edited())
+                .as("a text of exactly the limit")
+                .isTrue();
+    }
+
+    // Written for the forge, each backslash takes four bytes: released, it was never delivered.
+    @Test
+    void aTextWhoseEscapesPassAResultsBoundIsRefusedWhenItIsEdited() throws Exception {
+        final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final String escaped = "\\".repeat(CommentFields.MAX_TEXT_BYTES);
+        for (final ReviewItem item :
+                List.of(comment("why"), new ForgeReply("thread-1", new Body("why")))) {
+            final Held held = holds.hold(run, TASK, Direction.OUTGOING, item, null, null);
+
+            assertTextRefused(
+                    holds, held, escaped, ReviewError.TOO_LARGE, "text 32 KiB with its escapes");
+            assertThat(holds.find(TASK, held.id())).as("the item after it").contains(held);
+            assertThat(
+                            holds.edit(
+                                            TASK,
+                                            held.id(),
+                                            held.digest(),
+                                            new Body("x".repeat(CommentFields.MAX_TEXT_BYTES)))
+                                    .edited())
+                    .as("a text of exactly the limit without escapes")
+                    .isTrue();
+        }
+    }
+
+    @Test
+    void theTextAnItemAlreadyHasChangesNothingAndMarksNothing() throws Exception {
+        final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final Held held = holds.hold(run, TASK, Direction.OUTGOING, comment("why"), null, null);
+        final byte[] before = Files.readAllBytes(journal());
+
+        assertThat(holds.edit(TASK, held.id(), held.digest(), new Body("why")))
+                .as("the item, which nobody changed")
+                .isEqualTo(held);
+        assertThat(Files.readAllBytes(journal())).as("the journal").isEqualTo(before);
+    }
+
+    @Test
+    void aJournalWhoseEditIsNotItsDigestsIsRefused() throws Exception {
+        // Read on, a damaged or changed line would put other words under the person's account.
+        final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final Held held = holds.hold(run, TASK, Direction.OUTGOING, comment("why"), null, null);
+        holds.edit(TASK, held.id(), held.digest(), new Body("changed"));
+        final String written = Files.readString(journal());
+        assertThat(written).as("the edit's entry").contains("\"text\":\"changed\"");
+        Files.writeString(journal(), written.replace("\"text\":\"changed\"", "\"text\":\"other\""));
+
+        assertThatThrownBy(() -> holds.undecided(TASK))
+                .as("a journal with an edit that is not its digest's")
+                .isInstanceOf(UncheckedIOException.class)
+                .hasMessageContaining("cannot be read");
+    }
+
+    @Test
     void theDigestIsTheSha256OfTheItemsCanonicalForm() throws Exception {
         final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
         final Run run = run(holds, PLACE, FIRST_HEAD);
@@ -1345,6 +1529,27 @@ class HoldJournalTest {
 
     private static java.nio.file.attribute.FileAttribute<?> ownerOnly() {
         return PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"));
+    }
+
+    private Path journal() {
+        return dir.resolve("holds").resolve(TASK).resolve("holds");
+    }
+
+    private static void assertTextRefused(
+            final HoldJournal holds,
+            final Held held,
+            final String text,
+            final ReviewError error,
+            final String rule) {
+        assertThatThrownBy(() -> holds.edit(TASK, held.id(), held.digest(), new Body(text)))
+                .as("a text refused as %s", rule)
+                .isInstanceOfSatisfying(
+                        ReviewRefused.class,
+                        e ->
+                                assertThat(e.refusal())
+                                        .as("the refusal, which holds no text")
+                                        .isEqualTo(new ReviewRefusal(error, rule)))
+                .hasMessage(error.wireName());
     }
 
     private static void assertRefused(

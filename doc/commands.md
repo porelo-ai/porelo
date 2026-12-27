@@ -328,6 +328,7 @@ For a reply, `--reply-to=THREAD` replaces the comment’s path, side and lines.
 | `porelo gate comments NAME [--json] [--cursor=CURSOR]` | Shows comment threads. |
 | `porelo gate resolve NAME THREAD [--reopen]` | Resolves or reopens a thread. |
 | `porelo gate held [TASK] [--json]` | Shows items waiting for your decision. |
+| `porelo gate edit TASK ID --digest=DIGEST` | Changes the text of a held comment or reply, read from standard input. |
 | `porelo gate decide TASK ID release\|refuse\|pass\|dismiss --digest=DIGEST` | Decides a held item. |
 | `porelo gate checkout NAME` | Opens a copy of waiting work to read. |
 | `porelo gate approve NAME [--branch=NAME] [--commit=ID] [--signed]` | Sends the reviewed commit to the task’s upstream branch. |

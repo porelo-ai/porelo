@@ -135,6 +135,9 @@ public final class HeldItemRows {
         if (held.unsigned()) {
             row.put("mark", TrustMark.UNSIGNED);
         }
+        if (held.edited()) {
+            row.put("edited", true);
+        }
         row.put("at", held.at().toString());
         row.put("run", held.run());
         return row;
@@ -142,9 +145,9 @@ public final class HeldItemRows {
 
     /**
      * Returns held items as text: each item's id, task, direction, operation, run and time, and the
-     * word {@code unsigned} when no certified key signed it, then its destination, commit, digest,
-     * anchor or thread and writer, and every line of its text and suggestion, escaped and indented
-     * below.
+     * word {@code unsigned} when no certified key signed it and {@code edited} when the owner
+     * account changed its text, then its destination, commit, digest, anchor or thread and writer,
+     * and every line of its text and suggestion, escaped and indented below.
      *
      * <p>What a producer wrote goes through the terminal's escaping line by line and is indented
      * deeper than every header, so no text can draw an item of its own.
@@ -172,6 +175,7 @@ public final class HeldItemRows {
                     .append(row.get("at"))
                     // On the item's own line, so no reader of the list can miss it.
                     .append(each.unsigned() ? "  " + TrustMark.UNSIGNED : "")
+                    .append(each.edited() ? "  edited" : "")
                     .append('\n');
             text.append("  to ").append(TerminalText.line(destination(each))).append('\n');
             text.append("  commit ").append(each.commit()).append('\n');

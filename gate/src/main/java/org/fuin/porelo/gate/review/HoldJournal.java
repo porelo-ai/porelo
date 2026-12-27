@@ -52,25 +52,28 @@ import org.jspecify.annotations.Nullable;
  * <p>The journal is {@code <root>/<task>/holds}: one JSON object per line. The first names the
  * format version and the task; each later one records a run started at a place, an item held (an
  * incoming one with what its place gave: its id and thread there, the forge account that wrote it
- * and its time, and the rule it was withheld by), a decision on it, or what became of a released
- * item's write. An outgoing item that waits for nobody is held and released in one entry, which
- * carries {@code "state": "released"}, {@code "releasedBy": "rule"} and the {@code "project"} whose
- * class the rule judged, which its sending asks again: it is never undecided. A decision carries
- * {@code "by": "owner"}; one written without it is read as the owner account's. So every released
- * item says whether the rule or the owner account released it, kept through every later state. An
- * outgoing item no certified key signed carries {@code "unsigned": true}, kept through every later
- * state. A state is only replayed: an undecided item of a run lapses when a later run of its task
- * starts at its place; a released one stays until it is handed to its place's write, recorded as
- * being sent before the write, and its answer marked: delivered, not delivered (with the place's
- * reason), to be retried (with the time, rounded up to a whole second) or of unknown outcome. Only
- * a released item or a retry whose time passed is due for a write; one left being sent is shown as
- * it is and never sent again by itself. Every write takes the store's lock (in this process and,
- * through a file lock, in every other) and appends one line, which it forces to the disk. A last
- * line without its line feed is the rest of a write cut off: it is ignored, and cut away by the
- * next write. Any other line that cannot be read, an item whose digest is not its content's, or a
- * newer format refuses the journal with an exception, never read as empty. Nothing is followed
- * through a symbolic link, and a task's directory or journal another account can reach is refused.
- * Removing a task's hold deletes its journal without reading it.
+ * and its time, and the rule it was withheld by), a change of its text, a decision on it, or what
+ * became of a released item's write. An outgoing item that waits for nobody is held and released in
+ * one entry, which carries {@code "state": "released"}, {@code "releasedBy": "rule"} and the {@code
+ * "project"} whose class the rule judged, which its sending asks again: it is never undecided. A
+ * decision carries {@code "by": "owner"}; one written without it is read as the owner account's. So
+ * every released item says whether the rule or the owner account released it, kept through every
+ * later state. An outgoing item no certified key signed carries {@code "unsigned": true}, kept
+ * through every later state. The owner account's change of an undecided outgoing comment's or
+ * reply's text is an entry {@code edit} with the new text and the changed item's digest: from then
+ * on the item is the changed one, marked edited through every later state. A state is only
+ * replayed: an undecided item of a run lapses when a later run of its task starts at its place; a
+ * released one stays until it is handed to its place's write, recorded as being sent before the
+ * write, and its answer marked: delivered, not delivered (with the place's reason), to be retried
+ * (with the time, rounded up to a whole second) or of unknown outcome. Only a released item or a
+ * retry whose time passed is due for a write; one left being sent is shown as it is and never sent
+ * again by itself. Every write takes the store's lock (in this process and, through a file lock, in
+ * every other) and appends one line, which it forces to the disk. A last line without its line feed
+ * is the rest of a write cut off: it is ignored, and cut away by the next write. Any other line
+ * that cannot be read, an item whose digest is not its content's, or a newer format refuses the
+ * journal with an exception, never read as empty. Nothing is followed through a symbolic link, and
+ * a task's directory or journal another account can reach is refused. Removing a task's hold
+ * deletes its journal without reading it.
  *
  * <p>An item's digest is the SHA-256, in lowercase hex, of its canonical form: its fields in a
  * fixed order, each written as its length in UTF-8 bytes in decimal, a colon, its UTF-8 bytes and a
@@ -440,6 +443,69 @@ public final class HoldJournal implements ReviewHolds {
             throw new HoldRefused(Objects.requireNonNull(outcome.reason(), "reason"), id);
         }
         return decided;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>One entry is appended under the lock; the text the item already has appends nothing.
+     */
+    @Override
+    public Held edit(final String task, final String id, final String digest, final Body text)
+            throws HoldRefused, ReviewRefused {
+        named(task);
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(digest, "digest");
+        Objects.requireNonNull(text, "text");
+        final Edited outcome =
+                locked(
+                                task,
+                                false,
+                                (container, journal) -> {
+                                    final Held now = journal.get(id);
+                                    if (now == null) {
+                                        return Edited.refused(HoldRefused.Reason.NO_SUCH_ITEM);
+                                    }
+                                    if (now.direction() != Direction.OUTGOING
+                                            || now.item() instanceof ThreadResolve) {
+                                        throw new IllegalArgumentException(
+                                                "only an outgoing comment or reply is edited");
+                                    }
+                                    if (now.state() == HeldState.LAPSED) {
+                                        return Edited.refused(HoldRefused.Reason.LAPSED);
+                                    }
+                                    if (now.state() != HeldState.UNDECIDED) {
+                                        return Edited.refused(HoldRefused.Reason.ALREADY_DECIDED);
+                                    }
+                                    if (!now.digest().equals(digest)) {
+                                        return Edited.refused(HoldRefused.Reason.DIGEST_CHANGED);
+                                    }
+                                    final Held changed = edited(now, text);
+                                    final Optional<ReviewRefusal> refusal =
+                                            CommentFields.check(changed.item());
+                                    if (refusal.isPresent()) {
+                                        return Edited.refused(refusal.get());
+                                    }
+                                    if (!ReviewSarif.submittable(changed.item())) {
+                                        return Edited.refused(
+                                                new ReviewRefusal(
+                                                        ReviewError.TOO_LARGE,
+                                                        "text 32 KiB with its escapes"));
+                                    }
+                                    if (changed.item().equals(now.item())) {
+                                        return Edited.to(now);
+                                    }
+                                    append(container, journal, editEntry(changed, text));
+                                    return Edited.to(changed);
+                                })
+                        .orElseGet(() -> Edited.refused(HoldRefused.Reason.NO_SUCH_ITEM));
+        if (outcome.refusal() != null) {
+            throw new ReviewRefused(outcome.refusal());
+        }
+        if (outcome.held() == null) {
+            throw new HoldRefused(Objects.requireNonNull(outcome.reason(), "reason"), id);
+        }
+        return outcome.held();
     }
 
     @Override
@@ -882,6 +948,15 @@ public final class HoldJournal implements ReviewHolds {
         return Json.write(entry);
     }
 
+    private static String editEntry(final Held changed, final Body text) {
+        final Map<String, @Nullable Object> entry = new LinkedHashMap<>();
+        entry.put("entry", "edit");
+        entry.put("id", changed.id());
+        entry.put("text", text.text());
+        entry.put("digest", changed.digest());
+        return Json.write(entry);
+    }
+
     private static String sendingEntry(final String id) {
         final Map<String, @Nullable Object> entry = new LinkedHashMap<>();
         entry.put("entry", "sending");
@@ -1026,6 +1101,20 @@ public final class HoldJournal implements ReviewHolds {
                 : held.in(decision.state(), held.reason(), null);
     }
 
+    // The held item with another text and the digest of what it is then; all else stays.
+    private static Held edited(final Held held, final Body text) {
+        final ReviewItem changed =
+                switch (held.item()) {
+                    case ReviewComment comment ->
+                            new ReviewComment(comment.anchor(), text, comment.suggestion());
+                    case ReviewReply reply -> new ReviewReply(reply.thread(), text);
+                    case ForgeReply reply -> new ForgeReply(reply.thread(), text);
+                    case ThreadResolve _ ->
+                            throw new IllegalArgumentException("a resolve has no text");
+                };
+        return held.changedTo(changed, digest(changed, held.place(), held.commit()));
+    }
+
     // Absent or true; anything else is no entry this class wrote.
     private static boolean unsigned(final Map<?, ?> entry) {
         if (!entry.containsKey("unsigned")) {
@@ -1118,6 +1207,25 @@ public final class HoldJournal implements ReviewHolds {
         T run(Path container, Journal journal) throws IOException;
     }
 
+    /** An item changed, or why not: a refusal of the hold or of the text. */
+    private record Edited(
+            @Nullable Held held,
+            HoldRefused.@Nullable Reason reason,
+            @Nullable ReviewRefusal refusal) {
+
+        static Edited to(final Held held) {
+            return new Edited(held, null, null);
+        }
+
+        static Edited refused(final HoldRefused.Reason reason) {
+            return new Edited(null, reason, null);
+        }
+
+        static Edited refused(final ReviewRefusal refusal) {
+            return new Edited(null, null, refusal);
+        }
+    }
+
     /** A decision taken, or why not. */
     private record Outcome(@Nullable Held held, HoldRefused.@Nullable Reason reason) {
 
@@ -1195,6 +1303,17 @@ public final class HoldJournal implements ReviewHolds {
                         throw new IllegalArgumentException("a decision that could not be taken");
                     }
                     items.put(now.id(), decided(now, decision));
+                }
+                case "edit" -> {
+                    final Held now = existing(entry);
+                    if (now.state() != HeldState.UNDECIDED) {
+                        throw new IllegalArgumentException("an edit that could not be made");
+                    }
+                    final Held changed = edited(now, new Body(ReviewComments.text(entry, "text")));
+                    if (!changed.digest().equals(ReviewComments.text(entry, "digest"))) {
+                        throw new IllegalArgumentException("an edit's digest is not its content's");
+                    }
+                    items.put(now.id(), changed);
                 }
                 case "mark" -> {
                     final Held now = existing(entry);

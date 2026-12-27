@@ -24,7 +24,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** HeldItems and DecideItem over the daemon's socket, against a stand-in store. */
+/** HeldItems, DecideItem and EditItem over the daemon's socket, against a stand-in store. */
 class GateHeldMethodsTest {
 
     @TempDir Path dir;
@@ -447,6 +447,97 @@ class GateHeldMethodsTest {
                 .isEqualTo(invalid("digest"));
         assertThat(holds.decided).as("nothing decided").isEmpty();
         assertThat(outcome(client, "DecideItem", asked)).isEqualTo(new Outcome(null, Map.of()));
+    }
+
+    private static Map<String, Object> edit(final Held held, final String text) {
+        return call("task", held.task(), "id", held.id(), "digest", held.digest(), "text", text);
+    }
+
+    // Harm: the person's words are not the ones released, or an earlier digest releases them.
+    @Test
+    void editItemAnswersTheChangedItemMarkedEditedAndOnlyItsNewDigestReleasesIt() throws Exception {
+        final HoldJournal journal = new HoldJournal(dir.resolve("holds"));
+        final Held held = HeldStandIns.heldIn(journal, TASK);
+        final DaemonClient client = serving(journal);
+
+        final Map<String, Object> item =
+                fields(client.call("EditItem", edit(held, "Because of the order.")).get("item"));
+
+        final Held kept = journal.find(TASK, held.id()).orElseThrow();
+        assertThat(kept.digest()).as("the new digest").isNotEqualTo(held.digest());
+        assertThat(item)
+                .as("the changed item")
+                .containsEntry("id", held.id())
+                .containsEntry("text", "Because of the order.")
+                .containsEntry("thread", "t-1")
+                .containsEntry("digest", kept.digest())
+                .containsEntry("edited", true);
+        final List<?> listed = (List<?>) client.call("HeldItems", Map.of()).get("items");
+        assertThat(fields(listed.getFirst())).as("the same item listed").isEqualTo(item);
+        assertThat(outcome(client, "DecideItem", decide(held, "release")))
+                .as("a release naming the digest from before the change")
+                .isEqualTo(new Outcome("DigestChanged", Map.of("id", held.id())));
+        assertThat(outcome(client, "DecideItem", decide(kept, "release")).error())
+                .as("a release naming the new one")
+                .isNull();
+    }
+
+    @Test
+    void anItemNobodyChangedIsListedWithoutTheEditedMark() throws Exception {
+        holds.with(outgoing("h1", "Keep the order.", 1));
+
+        final List<?> items = (List<?>) serving().call("HeldItems", Map.of()).get("items");
+
+        assertThat(fields(items.getFirst())).as("the item").doesNotContainKey("edited");
+    }
+
+    // Harm: a refused change changes the item, or its refusal repeats the text.
+    @Test
+    void eachRefusedEditIsAnsweredByItsOwnNameAndChangesNothing() throws Exception {
+        final HoldJournal journal = new HoldJournal(dir.resolve("holds"));
+        final Held held = HeldStandIns.heldIn(journal, TASK);
+        final DaemonClient client = serving(journal);
+        final Map<String, Object> asked = edit(held, "marker");
+
+        assertThat(outcome(client, "EditItem", with(asked, "id", "h-none")))
+                .isEqualTo(new Outcome("NoSuchItem", Map.of("id", "h-none")));
+        assertThat(outcome(client, "EditItem", with(asked, "digest", "0".repeat(64))))
+                .isEqualTo(new Outcome("DigestChanged", Map.of("id", held.id())));
+        final Outcome refused = outcome(client, "EditItem", with(asked, "text", "marker \u202e"));
+        assertThat(refused.error()).as("a format character").isEqualTo("TextRefused");
+        assertThat(refused.fields().toString())
+                .as("the rule, never the text")
+                .contains("format character")
+                .doesNotContain("marker");
+        assertThat(outcome(client, "EditItem", with(asked, "text", "x".repeat(8193))).error())
+                .as("a text past 8 KiB")
+                .isEqualTo("TooLarge");
+        assertThat(journal.find(TASK, held.id())).as("the item").contains(held);
+
+        client.call("DecideItem", decide(held, "refuse"));
+        assertThat(outcome(client, "EditItem", asked))
+                .isEqualTo(new Outcome("AlreadyDecided", Map.of("id", held.id())));
+    }
+
+    @Test
+    void editItemRefusesItsMalformedFieldsTheTaskFirst() throws Exception {
+        final HoldJournal journal = new HoldJournal(dir.resolve("holds"));
+        final Held held = HeldStandIns.heldIn(journal, TASK);
+        final DaemonClient client = serving(journal);
+        final Map<String, Object> asked = edit(held, "marker");
+
+        assertThat(outcome(client, "EditItem", with(with(asked, "text", 5), "task", "no task")))
+                .as("the task before the text")
+                .isEqualTo(invalid("task"));
+        for (final String member : List.of("task", "id", "digest", "text")) {
+            assertThat(outcome(client, "EditItem", with(asked, member, 5)))
+                    .as("%s of another type", member)
+                    .isEqualTo(invalid(member));
+            assertThat(outcome(client, "EditItem", with(asked, member, null)))
+                    .as("%s left out", member)
+                    .isEqualTo(invalid(member));
+        }
+        assertThat(journal.find(TASK, held.id())).as("the item").contains(held);
     }
 
     /** An answer's object, its keys as text, so it can be asserted by name. */

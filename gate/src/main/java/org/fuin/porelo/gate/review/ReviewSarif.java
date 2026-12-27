@@ -347,6 +347,31 @@ public final class ReviewSarif implements ReviewWriter, ProfileWriting {
     @Override
     public byte[] submission(
             final PullRequestFacts facts, final ReviewItem item, final LineAnchor place) {
+        return pullRequestDocument(
+                        facts, List.of(bounded(Json.write(submitted(item, place)))), null)
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Whether an outgoing item can be submitted wherever its thread stands: written, its text takes
+     * up to four times its bytes, and a result has a bound of its own. A reply's place is not known
+     * before it is sent, so the longest path is counted for it.
+     *
+     * @param item A comment or a reply.
+     * @return False when it would pass a result's bound.
+     */
+    static boolean submittable(final ReviewItem item) {
+        final LineAnchor place =
+                item instanceof ReviewComment comment
+                        ? line(comment.anchor())
+                        : new LineAnchor("p", Side.NEW, 1, 1);
+        // Each byte of a path takes at most three once it is written as an address.
+        final long more =
+                item instanceof ReviewComment ? 0 : 3L * CommentFields.MAX_PATH_BYTES + 64;
+        return utf8(Json.write(submitted(item, place))) + more <= MAX_RESULT_BYTES;
+    }
+
+    private static Map<String, Object> submitted(final ReviewItem item, final LineAnchor place) {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("kind", "review");
         result.put("level", "none");
@@ -372,8 +397,7 @@ public final class ReviewSarif implements ReviewWriter, ProfileWriting {
                             "a resolve is sent by its own call, never as a submission");
         }
         result.put("properties", properties);
-        return pullRequestDocument(facts, List.of(bounded(Json.write(result))), null)
-                .getBytes(StandardCharsets.UTF_8);
+        return result;
     }
 
     /**

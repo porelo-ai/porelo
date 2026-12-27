@@ -111,6 +111,8 @@ final class McpMethods {
                     // comments reach a run is its choice.
                     "HeldItems",
                     "DecideItem",
+                    // The words that go out under the person's account are the person's to change.
+                    "EditItem",
                     "Adapters",
                     // What any task reported back, for whoever started it: never another agent's
                     // prompt.

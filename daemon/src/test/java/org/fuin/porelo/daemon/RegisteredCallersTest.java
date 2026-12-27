@@ -40,6 +40,7 @@ class RegisteredCallersTest {
                     "Approve",
                     "Reject",
                     "DecideItem",
+                    "EditItem",
                     "Release",
                     "SetClearance",
                     "Clear",

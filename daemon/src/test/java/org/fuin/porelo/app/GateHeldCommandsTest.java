@@ -10,7 +10,10 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.gate.HeldStandIns;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.Held;
+import org.fuin.porelo.gate.review.HoldJournal;
+import org.fuin.porelo.gate.review.ReviewItem;
 import org.junit.jupiter.api.Test;
 
 /** {@code porelo gate held} and {@code porelo gate decide}, over a stand-in store. */
@@ -113,8 +116,7 @@ class GateHeldCommandsTest {
     void everyTasksHeldItemsArePrintedAndEachEntryThatCannotBeReadIsNamedOnceEscaped(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
         final java.nio.file.Path root = dir.resolve("holds");
-        final org.fuin.porelo.gate.review.HoldJournal journal =
-                new org.fuin.porelo.gate.review.HoldJournal(root);
+        final HoldJournal journal = new HoldJournal(root);
         final String broken = "porelo-uc_shop-3";
         final Held healthy = HeldStandIns.heldIn(journal, TASK);
         HeldStandIns.heldIn(journal, broken);
@@ -141,8 +143,7 @@ class GateHeldCommandsTest {
     void nothingListedAndAnEntryThatCannotBeReadFailsTheListing(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
         final java.nio.file.Path root = dir.resolve("holds");
-        final org.fuin.porelo.gate.review.HoldJournal journal =
-                new org.fuin.porelo.gate.review.HoldJournal(root);
+        final HoldJournal journal = new HoldJournal(root);
         HeldStandIns.heldIn(journal, TASK);
         java.nio.file.Files.writeString(root.resolve(TASK).resolve("holds"), "not json\n");
 
@@ -173,6 +174,99 @@ class GateHeldCommandsTest {
         assertThat(refused.code()).as(refused.err()).isZero();
         assertThat(refused.out()).as("nothing said on success").isEmpty();
         assertThat(holds.decided).as("only the refusal").containsExactly(TASK + " h1 REFUSE");
+    }
+
+    @Test
+    void anEditTakesItsTextFromStandardInputAndShowsTheChangedItemWithItsNewDigest(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final HoldJournal journal = new HoldJournal(dir.resolve("holds"));
+        final Held held = HeldStandIns.heldIn(journal, TASK);
+
+        final HeldStandIns.Ran ran =
+                HeldStandIns.edit(
+                        journal, utf8("Why ä?\nSee\n"), TASK, held.id(), "--digest", held.digest());
+
+        assertThat(ran.code()).as(ran.err()).isZero();
+        final Held now = journal.find(TASK, held.id()).orElseThrow();
+        assertThat(ReviewItem.text(now.item()))
+                .as("the text without the input's last line feed")
+                .isEqualTo(new Body("Why ä?\nSee"));
+        assertThat(ran.out())
+                .as("the changed item, whose digest its release names")
+                .contains(held.id(), "  edited\n", now.digest(), "    Why ä?\n    See\n")
+                .doesNotContain(held.digest());
+        final HeldStandIns.Ran json = HeldStandIns.held(journal, "--json");
+        assertThat(fields(((List<?>) Json.parse(json.out())).getFirst()))
+                .as("the item listed after its edit")
+                .containsEntry("edited", true)
+                .containsEntry("digest", now.digest());
+    }
+
+    @Test
+    void aRefusedEditNamesItsReasonNeverTheTextAndChangesNothing(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final HoldJournal journal = new HoldJournal(dir.resolve("holds"));
+        final Held held = HeldStandIns.heldIn(journal, TASK);
+        final byte[] good = utf8("marker");
+
+        assertEdit(journal, held, good, "0".repeat(64), 70, "DigestChanged: " + held.id());
+        assertEdit(
+                journal,
+                held,
+                utf8("marker\u001b[2J"),
+                held.digest(),
+                70,
+                "TextRefused: control character");
+        assertEdit(journal, held, utf8("\n"), held.digest(), 70, "TextRefused: empty");
+        assertEdit(
+                journal,
+                held,
+                utf8("marker".repeat(4000)),
+                held.digest(),
+                70,
+                "TooLarge: text 8 KiB");
+        assertEdit(
+                journal,
+                held,
+                new byte[] {'m', (byte) 0xff},
+                held.digest(),
+                64,
+                "the text on standard input is not UTF-8");
+        assertThat(journal.find(TASK, held.id())).as("the item after them all").contains(held);
+    }
+
+    @Test
+    void anEditWithoutADigestIsRefused(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        // Without it the person could change an item that is no longer the one they read.
+        final HoldJournal journal = new HoldJournal(dir.resolve("holds"));
+        final Held held = HeldStandIns.heldIn(journal, TASK);
+
+        final HeldStandIns.Ran ran = HeldStandIns.edit(journal, utf8("marker"), TASK, held.id());
+
+        assertThat(ran.code()).as("no digest named").isNotZero();
+        assertThat(ran.err()).as("what is missing").contains("--digest");
+        assertThat(journal.find(TASK, held.id())).as("the item").contains(held);
+    }
+
+    private static void assertEdit(
+            final HoldJournal journal,
+            final Held held,
+            final byte[] input,
+            final String digest,
+            final int code,
+            final String why) {
+        final HeldStandIns.Ran ran =
+                HeldStandIns.edit(journal, input, TASK, held.id(), "--digest", digest);
+        assertThat(ran.code()).as(why).isEqualTo(code);
+        assertThat(ran.err())
+                .as("the reason, never the text")
+                .isEqualTo("porelo: " + why + System.lineSeparator());
+        assertThat(ran.out()).as("nothing shown").isEmpty();
+    }
+
+    private static byte[] utf8(final String text) {
+        return text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** An answer's object, its keys as text, so it can be asserted by name. */

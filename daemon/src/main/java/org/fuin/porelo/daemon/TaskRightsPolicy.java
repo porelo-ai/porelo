@@ -35,8 +35,7 @@ final class TaskRightsPolicy {
                 refused.add(
                         "mcp.methods: '"
                                 + method
-                                + "' is never offered to MCP: it stops every task, removes what"
-                                + " cannot be had back, or hands out a secret");
+                                + "' is never offered to MCP: it is the owner account's alone");
             } else if (!described.contains(method)) {
                 refused.add("mcp.methods: '" + method + "' is no call this daemon has");
             } else {

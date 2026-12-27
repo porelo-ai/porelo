@@ -30,6 +30,7 @@ class NativeGateCommandsTest {
                     GateCommentCommand.class,
                     GateCommentsCommand.class,
                     GateDecideCommand.class,
+                    GateEditCommand.class,
                     GateHeldCommand.class,
                     GatePendingCommand.class,
                     GateProtectCommand.class,

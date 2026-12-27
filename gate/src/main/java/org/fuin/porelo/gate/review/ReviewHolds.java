@@ -172,6 +172,27 @@ public interface ReviewHolds {
     Held decide(String task, String id, String digest, Decision decision) throws HoldRefused;
 
     /**
+     * Changes the text of one undecided outgoing comment or reply, if its content is still the one
+     * shown, as the owner account. Its path, side, lines, thread and suggestion stay, and so does a
+     * mark unsigned. The changed item has a new digest, so a decision naming the earlier one is
+     * refused. The text the item already has changes nothing and marks nothing.
+     *
+     * @param task The task's name.
+     * @param id The item's id.
+     * @param digest The digest the person was shown.
+     * @param text The new text, judged by the same rules as a producer's.
+     * @return The item as it is held now, marked edited once its text was changed.
+     * @throws HoldRefused When no such item, the digest changed, it was decided, or it lapsed.
+     * @throws ReviewRefused When the text breaks a rule or a limit, by its name and never the text.
+     * @throws IllegalArgumentException For an incoming item, or a resolve, which has no text.
+     * @throws UnsupportedOperationException When this store changes no held item.
+     */
+    default Held edit(final String task, final String id, final String digest, final Body text)
+            throws HoldRefused, ReviewRefused {
+        throw new UnsupportedOperationException("this store changes no held item");
+    }
+
+    /**
      * Lists the outgoing items due for a write: released ones, and retried ones whose time passed.
      *
      * @param now The time it is.

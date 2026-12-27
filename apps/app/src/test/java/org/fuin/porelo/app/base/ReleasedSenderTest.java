@@ -36,6 +36,7 @@ import org.fuin.porelo.gate.review.Kept;
 import org.fuin.porelo.gate.review.Pinned;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.Producer;
+import org.fuin.porelo.gate.review.Push;
 import org.fuin.porelo.gate.review.ReviewHolds;
 import org.fuin.porelo.gate.review.ReviewItem;
 import org.fuin.porelo.gate.review.ReviewPlace;
@@ -47,6 +48,7 @@ import org.fuin.porelo.gate.review.TaskRights;
 import org.fuin.porelo.gate.review.WriteOutcome;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Guards the pass that hands released items to their places: each is written once and its answer
@@ -194,6 +196,50 @@ class ReleasedSenderTest {
                 .as("what the place was handed, against the item's own commit")
                 .containsExactly(new Write(released, ENTRY));
         assertThat(fixture.holds.state("a")).as("the item's state").isEqualTo(HeldState.DELIVERED);
+    }
+
+    @Test
+    void anEditedItemIsSentAsTheChangedTextNeverTheOriginalUnderThePersonsAccount(
+            @TempDir final java.nio.file.Path dir) throws Exception {
+        final Fixture fixture = new Fixture();
+        final HoldJournal journal = new HoldJournal(dir.resolve("holds"));
+        final Run run =
+                new Run(
+                        PLACE,
+                        new Pinned(
+                                new Push(PROJECT, "app", "review-1", COMMIT, null, "0123456789ab"),
+                                null),
+                        journal.startRun(TASK, PLACE));
+        final Held held =
+                journal.hold(
+                        run,
+                        TASK,
+                        Direction.OUTGOING,
+                        new ReviewReply("t-1", new Body("the agent's words")),
+                        null,
+                        null);
+        final Held edited =
+                journal.edit(TASK, held.id(), held.digest(), new Body("the person's words"));
+
+        assertThat(fixture.sender(journal).send()).as("sent before the release").isZero();
+        journal.decide(TASK, held.id(), edited.digest(), Decision.RELEASE);
+        assertThat(fixture.sender(journal).send()).as("sent once released").isEqualTo(1);
+
+        assertThat(fixture.place.written)
+                .as("what the place was handed")
+                .extracting(write -> write.held().item())
+                .containsExactly(new ReviewReply("t-1", new Body("the person's words")));
+        assertThat(fixture.needs)
+                .as("the account it was written with")
+                .extracting(need -> need.need().account())
+                .containsExactly("person");
+        assertThat(journal.find(TASK, held.id()))
+                .as("the delivered item")
+                .hasValueSatisfying(
+                        now ->
+                                assertThat(now)
+                                        .extracting(Held::state, Held::edited)
+                                        .containsExactly(HeldState.DELIVERED, true));
     }
 
     @Test
@@ -596,6 +642,10 @@ class ReleasedSenderTest {
         Instant now = START;
 
         ReleasedSender sender() {
+            return sender(holds);
+        }
+
+        ReleasedSender sender(final ReviewHolds from) {
             final Clock clock =
                     new Clock() {
                         @Override
@@ -614,7 +664,7 @@ class ReleasedSenderTest {
                         }
                     };
             return new ReleasedSender(
-                    holds,
+                    from,
                     places,
                     role,
                     need -> {

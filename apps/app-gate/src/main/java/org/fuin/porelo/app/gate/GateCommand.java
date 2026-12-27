@@ -15,6 +15,7 @@ import picocli.CommandLine.Command;
             GateCommentsCommand.class,
             GateResolveCommand.class,
             GateHeldCommand.class,
+            GateEditCommand.class,
             GateDecideCommand.class,
             GateApproveCommand.class,
             GateRejectCommand.class,

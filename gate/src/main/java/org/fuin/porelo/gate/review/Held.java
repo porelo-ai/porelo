@@ -34,6 +34,8 @@ import org.jspecify.annotations.Nullable;
  * @param ruleProject The project whose class the holding rule judged when it released the item, so
  *     its sending can ask that class again; set exactly when {@code releasedBy} is {@link
  *     Releaser#RULE}.
+ * @param edited Whether the owner account changed the text of an outgoing comment or reply while it
+ *     was held; the item and its digest are then the changed one's. Never part of the digest.
  */
 public record Held(
         String id,
@@ -51,7 +53,8 @@ public record Held(
         @Nullable Instant retryAt,
         boolean unsigned,
         @Nullable Releaser releasedBy,
-        @Nullable String ruleProject) {
+        @Nullable String ruleProject,
+        boolean edited) {
 
     private static final Pattern COMMIT = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
@@ -64,7 +67,7 @@ public record Held(
      * direction (a write's states are an outgoing item's, passed and dismissed an incoming one's),
      * a retry time on any state but {@link HeldState#RETRY}, an incoming item marked unsigned, and
      * a releaser on a state no release leads to, and a project the rule judged on an item the rule
-     * did not release or none on one it did.
+     * did not release or none on one it did, and an incoming item or a resolve marked edited.
      */
     public Held {
         Objects.requireNonNull(id, "id");
@@ -125,6 +128,9 @@ public record Held(
             throw new IllegalArgumentException(
                     "an item the rule released names the project it judged, any other none");
         }
+        if (edited && (direction == Direction.INCOMING || item instanceof ThreadResolve)) {
+            throw new IllegalArgumentException("only an outgoing comment or reply is edited");
+        }
         at = at.truncatedTo(ChronoUnit.SECONDS);
         if (retryAt != null) {
             retryAt = retryAt.truncatedTo(ChronoUnit.SECONDS);
@@ -166,7 +172,7 @@ public record Held(
             final boolean unsigned) {
         this(
                 id, direction, task, run, place, commit, item, received, digest, at, state, reason,
-                retryAt, unsigned, null, null);
+                retryAt, unsigned, null, null, false);
     }
 
     /**
@@ -262,7 +268,8 @@ public record Held(
                 retry,
                 unsigned,
                 releasedBy,
-                ruleProject);
+                ruleProject,
+                edited);
     }
 
     /**
@@ -304,6 +311,37 @@ public record Held(
                 null,
                 unsigned,
                 by,
-                judged);
+                judged,
+                edited);
+    }
+
+    /**
+     * Returns this item as the owner account changed its text, keeping everything else, its mark
+     * included.
+     *
+     * @param changed The item with its new text.
+     * @param changedDigest The digest of its canonical content.
+     * @return The changed item, marked edited.
+     * @throws IllegalArgumentException For an incoming item or a resolve, which are never edited.
+     */
+    public Held changedTo(final ReviewItem changed, final String changedDigest) {
+        return new Held(
+                id,
+                direction,
+                task,
+                run,
+                place,
+                commit,
+                changed,
+                received,
+                changedDigest,
+                at,
+                state,
+                reason,
+                retryAt,
+                unsigned,
+                releasedBy,
+                ruleProject,
+                true);
     }
 }

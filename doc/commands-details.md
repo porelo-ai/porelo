@@ -1503,6 +1503,7 @@ Nothing an agent pushes reaches a real upstream without passing here.
 | `porelo gate pending` | Lists waiting pushes and how long each has waited. |
 | `porelo gate comments NAME [--json] [--cursor=CURSOR]` | Shows every comment thread of a pending push: each thread's id and state and who set it last, who wrote each item ("owner account" or "task NAME"), the file, side and lines, and the text, every line escaped and indented below its header. A line whose item or resolve came from a task no certified key signed for ends with `unsigned`. `--json` prints one page of the threads as SARIF instead and the next page's cursor on standard error; `--cursor` asks for that page. |
 | `porelo gate resolve NAME THREAD [--reopen]` | Marks a thread resolved, or open again with `--reopen`. It changes only the thread's state: it clears no finding, changes no approval and approves nothing. |
+| `porelo gate edit TASK ID --digest=DIGEST` | Changes the text of one held outgoing comment or reply before you release it. See [gate edit](#gate-edit). |
 | `porelo gate decide TASK ID release\|refuse\|pass\|dismiss --digest=DIGEST` | Decides one held item: `release` or `refuse` an outgoing one, `pass` or `dismiss` an incoming one, if its content is still the one `--digest` names, as `gate held` showed it. It prints nothing when decided. A refusal is named as the daemon names it, `NoSuchItem`, `DigestChanged`, `AlreadyDecided` or `Lapsed`, with the item's id, exit 70; a decision that does not fit the item's direction, or none, exits 64. |
 | `porelo gate checkout NAME` | Opens waiting work as a read copy. It can only go back to the gate. |
 | `porelo gate reject NAME --commit=ID [--reason] [--force]` | Discards a push and tells the task. `--commit` is the full commit you reviewed, as `gate review` shows it, and only it is discarded: when the push is no longer that commit, a newer push waits for its own review and the reject is refused, exit 70, with nothing discarded, recorded or told. `--reason` reads why from standard input. A push somebody pushed upstream by hand, which `gate pending` marks "already upstream", is refused without `--force`, since discarding it would record the opposite of what happened. When the push was discarded and how it ended could not be kept for the task that pushed it, it says so on standard error and exits 74. |
@@ -1536,11 +1537,32 @@ With `--reply-to=THREAD` instead of the path, side and lines, it answers that th
 
 Lists the review items held for your decision, oldest first, for one task (by its container name) or every task of this machine: outgoing ones a task's run wrote for its place, incoming ones a forge's conversation wrote for the run.
 
-Each shows its id, task, direction and operation (`comment` or `reply`), run and time, the word `unsigned` when no certified key of its task signed it (a reviewer task off a host), where it goes, the commit the run pinned, its digest, a comment's file, side and lines or a reply's thread, an incoming one's writer as "forge account NAME", and its text and suggestion, every line escaped and indented below its header.
+Each shows its id, task, direction and operation (`comment` or `reply`), run and time, the word `unsigned` when no certified key of its task signed it (a reviewer task off a host), the word `edited` when you changed its text, where it goes, the commit the run pinned, its digest, a comment's file, side and lines or a reply's thread, an incoming one's writer as "forge account NAME", and its text and suggestion, every line escaped and indented below its header.
 
-`--json` prints them as a JSON array of the daemon's `HeldItem`, the text exact, an unsigned one with `"mark": "unsigned"` and every other without `mark`.
+`--json` prints them as a JSON array of the daemon's `HeldItem`, the text exact, an unsigned one with `"mark": "unsigned"` and every other without `mark`, one whose text you changed with `"edited": true` and every other without `edited`.
 
 Without a task, each task whose journal cannot be read is named in one escaped line on standard error, as `porelo doctor`'s `holds` line names it, and the others are listed; exit 70 when nothing was listed and something could not be read. A task this machine has no task of is refused, exit 69; "nothing held" is said only for a known task.
+
+### gate edit
+
+`porelo gate edit TASK ID --digest=DIGEST`
+
+Changes the text of one held outgoing comment or reply, if its content is still the one `--digest` names, as `gate held` showed it. The new text is read from standard input, never from an argument, since a process list is world-readable:
+
+```
+porelo gate edit porelo-shop_review 5f0c... --digest=9a41... < comment.txt
+```
+
+The line feed that ends the input's last line is no part of the text. Only the text changes: the file, side, lines, thread and suggestion stay, and so does the word `unsigned`.
+
+It prints the changed item as `gate held` shows it, marked `edited`, with its new digest. `gate decide` takes that digest; the earlier one is refused as `DigestChanged`. Once released, the changed text goes out under your account, never the original. The text the item already has changes nothing and marks nothing.
+
+The new text passes the same rules as the agent's: at most 8 KiB, not blank, and no control or format characters. Written for the forge, with its backslashes, brackets and braces escaped, the comment must fit in 32 KiB too. A refusal is named, exit 70, and changes nothing:
+
+- `TextRefused` or `TooLarge`, with the rule or limit and never the text.
+- `NoSuchItem`, `DigestChanged`, `AlreadyDecided` or `Lapsed`, with the item's id.
+
+An incoming item, a resolve, which has no text, and input that is not UTF-8 exit 64.
 
 ### gate approve
 
@@ -1554,7 +1576,7 @@ When the push was forwarded and how it ended could not be kept for the task that
 
 For a task on [a checkout made of several repositories](how-it-works-details.md#a-checkout-made-of-several-repositories) it first sends each source its part and prints one `source` line for each: `pushed`, `unchanged`, `refused` or `uncertain`, with why. With one `refused` or `uncertain` nothing is forwarded, the push stays pending and it exits 70; the same command goes on from there. `--branch` and `--signed` concern the checkout's own repository alone. `Approve` answers the same as `sources`, or `SourcePushRefused`.
 
-All but `protect`, `check`, `held` and `decide` take `-p PROJECT` and `-r REPOSITORY`.
+All but `protect`, `check`, `held`, `edit` and `decide` take `-p PROJECT` and `-r REPOSITORY`.
 
 Every git Porelo runs has a [bound of memory](security.md#what-a-program-on-the-host-can-take), and one that
 meets it is refused in words that name it. Git reads what waits under a limit of memory and time. A push past it is said to be too large to review: no part of it
@@ -1626,10 +1648,13 @@ task of the same name inherits no thread.
 
 ### Held-item protocol
 
-`HeldItems` and `DecideItem` are `gate held --json` and `gate decide` over the daemon's socket, over
-the same held items, for the owner account alone: a task's MCP socket is never offered them. `HeldItems`
-answers the undecided items oldest first, in pages; a cursor is bound to the items before it, so after a
-decision among them it is refused as `CursorRefused` and the list is read again from its first page.
+`HeldItems`, `DecideItem` and `EditItem` are `gate held --json`, `gate decide` and `gate edit` over the daemon's
+socket, over the same held items, for the owner account alone: a task's MCP socket is never offered them. `HeldItems`
+answers the undecided items oldest first, in pages; a cursor is bound to the items before it, so after a decision
+among them it is refused as `CursorRefused` and the list is read again from its first page.
+`EditItem` takes the item's `task`, `id`, `digest` and the new `text`, and answers the changed `item`, with
+its new digest and `edited`; it is refused as `DecideItem` is, or as `TextRefused(rule)` or `TooLarge(limit)`,
+and for an incoming item or a resolve as `InvalidParameter`.
 
 Without a task, a task whose journal cannot be read, or an entry of the store that is no task's, is named
 in `unreadable` and every other task's items are listed.

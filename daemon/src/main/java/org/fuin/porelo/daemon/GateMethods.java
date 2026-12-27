@@ -68,6 +68,8 @@ import org.fuin.porelo.contracts.daemon.gate.CredentialTryPushRequest;
 import org.fuin.porelo.contracts.daemon.gate.DecideItemAnswer;
 import org.fuin.porelo.contracts.daemon.gate.DecideItemRequest;
 import org.fuin.porelo.contracts.daemon.gate.DeliveredOrigin;
+import org.fuin.porelo.contracts.daemon.gate.EditItemAnswer;
+import org.fuin.porelo.contracts.daemon.gate.EditItemRequest;
 import org.fuin.porelo.contracts.daemon.gate.GateRoutes;
 import org.fuin.porelo.contracts.daemon.gate.GateServer;
 import org.fuin.porelo.contracts.daemon.gate.HeldItemsAnswer;
@@ -128,6 +130,7 @@ import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.ReviewRanking;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.Decision;
+import org.fuin.porelo.gate.review.Held;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.gate.review.HoldRefused;
 import org.fuin.porelo.gate.review.Kept;
@@ -248,6 +251,7 @@ final class GateMethods implements GateServer {
                                                             COMMENTS,
                                                             CREDENTIAL_TRY_PUSH,
                                                             DECIDE_ITEM,
+                                                            EDIT_ITEM,
                                                             HELD_ITEMS,
                                                             LANDED,
                                                             PENDING_BUNDLE,
@@ -1344,6 +1348,29 @@ final class GateMethods implements GateServer {
             call.afterAnswer(parts.released());
         }
         return new DecideItemAnswer();
+    }
+
+    @Override
+    public EditItemAnswer editItem(final Call<EditItemRequest> call) {
+        final EditItemRequest request = GateAsked.edited(call);
+        final Held changed;
+        try {
+            changed =
+                    parts.holds()
+                            .edit(
+                                    request.task(),
+                                    request.id(),
+                                    request.digest(),
+                                    new Body(request.text()));
+        } catch (HoldRefused ex) {
+            throw GateRefusals.hold(ex);
+        } catch (ReviewRefused ex) {
+            throw GateRefusals.review(ex.refusal(), null);
+        } catch (IllegalArgumentException ex) {
+            // An incoming item, or a resolve, which has no text.
+            throw new InvalidParameter("id");
+        }
+        return new EditItemAnswer(HeldItems.item(changed));
     }
 
     /** Keeps an item from the owner account. */

@@ -246,13 +246,13 @@ class McpMethodsTest {
 
     @Test
     void aTasksSocketIsNeverOfferedTheHeldItemsOrTheForgeInstances() {
-        // A task deciding its own held items would release its own words; choosing how a forge's
-        // comments are read would choose what it is shown.
-        final List<String> methods = List.of("HeldItems", "DecideItem");
+        // A task deciding or changing its own held items would send its own words as the person's;
+        // choosing how a forge's comments are read would choose what it is shown.
+        final List<String> methods = List.of("HeldItems", "DecideItem", "EditItem");
         assertThat(McpMethods.NEVER).as("never offered").containsAll(methods);
         assertThat(TaskRightsPolicy.refusals(methods))
                 .as("a task's section naming one is refused")
-                .hasSize(2)
+                .hasSize(3)
                 .allSatisfy(refusal -> assertThat(refusal).contains("is never offered to MCP"));
     }
 

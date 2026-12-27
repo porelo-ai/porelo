@@ -40,6 +40,7 @@ final class HeldItems {
                         .digest(held.digest())
                         .from(held.from())
                         .mark(held.unsigned() ? TrustMark.UNSIGNED : null)
+                        .edited(held.edited() ? Boolean.TRUE : null)
                         .at(held.at().toString())
                         .run(held.run());
         switch (held.item()) {

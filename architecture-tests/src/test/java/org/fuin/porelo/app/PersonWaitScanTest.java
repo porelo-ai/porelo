@@ -71,6 +71,9 @@ class PersonWaitScanTest {
                             "apps/app-gate/src/main/java/org/fuin/porelo/app/gate/GateCheckCommand.java",
                             DATA),
                     Map.entry(
+                            "apps/app-gate/src/main/java/org/fuin/porelo/app/gate/GateEditCommand.java",
+                            DATA),
+                    Map.entry(
                             "apps/app-gate/src/main/java/org/fuin/porelo/app/gate/GateRejectCommand.java",
                             DATA),
                     Map.entry(
