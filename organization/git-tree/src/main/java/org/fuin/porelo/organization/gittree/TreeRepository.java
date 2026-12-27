@@ -58,6 +58,12 @@ final class TreeRepository implements AutoCloseable {
                     "(?i)failed to sign|signing failed|agent|public key|couldn't sign|load key|no such"
                             + " identity");
 
+    /** The program every read and write here starts. */
+    static final String GIT = "git";
+
+    /** The program git checks and makes signatures with. */
+    static final String SSH_KEYGEN = "ssh-keygen";
+
     private static final String PROTOCOLS = "file:ssh:https";
 
     private static final String BRANCH = "refs/heads/main";
@@ -111,8 +117,18 @@ final class TreeRepository implements AutoCloseable {
      */
     static TreeRepository standing(final Path repository, final CommandRunner runner)
             throws IOException {
-        return new TreeRepository(
-                OwnerOnlyFolder.create("porelo-organization-"), repository, runner);
+        return new TreeRepository(scratch(runner), repository, runner);
+    }
+
+    /** The folder everything here starts with, made only where the programs it needs are there. */
+    private static Path scratch(final CommandRunner runner) throws IOException {
+        requirePrograms(runner);
+        return OwnerOnlyFolder.create("porelo-organization-");
+    }
+
+    /** Refuses a computer without the programs everything here needs. */
+    static void requirePrograms(final CommandRunner runner) {
+        GitPrograms.require(HostSystem.current(), System::getenv, () -> MacTools.missing(runner));
     }
 
     /**
@@ -210,8 +226,7 @@ final class TreeRepository implements AutoCloseable {
      */
     static TreeRepository borrowing(final Path checkout, final CommandRunner runner)
             throws IOException {
-        final TreeRepository clone =
-                new TreeRepository(OwnerOnlyFolder.create("porelo-organization-"), runner);
+        final TreeRepository clone = new TreeRepository(scratch(runner), runner);
         try {
             final Path template = Files.createDirectory(clone.scratch.resolve("empty-template"));
             if (!clone.git(
@@ -364,8 +379,7 @@ final class TreeRepository implements AutoCloseable {
     static TreeRepository fetch(
             final String address, final CommandRunner runner, final FetchAccess access)
             throws IOException {
-        final TreeRepository clone =
-                new TreeRepository(OwnerOnlyFolder.create("porelo-organization-"), runner);
+        final TreeRepository clone = new TreeRepository(scratch(runner), runner);
         try {
             clone.fill(address, access);
             return clone;
@@ -379,8 +393,7 @@ final class TreeRepository implements AutoCloseable {
     static TreeRepository fetchDefault(
             final String address, final CommandRunner runner, final FetchAccess access)
             throws IOException {
-        final TreeRepository clone =
-                new TreeRepository(OwnerOnlyFolder.create("porelo-organization-"), runner);
+        final TreeRepository clone = new TreeRepository(scratch(runner), runner);
         try {
             try (FetchAccess.Lease lease = access.lend(address)) {
                 final List<String> arguments = new ArrayList<>(lease.arguments());
@@ -425,8 +438,7 @@ final class TreeRepository implements AutoCloseable {
     static Optional<TreeRepository> founding(
             final String address, final CommandRunner runner, final FetchAccess access)
             throws IOException {
-        final TreeRepository clone =
-                new TreeRepository(OwnerOnlyFolder.create("porelo-organization-"), runner);
+        final TreeRepository clone = new TreeRepository(scratch(runner), runner);
         try {
             final Path template = Files.createDirectory(clone.scratch.resolve("empty-template"));
             if (!clone.git(
@@ -1244,6 +1256,7 @@ final class TreeRepository implements AutoCloseable {
                                                                     System::getenv,
                                                                     scratch)))
                                     .trimmedOutput());
+            GitPrograms.requireOfWindows(Path.of(found));
             keygen = found;
         }
         return found;

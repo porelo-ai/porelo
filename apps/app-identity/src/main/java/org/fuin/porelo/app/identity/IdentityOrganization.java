@@ -41,6 +41,7 @@ public final class IdentityOrganization {
                     Map.entry(OrganizationQuestions.Refused.NOT_FOUND, 66),
                     Map.entry(OrganizationQuestions.Refused.CANNOT_SAY, 69),
                     Map.entry(OrganizationQuestions.Refused.NO_KEY, 69),
+                    Map.entry(OrganizationQuestions.Refused.GIT_MISSING, 69),
                     Map.entry(OrganizationQuestions.Refused.NO_ORGANIZATION, 78));
 
     /** A reason nobody expects: the change may have been made. */
@@ -503,14 +504,23 @@ public final class IdentityOrganization {
      *
      * @param context The machine.
      * @return It, or empty when this machine has none.
-     * @throws IdentityChange.Refused 64 as {@link #repository} does, 69 {@code cannot-say} when
-     *     several adapters fit and the settings name none.
+     * @throws IdentityChange.Refused 64 as {@link #repository} does, 69 {@code git-missing} when
+     *     this computer has no Git, 69 {@code cannot-say} when several adapters fit and the
+     *     settings name none.
      * @throws IOException When the settings cannot be read.
      */
     static Optional<OrganizationForge> organization(final AccountContext context)
             throws IdentityChange.Refused, IOException {
         final Optional<OrganizationForge> stated = stated(context);
-        return stated.isEmpty() ? stated : Optional.of(settled(context, stated.get()));
+        if (stated.isEmpty()) {
+            return stated;
+        }
+        try {
+            OrganizationKeeping.found().requirePrograms(context.runner());
+        } catch (OrganizationQuestions.Refused ex) {
+            throw refused(ex);
+        }
+        return Optional.of(settled(context, stated.get()));
     }
 
     /** Returns an organization with its forge's adapter, as {@link #organization} does. */

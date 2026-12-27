@@ -33,6 +33,11 @@ public final class GitTreeKeeping implements OrganizationKeeping {
     }
 
     @Override
+    public void requirePrograms(final CommandRunner runner) {
+        TreeRepository.requirePrograms(runner);
+    }
+
+    @Override
     public KeptStore open(
             final CommandRunner runner, final String repository, final FetchAccess access) {
         return GitTreeStore.open(runner, repository, access);

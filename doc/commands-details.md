@@ -2106,6 +2106,9 @@ Other reads that cannot reach the store answer the last state trusted, with
 object in `snake_case`, with `revision`, except for the card proposal shapes below; a refusal is one line `{"reason", "words", "revision"}` and `words` on standard error too,
 and a `by-hand` refusal adds `entry`, the YAML a person writes into the file, when there is one.
 
+A computer without Git, or without the `ssh-keygen` Git checks signatures with, exits 69 `git-missing` as soon as the
+organization's repository is to be read, and `words` name what to install.
+
 An `https` address the forge shows to nobody without a login exits 77 `address-needs-ssh` on a machine without a vault,
 as long as nothing is known of the organization yet; `setup --organization` answers the same, before `exists`, and writes
 nothing. The

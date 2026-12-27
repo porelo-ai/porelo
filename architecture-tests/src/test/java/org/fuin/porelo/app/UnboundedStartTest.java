@@ -151,6 +151,8 @@ class UnboundedStartTest {
                     Map.entry(file("daemon", "daemon/SelfReplacement"), SYSTEM),
                     Map.entry(file("gate", "gate/IncomingMerge"), GIT),
                     Map.entry(file("gate", "gate/PinnedRepository"), GIT),
+                    Map.entry(
+                            file("organization/git-tree", "organization/gittree/MacTools"), SYSTEM),
                     Map.entry(file("runtime", "runtime/GvisorContainer"), SYSTEM),
                     Map.entry(file("runtime", "runtime/Podman"), PODMAN),
                     Map.entry(file("runtime", "runtime/PodmanCommands"), PODMAN),

@@ -47,6 +47,16 @@ public interface OrganizationKeeping {
     }
 
     /**
+     * Refuses a computer without the programs this adapter reads the organization with. Asked
+     * before anything else is started for a read, such as a forge's adapter.
+     *
+     * @param runner How the adapter's tools run.
+     * @throws org.fuin.porelo.organization.OrganizationQuestions.Refused {@code git-missing},
+     *     naming what to install.
+     */
+    void requirePrograms(CommandRunner runner);
+
+    /**
      * Opens the organization the repository address names.
      *
      * @param runner How the adapter's tools run.

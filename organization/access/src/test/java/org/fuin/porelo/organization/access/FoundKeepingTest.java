@@ -62,6 +62,11 @@ class FoundKeepingTest {
     abstract static class StandIn implements OrganizationKeeping {
 
         @Override
+        public void requirePrograms(CommandRunner runner) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public KeptStore open(CommandRunner runner, String repository, FetchAccess access) {
             throw new UnsupportedOperationException();
         }

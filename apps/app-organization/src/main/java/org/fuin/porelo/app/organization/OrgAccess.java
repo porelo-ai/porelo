@@ -170,7 +170,12 @@ public final class OrgAccess {
             if (Refused.ADDRESS_NEEDS_SSH.equals(refused.reason())) {
                 throw refused;
             }
-        } catch (Refused | CommandException ex) {
+        } catch (Refused ex) {
+            if (Refused.GIT_MISSING.equals(ex.reason())) {
+                throw ex;
+            }
+            // Not there: said once the person puts it in the other's place.
+        } catch (CommandException ex) {
             // Not there, or no answer in time: said once the person puts it in the other's place.
         }
     }
@@ -394,6 +399,7 @@ public final class OrgAccess {
         final Opened opened = opener.open(context, read);
         final Optional<KeptStore.Checked> last = opened.store().lastChecked();
         if (last.isEmpty()) {
+            OrganizationKeeping.found().requirePrograms(context.runner());
             final OrganizationForge used = used(context, read);
             return fetched(
                     context,
@@ -646,14 +652,16 @@ public final class OrgAccess {
      * @param named The adapter a person names, or {@code null}.
      * @param held What the settings state, or {@code null}.
      * @return It, without an adapter when none installed fits.
-     * @throws Refused {@code several-forge-adapters} when several fit and none is named, {@code
-     *     cannot-say} when the one the settings name cannot be used.
+     * @throws Refused {@code git-missing} when this computer has no Git, {@code
+     *     several-forge-adapters} when several fit and none is named, {@code cannot-say} when the
+     *     one the settings name cannot be used.
      */
     static OrganizationForge chosen(
             final AccountContext context,
             final String address,
             final @Nullable String named,
             final @Nullable OrganizationForge held) {
+        OrganizationKeeping.found().requirePrograms(context.runner());
         if (named != null) {
             return OrganizationForge.naming(context, address, named);
         }
@@ -722,6 +730,7 @@ public final class OrgAccess {
      * @throws IOException When the settings cannot be read.
      */
     static OrganizationForge required(final AccountContext context) throws IOException {
+        OrganizationKeeping.found().requirePrograms(context.runner());
         return organization(context)
                 .orElseThrow(
                         () ->

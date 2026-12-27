@@ -34,6 +34,7 @@ final class OrgOutput {
                     Map.entry(Refused.CANNOT_SAY, 69),
                     Map.entry(Refused.UNKNOWN_HOST_KEY, 69),
                     Map.entry(Refused.NO_KEY, 69),
+                    Map.entry(Refused.GIT_MISSING, 69),
                     Map.entry(Refused.VAULT_SHUT, 77),
                     Map.entry(Refused.ADDRESS_NEEDS_SSH, 77),
                     Map.entry(Refused.FORGE_TOKEN_NEEDED, 77),

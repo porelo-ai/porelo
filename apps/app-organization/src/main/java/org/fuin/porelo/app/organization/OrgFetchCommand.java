@@ -171,6 +171,7 @@ public class OrgFetchCommand extends OrgReading {
 
     /** Names a host's missing adapter by its package: a host's copy is not changed here. */
     static void requireServed(final AccountContext context, final OrganizationForge organization) {
+        OrganizationKeeping.found().requirePrograms(context.runner());
         if (organization.adapter() != null && !organization.served(context)) {
             throw new Refused(
                     Refused.CANNOT_SAY,

@@ -119,7 +119,7 @@ public class OrgHostRefreshCommand implements Callable<Integer>, AccountContext.
                     switch (refused.reason()) {
                         case Refused.NOT_FOUND -> 66;
                         case Refused.NO_CARD -> 65;
-                        case Refused.NO_KEY, Refused.CANNOT_SAY -> 69;
+                        case Refused.NO_KEY, Refused.CANNOT_SAY, Refused.GIT_MISSING -> 69;
                         default -> 65;
                     };
             return report(exit, safe(String.valueOf(refused.getMessage()), token), null);

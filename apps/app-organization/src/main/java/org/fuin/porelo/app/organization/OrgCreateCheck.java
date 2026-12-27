@@ -212,6 +212,7 @@ final class OrgCreateCheck {
                                 "this machine has another organization",
                                 "ask with --replace to put this one in its place")
                         : need("this-machine", READY, "it can follow this address", ""));
+        OrganizationKeeping.found().requirePrograms(machine.runner());
         if (forgeAdapter == null
                 && held != null
                 && held.repository().equals(address)
