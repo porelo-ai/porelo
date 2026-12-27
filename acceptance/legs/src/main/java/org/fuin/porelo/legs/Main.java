@@ -33,7 +33,7 @@ public final class Main {
      * machine's expiry label outlasts the step and the hourly sweep of everyone's servers does not
      * delete it while its suite still runs.
      */
-    static final Duration TIME_LIMIT = Duration.ofMinutes(80);
+    static final Duration TIME_LIMIT = Duration.ofMinutes(100);
 
     private Main() {
         throw new UnsupportedOperationException("Utility class");

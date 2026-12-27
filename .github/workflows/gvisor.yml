@@ -18,8 +18,8 @@ jobs:
     gvisor:
         name: gVisor leg - ubuntu
         runs-on: ubuntu-24.04
-        # The step that rents the machine stops at 80, the time the leg holds it, so the clean-up still runs inside this.
-        timeout-minutes: 95
+        # The step that rents the machine stops at 100, the time the leg holds it, so the clean-up still runs inside this.
+        timeout-minutes: 115
         if: github.server_url == 'https://github.com'
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,7 +33,7 @@ jobs:
               uses: ./.github/actions/pinned-jdk
 
             - name: Build, install and run the offline projects' scenarios under gVisor on ubuntu
-              timeout-minutes: 80
+              timeout-minutes: 100
               env:
                   HETZNER_API: ${{ secrets.HETZNER_API }}
                   HETZNER_SSH: ${{ secrets.HETZNER_SSH }}

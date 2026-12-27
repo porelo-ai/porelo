@@ -337,11 +337,11 @@ jobs:
         name: Leg - ${{ matrix.os }}
         # Pinned, not ubuntu-latest: the packages' C library floor is measured on what this builds.
         runs-on: ubuntu-24.04
-        # With six accounts a leg's step took 50 to 63 minutes: 1 to 2 to rent, 10 to 12 to build, 30 to 41 for the
-        # features beside each other and 7 to 8 for what runs alone. The step that rents the machine stops at 80, which
-        # the machine's own time limit in acceptance/legs matches, so the clean-up below still runs inside this limit
-        # and deletes what the run created.
-        timeout-minutes: 95
+        # With eight accounts a leg's step takes 71 to more than 80 minutes, by the machine it gets: 1 to 2 to rent, 11
+        # to 15 to build, 49 to 54 for the features beside each other and 7 to 10 for what runs alone. The step that
+        # rents the machine stops at 100, which the machine's own time limit in acceptance/legs matches, so the clean-up
+        # below still runs inside this limit and deletes what the run created.
+        timeout-minutes: 115
         needs: [proven]
         # Not when a run already proved this tree: 'proven' is skipped on a tag and a dispatch, which always run.
         if: >-
@@ -373,7 +373,7 @@ jobs:
             # Eight accounts run the features beside each other, and a restart runs alone afterwards. On a machine
             # with eight processors, eight took a quarter less time than six and kept those processors busy.
             - name: Build, install and run the acceptance suite on ${{ matrix.os }}
-              timeout-minutes: 80
+              timeout-minutes: 100
               env:
                   HETZNER_API: ${{ secrets.HETZNER_API }}
                   HETZNER_SSH: ${{ secrets.HETZNER_SSH }}
@@ -417,7 +417,7 @@ jobs:
         name: gVisor leg - ${{ matrix.os }}
         runs-on: ubuntu-24.04
         # As the legs: the step's limit is the time the leg holds its machine, and the clean-up runs after it.
-        timeout-minutes: 95
+        timeout-minutes: 115
         if: >-
             github.server_url == 'https://github.com' && github.event_name == 'push'
             && startsWith(github.ref, 'refs/tags/v')
@@ -436,7 +436,7 @@ jobs:
               uses: ./.github/actions/pinned-jdk
 
             - name: Build, install and run the offline projects' scenarios under gVisor on ${{ matrix.os }}
-              timeout-minutes: 80
+              timeout-minutes: 100
               env:
                   HETZNER_API: ${{ secrets.HETZNER_API }}
                   HETZNER_SSH: ${{ secrets.HETZNER_SSH }}
