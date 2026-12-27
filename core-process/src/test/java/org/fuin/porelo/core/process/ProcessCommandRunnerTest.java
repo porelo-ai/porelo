@@ -860,4 +860,30 @@ class ProcessCommandRunnerTest {
                 .hasMessageContaining("cut");
         assertThat(lines).as("nothing of a cut output").containsExactly("a", "b");
     }
+
+    // Harm: ssh's option for a file in a folder with a blank reaches it in pieces on Windows.
+    @Test
+    void aQuoteInAnArgumentIsKeptForAProgramOfWindows() {
+        assertThat(ProcessCommandRunner.quoteKept("File=\"C:/Max Muster/known\""))
+                .isEqualTo("File=\\\"C:/Max Muster/known\\\"");
+        assertThat(ProcessCommandRunner.quoteKept("ends in a backslash\\\""))
+                .as("each backslash before a quote counts for two")
+                .isEqualTo("ends in a backslash\\\\\\\"");
+        assertThat(ProcessCommandRunner.quoteKept("C:\\no quote\\"))
+                .as("nothing to keep")
+                .isEqualTo("C:\\no quote\\");
+    }
+
+    @Test
+    void aQuotedOptionWithABlankReachesAProgramInOnePiece() {
+        final String option = "UserKnownHostsFile=\"C:/Max Muster/known hosts\"";
+
+        final CommandResult read =
+                new ProcessCommandRunner()
+                        .run(Command.of("ssh", "-G", "-F", "none", "-o", option, "host.invalid"));
+
+        assertThat(read.standardOutput().lines())
+                .as("what the system's own ssh understood")
+                .contains("userknownhostsfile C:/Max Muster/known hosts", "hostname host.invalid");
+    }
 }

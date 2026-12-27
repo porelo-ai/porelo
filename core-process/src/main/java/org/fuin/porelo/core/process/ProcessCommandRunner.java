@@ -84,7 +84,7 @@ public class ProcessCommandRunner implements CommandRunner {
             final java.util.function.@org.jspecify.annotations.Nullable Consumer<String> output,
             final ProgramSpan span) {
 
-        final ProcessBuilder builder = new ProcessBuilder(command.arguments());
+        final ProcessBuilder builder = new ProcessBuilder(given(command));
         if (command.workingDirectory() != null) {
             builder.directory(command.workingDirectory().toFile());
         }
@@ -175,6 +175,21 @@ public class ProcessCommandRunner implements CommandRunner {
         } catch (IOException ex) {
             throw new CommandException(command, ex);
         }
+    }
+
+    /** The arguments as Java has to be given them for the program to read each as it stands. */
+    private static java.util.List<String> given(final Command command) {
+        return org.fuin.porelo.wire.HostSystem.current() == org.fuin.porelo.wire.HostSystem.WINDOWS
+                ? command.arguments().stream().map(ProcessCommandRunner::quoteKept).toList()
+                : command.arguments();
+    }
+
+    /**
+     * An argument whose quotes a program of Windows still finds in it: Java puts quotes round one
+     * with a blank and leaves its own as they are, so that they end it early.
+     */
+    static String quoteKept(final String argument) {
+        return argument.replaceAll("(\\\\*)\"", "$1$1\\\\\"");
     }
 
     /**
