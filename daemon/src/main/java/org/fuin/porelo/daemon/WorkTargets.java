@@ -2,6 +2,7 @@ package org.fuin.porelo.daemon;
 
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.ApprovalBranch;
+import org.fuin.porelo.contracts.daemon.common.WorkPullRequest;
 import org.fuin.porelo.contracts.daemon.common.WorkTarget;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
@@ -56,10 +57,20 @@ final class WorkTargets {
 
     private static WorkTarget of(
             final org.fuin.porelo.app.model.WorkTarget target, final String branch) {
-        return WorkTarget.builder()
-                .kind(target.kind().name())
-                .address(target.address())
-                .branch(branch)
-                .build();
+        final WorkTarget.Builder answer =
+                WorkTarget.builder()
+                        .kind(target.kind().name())
+                        .address(target.address())
+                        .branch(branch);
+        final org.fuin.porelo.app.model.WorkTarget.PullRequest at = target.pullRequest();
+        if (at != null) {
+            answer.pullRequest(
+                    WorkPullRequest.builder()
+                            .url(at.url())
+                            .owner(at.owner())
+                            .branch(at.branch())
+                            .build());
+        }
+        return answer.build();
     }
 }

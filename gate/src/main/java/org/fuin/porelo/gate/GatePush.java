@@ -423,7 +423,7 @@ final class GatePush {
     private @Nullable String passOn(final GitHttpServer.Upstream to, final List<String[]> commands)
             throws IOException {
         for (final String[] command : commands) {
-            if (!command[2].equals(ref)) {
+            if (!command[2].equals(ref) && !to.keepsRescues()) {
                 // The task's rescue stays on the host.
                 continue;
             }

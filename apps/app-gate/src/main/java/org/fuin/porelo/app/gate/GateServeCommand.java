@@ -20,6 +20,7 @@ import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.GitHttpServer;
 import org.fuin.porelo.gate.GitSubprocess;
+import org.fuin.porelo.gate.HandedOver;
 import org.fuin.porelo.gate.RequiredTrailers;
 import org.fuin.porelo.gate.SignedArrivals;
 import org.fuin.porelo.gate.TaskToken;
@@ -90,7 +91,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
             names = "--pinned",
             paramLabel = "<ref>",
             description =
-                    "A reviewer's gate: shows only this ref, read only, and refuses every push. Not with --ref or --pass-on.")
+                    "The gate of a task at pinned work: shows only this ref and refuses every push but, with --ref, the task's own.")
     private @Nullable String pinned;
 
     @Option(
@@ -587,8 +588,11 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                                     gate,
                                                     ref,
                                                     passingOn(gate, ref, branch)));
-            if (pinned != null && (ref != null || passOn)) {
-                err.println("porelo: a reviewer's gate (--pinned) takes no --ref or --pass-on");
+            if (pinned != null && !changes(pinned, ref)) {
+                // Another task's ref would take this task's pushes as that task's work.
+                err.println(
+                        "porelo: a gate at pinned work (--pinned) takes no --ref but the pinned"
+                                + " task's own, and --pass-on only with it");
                 err.flush();
                 return 2;
             }
@@ -634,13 +638,12 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
             try (sources;
                     GitHttpServer server =
                             pinned != null
-                                    ? GitHttpServer.reviewing(
+                                    ? atPinnedWork(
                                             new InetSocketAddress(bound, 0),
                                             callers,
-                                            java.util.Objects.requireNonNull(pinnedRepository),
                                             token,
-                                            new GitSubprocess(context.limits()),
-                                            pinned)
+                                            gate,
+                                            sources)
                                     : new GitHttpServer(
                                             new InetSocketAddress(bound, 0),
                                             callers,
@@ -702,7 +705,9 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                         trailers.isEmpty() || ref == null
                                 ? null
                                 : new RequiredTrailers(
-                                                gate.mirror(),
+                                                pinnedRepository == null
+                                                        ? gate.mirror()
+                                                        : pinnedRepository,
                                                 required,
                                                 GitSubprocess.withoutConfig(context.limits()))
                                         ::judge;
@@ -711,7 +716,9 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                             ArrivalRecords.recording(
                                     ArrivalRecords.inOrder(
                                             byTrailers,
-                                            signedArrivals(gate, ref, principal, signers)),
+                                            pinned == null
+                                                    ? signedArrivals(gate, ref, principal, signers)
+                                                    : signedOnTop(gate, principal, signers)),
                                     projectName,
                                     ref.substring(ref.lastIndexOf('/') + 1),
                                     ArrivalRecords.inEventLog(context),
@@ -783,6 +790,123 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                 .leavingOut(acceptedElsewhere(gate, ref, reads))
                                 .limitedBy(context.limits())
                                 .judge(old, commit));
+    }
+
+    /**
+     * Whether a gate at pinned work is started as it may be: for reading alone, or for the pinned
+     * task's own pushes.
+     */
+    private boolean changes(final String shown, final @Nullable String taken) {
+        return taken == null
+                ? !passOn
+                : taken.startsWith(GitGate.INCOMING)
+                        && shown.equals(
+                                GitGate.PINNED + taken.substring(GitGate.INCOMING.length()));
+    }
+
+    /**
+     * Returns the gate of a task at pinned work: one that shows it alone, and one that also takes
+     * the task's own pushes, which the host hands over into the mirror once they are judged.
+     */
+    private GitHttpServer atPinnedWork(
+            final InetSocketAddress at,
+            final GateCallers callers,
+            final TaskToken token,
+            final GitGate gate,
+            final GitHttpServer.@Nullable Upstream passing)
+            throws java.io.IOException {
+        final String shown = java.util.Objects.requireNonNull(pinned);
+        final Path served = java.util.Objects.requireNonNull(pinnedRepository);
+        final GitSubprocess git = new GitSubprocess(context.limits());
+        final String own = ref;
+        if (own == null) {
+            return GitHttpServer.reviewing(at, callers, served, token, git, shown);
+        }
+        final String task = own.substring(GitGate.INCOMING.length());
+        final GitHttpServer.Upstream then =
+                principal == null
+                        ? passing
+                        : new RecordedArrival(gate, task, () -> pinnedHead(git), passing);
+        return GitHttpServer.changing(
+                at,
+                callers,
+                served,
+                token,
+                git,
+                shown,
+                own,
+                new HandedOver(context.runner(), served, gate.mirror(), task, then));
+    }
+
+    /**
+     * The judge of a certified task's commits on top of the work it is pinned to: that work is
+     * somebody else's and is left out, never recorded as judged; every commit above it is the
+     * task's own.
+     */
+    private GitHttpServer.Arrivals signedOnTop(
+            final GitGate gate, final String by, final Path allowed) {
+        final Path served = java.util.Objects.requireNonNull(pinnedRepository);
+        final GitSubprocess git = new GitSubprocess(context.limits());
+        return (old, commit) -> {
+            final boolean judged = !SignedArrivals.ZERO.equals(old) && gate.accepted(old);
+            return new SignedArrivals(served, by, allowed, git, java.time.Clock.systemUTC())
+                    .leavingOut(java.util.List.of(pinnedHead(git)))
+                    .limitedBy(context.limits())
+                    .judge(judged ? old : SignedArrivals.ZERO, commit);
+        };
+    }
+
+    /** Returns the full id of the work the task is pinned to, which the running gate shows. */
+    private String pinnedHead(final GitSubprocess git) {
+        try {
+            return new String(
+                            git.runOrFail(
+                                    java.util.List.of(
+                                            "--git-dir",
+                                            java.util.Objects.requireNonNull(pinnedRepository)
+                                                    .toString(),
+                                            "rev-parse",
+                                            "--verify",
+                                            pinned + "^{commit}"),
+                                    new byte[0]),
+                            java.nio.charset.StandardCharsets.US_ASCII)
+                    .strip();
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    /**
+     * Has the gate keep each commit whose whole push it accepted, once the mirror holds it and
+     * before it goes on or waits; never one above work nobody accepted, which another task would
+     * leave out of its own check with it.
+     *
+     * @param gate The gate.
+     * @param task The task that pushes.
+     * @param head The work the task is pinned to.
+     * @param then Where the work goes on to, or {@code null} for work that waits.
+     */
+    record RecordedArrival(
+            GitGate gate,
+            String task,
+            java.util.function.Supplier<String> head,
+            GitHttpServer.@Nullable Upstream then)
+            implements GitHttpServer.Upstream {
+
+        /** {@inheritDoc} */
+        @Override
+        public void refresh() {
+            // The task reads its pin.
+        }
+
+        /** {@inheritDoc} */
+        @Override
+        public @Nullable String passOn(final String ref, final String commit) {
+            if (gate.accepted(head.get())) {
+                gate.recordAccepted(task, commit);
+            }
+            return then == null ? null : then.passOn(ref, commit);
+        }
     }
 
     /**

@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
  * What a task's start gives it, by the parts it recorded: a task without the project's services
  * gets no credential the project names, no package repository and no host the project names, and
  * keeps its agent's and its provider's hosts; one that reads another task's work, which nobody has
- * reviewed, has a workspace with nowhere to push.
+ * reviewed, has a workspace with nowhere to push but, with the right to push, its own ref.
  */
 final class ReviewerStart {
 
@@ -112,16 +112,23 @@ final class ReviewerStart {
     }
 
     /**
-     * Returns the workspace's variables naming its refs: for another task's work the pinned ref and
-     * no ref to push to, for own work the task's own ref.
+     * Returns the workspace's variables naming its refs: for another task's work the pinned ref,
+     * and a ref to push to only with that right; for own work the task's own ref.
      *
      * @param parts The parts the task records.
      * @param task The task's name.
      * @return The variables.
      */
     static Map<String, String> workspaceRefs(final TaskParts parts, final String task) {
-        return reviewing(parts)
-                ? Map.of("PORELO_PINNED_REF", GitGate.PINNED + task)
-                : Map.of("PORELO_TASK_REF", GitGate.INCOMING + task);
+        final Map<String, String> own = Map.of("PORELO_TASK_REF", GitGate.INCOMING + task);
+        if (!reviewing(parts)) {
+            return own;
+        }
+        final Map<String, String> refs = new java.util.LinkedHashMap<>();
+        refs.put("PORELO_PINNED_REF", GitGate.PINNED + task);
+        if (pushing(parts)) {
+            refs.putAll(own);
+        }
+        return Map.copyOf(refs);
     }
 }

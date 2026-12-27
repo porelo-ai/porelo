@@ -239,6 +239,11 @@ final class CheckoutApproval {
                                 + " ("
                                 + captured.commit()
                                 + ")"));
+        final WorkTarget target = WorkTarget.waiting(gate.mirror(), chosen.name());
+        final WorkTarget.PullRequest meant = target == null ? null : target.pullRequest();
+        if (meant != null) {
+            out.println(TerminalText.line("push it to " + meant.phrase()));
+        }
         out.flush();
         if (gateProject != null) {
             try {

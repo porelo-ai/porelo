@@ -8,16 +8,21 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.ForgeAdapters;
 import org.fuin.porelo.app.account.GitCredentialNames;
 import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.GoesOnIn;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.StartRules;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.build.api.ReviewAddress;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.ToolRelease;
 import org.fuin.porelo.core.project.ToolReleases;
@@ -26,6 +31,7 @@ import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.ReviewNeed;
+import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.jspecify.annotations.Nullable;
 
@@ -73,6 +79,17 @@ public final class RunPlaceCheck {
             final Forges forges,
             final OwnPullRequests own,
             final PullRequestStarts starts) {
+        this(context, forges, own, starts, PullRequestToGoOnIn.of(context)::changes);
+    }
+
+    /** As the constructor above, with who reads where a pull request comes from. */
+    RunPlaceCheck(
+            final PoreloContext context,
+            final Forges forges,
+            final OwnPullRequests own,
+            final PullRequestStarts starts,
+            final ChangesReader changes) {
+        this.changes = Objects.requireNonNull(changes, "changes");
         this.context = Objects.requireNonNull(context, "context");
         this.forges = Objects.requireNonNull(forges, "forges");
         this.own = Objects.requireNonNull(own, "own");
@@ -89,6 +106,27 @@ public final class RunPlaceCheck {
     public static RunPlaceCheck of(final PoreloContext context) {
         return new RunPlaceCheck(
                 context, Forges.of(context), OwnPullRequests.of(context), PullRequestStarts.NONE);
+    }
+
+    private final ChangesReader changes;
+
+    /** Reads the pull request a new task may change code at. */
+    @FunctionalInterface
+    interface ChangesReader {
+
+        /**
+         * Reads it.
+         *
+         * @param project The project, in the class the start chose.
+         * @param repository The repository.
+         * @param ref The pull request.
+         * @param instance Its forge.
+         * @return Where its branch is, and for an online task what its commits go onto.
+         * @throws GoesOnIn.Refused When an online task's commits cannot go to its branch.
+         */
+        StartParts.Changes read(
+                Project project, Repository repository, PullRequestRef ref, ForgeInstance instance)
+                throws GoesOnIn.Refused;
     }
 
     /** Where a start names its task's run. */
@@ -363,17 +401,27 @@ public final class RunPlaceCheck {
             final PullRequestRef ref = pullRequest(url, gated);
             // Of the task's own project, before any token is lent for it or anything is fetched.
             final Project project = readProject(projectFile);
-            ofTheProject(project, ref);
-            final boolean anothers = !ownPullRequestIs(project, repository, ref, branch, recorded);
+            ofTheProject(project, repository, ref);
+            final boolean anothers =
+                    neverItsOwn(project, recorded)
+                            || !ownPullRequestIs(project, repository, ref, branch, recorded);
             final TaskParts parts =
                     anothers
                             ? anothersWork(asked, recorded)
                             : granted(asked, asked.atOwnWork(), released);
-            keeps(parts, addedCredentials, clearance);
             final RunPlace at = RunPlace.atPullRequest(parts, task, url);
+            final boolean takesChanges =
+                    StartRules.takesChanges(project.name(), at)
+                            && (recorded.get() != null || fromCheckout(project, repository));
+            keeps(parts, addedCredentials, clearance, takesChanges);
             final ForgeInstance instance = forge(ref.url(), ref.forge(), project.reviews());
+            // A task that is there keeps what its own start settled.
+            final StartParts.@Nullable Changes changed =
+                    takesChanges && anothers && parts.holds(Right.PUSH) && recorded.get() == null
+                            ? changesAt(project, repository, ref, instance)
+                            : null;
             starts.checked(project, task, at, ref, instance);
-            return new StartParts(asked, parts, at);
+            return new StartParts(asked, parts, at, null, changed);
         }
         if (gated
                 && place instanceof Place.GatePush(String given, String name, String pin)
@@ -388,7 +436,7 @@ public final class RunPlaceCheck {
                             name,
                             pin,
                             recorded,
-                            parts -> keeps(parts, addedCredentials, clearance));
+                            parts -> keeps(parts, addedCredentials, clearance, false));
             if (anothers != null) {
                 return anothers;
             }
@@ -402,7 +450,7 @@ public final class RunPlaceCheck {
         }
         final TaskParts parts =
                 granted(asked, gated ? asked.atOwnWork() : asked.withoutGate(), released);
-        keeps(parts, addedCredentials, clearance);
+        keeps(parts, addedCredentials, clearance, false);
         if (place == null) {
             return new StartParts(asked, parts, null);
         }
@@ -503,12 +551,40 @@ public final class RunPlaceCheck {
         throw new Refused(broken(unnamed.get()));
     }
 
+    /** Whether the task works for a checkout here, which is what may take changes to another's. */
+    private boolean fromCheckout(final Project project, final @Nullable String repository) {
+        final Repository chosen = GateSupport.repository(project, repository);
+        return OnlineStart.checkout(context, project, chosen) != null
+                || WorkTarget.intoCheckout(context, project, chosen);
+    }
+
+    private StartParts.Changes changesAt(
+            final Project project,
+            final @Nullable String repository,
+            final PullRequestRef ref,
+            final ForgeInstance instance) {
+        try {
+            return changes.read(
+                    project, GateSupport.repository(project, repository), ref, instance);
+        } catch (GoesOnIn.Refused ex) {
+            final String said = String.valueOf(ex.getMessage());
+            throw new Refused(
+                    ex.moved()
+                            ? unreadable(PlaceUnreadable.Reason.UNREACHABLE, said)
+                            : broken(
+                                    new TaskParts.Broken(
+                                            "foreignWorkLeadsOut",
+                                            Right.PUSH.word() + ": " + said)));
+        }
+    }
+
     /** Refuses parts that break one of Porelo's own start rules. */
     private static void keeps(
             final TaskParts parts,
             final boolean addedCredentials,
-            final @Nullable String clearance) {
-        StartRules.broken(parts, addedCredentials, clearance)
+            final @Nullable String clearance,
+            final boolean changesTaken) {
+        StartRules.broken(parts, addedCredentials, clearance, changesTaken)
                 .ifPresent(
                         rule -> {
                             throw new Refused(broken(rule));
@@ -609,7 +685,33 @@ public final class RunPlaceCheck {
         }
     }
 
-    private static void ofTheProject(final Project project, final PullRequestRef ref) {
+    /**
+     * Whether a pull request is another's work to a start whatever its branch says: to a new task
+     * in {@code default}, whose code nobody checked, the person's own pull request included.
+     */
+    private static boolean neverItsOwn(
+            final Project project, final Supplier<@Nullable TaskParts> recorded) {
+        if (!DefaultProject.is(project.name())) {
+            return false;
+        }
+        final @Nullable TaskParts kept = recorded.get();
+        return kept == null || kept.readsAnothersWork();
+    }
+
+    private void ofTheProject(
+            final Project project, final @Nullable String repository, final PullRequestRef ref) {
+        if (DefaultProject.is(project.name())) {
+            // The repository the start is for alone: the others there are nothing to do with it.
+            final String central = central(project, repository);
+            if (GitCredentialNames.hostOf(central) == null
+                    || !within(web(central, project.reviews()).toString(), ref)) {
+                throw new Refused(
+                        unreadable(
+                                PlaceUnreadable.Reason.NOT_IN_PROJECT,
+                                "the pull request is not at " + central));
+            }
+            return;
+        }
         final boolean named =
                 within(project, project.upstream(), ref)
                         || project.allRepositories().stream()
@@ -620,6 +722,47 @@ public final class RunPlaceCheck {
                             PlaceUnreadable.Reason.NOT_IN_PROJECT,
                             "the pull request is at no repository of project " + project.name()));
         }
+    }
+
+    /**
+     * Returns the forge's address of a repository of {@code default}: for one worked on in a
+     * checkout, the central address its online tasks would pass work on to.
+     */
+    private String central(final Project project, final @Nullable String repository) {
+        final DefaultProject.@Nullable Entry entry;
+        final String central;
+        try {
+            final String name = GateSupport.repository(project, repository).name();
+            entry =
+                    new DefaultProject(context)
+                            .usableEntries().stream()
+                                    .filter(each -> each.name().equals(name))
+                                    .findFirst()
+                                    .orElse(null);
+            central =
+                    entry == null
+                            ? ""
+                            : entry.source() == DefaultProject.Source.CHECKOUT
+                                    ? OnlineStart.central(
+                                            context.runner(), Path.of(entry.checkout()))
+                                    : entry.upstream();
+        } catch (ProjectException ex) {
+            throw new Refused(
+                    unreadable(
+                            PlaceUnreadable.Reason.NOT_IN_PROJECT,
+                            String.valueOf(ex.getMessage())));
+        }
+        if (central.isEmpty()) {
+            throw new Refused(
+                    unreadable(
+                            PlaceUnreadable.Reason.NOT_IN_PROJECT,
+                            entry == null
+                                    ? "the start names no repository the pull request could be at"
+                                    : entry.checkout()
+                                            + " has no origin and its porelo.yml names no central,"
+                                            + " so no pull request is its"));
+        }
+        return central;
     }
 
     static boolean within(
@@ -898,28 +1041,7 @@ public final class RunPlaceCheck {
                                     + branch
                                     + ": the task's repository names no upstream at a forge"));
         }
-        final URI remote =
-                URI.create(
-                        upstream.contains("://")
-                                ? upstream
-                                : "ssh://" + upstream.replaceFirst(":", "/"));
-        final URI address;
-        if (reviews != null) {
-            address = NeedCredentials.reviewAddress(upstream, reviews);
-        } else if ("ssh".equalsIgnoreCase(remote.getScheme())) {
-            try {
-                final var instance =
-                        new NeedCredentials(context).reviewRepositoryInstance(upstream, null);
-                address = NeedCredentials.reviewAddress(upstream, instance);
-            } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
-                throw new Refused(
-                        unreadable(
-                                PlaceUnreadable.Reason.UNKNOWN_FORGE,
-                                String.valueOf(ex.getMessage())));
-            }
-        } else {
-            address = remote;
-        }
+        final URI address = web(upstream, reviews);
         final ForgeInstance instance = forge(address, address.getHost(), reviews);
         try {
             return own.of(instance, upstream, branch);
@@ -927,6 +1049,35 @@ public final class RunPlaceCheck {
             throw new Refused(unreadable(ex.reason(), String.valueOf(ex.getMessage())));
         } catch (OwnPullRequests.NoneOpen ex) {
             throw new Refused(noPullRequest(branch, "no pull request is open from " + branch));
+        }
+    }
+
+    /**
+     * Returns a repository's address at its forge's web origin: the project's review setting names
+     * it, else, for an ssh address, the person's credential records do.
+     */
+    private URI web(
+            final String upstream,
+            final org.fuin.porelo.core.project.@Nullable ServiceInstance reviews) {
+        if (reviews != null) {
+            return NeedCredentials.reviewAddress(upstream, reviews);
+        }
+        final URI remote =
+                URI.create(
+                        upstream.contains("://")
+                                ? upstream
+                                : "ssh://" + upstream.replaceFirst(":", "/"));
+        if (!"ssh".equalsIgnoreCase(remote.getScheme())) {
+            return remote;
+        }
+        try {
+            return NeedCredentials.reviewAddress(
+                    upstream,
+                    new NeedCredentials(context).reviewRepositoryInstance(upstream, null));
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            throw new Refused(
+                    unreadable(
+                            PlaceUnreadable.Reason.UNKNOWN_FORGE, String.valueOf(ex.getMessage())));
         }
     }
 

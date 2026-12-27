@@ -89,12 +89,13 @@ public final class StartTarget {
                 : new WorkTarget(
                         target.kind(),
                         target.address(),
-                        branch(project, repository, task, request),
+                        branch(context, project, repository, task, request),
                         target.securityClass());
     }
 
     /** The branch the start would settle, or "" when it would be refused or a forge says it. */
     private static String branch(
+            final PoreloContext context,
             final Project project,
             final Repository repository,
             final String task,
@@ -105,11 +106,14 @@ public final class StartTarget {
         try {
             final String settled =
                     TaskBranch.settle(
+                                    context,
                                     project,
-                                    repository.name(),
+                                    repository,
                                     task,
                                     project.parameters().resolve(request.parameters()),
-                                    request.branch())
+                                    request.branch(),
+                                    request.from(),
+                                    request.fromLanded() != null)
                             .name();
             return settled == null ? "" : settled;
         } catch (final ProjectException ex) {

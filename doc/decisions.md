@@ -36,6 +36,7 @@ would change the answer.
 | A project's own file is judged by its newest change alone | accepted: an admin's signature on the newest change to `project.yml` is what counts, an older one is refused, and a file it names needs none, so a snippet file gets around `egress` while the image is built | [entry](#a-projects-own-file-is-judged-by-its-newest-change-alone) |
 | Several attempts share one credential | not split or queued; a reached limit said per attempt; five attempts by default | [entry](#several-attempts-share-one-credential) |
 | A task reads only its own project's work | another project's work is never read; the place decides whether a task reads its own work or another task's | [entry](#a-task-reads-only-its-own-projects-work) |
+| A task at a pull request in `default` may change its code | the push goes into the task's own gate and is no way out; every other limit of a task at another's work holds | [entry](#a-task-at-a-pull-request-in-default-may-change-its-code) |
 | A time limit does not cut off a person who is watching | a start may shorten the limit, never lengthen it; an attached person is warned and the stop waits for their detach (not yet built) | [entry](#a-time-limit-does-not-cut-off-a-person-who-is-watching) |
 | What carries an agent's words is kept for a period | `task.log` and a session's recording cut after 30 days, even while the task lives; a setting | [entry](#what-carries-an-agents-words-is-kept-for-a-period) |
 | A kernel of its own for a task is measured before it is decided | adopted only on measured answers: it works, the ruleset still fails closed, its cost | [entry](#a-kernel-of-its-own-for-a-task-is-measured-before-it-is-decided) |
@@ -1620,6 +1621,32 @@ Porelo keeps between projects everywhere else. Whether a start reads its own wor
 Porelo from the place, never from a word the start names: a task has no role, only its parts, `rights`,
 `readLanded` and `projectServices`, held to Porelo's own start rules.
 
+## A task at a pull request in `default` may change its code
+
+A task at another's work holds no right that leads out, since the code it reads may steer it. In `default` a start may
+still name `push` at a pull request of the checkout's own repository, because that push is no way out:
+
+- **The gate it pushes to is its own.** It serves a repository that holds only what the pull request reaches, so
+  nothing else of the checkout can be read through it. It takes the task's own ref alone, and only commits on top of
+  the head the task started from.
+- **The host hands the work over.** Once a push passed the gate's checks, the host fetches that one commit into the
+  checkout's mirror and records it together with the head it started from, both or neither. The task never reaches the
+  mirror.
+- **What the pull request holds is never taken as checked.** Its commits are left out of what is asked of the task, and
+  work above them is not recorded as accepted either, so no other task inherits them as judged.
+- **A person decides** what a guarded task's work brings into the checkout, and pushes it to the pull request
+  themselves.
+
+An online task is the exception a start has to choose twice, with `--online` and with `push`: its commits stand on the
+pull request's branch before anybody saw them, and text in the unchecked code can have steered them. The harm is bounded
+to that one branch and to commits on top of it. Nobody else's commit is replaced, no other branch is reached, and no
+credential is in the task. A fork's branch, the default branch, and one the forge does not name are refused before
+anything is made.
+
+Project services, added credentials, tool grants and an open clearance stay refused there: each of them would lead out.
+In a named project `push` at another's work stays refused, since going on in a pull request already makes it the
+task's own work there.
+
 ## An approve lands as a merge carrying provenance; a fast-forward is a project's choice
 
 The merge the host makes at an approve records the models, agent and provider that made the work, read from the
@@ -2139,7 +2166,9 @@ goes back into it. It needs no `origin`, and nothing of it reaches one: the pers
 A task started online from the same checkout passes its work on to the central forge as it is pushed. That is the
 `central` the checkout's own `.porelo.yml` or `porelo.yml` names, else its `origin`, without a credential. The start
 names the address before anything is made, and is refused where there is neither. The task begins from what the forge
-holds, so a branch with a commit only the checkout has is refused until that commit is published.
+holds, so a branch with a commit only the checkout has is refused until that commit is published. Without a branch
+named, its work goes to the feature branch the checkout is on, since that is where the person works; from the
+repository's default branch, or none, it goes to `porelo/<task>`, so nothing reaches the default branch unasked.
 
 Work reaches a branch that existed before the task only by a fast-forward push, never forced, not even with a lease: a
 branch that moved since the task took it is refused, and the refusal says that it moved. Only on a branch the gate made

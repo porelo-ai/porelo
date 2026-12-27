@@ -16,9 +16,46 @@ import org.jspecify.annotations.Nullable;
  *     task with a gate then works at its own gate push, one without has no place.
  * @param commit The commit the start named another task's waiting push at, whole, or {@code null}:
  *     the run's pinned head is held to it once the run began, so what is tried is what was read.
+ * @param changes The pull request a new task may change code at, as its forge answered it, or
+ *     {@code null}.
  */
 public record StartParts(
-        TaskParts.Asked asked, TaskParts parts, @Nullable RunPlace place, @Nullable String commit) {
+        TaskParts.Asked asked,
+        TaskParts parts,
+        @Nullable RunPlace place,
+        @Nullable String commit,
+        @Nullable Changes changes) {
+
+    /**
+     * A pull request a new task may change code at.
+     *
+     * @param pullRequest Where its branch is.
+     * @param onto The branch and head an online task's commits go to at once, or {@code null} for
+     *     work that waits for approval.
+     */
+    public record Changes(WorkTarget.PullRequest pullRequest, @Nullable GoesOnIn onto) {
+
+        /** Refuses a missing pull request. */
+        public Changes {
+            Objects.requireNonNull(pullRequest, "pullRequest");
+        }
+    }
+
+    /**
+     * Parts and a place no code is changed at but by the task's own work.
+     *
+     * @param asked What the start named of the parts.
+     * @param parts The parts a new task records.
+     * @param place The place the start named, or {@code null}.
+     * @param commit The commit it named, or {@code null}.
+     */
+    public StartParts(
+            final TaskParts.Asked asked,
+            final TaskParts parts,
+            final @Nullable RunPlace place,
+            final @Nullable String commit) {
+        this(asked, parts, place, commit, null);
+    }
 
     /**
      * Parts and a place that name no commit.
@@ -46,7 +83,8 @@ public record StartParts(
      */
     public StartParts granted(final java.util.Map<String, ToolRelease> grants) {
         final TaskParts with = parts.granted(grants);
-        return new StartParts(asked, with, place == null ? null : place.with(with), commit);
+        return new StartParts(
+                asked, with, place == null ? null : place.with(with), commit, changes);
     }
 
     /**

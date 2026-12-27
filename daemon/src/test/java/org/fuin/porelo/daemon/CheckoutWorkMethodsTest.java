@@ -25,6 +25,8 @@ import org.fuin.porelo.testing.DaemonClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Work of a checkout entered through the daemon, with real git: where it goes is said, and an
@@ -312,6 +314,39 @@ class CheckoutWorkMethodsTest {
                 .singleElement()
                 .extracting(DefaultProject.Entry::checkout)
                 .isEqualTo(checkout.toString());
+    }
+
+    // Harm: the window shows the person's branch, and the work lands on another one.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anOnlineStartLandsOnTheBranchTheCheckWasAnsweredWith(final boolean entered)
+            throws Exception {
+        git(checkout, "remote", "set-head", "origin", "main");
+        git(checkout, "switch", "-q", "-c", "feature-x");
+        git(checkout, "push", "-q", "origin", "feature-x");
+        serving(
+                client -> {
+                    if (entered) {
+                        client.call("Start", online("task", "before"));
+                    }
+                    for (final String from : List.of("", "feature-x", "main")) {
+                        final Map<String, Object> asked = online("task", "next");
+                        asked.put("dryRun", true);
+                        if (!from.isEmpty()) {
+                            asked.put("from", from);
+                        }
+                        final Map<String, Object> check = new java.util.LinkedHashMap<>(asked);
+                        check.remove("dryRun");
+                        final String lands = "main".equals(from) ? "porelo/next" : "feature-x";
+                        assertThat((Map<?, ?>) client.call("CanStart", check).get("target"))
+                                .as("the check, from '%s'", from)
+                                .extracting("branch")
+                                .isEqualTo(lands);
+                        assertThat(String.valueOf(client.call("Start", asked).get("output")))
+                                .as("the start, from '%s'", from)
+                                .contains("branch         " + lands);
+                    }
+                });
     }
 
     private static Map<String, Object> online(final String member, final Object value) {

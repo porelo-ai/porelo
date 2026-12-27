@@ -274,7 +274,7 @@ final class MirrorRepository {
      * so a push with force would replace someone else's work, or the project's pattern matches the
      * upstream's default branch, so the mirror would hide it from every task.
      */
-    @Nullable String taken(final String branch) {
+    @Nullable String taken(final String branch, final boolean goesOnFromIt) {
         if (upstreamUrl == null) {
             return null;
         }
@@ -311,11 +311,11 @@ final class MirrorRepository {
             }
         }
         for (final String line : answer.lines().toList()) {
-            if (line.endsWith("\trefs/heads/" + branch)) {
+            if (!goesOnFromIt && line.endsWith("\trefs/heads/" + branch)) {
                 return "the branch '"
                         + branch
-                        + "' exists at the upstream already, and passing work on would replace what it"
-                        + " holds; name another with --branch or other values";
+                        + "' exists at the upstream already, with work this task did not start from;"
+                        + " name another with --branch or other values";
             }
         }
         return null;

@@ -537,7 +537,18 @@ public class GitGate {
      * @return Why it is refused, or {@code null}; {@code null} too for a gate with no upstream.
      */
     public @Nullable String taken(final String branch) {
-        return repository.taken(branch);
+        return taken(branch, false);
+    }
+
+    /**
+     * As {@link #taken(String)}, for work that may go on from a branch that is there.
+     *
+     * @param branch The branch the work would go to.
+     * @param goesOnFromIt Whether a branch the upstream holds already is no refusal.
+     * @return Why it is taken, or {@code null}.
+     */
+    public @Nullable String taken(final String branch, final boolean goesOnFromIt) {
+        return repository.taken(branch, goesOnFromIt);
     }
 
     /**
@@ -1195,11 +1206,24 @@ public class GitGate {
     }
 
     /**
-     * Takes back what {@link #goOnIn} kept for a start that was refused after it.
+     * Keeps that the head a task started from is somebody else's work in every way: no work of the
+     * task, what a removal rescued included, goes to that branch without it.
      *
-     * @param task The task that did not start.
-     * @param branch The pull request's branch.
-     * @param head The full commit its start kept.
+     * @param task The task's name.
+     * @param branch The branch of the pull request.
+     * @param head The head the task started from.
+     */
+    public void keepsStartingHead(final String task, final String branch, final String head) {
+        landedRefs.recordTheirs(task, branch, head);
+    }
+
+    /**
+     * Takes back what {@link #goOnIn} and {@link #keepsStartingHead} kept for a start that was
+     * refused after them.
+     *
+     * @param task The task's name.
+     * @param branch The branch.
+     * @param head The head.
      */
     public void takeBackGoingOn(final String task, final String branch, final String head) {
         landedRefs.takeBackGoingOn(task, branch, head);

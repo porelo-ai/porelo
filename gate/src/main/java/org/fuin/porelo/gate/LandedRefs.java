@@ -370,6 +370,7 @@ final class LandedRefs {
                 List.of(
                         GitGate.BASE + task,
                         goingOnRef(task, branch),
+                        theirsRef(task, branch),
                         forwardedRef(task, branch))) {
             if (head.equals(reader.commitAt(ref))) {
                 access.gitIn("update-ref", "-d", ref, head);

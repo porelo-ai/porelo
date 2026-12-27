@@ -737,6 +737,11 @@ final class Forwarder {
                 throw new GateException(
                         branch + " moved at the upstream meanwhile; nothing was replaced");
             }
+            // What the merge stands on: the branch may have moved since it was listed.
+            final String on =
+                    at == null
+                            ? null
+                            : access.gitAt(target, "rev-parse", "HEAD").standardOutput().strip();
             held.gitAt(
                     target,
                     "fetch",
@@ -757,10 +762,10 @@ final class Forwarder {
             // The merge stands on what the branch holds, so it only adds to it.
             final Onto onto =
                     new Onto(
-                            at,
+                            on,
                             false,
                             found == null
-                                    ? at != null && !landedRefs.sentByThisGate(name, branch, at)
+                                    ? on != null && !landedRefs.sentByThisGate(name, branch, on)
                                     : found.theirs());
             push.addAll(onto.option(branch));
             push.addAll(List.of("--end-of-options", upstream, "HEAD:refs/heads/" + branch));

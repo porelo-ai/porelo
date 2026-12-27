@@ -91,6 +91,13 @@ class ReviewerStartTest {
         assertThat(ReviewerStart.workspaceRefs(REVIEWER, TASK))
                 .as("a reviewer's workspace variables")
                 .containsExactly(Map.entry("PORELO_PINNED_REF", GitGate.PINNED + TASK));
+        assertThat(
+                        ReviewerStart.workspaceRefs(
+                                TaskParts.anothersWork(java.util.List.of(Right.PUSH)), TASK))
+                .as("with the right to push it has its own ref beside it")
+                .containsOnly(
+                        Map.entry("PORELO_PINNED_REF", GitGate.PINNED + TASK),
+                        Map.entry("PORELO_TASK_REF", GitGate.INCOMING + TASK));
         assertThat(ReviewerStart.workspaceRefs(AUTHOR, TASK))
                 .as("an author's workspace variables")
                 .containsExactly(Map.entry("PORELO_TASK_REF", GitGate.INCOMING + TASK));
@@ -114,6 +121,39 @@ class ReviewerStartTest {
                 .containsSequence("--pinned-repository", "/state/porelo/pinned/porelo-uc-shop.git")
                 .containsSequence("--repository", "uc")
                 .doesNotContain("--ref", "--pass-on", "--host-push", "--branch", "--reads");
+    }
+
+    // Harm: the gate takes the push into the shared mirror, or takes none at all.
+    @Test
+    void theGateOfATaskThatMayChangeWhatItReadsShowsThePinAndTakesItsOwnRefAlone() {
+        final Path state = Path.of("/run/porelo/state");
+        final Path served = Path.of("/state/porelo/pinned/porelo-uc-shop.git");
+
+        final List<String> command =
+                GateWiring.changing(
+                        GateWiring.reviewing(
+                                project(), "127.0.0.1", 9418, state, served, TASK, "uc"),
+                        GateWiring.serving(
+                                project(),
+                                "127.0.0.1",
+                                9418,
+                                state,
+                                TASK,
+                                "uc",
+                                null,
+                                new GateWiring.Certified("task:p:" + TASK, Path.of("/signers"))));
+
+        assertThat(command)
+                .containsSequence("gate", "serve")
+                .containsSequence("--ref", GitGate.INCOMING + TASK)
+                .containsSequence("--pinned", GitGate.PINNED + TASK)
+                .containsSequence("--pinned-repository", served.toString())
+                .containsSequence("--principal", "task:p:" + TASK)
+                .containsSequence("--signers", "/signers")
+                .doesNotContain("--no-push");
+        assertThat(command.stream().filter(each -> each.startsWith("--")))
+                .as("each option once")
+                .doesNotHaveDuplicates();
     }
 
     @Test

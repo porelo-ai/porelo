@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.account.DefaultProject;
@@ -37,8 +38,14 @@ import org.jspecify.annotations.Nullable;
  * @param securityClass The class the start chose: {@code online}, whose work goes on at once, or
  *     {@code guarded}. It decides for a task of {@code default} alone; every other project's file
  *     says its class.
+ * @param pullRequest The pull request the task may change code at, or {@code null}.
  */
-public record WorkTarget(Kind kind, String address, String branch, SecurityClass securityClass) {
+public record WorkTarget(
+        Kind kind,
+        String address,
+        String branch,
+        SecurityClass securityClass,
+        @Nullable PullRequest pullRequest) {
 
     /** What approved work goes into. */
     public enum Kind {
@@ -52,10 +59,43 @@ public record WorkTarget(Kind kind, String address, String branch, SecurityClass
         SOURCES
     }
 
+    /**
+     * The pull request a task's own commits are meant for.
+     *
+     * @param url Its address.
+     * @param owner Who owns the repository its branch is in, or {@code null} where the forge does
+     *     not say it.
+     * @param branch The branch it comes from, or {@code null} where the forge does not say it.
+     */
+    public record PullRequest(String url, @Nullable String owner, @Nullable String branch) {
+
+        /** Refuses a missing address. */
+        public PullRequest {
+            Objects.requireNonNull(url, "url");
+        }
+
+        /**
+         * Returns where a person pushes the approved work, for people.
+         *
+         * @return The sentence's part.
+         */
+        public String phrase() {
+            return "the pull request "
+                    + url
+                    + (branch == null
+                            ? ", whose branch the forge does not say"
+                            : ", which comes from "
+                                    + branch
+                                    + (owner == null ? "" : " in " + owner + "'s repository"));
+        }
+    }
+
     /** Durable, host-owned start information. */
     public static final String FILE = "target.json";
 
     private static final String CLASS = "class";
+
+    private static final String PULL_REQUEST = "pullRequest";
 
     /**
      * The target of guarded work.
@@ -66,6 +106,32 @@ public record WorkTarget(Kind kind, String address, String branch, SecurityClass
      */
     public WorkTarget(final Kind kind, final String address, final String branch) {
         this(kind, address, branch, SecurityClass.GUARDED);
+    }
+
+    /**
+     * The target of work at no pull request.
+     *
+     * @param kind What it goes into.
+     * @param address The address.
+     * @param branch The branch, or "".
+     * @param securityClass The class.
+     */
+    public WorkTarget(
+            final Kind kind,
+            final String address,
+            final String branch,
+            final SecurityClass securityClass) {
+        this(kind, address, branch, securityClass, null);
+    }
+
+    /**
+     * Returns this target for work at a pull request.
+     *
+     * @param at The pull request, or {@code null} for none.
+     * @return A copy.
+     */
+    public WorkTarget meantFor(final @Nullable PullRequest at) {
+        return new WorkTarget(kind, address, branch, securityClass, at);
     }
 
     /** Refuses a target without the address its kind needs, or of a class that sends nothing. */
@@ -380,21 +446,30 @@ public record WorkTarget(Kind kind, String address, String branch, SecurityClass
     /** Writes the target where task state is saved for restart and later review. */
     public void writeTo(final Path state) {
         try {
-            Files.writeString(
-                    state.resolve(FILE),
-                    Json.write(
-                            Map.of(
-                                    "kind",
-                                    kind.name(),
-                                    "address",
-                                    address,
-                                    "branch",
-                                    branch,
-                                    CLASS,
-                                    securityClass.name().toLowerCase(java.util.Locale.ROOT))));
+            Files.writeString(state.resolve(FILE), Json.write(document()));
         } catch (final IOException ex) {
             throw new UncheckedIOException("could not record where the task's work goes", ex);
         }
+    }
+
+    private Map<String, Object> document() {
+        final Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("kind", kind.name());
+        doc.put("address", address);
+        doc.put("branch", branch);
+        doc.put(CLASS, securityClass.name().toLowerCase(java.util.Locale.ROOT));
+        if (pullRequest != null) {
+            final Map<String, Object> at = new LinkedHashMap<>();
+            at.put("url", pullRequest.url());
+            if (pullRequest.owner() != null) {
+                at.put("owner", pullRequest.owner());
+            }
+            if (pullRequest.branch() != null) {
+                at.put("branch", pullRequest.branch());
+            }
+            doc.put(PULL_REQUEST, at);
+        }
+        return doc;
     }
 
     /** Keeps it with pending work, in place of what an earlier task of the name left. */
@@ -431,7 +506,8 @@ public record WorkTarget(Kind kind, String address, String branch, SecurityClass
                     && doc.get("kind") instanceof String kind
                     && doc.get("address") instanceof String address
                     && doc.get("branch") instanceof String branch) {
-                return new WorkTarget(Kind.valueOf(kind), address, branch, classIn(doc));
+                return new WorkTarget(
+                        Kind.valueOf(kind), address, branch, classIn(doc), pullRequestIn(doc));
             }
         } catch (final IOException ex) {
             throw new UncheckedIOException("could not read where the task's work goes", ex);
@@ -448,6 +524,24 @@ public record WorkTarget(Kind kind, String address, String branch, SecurityClass
         }
         if ("online".equals(doc.get(CLASS))) {
             return SecurityClass.ONLINE;
+        }
+        throw unreadable();
+    }
+
+    private static @Nullable PullRequest pullRequestIn(final Map<?, ?> doc) {
+        if (!doc.containsKey(PULL_REQUEST)) {
+            return null;
+        }
+        if (doc.get(PULL_REQUEST) instanceof Map<?, ?> at && at.get("url") instanceof String url) {
+            return new PullRequest(url, textIn(at, "owner"), textIn(at, "branch"));
+        }
+        throw unreadable();
+    }
+
+    private static @Nullable String textIn(final Map<?, ?> doc, final String member) {
+        final Object found = doc.get(member);
+        if (found == null || found instanceof String) {
+            return (String) found;
         }
         throw unreadable();
     }

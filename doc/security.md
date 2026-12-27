@@ -161,9 +161,11 @@ A project's file makes all its tasks online. In `default`, `porelo task start --
 and no file does; see [an online local repository](how-it-works-details.md#an-online-local-repository). A task cannot
 start another one online.
 
-That branch is settled at the start: a
-start whose branch the upstream holds already, or whose project's pattern matches the upstream's default branch, is
-refused before anything is made, so no task builds on a branch that is not its own.
+That branch is settled at the start: outside `default`, a start whose branch the upstream holds already, or whose
+project's pattern matches the upstream's default branch, is refused before anything is made, so no task builds on a
+branch that is not its own. In `default` the person chooses it: a branch they name, else the feature branch their
+checkout is on, else `porelo/<task>`. The task goes on from such a branch and only fast-forwards it. The default branch
+is taken only where it is named.
 
 In every mode, a gate takes only commits: a push of an annotated tag, a tree or a blob to the task's own ref or its
 rescue is refused, and every ref the push wrote goes back to what it held before. The objects it brought stay in the
@@ -172,6 +174,9 @@ mirror, under no ref.
 A task that [goes on in a pull request](how-it-works-details.md#going-on-in-a-pull-request) pushes to that pull
 request's branch instead. There the gate replaces only the head the task started from and what it put there itself; any
 other push is refused and its work waits for you.
+So does an online task of `default` [at a pull request](rights.md#changing-code-at-a-pull-request-in-default) whose
+start names `push`, though it reads code nobody checked: its commits stand there before anybody saw them, always on top
+of the head it started from.
 
 Where the task has a certificate, every commit it pushes must carry the task's own signature. Left out is what the
 mirror's branches and tags hold already. The landed work it starts on or reads is left out only where the gate

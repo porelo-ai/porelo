@@ -384,6 +384,18 @@ public record TaskParts(
      * @return The broken rule with the part that breaks it, or empty when they break none.
      */
     public Optional<Broken> broken() {
+        return broken(false);
+    }
+
+    /**
+     * Returns the rule of Porelo's own these parts break, whatever a start asks.
+     *
+     * @param changesTaken Whether the task's gate takes changes on top of another's work: one that
+     *     serves that work alone, from a repository of its own, and hands the task's commits over
+     *     to wait. The right to push is then no way out; every other limit holds as without it.
+     * @return The broken rule with the part that breaks it, or empty when they break none.
+     */
+    public Optional<Broken> broken(final boolean changesTaken) {
         // A judgment beside push is named as such wherever it is asked, another task's work too.
         if (holds(Right.REJECT) && holds(Right.PUSH)) {
             return Optional.of(new Broken("rejectWithPush", Right.PUSH.word()));
@@ -391,7 +403,8 @@ public record TaskParts(
         if (readsAnothersWork() && projectServices && !(noAgent && rights.isEmpty())) {
             return Optional.of(new Broken("foreignWorkLeadsOut", "projectServices"));
         }
-        if (readsAnothersWork() && holds(Right.PUSH)) {
+        final boolean changes = changesTaken && readsAnothersWork();
+        if (readsAnothersWork() && holds(Right.PUSH) && !changes) {
             return Optional.of(new Broken("foreignWorkLeadsOut", Right.PUSH.word()));
         }
         if (readsAnothersWork() && !grants.isEmpty()) {
@@ -402,7 +415,7 @@ public record TaskParts(
         if (holds(Right.REJECT) && !readsAnothersWork()) {
             return Optional.of(new Broken("rejectOverOwnWork", workspace.word));
         }
-        if (holds(Right.PUSH) && !worksOnItsOwn()) {
+        if (holds(Right.PUSH) && !worksOnItsOwn() && !changes) {
             return Optional.of(new Broken("pushWithoutOwnWork", workspace.word));
         }
         return Optional.empty();

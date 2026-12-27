@@ -24,6 +24,7 @@ import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.vault.AgentSignInRuns;
 import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.MissingForgeCredential;
 import org.fuin.porelo.contracts.daemon.taskcontrol.NoAgent;
 import org.fuin.porelo.contracts.daemon.taskcontrol.SettingToAllow;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
@@ -196,8 +197,10 @@ final class TaskStartMethods {
         // Landed work a launch cannot read is refused first, with a project or without one.
         asks.parts();
         // Refused as Start refuses them, and before anything else is asked.
-        final boolean readsAnothersWork =
-                named != null && canStartAt(context, asks, named).parts().readsAnothersWork();
+        final org.fuin.porelo.app.model.StartParts parts =
+                named == null ? null : canStartInClass(context, request, asks, named);
+        final boolean readsAnothersWork = parts != null && parts.parts().readsAnothersWork();
+        final @Nullable WorkTarget target = StartTarget.of(context, choices(request, asks, named));
         return answer(
                 context,
                 readsAnothersWork && asks.fromLandedAsked() != null
@@ -208,7 +211,59 @@ final class TaskStartMethods {
                                         LaunchRequest.goesOnInBeside(
                                                 "place at another task's work"))
                                 : checked(context, request, asks, named),
-                StartTarget.of(context, choices(request, asks, named)));
+                target == null || parts == null || parts.changes() == null
+                        ? target
+                        : meant(target, parts.changes()));
+    }
+
+    /** What a start that changes a pull request's code hands on, and where: an online one there. */
+    private static WorkTarget meant(
+            final WorkTarget target, final org.fuin.porelo.app.model.StartParts.Changes changes) {
+        final org.fuin.porelo.app.model.GoesOnIn onto = changes.onto();
+        return (onto == null
+                        ? target
+                        : new WorkTarget(
+                                target.kind(),
+                                target.address(),
+                                onto.branch(),
+                                target.securityClass()))
+                .meantFor(changes.pullRequest());
+    }
+
+    /**
+     * As {@link #canStartAt}, in the class the start chose: an online one at a pull request passes
+     * on to its branch, which a guarded one never does.
+     */
+    private static org.fuin.porelo.app.model.StartParts canStartInClass(
+            final PoreloContext context,
+            final CanStartRequest request,
+            final StartAsks asks,
+            final Path projectFile) {
+        final org.fuin.porelo.app.model.OnlineStart online;
+        try {
+            online =
+                    on(request.online())
+                            ? org.fuin.porelo.app.model.OnlineStart.of(
+                                    context,
+                                    context.projectReader().read(projectFile).name(),
+                                    TaskRequestMapper.repositoryKey(
+                                            context.projectReader(), projectFile, asks))
+                            : null;
+        } catch (final org.fuin.porelo.core.project.ProjectException ex) {
+            // The check answers why it cannot be online.
+            return canStartAt(context, asks, projectFile);
+        }
+        return online == null
+                ? canStartAt(context, asks, projectFile)
+                : online.asked(
+                        (viewed, name) ->
+                                RunPlaces.taken(
+                                        viewed,
+                                        asks,
+                                        projectFile,
+                                        TaskRequestMapper.taskName(
+                                                asks, TaskRequestMapper.unnamed(asks, viewed)),
+                                        name));
     }
 
     /** Writes what the check found. */

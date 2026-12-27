@@ -11,7 +11,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.app.model.GoesOnIn;
+import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.UpstreamProbe;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ServiceInstance;
 import org.fuin.porelo.core.project.file.ProjectReader;
@@ -76,43 +78,82 @@ class PullRequestToGoOnInTest {
                                         """));
     }
 
+    // Harm: a guarded task at a fork's pull request is refused, or an online one pushes to the
+    // fork.
+    @Test
+    void aForksPullRequestTakesCodeThatWaitsAndNoneThatGoesAtOnce() throws Exception {
+        owner = "somebody";
+        final PullRequestRef ref =
+                PullRequestRef.of(URI.create("https://forge.example.org/uc/web/pull/7"));
+
+        final StartParts.Changes waits =
+                reader().changes(project, project.repository("web"), ref, INSTANCE);
+
+        assertThat(waits.onto()).isNull();
+        assertThat(waits.pullRequest().owner()).isEqualTo("somebody");
+        assertThat(waits.pullRequest().branch()).isEqualTo(branch);
+
+        final Project online =
+                WorkTarget.online(
+                        project.toBuilder()
+                                .repositories(List.of(project.repository("web")))
+                                .build(),
+                        "https://forge.example.org/uc/web.git");
+        assertThatThrownBy(() -> reader().changes(online, online.repository("web"), ref, INSTANCE))
+                .isInstanceOf(GoesOnIn.Refused.class)
+                .hasMessageContaining("fork");
+        owner = "uc";
+        assertThat(reader().changes(online, online.repository("web"), ref, INSTANCE).onto())
+                .isEqualTo(new GoesOnIn(String.valueOf(branch), at));
+    }
+
+    private static final ForgeInstance INSTANCE =
+            new ForgeInstance(
+                    "forge.example.org",
+                    "forge-a",
+                    CommentReading.EXTENDED,
+                    new ServiceInstance("forge-a", "https://forge.example.org/", null));
+
     private GoesOnIn read(final String repository, final String address) throws GoesOnIn.Refused {
+        return reader().read(project, project.repository(repository), address);
+    }
+
+    private PullRequestToGoOnIn reader() {
         return new PullRequestToGoOnIn(
-                        new RunPlaceCheck.Forges() {
-                            @Override
-                            public Optional<ForgeInstance> of(
-                                    final URI url, final @Nullable ServiceInstance named) {
-                                return known
-                                        ? Optional.of(
-                                                new ForgeInstance(
-                                                        "forge.example.org",
+                new RunPlaceCheck.Forges() {
+                    @Override
+                    public Optional<ForgeInstance> of(
+                            final URI url, final @Nullable ServiceInstance named) {
+                        return known
+                                ? Optional.of(
+                                        new ForgeInstance(
+                                                "forge.example.org",
+                                                "forge-a",
+                                                CommentReading.EXTENDED,
+                                                new ServiceInstance(
                                                         "forge-a",
-                                                        CommentReading.EXTENDED,
-                                                        new ServiceInstance(
-                                                                "forge-a",
-                                                                "https://forge.example.org/",
-                                                                null)))
-                                        : Optional.empty();
-                            }
+                                                        "https://forge.example.org/",
+                                                        null)))
+                                : Optional.empty();
+                    }
 
-                            @Override
-                            public boolean installed(final String adapter) {
-                                return true;
-                            }
+                    @Override
+                    public boolean installed(final String adapter) {
+                        return true;
+                    }
 
-                            @Override
-                            public Optional<Boolean> holds(final ReviewNeed need) {
-                                return Optional.of(true);
-                            }
-                        },
-                        (instance, ref) -> {
-                            asked.add(instance.adapter() + " " + ref.url());
-                            if (unread != null) throw new PlaceUnreadable(unread, "said");
-                            return new AdapterForgeReview.Sourced(facts(ref), branch, owner);
-                        },
-                        (of, named, upstream, beside) ->
-                                main.map(each -> new UpstreamProbe.Heads(each, at)))
-                .read(project, project.repository(repository), address);
+                    @Override
+                    public Optional<Boolean> holds(final ReviewNeed need) {
+                        return Optional.of(true);
+                    }
+                },
+                (instance, ref) -> {
+                    asked.add(instance.adapter() + " " + ref.url());
+                    if (unread != null) throw new PlaceUnreadable(unread, "said");
+                    return new AdapterForgeReview.Sourced(facts(ref), branch, owner);
+                },
+                (of, named, upstream, beside) ->
+                        main.map(each -> new UpstreamProbe.Heads(each, at)));
     }
 
     private PullRequestFacts facts(final PullRequestRef ref) {

@@ -11,6 +11,7 @@ import org.fuin.porelo.app.account.LocalGit;
 import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.project.BranchScheme;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
@@ -59,6 +60,8 @@ public final class OnlineStart {
     private static final String CLASS = "security_class";
 
     private static final String CENTRAL = "central";
+
+    private static final String HEADS = "refs/heads/";
 
     private final PoreloContext context;
 
@@ -358,6 +361,87 @@ public final class OnlineStart {
                         .map(each -> Path.of(each.checkout()))
                         .findFirst()
                         .orElse(null);
+    }
+
+    /**
+     * Whether an online task's branch at the forge is the start's to choose: in {@code default},
+     * where no file says how the repository's branches are named.
+     *
+     * @param project The project, in the task's class.
+     * @param repository The repository's name.
+     * @return True there.
+     */
+    public static boolean choosesBranch(final Project project, final String repository) {
+        return DefaultProject.is(project.name())
+                && project.securityClass() == SecurityClass.ONLINE
+                && project.branchScheme(repository).equals(BranchScheme.DEFAULT);
+    }
+
+    /**
+     * Returns the branch an online task's work goes to when its start names none: the one its
+     * checkout stands on, never the repository's default branch.
+     *
+     * @param context The machine.
+     * @param project The project, in the task's class.
+     * @param repository The repository.
+     * @return It, or {@code null} for a checkout on no branch, on the default branch or a task's,
+     *     or one that does not say which its default branch is.
+     */
+    public static @Nullable String checkoutsBranch(
+            final PoreloContext context, final Project project, final Repository repository) {
+        final Path checkout = checkout(context, project, repository);
+        if (checkout == null || !Files.isDirectory(checkout)) {
+            return null;
+        }
+        final String branch = TaskBase.branchOf(context.runner(), checkout);
+        if (branch == null || branch.isEmpty() || branch.startsWith("porelo/")) {
+            return null;
+        }
+        final String main = defaultBranch(context, project, repository, checkout);
+        return main == null || main.equals(branch) ? null : branch;
+    }
+
+    /** The mirror says it once it is there; before, what the clone of the checkout wrote. */
+    private static @Nullable String defaultBranch(
+            final PoreloContext context,
+            final Project project,
+            final Repository repository,
+            final Path checkout) {
+        final MirrorFile.DefaultBranch known =
+                MirrorFile.defaultBranch(
+                        context.runner(), GateSupport.mirror(context, project, repository));
+        if (known instanceof MirrorFile.Found(String ref)) {
+            return ref.substring(HEADS.length());
+        }
+        final String upstream = repository.upstream();
+        final String origin = LocalGit.plain(LocalGit.origin(context.runner(), checkout));
+        if (upstream == null || !RepositoryAddress.same(upstream, origin)) {
+            return null;
+        }
+        return LocalGit.originsDefaultBranch(context.runner(), checkout);
+    }
+
+    /**
+     * Refuses a branch taken from the checkout that the forge calls its default one by now: only a
+     * start that names it puts work there.
+     *
+     * @param context The machine.
+     * @param mirror The task's mirror, brought up to its address.
+     * @param branch The branch the task's work would go to, which its start did not name.
+     * @throws ProjectException When it is the default branch.
+     */
+    public static void refuseDefaultBranch(
+            final PoreloContext context, final Path mirror, final String branch) {
+        if (MirrorFile.defaultBranch(context.runner(), mirror)
+                        instanceof MirrorFile.Found(String ref)
+                && ref.equals(HEADS + branch)) {
+            throw new ProjectException(
+                    "'"
+                            + branch
+                            + "' is the default branch of the repository's source by now, and only a"
+                            + " start that names it puts work there: start again, or name it with"
+                            + " --branch");
+        }
     }
 
     /**

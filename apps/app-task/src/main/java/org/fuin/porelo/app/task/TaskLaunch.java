@@ -1440,9 +1440,9 @@ public final class TaskLaunch {
 
             /** {@inheritDoc} */
             @Override
-            public @Nullable String broughtBackAt(final String container)
+            public @Nullable String broughtBackAt(final String project, final String container)
                     throws java.io.IOException {
-                return TaskLaunch.this.broughtBackAt(container);
+                return TaskLaunch.this.broughtBackAt(project, container);
             }
 
             /** {@inheritDoc} */
@@ -3141,7 +3141,7 @@ public final class TaskLaunch {
     private java.util.Optional<StartResult> readPullRequest(final LaunchReporter reporter) {
         final String address = request.goesOnIn();
         if (address == null) {
-            return CARRY_ON;
+            return changesPullRequest(reporter);
         }
         final Project project = underway.project();
         final org.fuin.porelo.core.project.Repository repository;
@@ -3174,6 +3174,41 @@ public final class TaskLaunch {
             return refusedGoingOn(StartRefusal.WRONG_USE, refused);
         }
         goesOn = read;
+        return CARRY_ON;
+    }
+
+    /**
+     * Takes the branch an online task's commits go to at the pull request it works at, and says
+     * what that means: nobody sees them before they stand there.
+     */
+    private java.util.Optional<StartResult> changesPullRequest(final LaunchReporter reporter) {
+        final org.fuin.porelo.app.model.StartParts.Changes changes = options.startParts().changes();
+        final GoesOnIn onto = changes == null ? null : changes.onto();
+        if (changes == null || onto == null) {
+            return CARRY_ON;
+        }
+        final String named = request.branch();
+        if (named != null && !named.equals(onto.branch())) {
+            return refusedGoingOn(
+                    StartRefusal.WRONG_USE,
+                    "an online task at a pull request pushes to that pull request's branch '"
+                            + onto.branch()
+                            + "'; leave --branch out");
+        }
+        if (!org.fuin.porelo.core.project.BranchScheme.refFormat(onto.branch())) {
+            return refusedGoingOn(
+                    StartRefusal.WRONG_USE, "the pull request's branch has no name git takes");
+        }
+        goesOn = onto;
+        TaskLaunch.warn(
+                reporter.notices(),
+                StartLines.PREFIX
+                        + "what this task commits goes to '"
+                        + onto.branch()
+                        + "' of "
+                        + changes.pullRequest().url()
+                        + " at once, before anybody sees it, while its agent reads code nobody"
+                        + " checked");
         return CARRY_ON;
     }
 
@@ -4803,8 +4838,9 @@ public final class TaskLaunch {
                                             throws java.io.IOException {
                                         final TaskBase branch = startingBranch;
                                         if (branch != null) {
-                                            branch.writeTo(state);
-                                            branch.writeForGate(
+                                            final TaskBase base = reviewedFrom(branch);
+                                            base.writeTo(state);
+                                            base.writeForGate(
                                                     workspace.gate().mirror(), request.task());
                                             final org.fuin.porelo.app.model.TaskSources settled =
                                                     org.fuin.porelo.app.task.SourceChecks.recorded(
@@ -5884,11 +5920,14 @@ public final class TaskLaunch {
      *
      * @return Why it is refused, or null when the task may come back there.
      */
-    private @Nullable String broughtBackAt(final String container) throws java.io.IOException {
+    private @Nullable String broughtBackAt(final String project, final String container)
+            throws java.io.IOException {
         partsRefused = null;
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
         final org.fuin.porelo.gate.review.TaskParts kept;
+        final RunPlace recordedAt;
         try {
+            recordedAt = RunPlace.recordedPlace(context, container);
             final org.fuin.porelo.gate.review.TaskParts inState = RunPlace.partsIn(state);
             kept =
                     inState != null
@@ -5903,7 +5942,11 @@ public final class TaskLaunch {
                     + " none; remove it and start a new task";
         }
         final java.util.Optional<org.fuin.porelo.gate.review.TaskParts.Broken> broken =
-                StartRules.broken(kept, !request.credentials().isEmpty(), request.clearance());
+                StartRules.broken(
+                        kept,
+                        !request.credentials().isEmpty(),
+                        request.clearance(),
+                        StartRules.takesChanges(project, recordedAt));
         if (broken.isPresent()) {
             partsRefused = new PartsRefused(broken.get());
             return StartRules.said(broken.get());
@@ -7001,6 +7044,9 @@ public final class TaskLaunch {
         final GoesOnIn going = goesOn;
         if (going != null) {
             gate.goOnIn(request.task(), going.branch(), going.head());
+            if (options.startParts().changes() != null) {
+                gate.keepsStartingHead(request.task(), going.branch(), going.head());
+            }
             undo.add(
                     () -> {
                         if (!taskMade || forgotten) {
@@ -7063,14 +7109,46 @@ public final class TaskLaunch {
             final org.fuin.porelo.core.project.Repository repository,
             final Path mirror,
             final @Nullable TaskBase asked) {
+        final boolean chooses = OnlineStart.choosesBranch(project, repository.name());
+        final String named = request.branch();
+        if (chooses && named == null && forgeBranch != null && !forgeBranch.startsWith("porelo/")) {
+            OnlineStart.refuseDefaultBranch(context, mirror, forgeBranch);
+        }
         final TaskBase chosen =
                 TaskBase.select(
-                        context, project, mirror, checkoutsBranch(project, repository, asked));
+                        context,
+                        project,
+                        mirror,
+                        chooses
+                                        && asked == null
+                                        && named != null
+                                        && TaskBase.holds(context, mirror, named)
+                                // Its work can only be added to that branch, so it starts there.
+                                ? new TaskBase(named, TaskBase.BRANCH)
+                                : checkoutsBranch(project, repository, asked));
         final Path checkout = OnlineStart.checkout(context, project, repository);
         if (chosen != null && checkout != null) {
             OnlineStart.requirePublished(context, checkout, mirror, chosen.branch());
         }
         return chosen;
+    }
+
+    /**
+     * Returns the base the task's work is reviewed against: at a pull request the head it started
+     * from, which the gate keeps with each push, so the pull request's own commits are not shown as
+     * the task's.
+     */
+    private TaskBase reviewedFrom(final TaskBase chosen) {
+        final org.fuin.porelo.app.model.StartParts.Changes changes = options.startParts().changes();
+        if (changes == null || chosen.kept()) {
+            return chosen;
+        }
+        final String from = changes.pullRequest().branch();
+        return new TaskBase(
+                from != null && org.fuin.porelo.core.project.BranchScheme.refFormat(from)
+                        ? from
+                        : chosen.branch(),
+                TaskBase.PULL_REQUEST);
     }
 
     /** Keeps with the task and its gate where the work goes and the class the start chose. */
@@ -7085,8 +7163,10 @@ public final class TaskLaunch {
         if (target == null) {
             return;
         }
-        target.writeTo(state);
-        target.writeForGate(mirror, request.task());
+        final org.fuin.porelo.app.model.StartParts.Changes changes = options.startParts().changes();
+        final WorkTarget kept = changes == null ? target : target.meantFor(changes.pullRequest());
+        kept.writeTo(state);
+        kept.writeForGate(mirror, request.task());
         undo.add(
                 () -> {
                     if (!taskMade || forgotten) {
@@ -7193,14 +7273,21 @@ public final class TaskLaunch {
      */
     private @Nullable String settleForgeBranch(
             final Project project, final org.fuin.porelo.core.project.Repository repository) {
-        if (request.goesOnIn() != null) {
+        if (request.goesOnIn() != null || goesOn != null) {
             // The pull request's, judged when it was read; unknown until then.
             forgeBranch = goesOn == null ? null : goesOn.branch();
             return null;
         }
         final TaskBranch.Settled settled =
                 TaskBranch.settle(
-                        project, repository.name(), request.task(), values, request.branch());
+                        context,
+                        project,
+                        repository,
+                        request.task(),
+                        values,
+                        request.branch(),
+                        request.base() == null ? null : request.base().branch(),
+                        request.fromLanded() != null || options.startParts().changes() != null);
         if (settled.refused() != null) {
             return settled.refused();
         }
@@ -7326,7 +7413,7 @@ public final class TaskLaunch {
                     new WorkspaceSetup(
                             context, request.task(), request.upstream(), request.repository());
             workspace.onLandedWork(request.fromLanded());
-            workspace.goingOn(request.goesOnIn() != null);
+            workspace.goingOn(request.goesOnIn() != null || goesOn != null);
         }
         return workspace;
     }

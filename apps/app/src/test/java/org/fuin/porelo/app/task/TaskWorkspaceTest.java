@@ -319,6 +319,88 @@ class TaskWorkspaceTest {
                 .isInstanceOf(RuntimeException.class);
     }
 
+    // Harm: the next run at a pull request that moved resets the branch, and the work is gone.
+    @Test
+    void aWorkspaceThatMayChangeThePinnedWorkStandsOnItsOwnBranchAndKeepsItsWork(@TempDir Path root)
+            throws IOException {
+        final Path mirror = seededMirror(root, "main");
+        final Path source = root.resolve("source");
+        git(source, "push", "-q", mirror.toString(), "HEAD:refs/porelo/pinned/pinned");
+        final String first = git(source, "rev-parse", "HEAD");
+        final Path workspace = Files.createDirectories(root.resolve("workspace"));
+        atPinnedWork(workspace, root.resolve("not-pinned-yet.git"), TaskWorkspace.cloneScript());
+
+        atPinnedWork(workspace, mirror, TaskWorkspace.cloneScript());
+        atPinnedWork(workspace, mirror, TaskWorkspace.pinnedHeadCommand().getLast());
+
+        assertThat(git(workspace, "branch", "--show-current")).isEqualTo("porelo/pinned");
+        assertThat(git(workspace, "rev-parse", "HEAD")).isEqualTo(first);
+        assertThat(unhanded(workspace)).as("what it starts from is not its own").isEmpty();
+
+        final String second = moved(source, mirror, "the pull request goes on");
+        atPinnedWork(workspace, mirror, TaskWorkspace.pinnedHeadCommand().getLast());
+        assertThat(git(workspace, "rev-parse", "HEAD"))
+                .as("nothing of its own is on it: it follows the pull request")
+                .isEqualTo(second);
+
+        git(workspace, "config", "user.name", "Agent");
+        git(workspace, "config", "user.email", "agent@localhost");
+        git(workspace, "commit", "-q", "--allow-empty", "-m", "the task's work");
+        final String own = git(workspace, "rev-parse", "HEAD");
+        assertThat(unhanded(workspace)).as("its own work, not handed in").contains("task's work");
+        final String third = moved(source, mirror, "and on");
+        atPinnedWork(workspace, mirror, TaskWorkspace.cloneScript());
+        atPinnedWork(workspace, mirror, TaskWorkspace.pinnedHeadCommand().getLast());
+
+        assertThat(git(workspace, "rev-parse", "HEAD")).as("its work stays").isEqualTo(own);
+        assertThat(unhanded(workspace)).as("and still counts").contains("task's work");
+        assertThat(git(workspace, "rev-parse", "refs/remotes/porelo/pinned"))
+                .as("the new head is there to be merged")
+                .isEqualTo(third);
+
+        git(workspace, "push", "-q");
+        assertThat(git(mirror, "rev-parse", "refs/porelo/incoming/pinned"))
+                .as("a bare push hands the work in")
+                .isEqualTo(own);
+        assertThat(unhanded(workspace)).isEmpty();
+    }
+
+    private String moved(final Path source, final Path mirror, final String subject) {
+        git(source, "commit", "-q", "--allow-empty", "-m", subject);
+        git(source, "push", "-q", mirror.toString(), "HEAD:refs/porelo/pinned/pinned");
+        return git(source, "rev-parse", "HEAD");
+    }
+
+    private String unhanded(final Path workspace) {
+        return git(workspace, "log", "--format=%s", "--branches", "--not", "--remotes");
+    }
+
+    private void atPinnedWork(final Path workspace, final Path remote, final String script) {
+        runner.runOrFail(
+                new Command(
+                        List.of(
+                                "sh",
+                                "-c",
+                                script.replace(
+                                        "cd " + TaskWorkspace.MOUNT + ";",
+                                        "cd "
+                                                + workspace
+                                                + "; [ ! -d .git ] || git remote set-url porelo "
+                                                + remote
+                                                + ";")),
+                        workspace,
+                        Map.of(
+                                "PORELO_REMOTE_URL",
+                                remote.toString(),
+                                "PORELO_TASK_REF",
+                                "refs/porelo/incoming/pinned",
+                                "PORELO_PINNED_REF",
+                                "refs/porelo/pinned/pinned",
+                                "GIT_TERMINAL_PROMPT",
+                                "0"),
+                        null));
+    }
+
     @Test
     void aReadersWorkspaceFetchesWhereTheTasksItReadsLandedUnderOrigin(@TempDir Path root)
             throws IOException {

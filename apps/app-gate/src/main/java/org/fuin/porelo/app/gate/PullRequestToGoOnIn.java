@@ -7,9 +7,12 @@ import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.GoesOnIn;
+import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.UpstreamProbe;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
@@ -114,12 +117,58 @@ public final class PullRequestToGoOnIn implements GoesOnIn.Reader {
         }
         final ForgeInstance instance =
                 RunPlaceCheck.forge(forges, ref.url(), ref.forge(), project.reviews());
-        final AdapterForgeReview.Sourced found;
+        return judged(project, repository, upstream, ref, sourced(instance, ref));
+    }
+
+    /**
+     * Returns the pull request a new task of {@code default} may change code at, and for an online
+     * one the branch its commits go to.
+     *
+     * @param project The project, in the class the start chose.
+     * @param repository The repository, which the pull request is known to be one of.
+     * @param ref The pull request.
+     * @param instance Its forge.
+     * @return Both.
+     * @throws GoesOnIn.Refused When an online task's commits cannot go to its branch.
+     * @throws RunPlaceCheck.Refused When the forge cannot be read.
+     */
+    StartParts.Changes changes(
+            final Project project,
+            final Repository repository,
+            final PullRequestRef ref,
+            final ForgeInstance instance)
+            throws GoesOnIn.Refused {
+        final AdapterForgeReview.Sourced found = sourced(instance, ref);
+        final WorkTarget.PullRequest from =
+                new WorkTarget.PullRequest(
+                        ref.url().toString(), found.sourceOwner(), found.branch());
+        if (project.securityClass() != SecurityClass.ONLINE) {
+            return new StartParts.Changes(from, null);
+        }
+        final @Nullable String upstream = RunPlaceCheck.upstream(project, repository.name());
+        if (upstream == null) {
+            throw never(ref, "is at a repository without an address to push to");
+        }
+        return new StartParts.Changes(from, judged(project, repository, upstream, ref, found));
+    }
+
+    private AdapterForgeReview.Sourced sourced(
+            final ForgeInstance instance, final PullRequestRef ref) {
         try {
-            found = facts.read(instance, ref);
+            return facts.read(instance, ref);
         } catch (PlaceUnreadable ex) {
             throw unreadable(ex, ref);
         }
+    }
+
+    /** Refuses a pull request whose branch no task's work may go to. */
+    private GoesOnIn judged(
+            final Project project,
+            final Repository repository,
+            final String upstream,
+            final PullRequestRef ref,
+            final AdapterForgeReview.Sourced found)
+            throws GoesOnIn.Refused {
         if (found.facts().state() != PullRequestState.OPEN) {
             throw new GoesOnIn.Refused(
                     said(

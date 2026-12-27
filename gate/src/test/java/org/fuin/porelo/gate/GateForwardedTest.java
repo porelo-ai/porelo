@@ -361,7 +361,7 @@ class GateForwardedTest {
 
         assertThatThrownBy(() -> gate(runner).approve("fix", "porelo/fix", amended))
                 .as("unrecognized work still needs another branch")
-                .isInstanceOf(GateException.BranchMoved.class);
+                .isInstanceOf(GateException.BranchExists.class);
         assertThat(git(upstream, "rev-parse", "porelo/fix"))
                 .as("the unrecognized head is unchanged")
                 .isEqualTo(held);

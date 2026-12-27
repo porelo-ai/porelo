@@ -563,6 +563,7 @@ class GitGateTest extends GitGateFixture {
                                         "{type}/porelo/{task}", "^(feature|bugfix)/porelo/.+$"));
 
         assertThat(gate.taken("bugfix/porelo/other")).contains("exists at the upstream");
+        assertThat(gate.taken("bugfix/porelo/other", true)).as("gone on from").isNull();
         assertThat(gate.taken("bugfix/porelo/new")).isNull();
 
         final GitGate wide =
@@ -570,6 +571,7 @@ class GitGateTest extends GitGateFixture {
                         .taskBranches(
                                 new org.fuin.porelo.core.project.BranchScheme("{task}", ".+"));
         assertThat(wide.taken("new")).contains("default branch 'main'");
+        assertThat(wide.taken("new", true)).contains("default branch 'main'");
     }
 
     @Test

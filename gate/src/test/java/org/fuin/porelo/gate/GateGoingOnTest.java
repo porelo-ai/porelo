@@ -139,6 +139,22 @@ class GateGoingOnTest {
         assertThat(upstreamAt()).isEqualTo(work1);
     }
 
+    // Harm: what a removal rescued beside a pull request is approved, and the pull request's own
+    // commits are gone from its branch.
+    @Test
+    void whereTheStartingHeadIsSomebodyElsesRescuedWorkBesideItReplacesNothing() {
+        online().goOnIn("next", BRANCH, head);
+        online().keepsStartingHead("next", BRANCH, head);
+        git(work, "push", "-q", mirror.toString(), rewritten + ":" + GitGate.RESCUES + "next");
+
+        assertThatThrownBy(() -> approving("next" + GitGate.RESCUED, rewritten, guarded()))
+                .isInstanceOf(GateException.BranchMoved.class);
+        assertThat(upstreamAt()).isEqualTo(head);
+
+        online().takeBackGoingOn("next", BRANCH, head);
+        assertThat(git(mirror, "for-each-ref", GitGate.FORWARDED)).as("nothing stays").isEmpty();
+    }
+
     @Test
     void aPushNeverReplacesAnotherPersonsCommitAndLandsOnceItContainsIt() {
         online().goOnIn("next", BRANCH, head);

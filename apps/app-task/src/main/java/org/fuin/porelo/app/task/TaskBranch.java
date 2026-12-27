@@ -4,6 +4,7 @@ import java.util.Map;
 import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
@@ -227,6 +228,49 @@ public final class TaskBranch {
                     null, "the task's branch '" + name + "' is not a name git takes for a branch");
         }
         return new Settled(name, null);
+    }
+
+    /**
+     * As {@link #settle(Project, String, String, Map, String)}, and for an online task of {@code
+     * default} by its own rule: any branch the start names, else the one its checkout stands on.
+     *
+     * @param context The machine.
+     * @param project The project, in the task's class.
+     * @param repository The repository.
+     * @param task The task's name.
+     * @param values The task's values, settled.
+     * @param given The branch named outright, or {@code null}.
+     * @param from The starting branch named outright, or {@code null}. Naming the one the checkout
+     *     stands on, as the window does, is the same start as naming none.
+     * @param elsewhere Whether the task starts from other work: landed, or a pull request's.
+     * @return The branch, or why it is refused.
+     */
+    static Settled settle(
+            final PoreloContext context,
+            final Project project,
+            final org.fuin.porelo.core.project.Repository repository,
+            final String task,
+            final Map<String, Parameters.Given> values,
+            final @Nullable String given,
+            final @Nullable String from,
+            final boolean elsewhere) {
+        if (OnlineStart.choosesBranch(project, repository.name())) {
+            String chosen = given;
+            if (chosen == null && !elsewhere) {
+                final String stoodOn = OnlineStart.checkoutsBranch(context, project, repository);
+                chosen = from == null || from.equals(stoodOn) ? stoodOn : null;
+            }
+            if (chosen != null) {
+                return BranchScheme.refFormat(chosen)
+                        ? new Settled(chosen, null)
+                        : new Settled(
+                                null,
+                                "the task's branch '"
+                                        + chosen
+                                        + "' is not a name git takes for a branch");
+            }
+        }
+        return settle(project, repository.name(), task, values, given);
     }
 
     /**

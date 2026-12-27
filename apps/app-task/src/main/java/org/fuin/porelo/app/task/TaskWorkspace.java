@@ -305,6 +305,11 @@ public class TaskWorkspace {
      * workspace stays: without this, a reviewer never stood at the pull request's head. The branch
      * is the one {@link #cloneScript} names a pinned start's, the reviewer's own.
      *
+     * <p>A task that may push works on {@code porelo/<task>}, which moves to a new head only when
+     * nothing of its own is on it: work it committed or left uncommitted stays where it is, and the
+     * new head is there to be merged as {@code refs/remotes/porelo/pinned}. What the task starts
+     * from counts as handed in, so only its own commits are asked about when it goes.
+     *
      * @return Command and arguments, run as the agent's user.
      */
     static java.util.List<String> pinnedHeadCommand() {
@@ -313,8 +318,23 @@ public class TaskWorkspace {
                 "-c",
                 "set -e; cd "
                         + MOUNT
-                        + "; git fetch -q porelo; git checkout -q -B pinned porelo/pinned");
+                        + "; git fetch -q porelo; "
+                        + "if [ -z \"${PORELO_TASK_REF:-}\" ]; then"
+                        + " git checkout -q -B pinned porelo/pinned; exit 0; fi; "
+                        + "task=\"${PORELO_TASK_REF#refs/porelo/incoming/}\"; "
+                        + "if ! git rev-parse -q --verify HEAD >/dev/null; then "
+                        + OWN_BRANCH_AT_PIN
+                        + "elif git merge-base --is-ancestor HEAD refs/remotes/porelo/pinned; then"
+                        + " git merge -q --ff-only refs/remotes/porelo/pinned"
+                        + " || echo 'the workspace holds changes and stays where it is'; "
+                        + "else echo 'the workspace holds work of its own and stays where it is';"
+                        + " fi");
     }
+
+    /** Checks out the branch of {@code $task} at the pinned head, which is where it starts. */
+    private static final String OWN_BRANCH_AT_PIN =
+            "git checkout -q --no-track -B \"porelo/$task\" refs/remotes/porelo/pinned; "
+                    + "git update-ref \"refs/remotes/porelo/incoming/$task\" HEAD; ";
 
     /** What the script prints when its fetch fails, with the fetch's exit code after it. */
     static final String FETCH_FAILED = "porelo-fetch-failed";
@@ -403,17 +423,18 @@ public class TaskWorkspace {
                 + "git config --get-all remote.origin.fetch 2>/dev/null | grep -q '/landed/'"
                 + " || git config --add remote.origin.fetch"
                 + " '+refs/porelo/landed/*:refs/remotes/origin/landed/*'; "
-                // A reviewer's gate shows its pinned ref alone, fetched under a name of its own;
-                // its clone has no push URL, so nothing it does looks like handing work in.
+                // A reviewer's gate shows its pinned ref, fetched under a name of its own; without
+                // the right to push its clone has no push URL, so nothing it does looks like
+                // handing work in.
                 + "if [ -n \"${PORELO_PINNED_REF:-}\" ]; then "
                 + "  spec=\"+$PORELO_PINNED_REF:refs/remotes/porelo/pinned\"; "
                 + "  git config --get-all remote.porelo.fetch | grep -qxF -- \"$spec\""
                 + " || git config --add remote.porelo.fetch \"$spec\"; "
-                + "  git config remote.porelo.pushurl "
+                + "  if [ -z \"${PORELO_TASK_REF:-}\" ]; then git config remote.porelo.pushurl "
                 + NO_PUSH
                 + "; git config remote.origin.pushurl "
                 + NO_PUSH
-                + "; fi; "
+                + "; fi; fi; "
                 // Within a limit, where the image has 'timeout': a remote that never answers - an
                 // ssh port dropped on the way - held the launch for its whole time, with nothing
                 // said. What became of it is printed for the launch to report; the task starts
@@ -449,8 +470,14 @@ public class TaskWorkspace {
                 + "git rev-parse -q --verify \"$start^{commit}\" >/dev/null || { echo 'starting branch unavailable' >&2; exit 65; }; fi; "
                 // A reviewer starts from its pinned state, or from nothing while none is pinned.
                 + "  if [ -n \"${PORELO_PINNED_REF:-}\" ]; then start=;"
-                + " git rev-parse -q --verify porelo/pinned >/dev/null && start=porelo/pinned; fi; "
-                + "  if [ -z \"$start\" ] && [ -z \"${PORELO_BASE_REF:-}\" ]; then "
+                + " if git rev-parse -q --verify refs/remotes/porelo/pinned >/dev/null; then"
+                + " if [ -z \"${PORELO_TASK_REF:-}\" ]; then start=porelo/pinned; else"
+                + " task=\"${PORELO_TASK_REF#refs/porelo/incoming/}\"; "
+                + OWN_BRANCH_AT_PIN
+                + "fi; fi; fi; "
+                // A task on its own branch at the pinned state already stands where it starts.
+                + "  if [ -z \"$start\" ] && [ -z \"${PORELO_BASE_REF:-}\" ]"
+                + " && ! git rev-parse -q --verify HEAD >/dev/null 2>&1; then "
                 + "    for candidate in porelo/main porelo/master; do "
                 + "      if git rev-parse -q --verify \"$candidate\" >/dev/null; then "
                 + "        start=$candidate; break; fi; done; fi; "

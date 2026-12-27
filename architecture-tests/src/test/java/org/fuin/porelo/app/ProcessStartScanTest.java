@@ -181,6 +181,7 @@ class ProcessStartScanTest {
                     gate("MirrorRepository"),
                     gate("PendingReadings"),
                     gate("PendingReviewReader"),
+                    gate("HandedOver"),
                     gate("PinnedRepository"),
                     gate("RemoteBranches"),
                     gate("SecretScan"),

@@ -213,7 +213,7 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
             }
             environmentCache.putAll(workspace.environment(project, request.task()));
             if (ReviewerStart.reviewing(input.parts())) {
-                // A reviewer's workspace reads its pinned ref and has no ref to push to.
+                // A reviewer's workspace reads its pinned ref, and pushes only with that right.
                 environmentCache.remove("PORELO_TASK_REF");
                 environmentCache.remove("PORELO_BASE_BRANCH");
                 environmentCache.remove("PORELO_BASE_REF");

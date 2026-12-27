@@ -500,7 +500,8 @@ the socket reaches.
 ### Forwarding a push
 
 - A task in an `online` project pushes to its gate, which passes the task's own branch on to the upstream at
-  once as `porelo/<task>`, or as the name the project's [`branch` block](project-file.md#branch) makes, and
+  once as `porelo/<task>`, or as the name the project's [`branch` block](project-file.md#branch) makes, or, in
+  `default`, onto the [branch its start took](commands-details.md#making-one-task-online), and
   the forge builds it somewhere the task cannot see. A forge that has not taken the push within
   `limits.pass_on`, two minutes unless the project file says otherwise and fixed when the task starts, is
   ended there.

@@ -137,6 +137,47 @@ class OnlineLaunchTest {
         assertThat(start(false)).as("%s", said).isInstanceOf(StartResult.Started.class);
     }
 
+    // Harm: work of a person's feature branch lands beside it, or a start on the default branch
+    // moves that one.
+    @Test
+    void withoutABranchNamedWorkGoesToTheCheckoutsBranchButNeverToTheDefaultOne()
+            throws IOException {
+        git(checkout, "remote", "set-head", "origin", "main");
+        assertThat(start(true)).as("%s", said).isInstanceOf(StartResult.Started.class);
+        assertThat(goesTo()).as("on the default branch").isEqualTo("porelo/t1");
+
+        gone();
+        git(checkout, "switch", "-q", "-c", "fix/greeting");
+        git(checkout, "commit", "-q", "--allow-empty", "-m", "on the branch");
+        git(checkout, "push", "-q", "origin", "fix/greeting");
+        assertThat(start(true)).as("%s", said).isInstanceOf(StartResult.Started.class);
+        assertThat(goesTo()).isEqualTo("fix/greeting");
+        assertThat(said.toString()).contains("branch         fix/greeting");
+
+        gone();
+        assertThat(start(false)).as("%s", said).isInstanceOf(StartResult.Started.class);
+        assertThat(goesTo()).as("a guarded one").isEqualTo("porelo/t1");
+    }
+
+    @Test
+    void aNamedBranchThatIsThereIsGoneOnFromTheDefaultOneIncluded() throws IOException {
+        git(checkout, "push", "-q", "origin", "main:refs/heads/fix/theirs");
+
+        assertThat(start(true, "fix/theirs"))
+                .as("%s", said)
+                .isInstanceOf(StartResult.Started.class);
+        assertThat(goesTo()).isEqualTo("fix/theirs");
+        assertThat(said.toString()).contains("starts from    fix/theirs");
+
+        gone();
+        assertThat(start(true, "main")).as("%s", said).isInstanceOf(StartResult.Started.class);
+        assertThat(goesTo()).isEqualTo("main");
+    }
+
+    private String goesTo() {
+        return WorkTarget.recorded(context, CONTAINER).branch();
+    }
+
     private void madeAs(final SecurityClass expected, final Path target) throws IOException {
         final String word = expected.name().toLowerCase(java.util.Locale.ROOT);
         assertThat(runtime.state().tasks.get(CONTAINER).labels)
@@ -160,6 +201,12 @@ class OnlineLaunchTest {
     }
 
     private StartResult start(final boolean online) throws IOException {
+        return start(online, null);
+    }
+
+    private StartResult start(
+            final boolean online, final @org.jspecify.annotations.Nullable String branch)
+            throws IOException {
         final PrintWriter out = new PrintWriter(said, true);
         final PrintedNotices notices = new PrintedNotices(out, out);
         final LaunchRequest asked =
@@ -178,6 +225,7 @@ class OnlineLaunchTest {
                         .mode(TaskMode.SHELL)
                         .repository(WorkOrigin.fromCheckout(context, checkout).repository())
                         .online(online)
+                        .branch(branch)
                         .build();
         final OnlineStart.Made made = online ? OnlineChoice.settled(context, asked, notices) : null;
         return new TaskLaunch(

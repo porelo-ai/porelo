@@ -164,4 +164,29 @@ class WorkTargetTest {
                     .hasMessageContaining("cannot be read");
         }
     }
+
+    // Harm: the approval names no pull request, or a record nobody can read counts as one.
+    @Test
+    void thePullRequestIsKeptWithTheWorkAndMayLackWhatTheForgeDoesNotSay(
+            @org.junit.jupiter.api.io.TempDir final Path folder) throws Exception {
+        final WorkTarget plain = new WorkTarget(WorkTarget.Kind.CHECKOUT, "/shop", "porelo/fix");
+        plain.writeTo(folder);
+        assertThat(WorkTarget.readFrom(folder)).isEqualTo(plain);
+
+        final String url = "https://forge.example/uc/shop/pull/7";
+        for (final WorkTarget.PullRequest at :
+                java.util.List.of(
+                        new WorkTarget.PullRequest(url, "someone", "fix/login"),
+                        new WorkTarget.PullRequest(url, null, null))) {
+            plain.meantFor(at).writeTo(folder);
+            assertThat(WorkTarget.readFrom(folder)).isEqualTo(plain.meantFor(at));
+        }
+
+        Files.writeString(
+                folder.resolve(WorkTarget.FILE),
+                "{\"kind\":\"CHECKOUT\",\"address\":\"/shop\",\"branch\":\"b\","
+                        + "\"pullRequest\":{\"url\":7}}");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> WorkTarget.readFrom(folder))
+                .hasMessageContaining("cannot be read");
+    }
 }

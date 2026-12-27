@@ -185,6 +185,32 @@ class GateServeHostPushTest {
         assertThat(served.out()).contains("mirror");
     }
 
+    // Another task's ref would take this task's pushes as that task's work.
+    @Test
+    void aGateAtPinnedWorkTakesNoRefButThePinnedTasksOwn() throws Exception {
+        final String repository = dir.resolve("pinned.git").toString();
+        git(dir, "clone", "-q", "--bare", dir.resolve("app").toString(), repository);
+        for (final String pinned :
+                List.of("refs/porelo/pinned/other", "refs/porelo/incoming/fix", "refs/heads/fix")) {
+            final Run run = serve(List.of("--pinned", pinned, "--pinned-repository", repository));
+
+            assertThat(run.code()).as(pinned + ": " + run.err()).isEqualTo(2);
+            assertThat(run.err()).as(pinned).contains("the pinned task's own");
+            assertThat(run.out()).as("nothing served at " + pinned).doesNotContain("mirror");
+        }
+        final List<String> own =
+                List.of("--pinned", "refs/porelo/pinned/fix", "--pinned-repository", repository);
+        final Run served = serve(own);
+        assertThat(served.code()).as(served.err()).isZero();
+        assertThat(served.out()).contains("mirror");
+
+        final List<String> online = new ArrayList<>(own);
+        online.addAll(List.of("--pass-on", "--branch", "feature"));
+        assertThat(serve(online).out())
+                .as("an online task passes its work on to the pull request's branch")
+                .contains("passing refs/porelo/incoming/fix on as feature");
+    }
+
     private record Run(int code, String out, String err) {}
 
     /** Serves the task {@code fix}'s gate for a second, with these arguments as well. */

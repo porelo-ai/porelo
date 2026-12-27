@@ -171,6 +171,16 @@ public class GitHttpServer implements AutoCloseable {
          */
         @org.jspecify.annotations.Nullable
         String passOn(String ref, String commit);
+
+        /**
+         * Whether the work a task's removal rescues is given to it too: only where the served
+         * repository is not the one that work is kept in.
+         *
+         * @return False for an upstream, which never sees it.
+         */
+        default boolean keepsRescues() {
+            return false;
+        }
     }
 
     /** Signs a task's commit with its key, which only the host holds. */
@@ -426,6 +436,51 @@ public class GitHttpServer implements AutoCloseable {
             throw new IllegalArgumentException("not a ref a gate can pin: " + pinned);
         }
         return new GitHttpServer(address, callers, mirror, token, git, null, null, PACE, pinned);
+    }
+
+    /**
+     * Binds the gate of a task that may change what it reads: it shows the pinned ref and the
+     * task's own, and takes a push of the task's own ref alone.
+     *
+     * <p>The push is received, checked for missing objects and judged in the served repository,
+     * which holds nothing the pin does not reach; only then is it handed over, and the agent's push
+     * is answered once that is done. So no request ever reaches the shared mirror.
+     *
+     * @param address Where to listen.
+     * @param callers Whose requests are served.
+     * @param served The task's own repository, {@link PinnedRepository}.
+     * @param token What a request must present.
+     * @param git How git is run.
+     * @param pinned The ref that holds the pinned state.
+     * @param ref The one ref a push may update.
+     * @param handing Takes the work over from the served repository.
+     * @return The server, not yet started.
+     */
+    public static GitHttpServer changing(
+            InetSocketAddress address,
+            Callers callers,
+            Path served,
+            TaskToken token,
+            GitProcess git,
+            String pinned,
+            String ref,
+            Upstream handing) {
+        if (!pinnable(pinned)) {
+            throw new IllegalArgumentException("not a ref a gate can pin: " + pinned);
+        }
+        if (!ref.startsWith(GitGate.INCOMING) || !pinnable(ref)) {
+            throw new IllegalArgumentException("not a task's own ref: " + ref);
+        }
+        return new GitHttpServer(
+                address,
+                callers,
+                served,
+                token,
+                git,
+                ref,
+                java.util.Objects.requireNonNull(handing, "handing"),
+                PACE,
+                pinned);
     }
 
     /** Why this gate takes no push, or {@code null} for one that takes its task's. */
@@ -837,7 +892,7 @@ public class GitHttpServer implements AutoCloseable {
             ProgramLog.line("refused: " + said, "a gate refused a push: the task may push nothing");
             return true;
         }
-        if (pinned == null) {
+        if (pinned == null || ref != null) {
             return false;
         }
         ProgramLog.line("refused: a reviewer's gate takes no push");
@@ -847,7 +902,20 @@ public class GitHttpServer implements AutoCloseable {
     /** What git runs with for a fetch: a reviewer's pinned ref alone, else as for every task. */
     private List<String> visible(final List<String> readers, final String... arguments) {
         final String shown = pinned;
-        return shown == null ? hidingOthers(ref, readers, arguments) : pinnedOnly(shown, arguments);
+        if (shown == null) {
+            return hidingOthers(ref, readers, arguments);
+        }
+        final String own = ref;
+        return own == null
+                ? pinnedOnly(shown, arguments)
+                : pinnedOnly(
+                        own.startsWith(GitGate.INCOMING)
+                                ? List.of(
+                                        shown,
+                                        own,
+                                        GitGate.MOVED + own.substring(GitGate.INCOMING.length()))
+                                : List.of(shown, own),
+                        arguments);
     }
 
     /**
@@ -860,21 +928,22 @@ public class GitHttpServer implements AutoCloseable {
      * @return The command after {@code git}.
      */
     static List<String> pinnedOnly(final String pinned, final String... arguments) {
+        return pinnedOnly(List.of(pinned), arguments);
+    }
+
+    private static List<String> pinnedOnly(final List<String> shown, final String... arguments) {
         final List<String> command =
                 new java.util.ArrayList<>(
-                        List.of(
-                                "-c",
-                                "transfer.hideRefs=HEAD",
-                                "-c",
-                                "transfer.hideRefs=refs/",
-                                "-c",
-                                "transfer.hideRefs=!" + pinned,
-                                "-c",
-                                "uploadpack.allowAnySHA1InWant=false",
-                                "-c",
-                                "uploadpack.allowReachableSHA1InWant=false",
-                                "-c",
-                                "uploadpack.allowTipSHA1InWant=false"));
+                        List.of("-c", "transfer.hideRefs=HEAD", "-c", "transfer.hideRefs=refs/"));
+        shown.forEach(each -> command.addAll(List.of("-c", "transfer.hideRefs=!" + each)));
+        command.addAll(
+                List.of(
+                        "-c",
+                        "uploadpack.allowAnySHA1InWant=false",
+                        "-c",
+                        "uploadpack.allowReachableSHA1InWant=false",
+                        "-c",
+                        "uploadpack.allowTipSHA1InWant=false"));
         command.addAll(List.of(arguments));
         return command;
     }

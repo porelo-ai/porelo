@@ -3,6 +3,7 @@ package org.fuin.porelo.app.account;
 import java.nio.file.Path;
 import java.util.Objects;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.LocalRepository;
 import org.fuin.porelo.core.project.RemoteAddress;
@@ -10,6 +11,8 @@ import org.jspecify.annotations.Nullable;
 
 /** Git asked about the person's own checkout and settings, never about an organization. */
 public final class LocalGit {
+
+    private static final String ORIGIN = "refs/remotes/origin/";
 
     private LocalGit() {}
 
@@ -61,6 +64,28 @@ public final class LocalGit {
      */
     public static @Nullable Path topLevel(final CommandRunner runner, final Path directory) {
         return LocalRepository.topLevel(runner, directory);
+    }
+
+    /**
+     * Returns the branch a checkout's origin called its default one when the checkout was made.
+     *
+     * @param runner Runs git.
+     * @param checkout The checkout.
+     * @return Its name, or {@code null} when the checkout does not say it.
+     */
+    public static @Nullable String originsDefaultBranch(
+            final CommandRunner runner, final Path checkout) {
+        final CommandResult told =
+                runner.run(
+                        Command.of(
+                                "git",
+                                "-C",
+                                checkout.toString(),
+                                "symbolic-ref",
+                                "--quiet",
+                                ORIGIN + "HEAD"));
+        final String ref = told.standardOutput().strip();
+        return told.successful() && ref.startsWith(ORIGIN) ? ref.substring(ORIGIN.length()) : null;
     }
 
     /**

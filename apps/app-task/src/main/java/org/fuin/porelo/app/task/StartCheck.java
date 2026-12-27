@@ -750,11 +750,14 @@ public final class StartCheck {
             }
             settled =
                     TaskBranch.settle(
+                            context,
                             project,
-                            chosen.name(),
+                            chosen,
                             task,
                             project.parameters().resolve(request.parameters()),
-                            request.branch());
+                            request.branch(),
+                            request.from(),
+                            from != null);
             if (from != null) {
                 landed =
                         org.fuin.porelo.gate.GitGate.landedBase(
@@ -1662,10 +1665,11 @@ public final class StartCheck {
             final org.fuin.porelo.core.project.Project project = context.projectReader().read(file);
             final org.fuin.porelo.core.project.Repository repository =
                     GateSupport.repository(project, named);
-            final String checkout = repository.upstream();
+            final Path online = OnlineStart.checkout(context, project, repository);
+            final String checkout = online == null ? repository.upstream() : online.toString();
             final String task = request.taskName();
             if (checkout == null
-                    || !WorkTarget.intoCheckout(context, project, repository)
+                    || online == null && !WorkTarget.intoCheckout(context, project, repository)
                     || task != null
                             && !task.isBlank()
                             && new TaskIdentities(context).lookup(task, project.name())
@@ -1674,8 +1678,10 @@ public final class StartCheck {
             }
             refused =
                     TaskBase.onATasksBranch(
-                            TaskBase.requested(
-                                    context, project, repository, Path.of(checkout), null));
+                            online != null
+                                    ? TaskBase.checkedOut(context, online)
+                                    : TaskBase.requested(
+                                            context, project, repository, Path.of(checkout), null));
         } catch (final org.fuin.porelo.core.project.ProjectException ex) {
             // The other checks and the start report their own refusals.
             return rest;
@@ -1745,7 +1751,7 @@ public final class StartCheck {
                         ? TaskNames.fromRepository(context, project.name(), chosen.name())
                         : new TaskIdentities(context).taskOf(taskName, project.name());
         final TaskBranch.Settled settled =
-                TaskBranch.settle(project, chosen.name(), task, values, branch);
+                TaskBranch.settle(context, project, chosen, task, values, branch, null, true);
         final String refused = goesOn ? null : settled.refused();
         if (refused == null) {
             // A trailer the project asks of each commit is filled as the start fills it, so a value

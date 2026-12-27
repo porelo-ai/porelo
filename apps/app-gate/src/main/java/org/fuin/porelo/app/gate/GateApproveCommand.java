@@ -9,6 +9,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
@@ -237,6 +238,11 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
                                                             + path
                                                             + ": it lies in no source's"
                                                             + " directory")));
+            final WorkTarget target = WorkTarget.waiting(gate.mirror(), name);
+            final WorkTarget.PullRequest meant = target == null ? null : target.pullRequest();
+            if (target != null && meant != null && target.kind() == WorkTarget.Kind.CHECKOUT) {
+                out.println(TerminalText.line("push it to " + meant.phrase()));
+            }
             if (approved.pullRequest() != null) {
                 out.println("pull request " + TerminalText.line(approved.pullRequest()));
             }

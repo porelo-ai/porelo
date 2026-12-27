@@ -16,7 +16,7 @@ A start records five parts: workspace, landed work, equipment, rights, and what 
 | Workspace | What the task sees |
 |---|---|
 | `own` | Its own branch and a gate that takes its pushes. |
-| `foreign` | Another task's push or pull request, frozen at its head and read only. |
+| `foreign` | Another task's push or pull request, frozen at its head and read only; with `push` [at a pull request in `default`](#changing-code-at-a-pull-request-in-default), its own branch on top of that head. |
 | `readOnly` | One repository, read only, no gate. |
 | `allRepositories` | Every repository of the project, read only, no gate. |
 | `none` | An empty directory, no gate. |
@@ -59,14 +59,36 @@ Each start rule is checked before anything is made and refused as `StartRuleBrok
 | Rule | Named by |
 |---|---|
 | Own project only: a task's place is a push or pull request of a repository of its own project, and it starts tasks of its own project. | `PlaceUnreadable` (`NotInProject`, or `NoSuchPush` for a name nothing of its project waits under) and `ProjectNotItsOwn`, not `StartRuleBroken` |
-| A task reading another task's work gets nothing that leads out: no project services, nothing of a signed service, no `push`, no added credentials, no clearance of `allow` or `off`. The one exception is a start with no agent and no right ([trying waiting work](commands-details.md#trying-waiting-work-without-an-agent)), which gets the project's services, still with no credential. | `foreignWorkLeadsOut` |
+| A task reading another task's work gets nothing that leads out: no project services, nothing of a signed service, no `push`, no added credentials, no clearance of `allow` or `off`. Two exceptions: `push` [at a pull request in `default`](#changing-code-at-a-pull-request-in-default), and a start with no agent and no right ([trying waiting work](commands-details.md#trying-waiting-work-without-an-agent)), which gets the project's services, still with no credential. | `foreignWorkLeadsOut` |
 | Another task's work has no default rights: a start there names them. | `foreignWorkNamesNoRights` |
 | A judgment only at another task's work: never over its own, nor in a workspace with no waiting push to discard (`readOnly`, `allRepositories`, `none`). | `rejectOverOwnWork` |
 | Only a service the project file lists under `signed`, or a server under `mcp_servers`, can be granted. | `serverNotListed` |
 | A grant lies within what the file releases of the service or server. | `toolNotReleased` |
 | No judgment beside `push`. | `rejectWithPush` |
-| `push` only from its own work. | `pushWithoutOwnWork` |
+| `push` only from its own work, or at a pull request in `default`. | `pushWithoutOwnWork` |
 | A task started through a task's endpoint holds at most what the task that starts it holds: its workspace, services, account, rights, landed work and what it may call of a service. | `exceedsParent` |
+
+### Changing code at a pull request in `default`
+
+In `default`, a pull request of the repository a start is for is always another's work to a new task, the person's own
+pull request included, since nobody checked the code the agent reads there. A start may name `push` at it all the same:
+
+- **What the task gets:** a branch `porelo/<task>` that starts at the pull request's head, and its own ref at the gate.
+  Without `push` the gate takes nothing from it.
+- **What stays closed:** every other limit of a task at another's work holds, as the rules above say, and it sees no
+  other task.
+- **Where a guarded task's commits go:** they wait at the gate like any work, compared with the head the task started
+  from. Approved, they are in the checkout as `porelo/<task>`, also for a pull request from a fork. Nothing is pushed
+  to the pull request; the approval names the branch it comes from, where the forge says it, and you push there.
+- **Where an online task's commits go:** to the pull request's branch at once, on top of the head the task started from
+  or of what its gate put there. Once somebody else pushed there, the next push is refused and their commit stays. A
+  start with `push` is refused at a pull request from a fork, at one from the repository's default branch, at one whose
+  branch the forge does not say and at one that is merged or closed.
+- **What online means there:** nobody sees such a commit before it stands on the pull request's branch, while the agent
+  has read code nobody checked. The start says so in one line. `porelo review --online` never gives `push`.
+- **When the pull request moves on:** the next run reads the new head. A workspace that holds commits or changes of
+  its own stays where it is, and the new head is there as `porelo/pinned` to be merged.
+- **Everywhere else** `push` at another's work is refused as before.
 
 ### Message dispatch rule
 

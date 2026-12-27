@@ -7,6 +7,7 @@ import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.project.Project;
@@ -301,10 +302,10 @@ final class WorkspaceSetup {
             final boolean online =
                     project.securityClass() == org.fuin.porelo.core.project.SecurityClass.ONLINE;
             if (online && forgeBranch != null && !goesOn) {
-                // Passed on with force from here on: onto a branch that exists, it would
-                // replace what a person or another task put there. A resume does not come here;
-                // the branch is its own.
-                final String taken = gate.taken(forgeBranch);
+                // In 'default' a branch that is there is gone on from, and work is only added to
+                // it. A resume does not come here; the branch is its own.
+                final String taken =
+                        gate.taken(forgeBranch, OnlineStart.choosesBranch(project, chosen.name()));
                 if (taken != null) {
                     takenBranch = forgeBranch;
                     refusal = taken;

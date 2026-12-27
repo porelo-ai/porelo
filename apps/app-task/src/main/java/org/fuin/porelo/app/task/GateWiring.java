@@ -85,8 +85,8 @@ final class GateWiring {
     private static final String TRAILER = "--trailer=";
 
     /**
-     * Whether the task reads another task's work, whose gate shows its pinned ref and takes
-     * nothing.
+     * Whether the task reads another task's work, whose gate shows its pinned ref and takes nothing
+     * but, with the right to push, the task's own.
      */
     private boolean reviewer;
 
@@ -591,6 +591,24 @@ final class GateWiring {
     }
 
     /**
+     * Returns the command of the gate of a task that may change the work it is pinned to: a
+     * reviewer's, which also takes the task's own ref and judges what arrives there as every gate
+     * does.
+     *
+     * @param pinned The command {@link #reviewing} gives.
+     * @param own The command {@link #serving} gives for the same task.
+     * @return The command.
+     */
+    static java.util.List<String> changing(
+            final java.util.List<String> pinned, final java.util.List<String> own) {
+        final java.util.List<String> command = new java.util.ArrayList<>(own);
+        final int shown = pinned.indexOf("--pinned");
+        // Both name its repository; the pinned part alone is what a gate of own work lacks.
+        command.addAll(pinned.subList(shown, shown + 4));
+        return java.util.List.copyOf(command);
+    }
+
+    /**
      * How long a helper given up on has to go when asked, before it is killed: the one grace in
      * {@link org.fuin.porelo.wire.HelperPid#GRACE}, which doctor's throwaway task gives as well.
      */
@@ -622,7 +640,7 @@ final class GateWiring {
             PrintWriter err) {
 
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
-        final java.util.List<String> command =
+        final java.util.List<String> pinned =
                 reviewer
                         ? reviewing(
                                 project,
@@ -632,22 +650,30 @@ final class GateWiring {
                                 context.paths().tasks().pinnedRepository(container),
                                 taskName,
                                 repository)
-                        : serving(
-                                project,
-                                GATE_BIND,
-                                workspace.port(),
-                                state,
-                                taskName,
-                                repository,
-                                forgeBranch,
-                                certified,
-                                reads,
-                                followsBuilds,
-                                watchesBuilds,
-                                trailers);
-        if (!reviewer && !pushes) {
-            // On the recorded command line too: a resumed task's gate refuses as it did.
-            command.add(NO_PUSH);
+                        : null;
+        final java.util.List<String> command;
+        if (pinned != null && !pushes) {
+            command = pinned;
+        } else {
+            final java.util.List<String> own =
+                    serving(
+                            project,
+                            GATE_BIND,
+                            workspace.port(),
+                            state,
+                            taskName,
+                            repository,
+                            forgeBranch,
+                            certified,
+                            reads,
+                            followsBuilds,
+                            watchesBuilds,
+                            trailers);
+            if (!pushes) {
+                // On the recorded command line too: a resumed task's gate refuses as it did.
+                own.add(NO_PUSH);
+            }
+            command = pinned == null ? own : changing(pinned, own);
         }
 
         try {

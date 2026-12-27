@@ -59,6 +59,32 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
         return kept() ? GitGate.BASE + task : "refs/heads/" + branch;
     }
 
+    /** The source of a base that is the branch the task's work goes to, named with the start. */
+    public static final String BRANCH = "BRANCH";
+
+    /**
+     * Tells whether a mirror holds a branch.
+     *
+     * @param context The machine.
+     * @param mirror The mirror.
+     * @param branch The branch.
+     * @return Whether it does.
+     */
+    public static boolean holds(
+            final PoreloContext context, final Path mirror, final String branch) {
+        return context.runner()
+                .run(
+                        Command.of(
+                                "git",
+                                "-C",
+                                mirror.toString(),
+                                "rev-parse",
+                                "--verify",
+                                "--quiet",
+                                "refs/heads/" + branch + "^{commit}"))
+                .successful();
+    }
+
     /** Durable, host-owned start information. */
     public static final String FILE = "base.json";
 
@@ -136,6 +162,15 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
                                         "--verify",
                                         "--quiet",
                                         local + "^{commit}"));
+        if (!own.successful() && own.exitCode() != 1) {
+            throw new ProjectException(
+                    "the starting branch '"
+                            + branch
+                            + "' of "
+                            + checkout
+                            + " could not be read, so nothing tells whether it is published: "
+                            + own.standardError().strip());
+        }
         return !own.successful()
                 || context.runner()
                         .run(
@@ -398,6 +433,7 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
         return switch (source) {
             case "CHECKOUT" -> "your checkout";
             case "FROM" -> "named with --from";
+            case BRANCH -> "the branch its work goes to";
             case LANDED -> "landed by another task";
             case PULL_REQUEST -> "the pull request it goes on in";
             case "PROJECT" -> "base_branch in project.yml";

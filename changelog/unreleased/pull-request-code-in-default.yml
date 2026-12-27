@@ -1,0 +1,2 @@
+title: In the project default, a task at a pull request may change code when its start names the right push; a guarded task's commits wait at the gate and land in the checkout, an online task's go to the pull request's branch
+type: added
