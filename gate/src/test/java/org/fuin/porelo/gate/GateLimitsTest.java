@@ -175,10 +175,20 @@ class GateLimitsTest {
                     .isEqualTo("0000");
             assertThat(spooled.get()).startsWith("0032want");
         }
+        // The gate drops the file once it has answered, so the answer may be here before.
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (!spooledRequests().isEmpty() && System.nanoTime() < until) {
+            Thread.sleep(20);
+        }
+        assertThat(spooledRequests()).as("no spooled request is kept").isEmpty();
+    }
+
+    private List<String> spooledRequests() throws IOException {
         try (var left = Files.list(dir)) {
-            assertThat(left.map(Path::getFileName).map(Path::toString).toList())
-                    .as("no spooled request is kept")
-                    .noneMatch(name -> name.startsWith("request-"));
+            return left.map(Path::getFileName)
+                    .map(Path::toString)
+                    .filter(name -> name.startsWith("request-"))
+                    .toList();
         }
     }
 
