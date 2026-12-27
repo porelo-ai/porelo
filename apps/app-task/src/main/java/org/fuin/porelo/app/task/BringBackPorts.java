@@ -198,6 +198,13 @@ interface BringBackPorts {
     void beginRun(String container, RunPlace place);
 
     /**
+     * Says why nothing would end a task that ends by itself once nothing of it is held.
+     *
+     * @return The refusal, or {@code null} when the daemon that ends it answers.
+     */
+    @Nullable String unwatched();
+
+    /**
      * Moves a task's container to the pinned head of the push its run reads.
      *
      * @param container The task's container.

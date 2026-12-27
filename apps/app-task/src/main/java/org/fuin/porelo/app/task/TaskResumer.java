@@ -709,6 +709,12 @@ final class TaskResumer {
             problems.add("could not forget why its last helpers ended: " + ex.getMessage());
         }
         try {
+            SettledWatch.startedAgain(state);
+        } catch (IOException ex) {
+            // Kept, the next stop of the task would let it be removed.
+            throw new java.io.UncheckedIOException(ex);
+        }
+        try {
             // Brought back, it runs nothing until a run gives it a limit of its own: an earlier
             // run's deadline ended it soon after, and its clean-up stopped it.
             RunLimit.usedAgain(state);

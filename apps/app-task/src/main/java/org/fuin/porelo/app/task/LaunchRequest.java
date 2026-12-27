@@ -49,6 +49,8 @@ import org.jspecify.annotations.Nullable;
  *     lists, or {@code null} to pass none and leave it to the agent; fixed when the task is made.
  * @param stopOnExit Whether a normal session end stops and keeps the task.
  * @param endWithAgent Whether the agent ending ends the session too; implies stopOnExit.
+ * @param endWhenSettled Whether the task ends by itself once its agent has ended and nothing of it
+ *     is held or waiting: removed when it is not kept, stopped otherwise.
  * @param sources The repositories a new checkout is made of; none for a start on a repository.
  * @param checkout Where it is made, or {@code null}.
  * @param conversation The conversation of its project the task is put into, its name checked, or
@@ -90,6 +92,7 @@ public record LaunchRequest(
         @Nullable String effort,
         boolean stopOnExit,
         boolean endWithAgent,
+        boolean endWhenSettled,
         java.util.List<ChosenSource> sources,
         @Nullable NewCheckout checkout,
         @Nullable String conversation,
@@ -168,9 +171,10 @@ public record LaunchRequest(
     }
 
     /**
-     * Says why this request cannot end its session as it asks, or {@code null}: a task removed when
-     * its session ends cannot also be stopped and kept then, and only a task with an agent session
-     * has an agent whose end could end it.
+     * Says why this request cannot end its session or its task as it asks, or {@code null}: a task
+     * removed when its session ends cannot also be stopped and kept then, only a task with an agent
+     * session has an agent whose end could end it, and a task that ends once nothing of it is held
+     * needs an agent and is not stopped by its session's end before.
      *
      * @return The refusal, a usage error; {@code null} when it keeps the task or chose neither.
      */
@@ -180,12 +184,40 @@ public record LaunchRequest(
                     + " session (--attach agent, mode AGENT); a shell or a prompt run has none;"
                     + " start it without --end-with-agent";
         }
+        if (endWhenSettled) {
+            if (mode() == org.fuin.porelo.wire.TaskMode.SHELL) {
+                return "--end-when-settled ends the task once its agent has ended, and needs an"
+                        + " agent (--attach agent or --prompt); a shell has none; start it without"
+                        + " --end-when-settled";
+            }
+            return stopOnExit
+                    ? "--end-when-settled keeps the task until nothing of it is held or waiting,"
+                            + " and "
+                            + (endWithAgent ? "--end-with-agent" : "--stop-on-exit")
+                            + " stops it when its session ends; give one of them"
+                    : null;
+        }
         if (keep || !stopOnExit) {
             return null;
         }
         return "--rm removes the task when its session ends, and "
                 + (endWithAgent ? "--end-with-agent" : "--stop-on-exit")
                 + " stops and keeps it then; give one of them";
+    }
+
+    /**
+     * Returns what becomes of the task by itself once its agent has ended and nothing of it is held
+     * or waiting.
+     *
+     * @return It, or {@code null} when the request does not ask for it.
+     */
+    public org.fuin.porelo.wire.@Nullable WhenSettled whenSettled() {
+        if (!endWhenSettled) {
+            return null;
+        }
+        return keep
+                ? org.fuin.porelo.wire.WhenSettled.STOP
+                : org.fuin.porelo.wire.WhenSettled.REMOVE;
     }
 
     /**
@@ -292,6 +324,7 @@ public record LaunchRequest(
         builder.effort = effort;
         builder.stopOnExit = stopOnExit;
         builder.endWithAgent = endWithAgent;
+        builder.endWhenSettled = endWhenSettled;
         builder.sources = sources;
         builder.checkout = checkout;
         builder.conversation = conversation;
@@ -361,6 +394,7 @@ public record LaunchRequest(
         private @Nullable String effort;
         private boolean stopOnExit;
         private boolean endWithAgent;
+        private boolean endWhenSettled;
         private java.util.List<ChosenSource> sources = java.util.List.of();
         private @Nullable NewCheckout checkout;
         private @Nullable String conversation;
@@ -785,6 +819,19 @@ public record LaunchRequest(
         }
 
         /**
+         * Sets {@code endWhenSettled}. Defaults to {@code false}.
+         *
+         * @param value Whether the task ends by itself once its agent has ended and nothing of it
+         *     is held or waiting.
+         * @return This builder.
+         */
+        public Builder endWhenSettled(final boolean value) {
+            this.endWhenSettled = value;
+            supplied.add("endWhenSettled");
+            return this;
+        }
+
+        /**
          * Sets {@code sources}. Defaults to none.
          *
          * @param value The repositories a new checkout is made of.
@@ -892,6 +939,7 @@ public record LaunchRequest(
                     effort,
                     stopOnExit,
                     endWithAgent,
+                    endWhenSettled,
                     sources,
                     checkout,
                     conversation,

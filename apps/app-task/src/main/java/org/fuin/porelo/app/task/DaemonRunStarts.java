@@ -15,6 +15,7 @@ import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.core.process.SocketClients;
 import org.fuin.porelo.wire.LimitFactors;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Begins a task's run at its pull request, or at another task's push waiting at the gate, in the
@@ -63,6 +64,20 @@ public final class DaemonRunStarts implements TaskLaunch.RunStarts {
         } catch (final CallFailedException ex) {
             // Whether the run began is not known: the start is refused, never gone on with.
             throw new Refused(said("Refused", Map.of()), ex);
+        }
+    }
+
+    @Override
+    public @Nullable String unwatched() {
+        try (HttpClient client =
+                SocketClients.of(new HttpClient.Settings(socket, limits.call(), null))) {
+            client.connect();
+            return null;
+        } catch (final CallFailedException ex) {
+            return "porelod does not answer at "
+                    + socket
+                    + ", and it is what ends a task started with --end-when-settled; start porelod"
+                    + " and start the task again";
         }
     }
 

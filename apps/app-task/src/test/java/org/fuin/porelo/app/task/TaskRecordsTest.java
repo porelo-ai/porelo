@@ -121,6 +121,41 @@ class TaskRecordsTest {
     }
 
     @Test
+    void aProfileThatCannotBeWrittenIsNoStartWhenTheTaskShouldEndByItself(@TempDir final Path dir) {
+        final TaskRecords records = new TaskRecords(context(dir));
+        final TaskProfile profile =
+                new TaskProfile(
+                        TaskProfile.VERSION,
+                        "agent-a",
+                        TaskMode.UNATTENDED,
+                        "echo marker",
+                        "refs/x",
+                        "2026-01-01T00:00:00Z",
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        TaskProfile.FROM_AGENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        false,
+                        null,
+                        org.fuin.porelo.wire.WhenSettled.STOP);
+
+        assertThatThrownBy(() -> records.writeProfile(CONTAINER, profile, notices))
+                .isInstanceOf(TaskRecords.ProfileNotKept.class)
+                .hasMessageContaining("), so --end-when-settled could not be kept");
+        assertThat(notices.lines).isEmpty();
+    }
+
+    @Test
     void theResumeRecordIsWrittenOwnerOnlyAndNothingWithoutAHelper(@TempDir final Path dir)
             throws Exception {
         final PoreloContext context = context(dir);

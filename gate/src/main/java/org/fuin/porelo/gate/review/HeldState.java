@@ -31,5 +31,20 @@ public enum HeldState {
      * A released item whose write was sent and no answer says whether it was written; never
      * retried.
      */
-    OUTCOME_UNKNOWN
+    OUTCOME_UNKNOWN;
+
+    /**
+     * Says whether nothing is left to decide or to send of an item in this state. One that is being
+     * sent is not settled, though a crash may have left it so for good; one its place refused, or
+     * whose outcome is unknown, is: neither is ever written again.
+     *
+     * @return Whether it is settled.
+     */
+    boolean settled() {
+        return switch (this) {
+            case UNDECIDED, RELEASED, SENDING, RETRY -> false;
+            case REFUSED, PASSED, DISMISSED, LAPSED, DELIVERED, NOT_DELIVERED, OUTCOME_UNKNOWN ->
+                    true;
+        };
+    }
 }

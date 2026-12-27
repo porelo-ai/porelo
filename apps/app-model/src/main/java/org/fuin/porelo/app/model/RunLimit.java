@@ -428,6 +428,55 @@ public final class RunLimit {
                 && Boolean.TRUE.equals(map.get("closed"));
     }
 
+    /** Where a task's last run stands, told apart from a record that cannot be read. */
+    public enum Last {
+        /** No run is recorded since the moment asked about. */
+        NONE,
+        /** It goes on, its end is not settled, or the process that ran it still shows it. */
+        OPEN,
+        /** It ended and is settled. */
+        ENDED,
+        /** Its record cannot be read. */
+        UNREADABLE
+    }
+
+    /**
+     * Says where a task's last run stands.
+     *
+     * @param state The task's state directory.
+     * @param since When the task's container started: a run that ended before says nothing of it.
+     * @param alive Whether a process still runs.
+     * @return It.
+     */
+    public static Last last(Path state, Instant since, java.util.function.Predicate<Waiter> alive) {
+        final Path given = state.resolve(GIVEN);
+        if (Files.notExists(given)) {
+            return Last.NONE;
+        }
+        if (!(read(given) instanceof Map<?, ?> map)
+                || !(map.get("minutes") instanceof Number minutes)
+                || !(map.get("until") instanceof String until)) {
+            return Last.UNREADABLE;
+        }
+        final Instant began;
+        try {
+            began = Instant.parse(until).minus(java.time.Duration.ofMinutes(minutes.longValue()));
+        } catch (java.time.format.DateTimeParseException ex) {
+            return Last.UNREADABLE;
+        }
+        if (!Boolean.TRUE.equals(map.get("closed")) || map.get(CLEAN_UP) != null) {
+            return Last.OPEN;
+        }
+        if (began.isBefore(since)) {
+            return Last.NONE;
+        }
+        // A start at a terminal reads the run's log once more to show it, after the run is closed.
+        final Waiter waiter = Waiter.from(map, "waiter");
+        return waiter != null && !waiter.same(Waiter.current()) && alive.test(waiter)
+                ? Last.OPEN
+                : Last.ENDED;
+    }
+
     private static @Nullable Open recorded(Path state, Map<?, ?> map) {
         if (!(map.get("run") instanceof String id)
                 || !RUN.matcher(id).matches()
@@ -487,6 +536,34 @@ public final class RunLimit {
         } catch (IOException ex) {
             return null;
         }
+    }
+
+    /**
+     * Returns the exit code the client of the task's last run wrote.
+     *
+     * @param state The task's state directory.
+     * @return The code, or {@code null} when nothing says it.
+     */
+    public static @Nullable Integer lastExitCode(Path state) {
+        return read(state.resolve(GIVEN)) instanceof Map<?, ?> map
+                        && map.get("run") instanceof String run
+                        && RUN.matcher(run).matches()
+                        && !wasLost(state, run)
+                ? exitCode(state, run)
+                : null;
+    }
+
+    /**
+     * Says whether the task's last run was seen to go on without its client.
+     *
+     * @param state The task's state directory.
+     * @return {@code true} when it was.
+     */
+    public static boolean lastWasLost(Path state) {
+        return read(state.resolve(GIVEN)) instanceof Map<?, ?> map
+                && map.get("run") instanceof String run
+                && RUN.matcher(run).matches()
+                && wasLost(state, run);
     }
 
     /**

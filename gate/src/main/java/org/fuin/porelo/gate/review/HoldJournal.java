@@ -623,6 +623,17 @@ public final class HoldJournal implements ReviewHolds {
         return undecided(Objects.requireNonNull(task, "task")).size();
     }
 
+    @Override
+    public boolean settled(final String task) {
+        return locked(
+                        task,
+                        false,
+                        (container, journal) ->
+                                journal.items().values().stream()
+                                        .allMatch(held -> held.state().settled()))
+                .orElse(true);
+    }
+
     /**
      * Counts what the task's next run at a place lapses: the undecided items, both ways, of its
      * runs there so far. Nothing is changed.

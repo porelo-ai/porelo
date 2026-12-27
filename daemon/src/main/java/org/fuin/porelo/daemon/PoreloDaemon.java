@@ -1171,8 +1171,8 @@ public final class PoreloDaemon {
     }
 
     /**
-     * Starts what runs beside the socket: the settling of runs, the upstream and mail watches and
-     * the sweep of task rooms.
+     * Starts what runs beside the socket: the settling of runs, the ending of tasks that end by
+     * themselves, the upstream and mail watches and the sweep of task rooms.
      *
      * @return Whether the mail watch notices a message landing here at once.
      */
@@ -1199,6 +1199,9 @@ public final class PoreloDaemon {
                         PoreloDaemon::said)
                 .start();
         runs.start();
+        // A task started to end by itself waits for decisions a person may take days later: only
+        // the daemon is there then to end it.
+        new org.fuin.porelo.app.task.SettledWatch(owned, PoreloDaemon::said).start();
         watches.export().start();
         // Both: the watch answers at once where a message is already on this machine, and the
         // timer still goes and asks, because a watch can miss things and a transport that fetches

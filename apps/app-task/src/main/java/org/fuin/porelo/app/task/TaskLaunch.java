@@ -1513,6 +1513,12 @@ public final class TaskLaunch {
 
             /** {@inheritDoc} */
             @Override
+            public @Nullable String unwatched() {
+                return options.runStarts().unwatched();
+            }
+
+            /** {@inheritDoc} */
+            @Override
             public @Nullable String atPinnedHead(final String container, final RunPlace place) {
                 return TaskLaunch.this.atPinnedHead(
                         TaskRunner.of(context), container, place, java.util.Map.of());
@@ -1847,6 +1853,16 @@ public final class TaskLaunch {
          *     the start is refused then.
          */
         void begin(String container, RunPlace place);
+
+        /**
+         * Says why nothing would end a task that ends by itself once nothing of it is held.
+         *
+         * @return The refusal, in the words the caller answers with, or {@code null} when the
+         *     daemon that ends it answers, or is this process.
+         */
+        default @Nullable String unwatched() {
+            return null;
+        }
 
         /** A run that could not begin, said in the start's words; the start is refused. */
         final class Refused extends RuntimeException {
@@ -2775,8 +2791,22 @@ public final class TaskLaunch {
                     StartRefusal.WRONG_USE,
                     LaunchRequest.goesOnInBeside("place at another task's work"));
         }
-        return ended(
-                new RequestCheck(launchParts()).run(new Requested(request), reporter.notices()));
+        final java.util.Optional<StartResult> refused =
+                ended(
+                        new RequestCheck(launchParts())
+                                .run(new Requested(request), reporter.notices()));
+        if (refused.isPresent() || request.dryRun() || !request.endWhenSettled()) {
+            return refused;
+        }
+        final String unwatched = options.runStarts().unwatched();
+        return unwatched == null
+                ? refused
+                : ended(
+                        new StepOutcome.Refused<>(
+                                new StartResult.Refused(
+                                        StartRefusal.NOT_SET_UP,
+                                        java.util.List.of(unwatched),
+                                        false)));
     }
 
     /** Reads the project file, or the organization's when it judged one, and the task's name. */
@@ -6101,7 +6131,8 @@ public final class TaskLaunch {
                         request.effort(),
                         request.stopOnExit(),
                         request.endWithAgent(),
-                        request.conversation()),
+                        request.conversation(),
+                        request.whenSettled()),
                 notices);
     }
 

@@ -469,6 +469,25 @@ public final class TaskSession {
         }
     }
 
+    /**
+     * As {@link #holding}, only when nobody holds the lock now: a caller that holds the account's
+     * task lock must not wait for a session that is being started.
+     *
+     * @param <T> What it answers.
+     * @param container The task's container, whose state is there.
+     * @param locked What runs.
+     * @return Its answer, or empty when the lock is held.
+     * @throws java.io.IOException Locking or what runs failed.
+     */
+    public <T> java.util.Optional<T> holdingIfFree(
+            final String container, final org.fuin.porelo.app.account.FileLocks.Locked<T> locked)
+            throws java.io.IOException {
+        return org.fuin.porelo.app.account.FileLocks.holdingIfFree(
+                context.paths().tasks().containerState(container).resolve(SESSION_LOCK),
+                context.limits(),
+                locked);
+    }
+
     /** The lock in a task's state that a session's start is decided and made under. */
     static final String SESSION_LOCK = ".session.lock";
 

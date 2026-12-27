@@ -234,4 +234,19 @@ public interface ReviewHolds {
      * @return How many.
      */
     int count(String task);
+
+    /**
+     * Says whether nothing of a task is left to decide or to send: no item of it is undecided,
+     * released, being sent, or waits to be written again, whenever that is due.
+     *
+     * @param task The task's name.
+     * @return True when none is, and for a task that never held one.
+     * @throws java.io.UncheckedIOException When its items cannot be read, which says nothing of
+     *     them.
+     * @throws UnsupportedOperationException When this store does not say.
+     */
+    default boolean settled(final String task) {
+        throw new UnsupportedOperationException(
+                "this store does not say whether a task is settled");
+    }
 }

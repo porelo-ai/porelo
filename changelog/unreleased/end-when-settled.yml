@@ -1,0 +1,2 @@
+title: "A task started with --end-when-settled ends by itself once its agent has ended and nothing of it is held, waiting, or released and not yet sent: the daemon stops it, or removes it with --rm, whether or not the terminal that started it is still open"
+type: added

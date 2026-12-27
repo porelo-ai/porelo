@@ -15,6 +15,9 @@ import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.wire.TaskMode;
+import org.fuin.porelo.wire.TaskProfile;
+import org.fuin.porelo.wire.WhenSettled;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -533,6 +536,25 @@ final class LaunchCleanup {
         }
     }
 
+    /**
+     * What becomes of the task by itself once it is settled, or {@code null} for one that does not
+     * end so, and for a prompt task none of whose runs began: no agent of it will ever have ended.
+     */
+    private @Nullable WhenSettled settling(final String container) {
+        final TaskProfile profile =
+                TaskProfile.readFrom(context.paths().tasks().containerState(container));
+        if (profile == null
+                || profile.mode() == TaskMode.UNATTENDED
+                        && RunLimit.last(
+                                        context.paths().tasks().containerState(container),
+                                        java.time.Instant.MIN,
+                                        waiter -> false)
+                                == RunLimit.Last.NONE) {
+            return null;
+        }
+        return profile.whenSettled();
+    }
+
     private int cleanUpRecorded(String container, int code, boolean keep, StartNotices notices) {
 
         // Only the container it recorded is the start's: one of the same name it never made is
@@ -594,7 +616,40 @@ final class LaunchCleanup {
                         && RunLimit.endedBy(context.paths().tasks().containerState(container))
                                 != null;
 
-        if (code != 0 && exists && (port.discarding() || removing) && !handedOver()) {
+        final boolean refused =
+                code != 0 && exists && (port.discarding() || removing) && !handedOver();
+        final boolean judged = !ownStart && !refused && exists && !limited;
+        if (judged && SettledWatch.unreadable(context, container)) {
+            // It may be one that ends by itself, whose comments a removal would delete unsent.
+            notices.notice(
+                    Notice.warning(
+                            StartLines.PREFIX
+                                    + container
+                                    + " is kept running, since the record of its start does not"
+                                    + " read; end it with 'porelo task stop "
+                                    + container
+                                    + "'"));
+            notices.flush();
+            return code;
+        }
+        final WhenSettled settling = judged ? settling(container) : null;
+        if (settling != null) {
+            // Its comments may still wait for a person or for the forge, and a removal deletes
+            // them: the daemon ends it once nothing of it is left.
+            notices.notice(
+                    Notice.said(
+                            "kept      "
+                                    + container
+                                    + " - porelod "
+                                    + (settling == WhenSettled.REMOVE && code == 0
+                                            ? "removes"
+                                            : "stops")
+                                    + " it once nothing of it is held or waiting"));
+            notices.flush();
+            return code;
+        }
+
+        if (refused) {
             // Refused before anybody worked in it, and before it was recorded as one to bring
             // back: kept, the next start resumed it without what it was refused for.
             heldNothing(container);

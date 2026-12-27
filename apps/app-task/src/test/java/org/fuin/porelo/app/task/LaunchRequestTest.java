@@ -57,6 +57,7 @@ class LaunchRequestTest {
                 .effort("high")
                 .stopOnExit(true)
                 .endWithAgent(true)
+                .endWhenSettled(true)
                 .sources(List.of(new ChosenSource("s", "main", "dir")))
                 .checkout(new NewCheckout("/f", "c"))
                 .conversation("plan-7")
@@ -148,6 +149,7 @@ class LaunchRequestTest {
                                 false,
                                 java.util.Map.of(),
                                 null,
+                                false,
                                 false,
                                 false,
                                 List.of(),
@@ -242,6 +244,7 @@ class LaunchRequestTest {
         assertThat(full.effort()).as("effort").isEqualTo("high");
         assertThat(full.stopOnExit()).as("stopOnExit").isEqualTo(true);
         assertThat(full.endWithAgent()).as("endWithAgent").isEqualTo(true);
+        assertThat(full.endWhenSettled()).as("endWhenSettled").isEqualTo(true);
         assertThat(full.conversation()).as("conversation").isEqualTo("plan-7");
         assertThat(full.fromLanded()).as("fromLanded").isEqualTo(new LandedBase("a", "main", null));
         assertThat(full.goesOnIn()).as("goesOnIn").isEqualTo("https://forge.example/a/b/pull/7");
@@ -274,6 +277,7 @@ class LaunchRequestTest {
         reversed.conversation("plan-7");
         reversed.checkout(new NewCheckout("/f", "c"));
         reversed.sources(List.of(new ChosenSource("s", "main", "dir")));
+        reversed.endWhenSettled(true);
         reversed.endWithAgent(true);
         reversed.stopOnExit(true);
         reversed.effort("high");
@@ -318,6 +322,66 @@ class LaunchRequestTest {
         assertThat(full().toBuilder().named(null).build().withTask("other").named()).isNull();
         assertThat(full().withTask("other"))
                 .isEqualTo(full().toBuilder().task("other").named("other").build());
+    }
+
+    @Test
+    void aTaskThatEndsWhenSettledIsStoppedOrRemovedAsItIsKept() {
+        final LaunchRequest.Builder asked = requiredBut("").endWhenSettled(true);
+        assertThat(asked.keep(true).build().whenSettled())
+                .isEqualTo(org.fuin.porelo.wire.WhenSettled.STOP);
+        assertThat(asked.keep(false).build().whenSettled())
+                .isEqualTo(org.fuin.porelo.wire.WhenSettled.REMOVE);
+        assertThat(asked.endWhenSettled(false).build().whenSettled()).isNull();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "AGENT, true",
+        "AGENT, false",
+        "UNATTENDED, true",
+        "UNATTENDED, false"
+    })
+    void aTaskWithAnAgentMayEndWhenSettledKeptOrNot(final TaskMode mode, final boolean keep) {
+        assertThat(
+                        requiredBut("")
+                                .endWhenSettled(true)
+                                .mode(mode)
+                                .keep(keep)
+                                .build()
+                                .sessionEndRefusal())
+                .isNull();
+    }
+
+    @Test
+    void aShellHasNoAgentWhoseEndCouldSettleTheTask() {
+        assertThat(
+                        requiredBut("")
+                                .endWhenSettled(true)
+                                .mode(TaskMode.SHELL)
+                                .build()
+                                .sessionEndRefusal())
+                .contains("--end-when-settled", "--attach agent");
+    }
+
+    // Harm: the session's end stops the task while a comment of it still waits.
+    @Test
+    void aSessionEndThatStopsTheTaskDoesNotGoWithEndingWhenSettled() {
+        assertThat(
+                        requiredBut("")
+                                .endWhenSettled(true)
+                                .mode(TaskMode.AGENT)
+                                .stopOnExit(true)
+                                .build()
+                                .sessionEndRefusal())
+                .contains("--end-when-settled", "--stop-on-exit");
+        assertThat(
+                        requiredBut("")
+                                .endWhenSettled(true)
+                                .mode(TaskMode.AGENT)
+                                .endWithAgent(true)
+                                .build()
+                                .sessionEndRefusal())
+                .contains("--end-when-settled", "--end-with-agent");
     }
 
     @Test

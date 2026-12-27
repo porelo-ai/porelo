@@ -90,6 +90,7 @@ import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import picocli.CommandLine;
 
@@ -5103,6 +5104,115 @@ public class TaskRunCommandTest {
         assertThat(runner.lines())
                 .as("nothing is resumed for a choice it would not take")
                 .noneMatch(line -> line.contains("podman start"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        // What its start recorded, and what a later start asks for beside it.
+        "'', --end-when-settled",
+        "stop, --end-when-settled --rm",
+        "stop, --rm",
+        "remove, --end-when-settled"
+    })
+    void aStoppedTaskBroughtBackKeepsWhatBecomesOfItOnceSettled(
+            final String recorded, final String asked, @TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir, true);
+        existing(
+                "porelo-uc-shell\tExited (0) 4 minutes ago\t1700000000\t1700000100\tuc\tguarded\tuc\t\n");
+        recordWhenSettled(context, recorded);
+        final java.util.List<String> arguments =
+                new ArrayList<>(List.of("task", "start", "shell", "-p", projectFile(dir, MINIMAL)));
+        arguments.addAll(List.of(asked.split(" ")));
+        previewAgent(context, "preview");
+
+        final int code = execute(context, arguments.toArray(String[]::new));
+
+        assertThat(code).as(err.toString()).isEqualTo(64);
+        assertThat(err.toString())
+                .contains("--end-when-settled", "as it was started")
+                .contains("give a new task name");
+        assertThat(runner.lines())
+                .as("nothing is resumed for a choice it would not take")
+                .noneMatch(line -> line.contains("podman start"));
+    }
+
+    private void recordWhenSettled(final PoreloContext context, final String recorded)
+            throws IOException {
+        final Path state =
+                Files.createDirectories(context.paths().tasks().containerState("porelo-uc-shell"));
+        Files.writeString(
+                state.resolve(org.fuin.porelo.wire.TaskProfile.FILE),
+                "{\"version\":11,\"agent\":\"preview\",\"mode\":\"agent\",\"whenSettled\":\""
+                        + recorded
+                        + "\"}");
+    }
+
+    // Harm: the task runs on for good, since only the daemon would ever end it.
+    @Test
+    void aTaskThatEndsWhenSettledIsNotStartedWithoutADaemon(@TempDir Path dir) throws IOException {
+        final PoreloContext context = previewContext(dir, true);
+        previewAgent(context, "preview");
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "--end-when-settled",
+                        "--rm",
+                        "--agent",
+                        "preview",
+                        "--prompt",
+                        "echo marker",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        assertThat(code).as(err.toString()).isEqualTo(69);
+        assertThat(err.toString()).contains("porelod does not answer", "--end-when-settled");
+        assertThat(runner.lines())
+                .as("nothing is made")
+                .noneMatch(line -> line.startsWith("podman create "));
+    }
+
+    @Test
+    void aStoppedTaskThatEndsWhenSettledIsNotBroughtBackWithoutADaemon(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+        existing(
+                "porelo-uc-shell\tExited (0) 4 minutes ago\t1700000000\t1700000100\tuc\tguarded\tuc\t\n");
+        recordWhenSettled(context, "stop");
+
+        final int code =
+                execute(context, "task", "start", "shell", "-p", projectFile(dir, MINIMAL));
+
+        assertThat(code).as(err.toString()).isEqualTo(69);
+        assertThat(err.toString()).contains("porelod does not answer", "--end-when-settled");
+        assertThat(runner.lines())
+                .as("it stays stopped")
+                .noneMatch(line -> line.contains("podman start"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"--stop-on-exit", "--end-with-agent", "--attach shell", "--no-agent"})
+    void endingWhenSettledIsRefusedBesideWhatEndsTheSessionOrHasNoAgent(
+            final String beside, @TempDir Path dir) throws IOException {
+        final PoreloContext context = previewContext(dir, true);
+        previewAgent(context, "preview");
+        final java.util.List<String> arguments =
+                new ArrayList<>(
+                        List.of(
+                                "task",
+                                "start",
+                                "--end-when-settled",
+                                "-p",
+                                projectFile(dir, MINIMAL)));
+        arguments.addAll(List.of(beside.split(" ")));
+
+        final int code = execute(context, arguments.toArray(String[]::new));
+
+        assertThat(code).as(err.toString()).isEqualTo(64);
+        assertThat(err.toString()).contains("--end-when-settled");
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman create "));
     }
 
     @Test

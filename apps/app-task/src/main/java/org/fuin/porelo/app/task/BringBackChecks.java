@@ -16,6 +16,7 @@ import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.wire.TaskProfile;
+import org.fuin.porelo.wire.WhenSettled;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -209,6 +210,27 @@ final class BringBackChecks {
                                 + " again without --stop-on-exit and --end-with-agent, or give a"
                                 + " new task name");
             }
+        }
+        // Without --end-when-settled, --rm alone asks to remove what its start said to keep.
+        final @Nullable WhenSettled settling = SettledWatch.choiceOf(context, container);
+        if (request.endWhenSettled()
+                ? settling != request.whenSettled()
+                : settling == WhenSettled.STOP && !request.keep()) {
+            return TaskBringBack.refused(
+                    reporter,
+                    container,
+                    project.name(),
+                    StartRefusal.TASK_KEPT_AS_MADE,
+                    null,
+                    container
+                            + (settling == null
+                                    ? " was started without --end-when-settled"
+                                    : settling == WhenSettled.STOP
+                                            ? " was started with --end-when-settled and without"
+                                                    + " --rm"
+                                            : " was started with --end-when-settled --rm")
+                            + ", which stays as it was started; start it again without"
+                            + " --end-when-settled and --rm, or give a new task name");
         }
         if (request.model() != null) {
             final TaskProfile profile = ports.keptProfile(container);

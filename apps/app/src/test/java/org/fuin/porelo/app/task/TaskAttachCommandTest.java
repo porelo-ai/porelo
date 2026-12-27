@@ -34,6 +34,8 @@ class TaskAttachCommandTest {
 
     private final FakeCommandRunner runner = new StoppingCommandRunner();
 
+    private Runnable starting = () -> {};
+
     private final List<String> attached = new ArrayList<>();
 
     private final StringWriter err = new StringWriter();
@@ -43,6 +45,8 @@ class TaskAttachCommandTest {
     private boolean terminal;
 
     private int execExit;
+
+    private Runnable attaching = () -> {};
 
     private PoreloContext context(Path dir) throws java.io.IOException {
         final XdgPaths xdg =
@@ -56,9 +60,15 @@ class TaskAttachCommandTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(
-                                runner,
+                                command -> {
+                                    if (command.describe().contains("new-session -d -A")) {
+                                        starting.run();
+                                    }
+                                    return runner.run(command);
+                                },
                                 new PoreloPaths(xdg, dir.resolve("bin")),
                                 command -> {
+                                    attaching.run();
                                     attached.addAll(command);
                                     return execExit;
                                 })
@@ -287,6 +297,77 @@ class TaskAttachCommandTest {
                 attached.getLast()
                         .endsWith(": > " + org.fuin.porelo.runtime.Containerfile.SESSION_ENDED);
         assertThat(marks).isEqualTo(stopOnExit);
+    }
+
+    private Path settling(final PoreloContext context, final String container)
+            throws java.io.IOException {
+        final Path state =
+                java.nio.file.Files.createDirectories(
+                        context.paths().tasks().containerState(container));
+        java.nio.file.Files.writeString(
+                state.resolve(org.fuin.porelo.wire.TaskProfile.FILE),
+                "{\"version\":11,\"mode\":\"shell\",\"whenSettled\":\"remove\"}");
+        runner.answering(
+                "ps", LegacyTaskFixture.listed(container + "\tUp 4 minutes\n", "a1b2c3d4e5f6"));
+        return state;
+    }
+
+    // Harm: a comment of a finished reading task waits, and leaving its shell stops the task.
+    @Test
+    void leavingATaskThatEndsBySettlingLeavesItsEndToTheDaemon(@TempDir final Path dir)
+            throws java.io.IOException {
+        final String container = "porelo-uc-shell-1";
+        final PoreloContext context = context(dir);
+        settling(context, container);
+        java.nio.file.Files.createDirectories(
+                new TaskRepositories(context.paths(), container).directory(false));
+        // The script that starts a session asks for one itself, so its answer comes first.
+        runner.answering("new-session -d -A", "");
+        runner.failing("has-session", 1, "can't find session: porelo");
+
+        assertThat(run(context, "task", "attach", container)).as("%s", err).isZero();
+
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman stop "));
+        assertThat(out.toString()).contains("porelod ends " + container);
+    }
+
+    // Harm: the daemon ends the task between its last check and the session a person starts.
+    @Test
+    void theSessionOfATaskThatEndsBySettlingIsStartedUnderTheLockItsEndTakes(
+            @TempDir final Path dir) throws java.io.IOException {
+        final String container = "porelo-uc-shell-1";
+        final PoreloContext context = context(dir);
+        final Path lock = settling(context, container).resolve(".session.lock");
+        // The script that starts a session asks for one itself, so its answer comes first.
+        runner.answering("new-session -d -A", "");
+        runner.failing("has-session", 1, "can't find session: porelo");
+        final List<Boolean> free = new ArrayList<>();
+        starting = () -> free.add(org.fuin.porelo.app.account.FileLocks.free(lock));
+        attaching = starting;
+
+        assertThat(run(context, "task", "attach", container)).as("%s", err).isZero();
+
+        assertThat(free)
+                .as("the lock is free: while the session is started, while the person is in it")
+                .containsExactly(false, true);
+    }
+
+    // Harm: a person is put before a dead terminal, or the agent starts in a task that is gone.
+    @Test
+    void aTaskThatEndedBeforeItsSessionStartedIsNotGoneInto(@TempDir final Path dir)
+            throws java.io.IOException {
+        final String container = "porelo-uc-shell-1";
+        final PoreloContext context = context(dir);
+        settling(context, container);
+        // The script that starts a session asks for one itself, so its answer comes first.
+        runner.failing("new-session -d -A", 125, "container is not running");
+        runner.failing("has-session", 1, "can't find session: porelo");
+
+        assertThat(run(context, "task", "attach", container)).isEqualTo(69);
+
+        assertThat(runner.lines()).anyMatch(line -> line.contains("new-session -d -A"));
+        assertThat(attached).isEmpty();
+        assertThat(err.toString()).contains(container, "may just have ended by itself");
     }
 
     /** The attach command restores the terminal after either podman exit status. */

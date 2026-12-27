@@ -677,6 +677,9 @@
           "name": "effort"
         },
         {
+          "name": "endWhenSettled"
+        },
+        {
           "name": "endWithAgent"
         },
         {

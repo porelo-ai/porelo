@@ -205,6 +205,16 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     private boolean endWithAgent;
 
     @Option(
+            names = "--end-when-settled",
+            description =
+                    "Stops and keeps the task, or removes it with --rm, once its agent has ended"
+                            + " and nothing of it is held, waiting, or released and not yet sent;"
+                            + " porelod does it, whether or not this terminal is open. Not with"
+                            + " --attach shell, --no-agent, --stop-on-exit or --end-with-agent."
+                            + " Default: off.")
+    private boolean endWhenSettled;
+
+    @Option(
             names = "--notes",
             description =
                     "At a first start, says everything the ecosystem adapters found: each note"
@@ -1536,6 +1546,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 named.add("--token-hours");
             }
             if (endWithAgent) named.add("--end-with-agent");
+            if (endWhenSettled) named.add("--end-when-settled");
             if (rights != null) named.add("--right");
             if (!credentials.isEmpty()) named.add("--credential");
             if (spec.commandLine().getParseResult().hasMatchedOption("--attach")
@@ -2062,6 +2073,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         .effort(effort)
                         .stopOnExit(stopOnExit)
                         .endWithAgent(endWithAgent)
+                        .endWhenSettled(endWhenSettled)
                         .sources(chosenSources)
                         .checkout(newCheckout)
                         .conversation(conversation)
@@ -2196,20 +2208,20 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             if (agent != null) {
                 AttendedSessionStart.agentBegins(context, existing.container(), err);
             }
+            final String label =
+                    existing.project()
+                            + "/"
+                            + new TaskIdentities(context)
+                                    .taskOf(existing.container(), existing.project());
+            if (!TaskAttachCommand.sessionStands(
+                    context, existing.container(), shell, agent, label)) {
+                return TaskAttachCommand.ended(existing.container(), err);
+            }
             final int left =
                     TerminalAttach.run(
                             context,
                             TaskRunner.of(context)
-                                    .attachCommand(
-                                            existing.container(),
-                                            shell,
-                                            agent,
-                                            existing.project()
-                                                    + "/"
-                                                    + new TaskIdentities(context)
-                                                            .taskOf(
-                                                                    existing.container(),
-                                                                    existing.project())),
+                                    .attachCommand(existing.container(), shell, agent, label),
                             terminal.getAsBoolean(),
                             out,
                             err);
@@ -2336,20 +2348,26 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                 return StartRefusal.BINARY_REFUSED.exitCode();
                             }
                             out.println(
-                                    stopOnExit || endWithAgent
-                                            ? "Attaching. A normal session end stops and keeps the"
-                                                    + " task; detaching or interrupting keeps it"
-                                                    + " running."
-                                            : rm
-                                                    ? "Attaching. Leaving the shell removes the"
-                                                            + " container; Ctrl-C stops it and keeps"
-                                                            + " it, because an interrupted run may"
-                                                            + " hold work."
-                                                    : "Attaching. The container is kept when you"
-                                                            + " leave; remove it with 'porelo task"
-                                                            + " remove "
-                                                            + running.container()
-                                                            + "'.");
+                                    endWhenSettled
+                                            ? "Attaching. porelod "
+                                                    + (rm ? "removes" : "stops and keeps")
+                                                    + " the task once its agent has ended and"
+                                                    + " nothing of it is held or waiting; until"
+                                                    + " then it runs on when you leave."
+                                            : stopOnExit || endWithAgent
+                                                    ? "Attaching. A normal session end stops and keeps the"
+                                                            + " task; detaching or interrupting keeps it"
+                                                            + " running."
+                                                    : rm
+                                                            ? "Attaching. Leaving the shell removes the"
+                                                                    + " container; Ctrl-C stops it and keeps"
+                                                                    + " it, because an interrupted run may"
+                                                                    + " hold work."
+                                                            : "Attaching. The container is kept when you"
+                                                                    + " leave; remove it with 'porelo task"
+                                                                    + " remove "
+                                                                    + running.container()
+                                                                    + "'.");
                             if (startWith != null) {
                                 out.println(
                                         "Starting "

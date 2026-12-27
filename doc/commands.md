@@ -77,6 +77,7 @@ Choose start options for the job:
 | Open a shell | `--attach shell` |
 | Stop and keep the task when its shell exits | `--stop-on-exit` |
 | End the session and stop the task when its agent ends | `--end-with-agent` |
+| End the task once its agent has ended and nothing of it is held or waiting | `--end-when-settled` |
 | Run with a prompt | `-P`/`--prompt` |
 | Return when the task is ready | `--detach` |
 | Remove the container when you leave | `--rm` |
@@ -109,6 +110,11 @@ process in the task can keep it from stopping, and `porelo task stop` is the way
 started with `--attach shell` or with `--prompt`, which have no agent whose end could end the
 session. An agent that a signal ended (exit code 128 or more) is reported as interrupted, naming
 the agent, with the task still running; a detach is reported as detached.
+
+`--end-when-settled` ends the task by itself once its agent has ended and nothing of it is held, waiting,
+or released and not yet sent. It stops and keeps the task, or removes it with `--rm`. It works with an
+agent session and with `--prompt`, and whether or not your terminal is still open.
+[When a task ends by itself](commands-details.md#when-a-task-ends-by-itself) says what keeps it.
 
 Other task options:
 

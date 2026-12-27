@@ -302,6 +302,12 @@ final class TaskBringBack {
         if (summary.get().running()) {
             return running(reporter, goingIn, container, project);
         }
+        final String unwatched =
+                SettledWatch.choiceOf(context, container) == null ? null : ports.unwatched();
+        if (unwatched != null) {
+            return refused(
+                    reporter, container, project.name(), StartRefusal.NOT_SET_UP, null, unwatched);
+        }
         // A stopped task brought back to run its agent with nobody attached, by a prompt or from
         // its inbox, waits while the account's starts are held; one a person goes into waits only
         // for the host's hold for the reason down.

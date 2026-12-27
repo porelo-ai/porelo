@@ -1330,6 +1330,11 @@ class TaskBringBackTest {
         }
 
         @Override
+        public @org.jspecify.annotations.Nullable String unwatched() {
+            return null;
+        }
+
+        @Override
         public @org.jspecify.annotations.Nullable String atPinnedHead(
                 final String container, final RunPlace place) {
             return null;

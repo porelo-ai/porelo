@@ -76,6 +76,67 @@ class GateArrivalTest extends GitGateFixture {
     }
 
     @Test
+    void aPushIsKnownToOthersUntilItsAnswerAndNoneIsTakenWhileAnotherKeepsTheGateFromIt()
+            throws Exception {
+        // Harm: the daemon ended the task and its gate under a push nothing showed yet.
+        final GitGate gate = gate(GateMode.GATEKEEPING, null);
+        pushed("before.txt");
+        final String first = commitOnTop("first.txt");
+        final CountDownLatch judging = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final ExecutorService pushes = Executors.newSingleThreadExecutor();
+        try (GitHttpServer server =
+                server().judging(
+                                (old, commit) -> {
+                                    judging.countDown();
+                                    try {
+                                        release.await(30, TimeUnit.SECONDS);
+                                    } catch (InterruptedException ex) {
+                                        Thread.currentThread().interrupt();
+                                    }
+                                    return null;
+                                })) {
+            server.start();
+            final Future<?> pushing = pushes.submit(() -> push(server, first));
+            assertThat(judging.await(30, TimeUnit.SECONDS)).as("the judge was asked").isTrue();
+            assertThat(PushesUnderWay.whileNone(mirror, TASK, () -> {}))
+                    .as("while it is judged")
+                    .isFalse();
+            assertThat(PushesUnderWay.whileNone(mirror, GitGate.INCOMING + "task-2", () -> {}))
+                    .as("another task's gate")
+                    .isTrue();
+            release.countDown();
+            pushing.get(30, TimeUnit.SECONDS);
+            assertThat(gate.commitAt(TASK)).isEqualTo(first);
+
+            final String second = commitOnTop("second.txt");
+            final List<Future<?>> waiting = new CopyOnWriteArrayList<>();
+            assertThat(
+                            PushesUnderWay.whileNone(
+                                    mirror,
+                                    TASK,
+                                    () -> {
+                                        waiting.add(pushes.submit(() -> push(server, second)));
+                                        assertThatThrownBy(
+                                                        () ->
+                                                                waiting.getFirst()
+                                                                        .get(2, TimeUnit.SECONDS))
+                                                .isInstanceOf(
+                                                        java.util.concurrent.TimeoutException
+                                                                .class);
+                                        assertThat(gate.commitAt(TASK)).isEqualTo(first);
+                                    }))
+                    .as("after its answer")
+                    .isTrue();
+            waiting.getFirst().get(30, TimeUnit.SECONDS);
+            assertThat(gate.commitAt(TASK)).as("taken once it may be").isEqualTo(second);
+        } finally {
+            release.countDown();
+            pushes.shutdownNow();
+        }
+    }
+
+    @Test
     void aTasksRefThatMovesWhileAPushIsJudgedRefusesThePushAndKeepsWhatMovedIt() throws Exception {
         // Harm: an approval that took the task's ref while its next push was judged was undone,
         // and the push said it was taken while the gate kept none of it.

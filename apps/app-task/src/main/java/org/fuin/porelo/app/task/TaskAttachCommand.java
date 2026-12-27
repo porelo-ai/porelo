@@ -345,6 +345,9 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
         if (agent != null) {
             AttendedSessionStart.agentBegins(context, container, err);
         }
+        if (!sessionStands(context, container, "/bin/bash", agent, label)) {
+            return ended(container, err);
+        }
         // A task whose start chose to stop on exit gets a session whose shell says when it returns,
         // as its first one did; a bare one never says so and would leave the task running.
         final int left =
@@ -363,6 +366,55 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
                                 out,
                                 err);
         return leftSession(context, container, left, out, err);
+    }
+
+    /**
+     * Starts the session of a task that ends by itself, with no terminal, under the lock its last
+     * check and its stop take: the attach that follows joins it, and only that waits for the
+     * person. Every other task's session is left to the attach itself.
+     *
+     * @param context The machine.
+     * @param container The task.
+     * @param shell The shell the session leaves behind.
+     * @param agent What starts its agent, or {@code null} for the shell alone.
+     * @param label What its prompt names, or {@code null}.
+     * @return {@code false} when the task ended meanwhile, so there is nothing to go into.
+     */
+    static boolean sessionStands(
+            final PoreloContext context,
+            final String container,
+            final String shell,
+            final @org.jspecify.annotations.Nullable String agent,
+            final @org.jspecify.annotations.Nullable String label) {
+        if (SettledWatch.choiceOf(context, container) == null) {
+            return true;
+        }
+        try {
+            return new TaskSession(context)
+                    .holding(
+                            container,
+                            () ->
+                                    context.sessions().state(container)
+                                                    != org.fuin.porelo.runtime.container
+                                                            .SessionState.GONE
+                                            || context.sessions()
+                                                            .start(container, shell, agent, label)
+                                                    == 0);
+        } catch (java.io.UncheckedIOException ex) {
+            // Its state went with it.
+            return false;
+        }
+    }
+
+    /** Says that a task ended by itself just before somebody went into it. */
+    static int ended(final String container, final PrintWriter err) {
+        err.println(
+                "porelo: "
+                        + container
+                        + " has no session to go into: it may just have ended by itself, as its"
+                        + " start asked; look with 'porelo task list'");
+        err.flush();
+        return 69;
     }
 
     /**
@@ -406,6 +458,15 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
         if ((!chosen && !new TaskRepositories(context.paths(), container).exists())
                 || (chosen && (code >= 128 || Thread.currentThread().isInterrupted()))
                 || !TaskRunner.of(context).sessionEnded(container)) {
+            return code;
+        }
+        if (SettledWatch.choiceOf(context, container) != null) {
+            // What it holds may still wait for a person or for the forge: the daemon ends it.
+            out.println(
+                    "session   ended - porelod ends "
+                            + container
+                            + " once nothing of it is held or waiting");
+            out.flush();
             return code;
         }
         final TaskControl.Stopped stopped = new TaskControl(context).stop(container);

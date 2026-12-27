@@ -425,6 +425,23 @@ public final class SourceReleases {
         }
     }
 
+    /**
+     * Says whether a commit the task's gate passed on is not at every source yet; unlike {@link
+     * #open}, a record that does not read is no answer.
+     *
+     * @param mirror The mirror, which need not exist.
+     * @param task The task.
+     * @param sources The task's sources, as its start recorded them.
+     * @return Whether one is under way.
+     * @throws ProjectException When a record does not read.
+     */
+    public static boolean underWay(
+            final Path mirror, final String task, final TaskSources sources) {
+        return !sources.all().isEmpty()
+                && TaskSources.waiting(mirror, task).equals(sources)
+                && !read(folder(mirror, task)).open().isEmpty();
+    }
+
     private List<Push> released(final Path mirror, final String task, final String commit) {
         final Path folder = folder(mirror, task);
         final TaskSources sources = TaskSources.waiting(mirror, task);

@@ -408,7 +408,8 @@ named: when the push moved before its run pinned it, the task is removed again a
 shell back, and `porelo task stop TASK` or `porelo task remove TASK` ends it.
 
 `--no-agent` is refused, exit 64 and nothing made, beside `--agent`, `--provider`, `--credential-type`, `--prompt`,
-`--model`, `--effort`, `--subagents`, `--max-turns`, `--result`, `--token-hours`, `--end-with-agent`, `--credential`,
+`--model`, `--effort`, `--subagents`, `--max-turns`, `--result`, `--token-hours`, `--end-with-agent`,
+`--end-when-settled`, `--credential`,
 `--right` and an `--attach` other than `shell`; `--given` stays, for the person who tries it. No agent can
 ever be started in such a task: an attach, a prompt or an inbox run that would start one is refused as
 `porelo: NoAgent: task NAME was started without an agent; attach a shell`, exit 64.
@@ -477,6 +478,31 @@ opens no session.
 either way: a container it made stays stopped for a look, starting it again brings back the helpers it had, and
 `porelo task remove` ends it without `--force`. A container of the task's name that the start did not make is left
 alone.
+
+#### When a task ends by itself
+
+With `--end-when-settled`, `porelod` stops the task, and removes it when `--rm` stands beside it, once its agent
+has ended and nothing of it is left. It looks every few seconds, so it needs no open terminal. In a session the
+agent has ended when it returns, though the shell after it is still open. The task is kept while
+
+- a comment or reply of it is undecided, released and not yet sent, being sent, or to be sent again later;
+- a message of it is on its way or held;
+- a push of it waits at the gate, or approved work is not at every repository its files come from yet;
+- a process of its agent may still run, or somebody opened a session in a task started with `--prompt`;
+- any of this, or the record of its start, cannot be read, which `porelod` says in its log.
+
+A comment its forge refused, or whose outcome is unknown, is never sent again and does not keep the task. One that
+a crash left as being sent does: `porelo task remove` ends such a task.
+
+A task with `--rm` that holds work that never reached the gate is stopped and kept, as `porelo task remove` refuses
+it without `--force`. So is one whose agent failed, or whose end nothing tells of, and a run its time limit ended.
+A run whose terminal was closed goes on, and how it ends is not told any more: its task is removed. A task somebody
+stopped is not removed by itself.
+
+The choice stays with the task: started again, it ends the same way, and a start that asks for another one is
+refused (exit 64). It goes neither with `--stop-on-exit` nor `--end-with-agent`, which end the task with its
+session, and is refused for a task without an agent (`--attach shell`, `--no-agent`), each with exit 64. When
+`porelod` does not answer, the start is refused (exit 69), since nothing would end the task.
 
 #### Declared values
 

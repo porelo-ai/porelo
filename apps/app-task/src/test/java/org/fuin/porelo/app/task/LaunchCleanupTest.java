@@ -320,7 +320,60 @@ class LaunchCleanupTest {
     }
 
     /** What the launch keeps for the clean-up, and what the clean-up tells it. */
+    // Harm: the record says that the task waits for its comments, nobody can read that, and the
+    // removal deletes them unsent.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {0, 1})
+    void aTaskWhoseStartsRecordDoesNotReadIsNeitherStoppedNorRemovedAndThatIsSaid(
+            final int code, @TempDir final Path dir) throws Exception {
+        final LaunchCleanup cleanup = cleanup(dir);
+        final org.fuin.porelo.app.kernel.TaskPaths tasks =
+                new PoreloPaths(
+                                new XdgPaths(
+                                        dir.resolve("config"),
+                                        dir.resolve("data"),
+                                        dir.resolve("state"),
+                                        dir.resolve("run"),
+                                        dir),
+                                dir.resolve("bin"))
+                        .tasks();
+        final Path state = tasks.containerState(CONTAINER);
+        for (final Path own : List.of(tasks.taskRecord(CONTAINER), state)) {
+            java.nio.file.Files.createDirectories(own);
+            org.fuin.porelo.wire.Sidecar.recordId(own, "c0ffee".repeat(10) + "abcd");
+            new org.fuin.porelo.wire.Sidecar(
+                            org.fuin.porelo.wire.Sidecar.VERSION,
+                            "p",
+                            "guarded",
+                            "ruleset.nft",
+                            "porelo",
+                            state.toString(),
+                            "work",
+                            null,
+                            null,
+                            org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                            org.fuin.porelo.wire.Sidecar.NETWORK)
+                    .writeTo(own.resolve("sidecar.json"));
+        }
+        java.nio.file.Files.writeString(
+                state.resolve(org.fuin.porelo.wire.TaskProfile.FILE), "no record");
+        runner.answering("container inspect", "running");
+        port.reading = true;
+
+        final int answer = cleanup.cleanUp(CONTAINER, code, false, notices);
+
+        assertThat(podmanCommands())
+                .noneMatch(line -> line.contains(" stop ") || line.contains(" rm "));
+        assertThat(answer).isEqualTo(code);
+        assertThat(notices.lines)
+                .singleElement()
+                .asString()
+                .contains(CONTAINER, "the record of its start does not read");
+    }
+
     private static final class Port implements LaunchCleanup.Port {
+
+        boolean reading;
 
         boolean keep;
 
@@ -335,7 +388,7 @@ class LaunchCleanupTest {
 
         @Override
         public boolean reads(final String container) {
-            return false;
+            return reading;
         }
 
         @Override

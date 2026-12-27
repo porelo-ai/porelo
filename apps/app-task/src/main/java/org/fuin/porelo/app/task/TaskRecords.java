@@ -57,27 +57,31 @@ final class TaskRecords {
     /**
      * Writes down what a task is, for anything that asks about it later, owner-only.
      *
-     * <p>Fails the run only when a session end was chosen: that choice is read back from here
-     * alone, so a task that started without it would end otherwise than it was asked to. Otherwise
-     * never: a task that cannot describe itself is worse than one that can, and far better than one
-     * that did not start.
+     * <p>Fails the run only when a session end or an end by itself was chosen: that choice is read
+     * back from here alone, so a task that started without it would end otherwise than it was asked
+     * to. Otherwise never: a task that cannot describe itself is worse than one that can, and far
+     * better than one that did not start.
      *
      * @param container Container name.
      * @param profile What the task is.
      * @param notices Where a failure to record is said.
-     * @throws ProfileNotKept When a session end was chosen and cannot be recorded.
+     * @throws ProfileNotKept When such an end was chosen and cannot be recorded.
      */
     void writeProfile(
             final String container, final TaskProfile profile, final StartNotices notices) {
         try {
             profile.writeTo(state(container));
         } catch (IOException ex) {
-            if (profile.stopOnExit()) {
+            if (profile.stopOnExit() || profile.whenSettled() != null) {
                 throw new ProfileNotKept(
                         "could not record what this task is ("
                                 + ex.getMessage()
                                 + "), so "
-                                + (profile.endWithAgent() ? "--end-with-agent" : "--stop-on-exit")
+                                + (profile.endWithAgent()
+                                        ? "--end-with-agent"
+                                        : profile.stopOnExit()
+                                                ? "--stop-on-exit"
+                                                : "--end-when-settled")
                                 + " could not be kept; nothing was started");
             }
             TaskLaunch.warn(

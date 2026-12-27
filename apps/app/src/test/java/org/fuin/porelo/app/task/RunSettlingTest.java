@@ -593,6 +593,31 @@ class RunSettlingTest {
                 .containsEntry("end", "done");
     }
 
+    // Harm: the clean-up at the run's end removes a comment nobody decided or sent yet.
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aTaskThatEndsWhenSettledIsLeftAtItsRunsEndWithItsEndRecorded(final boolean kept)
+            throws IOException {
+        final RunLimitWatch watch = task(new RunLimit.Run("aaaa", BOOT, kept), true);
+        Files.createDirectories(new TaskRepositories(context().paths(), TASK).directory(false));
+        final Path profile = state().resolve(TaskProfile.FILE);
+        final String recorded = Files.readString(profile);
+        assertThat(recorded).contains("\"whenSettled\":\"\"");
+        Files.writeString(
+                profile,
+                recorded.replace(
+                        "\"whenSettled\":\"\"",
+                        "\"whenSettled\":\"" + (kept ? "stop" : "remove") + "\""));
+        exit(0);
+
+        watch.passOnce();
+
+        assertThat(cleanUps()).as("said: %s", said).isZero();
+        assertThat(record()).as("the run's end").containsEntry("end", "done");
+        assertThat(open()).as("the run is closed").isFalse();
+        assertThat(RunLimit.cleanUp(state())).as("nothing is left to clean up").isNull();
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void aCleanUpItsProcessDiedInIsDoneAtTheNextPass(final boolean kept) throws IOException {

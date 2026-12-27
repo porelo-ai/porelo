@@ -81,6 +81,9 @@ public class GitHttpServer implements AutoCloseable {
 
     private volatile @org.jspecify.annotations.Nullable Arrivals arrivals;
 
+    /** Tells the daemon, which may end the task, that a push is being taken. */
+    private final PushesUnderWay underWay;
+
     /** Held by one push from receive-pack to its answer. */
     private final java.util.concurrent.locks.ReentrantLock pushing =
             new java.util.concurrent.locks.ReentrantLock();
@@ -371,6 +374,7 @@ public class GitHttpServer implements AutoCloseable {
         this.pace = pace;
         this.ref = ref;
         this.mirror = mirror;
+        this.underWay = new PushesUnderWay(mirror, ref);
         this.token = token;
         this.git = git;
         try {
@@ -635,6 +639,25 @@ public class GitHttpServer implements AutoCloseable {
             exchange.sendResponseHeaders(403, -1);
             return;
         }
+        if (!"git-receive-pack".equals(service)) {
+            serve(exchange, service);
+            return;
+        }
+        if (!underWay.entered(pushWait)) {
+            ProgramLog.line(
+                    "refused: a push while the task is being ended",
+                    "a gate refused a push to a task that is being ended");
+            exchange.sendResponseHeaders(503, -1);
+            return;
+        }
+        try {
+            serve(exchange, service);
+        } finally {
+            underWay.left();
+        }
+    }
+
+    private void serve(final HttpExchange exchange, final String service) throws IOException {
 
         // Spooled to a file beside the mirror rather than held: a push can be as large as the
         // limit, and a few at once took the host's memory. Not /tmp, which is memory on some

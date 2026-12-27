@@ -59,6 +59,40 @@ class TaskProfileTest {
         assertThat(read.endWithAgent()).isFalse();
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(WhenSettled.class)
+    void whatBecomesOfASettledTaskIsReadBackAndKeptThroughEdits(
+            WhenSettled whenSettled, @TempDir Path dir) throws IOException {
+        Files.writeString(
+                dir.resolve(TaskProfile.FILE),
+                "{\"version\":11,\"mode\":\"agent\",\"whenSettled\":\""
+                        + whenSettled.wire()
+                        + "\"}");
+
+        final TaskProfile read = TaskProfile.readFrom(dir);
+        assertThat(read).isNotNull();
+        assertThat(read.whenSettled()).isEqualTo(whenSettled);
+        assertThat(read.stopOnExit()).as("a session's end is another choice").isFalse();
+        read.withLabel("caption").withClearance("allow").writeTo(dir);
+        assertThat(TaskProfile.readFrom(dir))
+                .isEqualTo(read.withLabel("caption").withClearance("allow"))
+                .extracting(TaskProfile::whenSettled)
+                .isEqualTo(whenSettled);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"", ",\"whenSettled\":\"\"", ",\"whenSettled\":\"another word\""})
+    void aProfileThatSaysNothingKnownOfItDoesNotEndByItself(String field, @TempDir Path dir)
+            throws IOException {
+        Files.writeString(
+                dir.resolve(TaskProfile.FILE), "{\"version\":11,\"mode\":\"agent\"" + field + "}");
+
+        final TaskProfile read = TaskProfile.readFrom(dir);
+        assertThat(read).isNotNull();
+        assertThat(read.whenSettled()).isNull();
+    }
+
     @Test
     void changingACaptionOrClearanceKeepsTheRecordedSettingsHash(@TempDir Path dir)
             throws IOException {

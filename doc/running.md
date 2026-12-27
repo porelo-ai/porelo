@@ -87,6 +87,12 @@ You want to check that your tasks remain after a daemon restart. Run
 
 See [task process scopes](running-details.md#a-task-outlives-the-daemon).
 
+### Ending a task by itself
+
+A task started with `--end-when-settled` is ended by the daemon, once its agent has ended and nothing of it is held
+or waiting: [when a task ends by itself](commands-details.md#when-a-task-ends-by-itself). A daemon that was
+restarted meanwhile goes on looking.
+
 ### After a restart of the host
 
 You want nothing to run on its own after the host restarted. Porelo holds every unattended start of your account:

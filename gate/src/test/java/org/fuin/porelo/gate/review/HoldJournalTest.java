@@ -123,6 +123,55 @@ class HoldJournalTest {
                 .contains(HeldState.DELIVERED);
     }
 
+    // Harm: a task is taken for settled and removed, its journal with it, before an item is sent.
+    @Test
+    void aTaskIsSettledOnceNoItemIsLeftToDecideOrToSend() throws Exception {
+        final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
+        assertThat(holds.settled(TASK)).as("a task that never held an item").isTrue();
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final List<WriteOutcome> answers =
+                List.of(
+                        new WriteOutcome.Delivered("t-1"),
+                        new WriteOutcome.Refused("gone"),
+                        new WriteOutcome.OutcomeUnknown());
+        for (final WriteOutcome answer : answers) {
+            final Held held = holds.hold(run, TASK, Direction.OUTGOING, comment("why"), null, null);
+            assertThat(holds.settled(TASK)).as("undecided").isFalse();
+            holds.decide(TASK, held.id(), held.digest(), Decision.RELEASE);
+            assertThat(holds.settled(TASK)).as("released").isFalse();
+            holds.sending(TASK, held.id());
+            assertThat(holds.settled(TASK)).as("being sent").isFalse();
+            holds.mark(TASK, held.id(), answer, LATER);
+            assertThat(holds.settled(TASK)).as("answered by %s", answer).isTrue();
+        }
+        final Held limited = holds.hold(run, TASK, Direction.OUTGOING, comment("why"), null, null);
+        holds.decide(TASK, limited.id(), limited.digest(), Decision.RELEASE);
+        holds.sending(TASK, limited.id());
+        holds.mark(TASK, limited.id(), new WriteOutcome.RateLimited(Duration.ofSeconds(60)), LATER);
+        assertThat(holds.due(LATER)).as("not due yet").isEmpty();
+        assertThat(holds.settled(TASK)).as("to be sent again later").isFalse();
+        assertThat(holds.settled("porelo-uc-another")).as("another task's").isTrue();
+    }
+
+    @Test
+    void refusedPassedDismissedAndLapsedItemsLeaveNothingOpen() throws Exception {
+        final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final Held refused = holds.hold(run, TASK, Direction.OUTGOING, comment("no"), null, null);
+        final Held passed = heldIncoming(holds, run, "c-1", reply("t-1", "see"), "alice");
+        final Held dismissed = heldIncoming(holds, run, "c-2", reply("t-1", "spam"), "bob");
+        holds.decide(TASK, refused.id(), refused.digest(), Decision.REFUSE);
+        holds.decide(TASK, passed.id(), passed.digest(), Decision.PASS);
+        assertThat(holds.settled(TASK)).as("one incoming item is undecided").isFalse();
+        holds.decide(TASK, dismissed.id(), dismissed.digest(), Decision.DISMISS);
+        assertThat(holds.settled(TASK)).as("every item is decided").isTrue();
+
+        holds.hold(run, TASK, Direction.OUTGOING, comment("open"), null, null);
+        holds.startRun(TASK, PLACE);
+
+        assertThat(holds.settled(TASK)).as("its undecided item lapsed").isTrue();
+    }
+
     @Test
     void whatTheNextRunLapsesIsCountedByPlaceAndTaskAndChangesNothing() throws Exception {
         final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
