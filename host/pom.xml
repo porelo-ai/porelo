@@ -157,6 +157,23 @@
                 <porelo.cpu.skip>false</porelo.cpu.skip>
                 <porelo.cpu.images>porelo-host</porelo.cpu.images>
             </properties>
+            <dependencies>
+                <!-- Order alone, nothing on a class path: native-maven-plugin shares opened archives between modules
+                     built at once, and porelod's image and this one began together each time. -->
+                <dependency>
+                    <groupId>org.fuin.porelo</groupId>
+                    <artifactId>porelod</artifactId>
+                    <version>${porelo.version}</version>
+                    <type>pom</type>
+                    <scope>test</scope>
+                    <exclusions>
+                        <exclusion>
+                            <groupId>*</groupId>
+                            <artifactId>*</artifactId>
+                        </exclusion>
+                    </exclusions>
+                </dependency>
+            </dependencies>
             <build>
                 <plugins>
                     <plugin>
