@@ -152,7 +152,11 @@ class SshAgentClientTest {
                 Files.writeString(
                         dir.resolve("pipe.ps1"),
                         """
-                        $pipe = New-Object System.IO.Pipes.NamedPipeServerStream("%s", "InOut", 2)
+                        $rights = New-Object System.IO.Pipes.PipeSecurity
+                        $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+                        $rights.AddAccessRule((New-Object System.IO.Pipes.PipeAccessRule($me, "FullControl", "Allow")))
+                        $rights.SetAccessRuleProtection($true, $false)
+                        $pipe = New-Object System.IO.Pipes.NamedPipeServerStream("%s", "InOut", 2, "Byte", "None", 0, 0, $rights)
                         [Console]::Out.WriteLine("ready")
                         while ($true) {
                             $pipe.WaitForConnection()
@@ -165,6 +169,7 @@ class SshAgentClientTest {
                         """
                                 .formatted(name));
         // One place for the call and one for the question, each served by a program.
+        // Protected rights, as the real agent's pipe has them: Windows refuses to read others.
         final Process server = serving(script);
         final Process other = serving(script);
         try {

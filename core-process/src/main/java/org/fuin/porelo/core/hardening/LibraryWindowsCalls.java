@@ -203,12 +203,6 @@ public final class LibraryWindowsCalls implements WindowsCalls {
     /** {@code ERROR_PIPE_BUSY}. */
     private static final int PIPE_BUSY = 231;
 
-    /** {@code ERROR_INVALID_PARAMETER}. */
-    private static final int INVALID_PARAMETER = 87;
-
-    /** Where Windows keeps its named pipes. */
-    private static final String PIPES = "\\\\.\\pipe\\";
-
     private static IOException refused(final String function, final int code) {
         final String said = "Windows refused " + function + " (error " + code + ")";
         return code == PIPE_BUSY ? new Busy(said) : new IOException(said);
@@ -268,12 +262,7 @@ public final class LibraryWindowsCalls implements WindowsCalls {
                                             MemorySegment.NULL,
                                             descriptor);
                     if (code != 0) {
-                        final IOException refused =
-                                refused("GetNamedSecurityInfoW for " + file, code);
-                        // So Windows answers here for a pipe whose places are all taken.
-                        throw code == INVALID_PARAMETER && file.toString().startsWith(PIPES)
-                                ? new Busy(String.valueOf(refused.getMessage()))
-                                : refused;
+                        throw refused("GetNamedSecurityInfoW for " + file, code);
                     }
                     try {
                         final MemorySegment named = owner.get(POINTER, 0);
