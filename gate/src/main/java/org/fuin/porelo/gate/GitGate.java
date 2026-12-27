@@ -307,7 +307,8 @@ public class GitGate {
                 new MirrorRepository(
                         access, mode, upstreamUrl, seedUrl, () -> lending, () -> taskBranches);
         backup = new MirrorBackup(access, repository);
-        reader = new PendingReviewReader(access, mode, () -> readBound, () -> reviewLimit);
+        reader =
+                new PendingReviewReader(access, this::passesOn, () -> readBound, () -> reviewLimit);
         readings = new PendingReadings(access, repository, reader);
         landedRefs = new LandedRefs(access, upstreamUrl, () -> lending, reader, () -> hostPushLock);
         forwarder =
@@ -360,6 +361,31 @@ public class GitGate {
     public GitGate taskBranches(final BranchScheme scheme) {
         this.taskBranches = scheme;
         return this;
+    }
+
+    private java.util.function.@Nullable Predicate<String> passedOn;
+
+    /**
+     * Returns this gate asking for each push whether it was passed on as it came, in place of its
+     * mode: such a push waits for nobody, only its rescue does.
+     *
+     * @param passes Whether the push of a name is such a task's.
+     * @return This gate.
+     */
+    public GitGate passedOn(final java.util.function.Predicate<String> passes) {
+        this.passedOn = passes;
+        return this;
+    }
+
+    /**
+     * Tells whether a task's push waits for nobody here.
+     *
+     * @param push The push's name.
+     * @return Whether it was passed on as it came.
+     */
+    public boolean passesOn(final String push) {
+        final java.util.function.Predicate<String> each = passedOn;
+        return each == null ? mode == GateMode.ONLINE : each.test(push);
     }
 
     /**

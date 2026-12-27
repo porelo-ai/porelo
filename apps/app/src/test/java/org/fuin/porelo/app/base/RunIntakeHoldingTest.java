@@ -166,8 +166,8 @@ class RunIntakeHoldingTest {
     }
 
     /** The project's class as its file says, or a file that cannot be read. */
-    private SecurityClass classOf(final String project) {
-        final SecurityClass known = classes.get(project);
+    private SecurityClass classOf(final String project, final String task) {
+        final SecurityClass known = classes.getOrDefault(task, classes.get(project));
         if (known == null) {
             throw new IllegalStateException("no project file");
         }
@@ -482,6 +482,25 @@ class RunIntakeHoldingTest {
                         ex -> assertThat(ex.rule()).as("the rule").isEqualTo(HoldingRule.NO_PLACE));
         assertThat(threads.kept).as("nothing written").isEmpty();
         assertThat(holds.undecided(null)).as("nothing held").isEmpty();
+    }
+
+    // Harm: a guarded task that reads an online task's work writes to the forge unread.
+    @Test
+    void theSubmittingTasksClassDecidesNeverThatOfTheTaskWhoseWorkItReads() throws Exception {
+        classes.put("uc", SecurityClass.GUARDED);
+        classes.put(PINNED.task(), SecurityClass.ONLINE);
+        classes.put(TASK, SecurityClass.GUARDED);
+        runAt(PULL_REQUEST, FACTS);
+        reading.items = List.of(submitted(COMMENT));
+
+        intake.take(TASK, DOCUMENT, false);
+        assertThat(forge().written).as("waits for a person").isEmpty();
+        assertThat(holds.undecided(null)).hasSize(1);
+
+        classes.put(PINNED.task(), SecurityClass.GUARDED);
+        classes.put(TASK, SecurityClass.ONLINE);
+        intake.take(TASK, DOCUMENT, false);
+        assertThat(forge().written).as("sent at once").hasSize(1);
     }
 
     @Test

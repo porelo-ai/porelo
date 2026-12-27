@@ -146,6 +146,9 @@ An `online` task's push arrives under it at the upstream. A start whose branch t
 whose pattern matches the upstream's default branch, is refused, since that branch is not the task's own. Two
 tasks of one repository never share a branch.
 
+A task of `default` started with `--online` has no project file, and goes on on a branch that is there: the one named
+with `--branch`, else the feature branch its checkout stands on.
+
 ### Approval destination
 
 A `guarded` task's approval goes to it: `porelo gate approve --commit FULL_ID` with no branch approves onto the task's own branch,
@@ -639,7 +642,9 @@ and `.porelo.yml` is a local override, never to be checked in.
 
 In the built-in project `default`, a repository's `porelo.yml`, and the person's `.porelo.yml` beside it in the
 checkout, may hold the project file's form, less `project.name` and `repositories`, which make a project the one it
-is, and `mcp`, which is signed with the project's file alone. Each adds to the project's file, the checked-in file first, then the person's:
+is, `mcp`, which is signed with the project's file alone, and `project.security_class`, whatever it says: only a start
+chooses the class, with `--online`, for its one task. `project.central` may stand there and is where an online task's
+work goes. Each adds to the project's file, the checked-in file first, then the person's:
 
 [Example on the user page](project-file.md#a-repositorys-own-settings-in-default).
 

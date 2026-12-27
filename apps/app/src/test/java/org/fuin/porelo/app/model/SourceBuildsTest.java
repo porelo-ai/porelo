@@ -86,6 +86,9 @@ class SourceBuildsTest {
     /** The runtime the task runs on. */
     private final RecordingRuntime runtime = new RecordingRuntime();
 
+    /** The project whose task is followed. */
+    private String owner = "demo";
+
     @BeforeEach
     void aRunningTaskOnThreeSources() throws Exception {
         final RecordingRuntime.Task running = new RecordingRuntime.Task(TASK, ID);
@@ -251,6 +254,34 @@ class SourceBuildsTest {
                 .as("the row goes by the class the helpers go by, not by the one at the start")
                 .doesNotContainKey("built");
         assertThat(row("lib")).containsEntry("buildReader", "").containsEntry("buildProblem", "");
+    }
+
+    // Harm: an online task of 'default' is listed as if nothing followed its pushes, or a guarded
+    // one as if something did, since both share the project's file.
+    @ParameterizedTest
+    @CsvSource({"ONLINE, true", "GUARDED, false"})
+    void aTaskOfDefaultIsListedByTheClassItsStartRecorded(
+            final org.fuin.porelo.core.project.SecurityClass started, final boolean followed)
+            throws Exception {
+        owner = "default";
+        final String container = "porelo-default-fix";
+        final RecordingRuntime.Task online = new RecordingRuntime.Task(container, ID);
+        online.running = true;
+        online.labels.putAll(runtime.state().tasks.remove(TASK).labels);
+        online.labels.put(Sidecar.PROJECT_LABEL, owner);
+        runtime.state().tasks.put(container, online);
+        TaskIdentityFixture.running(context.paths(), container, owner, "fix", ID);
+        state = context.paths().tasks().containerState(container);
+        SOURCES.writeTo(state);
+        mirror = GateSupport.mirror(context, "default", "demo");
+        SOURCES.writeForGate(mirror, "fix");
+        new WorkTarget(WorkTarget.Kind.FORGE, "https://ci.example/demo.git", "porelo/fix", started)
+                .writeTo(state);
+
+        release();
+
+        assertThat(helpers()).as("the helpers of %s", task()).hasSize(followed ? 2 : 0);
+        assertThat(task().containsKey("built")).as("the row %s", task()).isEqualTo(followed);
     }
 
     @Test
@@ -737,7 +768,7 @@ class SourceBuildsTest {
                                         ends.containsKey(source.directory()) ? "" : PUSHED,
                                         ""),
                         Clock.systemUTC(),
-                        (task, source) -> SourceBuilds.follow(context, "demo", task, source))
+                        (task, source) -> SourceBuilds.follow(context, owner, task, source))
                 .release(mirror, "fix", REVIEWED);
     }
 

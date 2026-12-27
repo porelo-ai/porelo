@@ -182,6 +182,7 @@ final class TaskRequestMapper {
                 .checkout(asked.newCheckout())
                 // Its name is judged before, with the start's other wrong use.
                 .conversation(sent.conversation())
+                .online(on(sent.online()))
                 .build();
     }
 

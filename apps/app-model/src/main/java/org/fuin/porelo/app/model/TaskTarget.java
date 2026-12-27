@@ -3,6 +3,7 @@ package org.fuin.porelo.app.model;
 import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.core.process.LocalRepository;
@@ -118,18 +119,20 @@ public final class TaskTarget {
                 refused.reason());
     }
 
-    /** The project and repository a checkout belongs to, as its start takes them. */
-    private record Checkout(String project, @Nullable String repository) {}
+    /** The project a checkout belongs to and its repositories there, as its starts take them. */
+    private record Checkout(String project, List<String> repositories) {}
 
     /**
      * A task started from a checkout: its own name, its container's and whether it runs.
      *
      * @param project The task's project.
+     * @param repository The repository it works on there.
      * @param task The task's name, as a person gives it to {@code porelo task start}.
      * @param container Its container's name, which is spelled differently.
      * @param running Whether it runs now.
      */
-    public record CheckoutTask(String project, String task, String container, boolean running) {}
+    public record CheckoutTask(
+            String project, String repository, String task, String container, boolean running) {}
 
     /**
      * Returns the tasks started from the checkout a directory is in.
@@ -172,19 +175,17 @@ public final class TaskTarget {
             return null;
         }
         final String inProject = found.project();
-        final String ofRepository = found.repository();
-        if (ofRepository == null) {
-            return List.of();
-        }
         final TaskIdentities identities = new TaskIdentities(context);
         final List<CheckoutTask> started = new java.util.ArrayList<>();
         for (final ContainerSummary task : context.containers().poreloTasks()) {
             if (identities.read(task) instanceof TaskIdentities.Found verified
                     && inProject.equals(verified.identity().project())
-                    && ofRepository.equals(task.repository())) {
+                    && task.repository() != null
+                    && found.repositories().contains(task.repository())) {
                 started.add(
                         new CheckoutTask(
                                 inProject,
+                                task.repository(),
                                 verified.identity().task(),
                                 task.name(),
                                 task.running()));
@@ -198,13 +199,19 @@ public final class TaskTarget {
         if (top == null) {
             return null;
         }
-        // As its start takes it: the checkout's own entry in 'default', and nothing found by its
-        // origin.
-        final DefaultProject.Entry own = new DefaultProject(context).withUpstream(top.toString());
-        if (own == null) {
-            return null;
+        // As its starts take it: the checkout's own entry in 'default' and those its online tasks
+        // work on, and nothing found by its origin.
+        final DefaultProject defaults = new DefaultProject(context);
+        final DefaultProject.Entry own = defaults.withUpstream(top.toString());
+        final List<String> entries = new java.util.ArrayList<>();
+        if (own != null) {
+            entries.add(own.name());
         }
-        return new Checkout(DefaultProject.NAME, own.name());
+        defaults.usableEntries().stream()
+                .filter(each -> !each.checkout().isEmpty() && !entries.contains(each.name()))
+                .filter(each -> RepositoryAddress.same(each.checkout(), top.toString()))
+                .forEach(each -> entries.add(each.name()));
+        return entries.isEmpty() ? null : new Checkout(DefaultProject.NAME, entries);
     }
 
     /**

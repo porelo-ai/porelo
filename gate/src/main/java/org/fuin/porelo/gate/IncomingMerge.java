@@ -309,7 +309,7 @@ public final class IncomingMerge {
         final PendingReviewReader reader =
                 new PendingReviewReader(
                         new MirrorAccess(git::run, repository),
-                        GateMode.GATEKEEPING,
+                        push -> false,
                         // Four lists of files and a patch, and the commits at half of it.
                         () -> 8 * mostShown,
                         // Judged above, and its git is held already.

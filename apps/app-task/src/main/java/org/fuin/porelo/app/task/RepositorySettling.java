@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.model.HostCentral;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
@@ -174,6 +175,8 @@ final class RepositorySettling implements LaunchStep<ProjectRead, RepositorySett
                     return new StepOutcome.Refused<>(
                             new StartResult.Refused(credential, java.util.List.of(), false));
                 }
+            } catch (final OnlineStart.Refused ex) {
+                return refused(StartRefusal.ONLINE_REFUSED, String.valueOf(ex.getMessage()));
             } catch (ProjectException ex) {
                 // The repository's own settings, as the dry run refuses them before its preview.
                 return refused(StartRefusal.SETTINGS_REFUSED, String.valueOf(ex.getMessage()));

@@ -335,7 +335,7 @@ final class TaskStopper {
                                     : task.repository());
             final org.fuin.porelo.gate.GitGate gate =
                     GateSupport.gate(context, project, repository, null, null);
-            if (project.securityClass() == org.fuin.porelo.core.project.SecurityClass.ONLINE) {
+            if (gate.passesOn(identity.task())) {
                 gate.forget(identity.task());
             }
             gate.releaseBase(identity.task());

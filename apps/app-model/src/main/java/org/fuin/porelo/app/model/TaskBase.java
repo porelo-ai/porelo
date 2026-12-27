@@ -106,9 +106,59 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
                             .name()
                             .equals(project.name());
         }
-        if (!matches) {
-            return null;
-        }
+        return matches ? checkedOut(context, top) : null;
+    }
+
+    /**
+     * Tells whether a mirror's branch holds every commit a checkout's branch of that name has. One
+     * git cannot tell about is not.
+     *
+     * @param context The machine.
+     * @param checkout The checkout.
+     * @param mirror The mirror.
+     * @param branch The branch.
+     * @return Whether it does; {@code true} too where the checkout has no such branch.
+     */
+    static boolean published(
+            final PoreloContext context,
+            final Path checkout,
+            final Path mirror,
+            final String branch) {
+        final String local = "refs/heads/" + branch;
+        final var own =
+                context.runner()
+                        .run(
+                                Command.of(
+                                        "git",
+                                        "-C",
+                                        checkout.toString(),
+                                        "rev-parse",
+                                        "--verify",
+                                        "--quiet",
+                                        local + "^{commit}"));
+        return !own.successful()
+                || context.runner()
+                        .run(
+                                Command.of(
+                                        "git",
+                                        "-C",
+                                        mirror.toString(),
+                                        "merge-base",
+                                        "--is-ancestor",
+                                        own.standardOutput().strip(),
+                                        local))
+                        .successful();
+    }
+
+    /**
+     * Returns the branch checked out in a checkout as the starting branch.
+     *
+     * @param context The machine.
+     * @param top The checkout's top directory.
+     * @return It, or {@code null} when git names none.
+     * @throws ProjectException When its head is on no branch.
+     */
+    public static @Nullable TaskBase checkedOut(final PoreloContext context, final Path top) {
         final var symbolic =
                 context.runner()
                         .run(

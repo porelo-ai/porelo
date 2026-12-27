@@ -57,6 +57,8 @@ import org.jspecify.annotations.Nullable;
  *     {@code null} for none; fixed when the task is made.
  * @param fromLanded The landed work the task starts on, or {@code null} for a branch.
  * @param goesOnIn The address of the open pull request the task goes on in, or {@code null}.
+ * @param online Whether the start chose online for this one task of {@code default}; its machine
+ *     then reads the project as {@link org.fuin.porelo.app.model.OnlineStart} made it.
  */
 public record LaunchRequest(
         String task,
@@ -97,7 +99,8 @@ public record LaunchRequest(
         @Nullable NewCheckout checkout,
         @Nullable String conversation,
         @Nullable LandedBase fromLanded,
-        @Nullable String goesOnIn) {
+        @Nullable String goesOnIn,
+        boolean online) {
 
     /**
      * Keeps the files in the order they were given, and unchangeable, and the upstream without the
@@ -330,6 +333,7 @@ public record LaunchRequest(
         builder.conversation = conversation;
         builder.fromLanded = fromLanded;
         builder.goesOnIn = goesOnIn;
+        builder.online = online;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -402,6 +406,7 @@ public record LaunchRequest(
         private @Nullable LandedBase fromLanded;
 
         private @Nullable String goesOnIn;
+        private boolean online;
 
         private Builder() {}
 
@@ -893,6 +898,18 @@ public record LaunchRequest(
         }
 
         /**
+         * Sets {@code online}. Defaults to {@code false}.
+         *
+         * @param value Whether the start chose online for this one task.
+         * @return This builder.
+         */
+        public Builder online(final boolean value) {
+            this.online = value;
+            supplied.add("online");
+            return this;
+        }
+
+        /**
          * Builds the LaunchRequest.
          *
          * @return The LaunchRequest.
@@ -944,7 +961,8 @@ public record LaunchRequest(
                     checkout,
                     conversation,
                     fromLanded,
-                    goesOnIn);
+                    goesOnIn,
+                    online);
         }
     }
 
@@ -1086,7 +1104,8 @@ public record LaunchRequest(
                 noGate,
                 allRepositories,
                 readOnly,
-                !sources.isEmpty() || checkout != null);
+                !sources.isEmpty() || checkout != null,
+                online);
     }
 
     /** As {@link #goesOnInRefusal()}, checked alike by a launch and its preflight. */
@@ -1099,7 +1118,8 @@ public record LaunchRequest(
             final boolean noGate,
             final boolean allRepositories,
             final boolean readOnly,
-            final boolean sources) {
+            final boolean sources,
+            final boolean online) {
         if (goesOnIn == null) {
             return null;
         }
@@ -1127,6 +1147,9 @@ public record LaunchRequest(
         }
         if (sources) {
             named.add("--source");
+        }
+        if (online) {
+            named.add("--online");
         }
         return named.isEmpty() ? null : goesOnInBeside(String.join(", ", named));
     }

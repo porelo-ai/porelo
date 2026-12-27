@@ -12,6 +12,7 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskSecrets;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.app.taskstate.TaskHistory;
 import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.Project;
@@ -464,7 +465,16 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
 
         try {
 
-            final Project project = GateSupport.byName(context, projectName);
+            final Project named = GateSupport.byName(context, projectName);
+            // The gate of one task serves it in the class its start chose.
+            final Project project =
+                    ref == null || !ref.startsWith(GitGate.INCOMING)
+                            ? named
+                            : WorkTarget.classed(
+                                    context,
+                                    named,
+                                    GateSupport.repository(named, repository),
+                                    ref.substring(GitGate.INCOMING.length()));
             final String effectiveUpstream =
                     upstream != null ? upstream : System.getenv("PORELO_GATE_UPSTREAM");
             final GitGate gate =

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
@@ -28,7 +29,7 @@ final class PendingReviewReader {
 
     private final Path mirror;
 
-    private final GateMode mode;
+    private final Predicate<String> passedOn;
 
     private final LongSupplier readBound;
 
@@ -38,21 +39,21 @@ final class PendingReviewReader {
      * Constructor.
      *
      * @param access The mirror.
-     * @param mode What the gate may do.
+     * @param passedOn Whether the push of a name went on as it came, so that only its rescue waits.
      * @param readBound The most characters one review reads.
      * @param limit What each git that reads waiting work may take, {@code null} for one whose git
      *     is held already.
      */
     PendingReviewReader(
             MirrorAccess access,
-            GateMode mode,
+            Predicate<String> passedOn,
             LongSupplier readBound,
             Supplier<BoundedGit.@Nullable Limit> limit) {
         this.direct = access;
         this.limit = limit;
         this.runner = access.runner();
         this.mirror = access.mirror();
-        this.mode = mode;
+        this.passedOn = passedOn;
         this.readBound = readBound;
     }
 
@@ -151,11 +152,19 @@ final class PendingReviewReader {
                 .lines()
                 // An online task's ref was passed on as it was pushed and waits for nobody; its
                 // rescue never went on.
-                .filter(line -> mode != GateMode.ONLINE || line.startsWith(GitGate.RESCUES))
+                .filter(this::waits)
                 .map(GitGate::nameOf)
                 .filter(java.util.Objects::nonNull)
                 .forEach(refs::add);
         return List.copyOf(refs);
+    }
+
+    private boolean waits(final String ref) {
+        if (ref.startsWith(GitGate.RESCUES)) {
+            return true;
+        }
+        final String name = GitGate.nameOf(ref);
+        return name == null || !passedOn.test(name);
     }
 
     /** Returns the pending pushes with the information needed to judge them, oldest first. */
@@ -206,9 +215,7 @@ final class PendingReviewReader {
                             final String[] fields = line.split("\t", 5);
                             final String name =
                                     fields.length == 5 ? GitGate.nameOf(fields[0]) : null;
-                            if (name != null
-                                    && (mode != GateMode.ONLINE
-                                            || fields[0].startsWith(GitGate.RESCUES))) {
+                            if (name != null && waits(fields[0])) {
                                 // Listed whatever the agent pushed: receive-pack refuses a tag or a
                                 // blob only under refs/heads, and one that made this throw took the
                                 // review queue away from every task of the project.
@@ -1107,7 +1114,7 @@ final class PendingReviewReader {
     /** Returns the work of a task's name that waits at the gate, for a start refused by name. */
     @org.jspecify.annotations.Nullable
     Waiting waitingWork(String name) {
-        return mode == GateMode.ONLINE ? null : waiting(name);
+        return passedOn.test(name) ? null : waiting(name);
     }
 
     /**

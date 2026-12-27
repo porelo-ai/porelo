@@ -85,6 +85,9 @@ For a task started in your checkout in `default`, use `porelo approve` to bring 
 For a followed repository, `porelo gate approve` forwards it to its **upstream**, the Git destination named by the project.
 See [What a task may do](rights.md).
 
+To let one task's work go to your forge without that step, start it with `porelo task start --online` in your checkout.
+See [an online local repository](how-it-works-details.md#an-online-local-repository).
+
 ## The vault and the broker: the container never holds the credential
 
 You want the agent to use your provider account while keeping its credential on your machine.

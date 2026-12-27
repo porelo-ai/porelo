@@ -70,6 +70,16 @@ public final class ProjectReader {
     }
 
     /**
+     * Returns this reader with one more change to each project it reads, after its own placement.
+     *
+     * @param next The change.
+     * @return The reader.
+     */
+    public ProjectReader then(final UnaryOperator<Project> next) {
+        return new ProjectReader(project -> next.apply(placement.apply(project)));
+    }
+
+    /**
      * Reads a project definition from a file.
      *
      * @param file Path to {@code project.yml}.

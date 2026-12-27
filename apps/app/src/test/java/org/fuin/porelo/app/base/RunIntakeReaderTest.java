@@ -152,7 +152,7 @@ class RunIntakeReaderTest {
                             return new ForgeCredential(ReviewStandIns.id(entry), "secret");
                         },
                         Clock.systemUTC(),
-                        project -> {
+                        (project, task) -> {
                             throw new IllegalStateException("a waiting push never asks the class");
                         },
                         lookupTask -> "uc");
@@ -168,7 +168,7 @@ class RunIntakeReaderTest {
                         new Runs(runs),
                         places,
                         new HoldingRule(
-                                project -> {
+                                (project, task) -> {
                                     throw new IllegalStateException(
                                             "a waiting push never asks the class");
                                 }),

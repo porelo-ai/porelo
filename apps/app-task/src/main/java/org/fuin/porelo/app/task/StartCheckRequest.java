@@ -35,6 +35,7 @@ import org.jspecify.annotations.Nullable;
  * @param goesOnIn The address of the open pull request the task would go on in, or {@code null}.
  * @param kept What a check a moment ago heard of the repositories, or {@code null} to ask each
  *     anew.
+ * @param online Whether the start would choose online for its one task.
  */
 public record StartCheckRequest(
         @Nullable Path projectFile,
@@ -58,7 +59,8 @@ public record StartCheckRequest(
         @Nullable NewCheckout checkout,
         @Nullable LandedBase fromLanded,
         @Nullable String goesOnIn,
-        @Nullable KeptAnswers kept) {
+        @Nullable KeptAnswers kept,
+        boolean online) {
 
     /**
      * Returns what the check may take over of a check a moment ago.
@@ -116,6 +118,7 @@ public record StartCheckRequest(
         builder.fromLanded = fromLanded;
         builder.goesOnIn = goesOnIn;
         builder.kept = kept;
+        builder.online = online;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -160,6 +163,7 @@ public record StartCheckRequest(
         private @Nullable String goesOnIn;
 
         private @Nullable KeptAnswers kept;
+        private boolean online;
 
         private Builder() {}
 
@@ -429,6 +433,18 @@ public record StartCheckRequest(
         }
 
         /**
+         * Sets {@code online}. Defaults to {@code false}.
+         *
+         * @param value Whether the start would choose online for its one task.
+         * @return This builder.
+         */
+        public Builder online(final boolean value) {
+            this.online = value;
+            supplied.add("online");
+            return this;
+        }
+
+        /**
          * Builds the StartCheckRequest.
          *
          * @return The StartCheckRequest.
@@ -463,7 +479,8 @@ public record StartCheckRequest(
                     checkout,
                     fromLanded,
                     goesOnIn,
-                    kept);
+                    kept,
+                    online);
         }
     }
 }

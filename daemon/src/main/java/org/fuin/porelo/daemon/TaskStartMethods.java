@@ -82,6 +82,7 @@ final class TaskStartMethods {
                 .upstream(orNull(StartAsks.address("upstream", asked.upstream())))
                 .sources(asks.chosenSources())
                 .checkout(asks.newCheckout())
+                .online(on(asked.online()))
                 .kept(KEPT)
                 .build();
     }

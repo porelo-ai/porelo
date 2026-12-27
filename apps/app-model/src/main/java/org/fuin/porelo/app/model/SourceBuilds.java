@@ -109,12 +109,14 @@ public final class SourceBuilds {
             final String project,
             final String task,
             final TaskSources.Source source) {
-        final Project known = GateSupport.byName(context, project);
-        if (!follows(known.securityClass())) {
-            return;
-        }
         final TaskIdentity identity = TaskHistory.find(context, project, task);
         if (identity == null) {
+            return;
+        }
+        final Project known =
+                WorkTarget.classedOf(
+                        context, GateSupport.byName(context, project), identity.container());
+        if (!follows(known.securityClass())) {
             return;
         }
         final TaskSources sources = TaskSources.recorded(context, identity.container());
@@ -155,7 +157,8 @@ public final class SourceBuilds {
         if (sources.all().isEmpty()) {
             return;
         }
-        final Project known = GateSupport.byName(context, project);
+        final Project known =
+                WorkTarget.classedOf(context, GateSupport.byName(context, project), container);
         if (!follows(known.securityClass())) {
             return;
         }

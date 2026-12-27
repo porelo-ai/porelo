@@ -640,27 +640,58 @@ class TaskReservationsTest {
         try (var first = reservations.start("web", "x", "porelo-web-x");
                 var second = reservations.start("web", "y", "porelo-web-y");
                 var elsewhere = reservations.start("api", "z", "porelo-api-z")) {
-            assertThat(first.claimBranch("shop", "porelo/old")).isEmpty();
-            assertThat(first.claimBranch("shop", "porelo/old")).as("its own again").isEmpty();
-            assertThat(second.claimBranch("shop", "porelo/old")).contains("porelo-web-x");
-            assertThat(second.claimBranch("docs", "porelo/old"))
+            assertThat(first.claimBranch("shop", "porelo/old", "https://forge.example/uc/shop.git"))
+                    .isEmpty();
+            assertThat(first.claimBranch("shop", "porelo/old", "https://forge.example/uc/shop.git"))
+                    .as("its own again")
+                    .isEmpty();
+            assertThat(
+                            second.claimBranch(
+                                    "shop", "porelo/old", "https://forge.example/uc/shop.git"))
+                    .contains("porelo-web-x");
+            assertThat(
+                            second.claimBranch(
+                                    "docs", "porelo/old", "https://forge.example/uc/docs.git"))
                     .as("the same name in another repository")
                     .isEmpty();
-            assertThat(elsewhere.claimBranch("shop", "porelo/old"))
+            assertThat(
+                            elsewhere.claimBranch(
+                                    "shop", "porelo/old", "https://forge.example/uc/shop.git"))
                     .as("in another project")
                     .isEmpty();
 
             assertThat(first.withdraw()).isTrue();
-            assertThat(second.claimBranch("shop", "porelo/old"))
+            assertThat(
+                            second.claimBranch(
+                                    "shop", "porelo/old", "https://forge.example/uc/shop.git"))
                     .as("freed with the name")
                     .isEmpty();
         }
         try (var again = reservations.start("web", "x", "porelo-web-x")) {
-            assertThat(again.claimBranch("shop", "porelo/old"))
+            assertThat(again.claimBranch("shop", "porelo/old", "https://forge.example/uc/shop.git"))
                     .as("a start that ended without its container keeps it, as it keeps its name")
                     .contains("porelo-web-y");
             reservations.retire("porelo-web-y");
-            assertThat(again.claimBranch("shop", "porelo/old")).isEmpty();
+            assertThat(again.claimBranch("shop", "porelo/old", "https://forge.example/uc/shop.git"))
+                    .isEmpty();
+        }
+    }
+
+    // Harm: a guarded and an online task of two entries both push onto one branch of one forge.
+    @Test
+    void aBranchIsClaimedOnceAtItsAddressWhateverTheRepositoryIsCalled() throws Exception {
+        final TaskReservations reservations = new TaskReservations(context());
+        try (var byAddress = reservations.start("default", "x", "porelo-default-x");
+                var online = reservations.start("default", "y", "porelo-default-y");
+                var checkout = reservations.start("default", "z", "porelo-default-z")) {
+            assertThat(byAddress.claimBranch("shop", "fix", "https://forge.example/uc/shop.git"))
+                    .isEmpty();
+            assertThat(online.claimBranch("shop-2", "fix", "git@forge.example:uc/shop.git"))
+                    .as("the same repository by its other address")
+                    .contains("porelo-default-x");
+            assertThat(checkout.claimBranch("shop-3", "fix", "/home/you/shop"))
+                    .as("the same name, brought back into a checkout")
+                    .isEmpty();
         }
     }
 
@@ -673,7 +704,12 @@ class TaskReservationsTest {
         Files.writeString(context.paths().tasks().identity("porelo-web-x"), "{}");
 
         try (var claim = reservations.start("web", "y", "porelo-web-y")) {
-            assertThatThrownBy(() -> claim.claimBranch("shop", "porelo/old"))
+            assertThatThrownBy(
+                            () ->
+                                    claim.claimBranch(
+                                            "shop",
+                                            "porelo/old",
+                                            "https://forge.example/uc/shop.git"))
                     .isInstanceOfSatisfying(
                             TaskReservations.ContainerNameTaken.class,
                             taken -> assertThat(taken.container).isEqualTo("porelo-web-x"));

@@ -1560,6 +1560,7 @@ class McpTaskSocketsTest {
         asked.put("conversation", "plan-7");
         asked.put("fromLanded", Map.of("task", "other", "branch", "main"));
         asked.put("goesOnIn", "https://forge.example/uc/shop/pull/7");
+        asked.put("online", true);
 
         final org.fuin.porelo.app.task.LaunchRequest request =
                 StartCalls.request(asked, context, Callers.PERSON);
@@ -1610,9 +1611,11 @@ class McpTaskSocketsTest {
         assertThat(request.fromLanded())
                 .isEqualTo(new org.fuin.porelo.app.task.LandedBase("other", "main", null));
         assertThat(request.goesOnIn()).isEqualTo("https://forge.example/uc/shop/pull/7");
+        assertThat(request.online()).isTrue();
+        assertThat(request.endWhenSettled()).as("the command line's alone").isFalse();
         assertThat(org.fuin.porelo.app.task.LaunchRequest.class.getRecordComponents())
                 .as("every component is asserted above")
-                .hasSize(38);
+                .hasSize(40);
     }
 
     @Test

@@ -137,7 +137,12 @@ public final class DefaultNames {
             if (!fits(each.name(), each.upstream())) {
                 continue;
             }
-            final boolean same = RepositoryAddress.same(each.upstream(), checkout);
+            final boolean same =
+                    RepositoryAddress.same(each.upstream(), checkout)
+                            // One that passes another checkout's work on to this path is not its.
+                            && (!(each.fields().get("checkout") instanceof String from)
+                                    || from.isEmpty()
+                                    || RepositoryAddress.same(from, checkout));
             if (unclear(
                     each.upstream(),
                     each.fields().get("remote") instanceof String remote ? remote : "")) {

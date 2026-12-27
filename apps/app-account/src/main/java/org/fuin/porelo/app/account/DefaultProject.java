@@ -222,6 +222,32 @@ public final class DefaultProject {
      * @return The entries; empty before the first.
      */
     public List<Entry> entries() {
+        final List<Entry> recorded = recordedEntries();
+        final Entry planned = PLANNED.isBound() ? PLANNED.get() : null;
+        if (planned == null) {
+            return recorded;
+        }
+        final List<Entry> all = new ArrayList<>(recorded);
+        all.add(planned);
+        return List.copyOf(all);
+    }
+
+    private static final ScopedValue<Entry> PLANNED = ScopedValue.newInstance();
+
+    /**
+     * Asks something as if an entry were recorded already, and records nothing: for a question
+     * about a start that would add it.
+     *
+     * @param entry The entry, by a name nothing here has.
+     * @param question What is asked, on this thread.
+     * @param <T> The answer.
+     * @return The answer.
+     */
+    public static <T> T planning(final Entry entry, final java.util.function.Supplier<T> question) {
+        return ScopedValue.where(PLANNED, entry).call(question::get);
+    }
+
+    private List<Entry> recordedEntries() {
         return names().recorded().stream().map(DefaultProject::entry).toList();
     }
 
@@ -240,25 +266,53 @@ public final class DefaultProject {
     }
 
     /**
-     * Returns the entry whose upstream is this one, or {@code null}.
+     * Returns the entry whose upstream is this one, or {@code null}: that of a checkout by its
+     * path, or one added by its address. The entry of a checkout's online tasks is another one,
+     * found by {@link #online}.
      *
      * @param upstream A repository's address.
      * @return The entry, or {@code null}.
      * @throws UnclearAddress When that entry keeps an address whose password cannot be told apart.
      */
     public @Nullable Entry withUpstream(final String upstream) {
+        return found(upstream, "");
+    }
+
+    /**
+     * Returns the entry a checkout's online tasks work on, or {@code null}: it passes work on to an
+     * address and names the checkout it was started from, so two checkouts of one address have one
+     * each.
+     *
+     * @param address The central address.
+     * @param checkout The checkout.
+     * @return The entry, or {@code null}.
+     * @throws UnclearAddress When that entry keeps an address whose password cannot be told apart.
+     */
+    public @Nullable Entry online(final String address, final String checkout) {
+        return found(address, checkout);
+    }
+
+    private static boolean of(final Entry entry, final String upstream, final String checkout) {
+        final boolean own = entry.checkout().isEmpty() || entry.source() == Source.CHECKOUT;
+        return RepositoryAddress.same(entry.upstream(), upstream)
+                && (checkout.isEmpty() || RepositoryAddress.same(upstream, checkout)
+                        ? own
+                        : !own && RepositoryAddress.same(entry.checkout(), checkout));
+    }
+
+    private @Nullable Entry found(final String upstream, final String checkout) {
         entries().stream()
                 .filter(
                         entry ->
                                 unclear(entry) && DefaultNames.fits(entry.name(), entry.upstream()))
-                .filter(entry -> RepositoryAddress.same(entry.upstream(), upstream))
+                .filter(entry -> of(entry, upstream, checkout))
                 .findFirst()
                 .ifPresent(
                         entry -> {
                             throw UnclearAddress.kept(NAME, entry.name());
                         });
         return usableEntries().stream()
-                .filter(entry -> RepositoryAddress.same(entry.upstream(), upstream))
+                .filter(entry -> of(entry, upstream, checkout))
                 .findFirst()
                 .orElse(null);
     }
@@ -279,7 +333,7 @@ public final class DefaultProject {
     }
 
     /**
-     * Adds a repository, or returns the one already there for the same upstream.
+     * Adds a repository, or returns the one already there for the same upstream and checkout.
      *
      * @param address Where its history comes from and approved work goes: a checkout's path, or a
      *     remote's address.
@@ -339,11 +393,11 @@ public final class DefaultProject {
             throw new Refused(
                     "a repository in '" + NAME + "' needs an address its approved work goes to");
         }
-        final Entry existing = withUpstream(upstream);
+        final Entry existing = found(upstream, checkout);
         if (existing != null) {
             return existing;
         }
-        final List<Entry> entries = new ArrayList<>(entries());
+        final List<Entry> entries = new ArrayList<>(recordedEntries());
         final String chosen =
                 name != null && !name.isBlank()
                         ? name
@@ -401,7 +455,7 @@ public final class DefaultProject {
             final java.util.function.Consumer<Entry> forgetSources,
             final java.util.function.BiFunction<org.fuin.porelo.core.project.Project, String, K>
                     forgetKeys) {
-        final List<Entry> entries = new ArrayList<>(entries());
+        final List<Entry> entries = new ArrayList<>(recordedEntries());
         if (entries.stream().noneMatch(entry -> entry.name().equals(name))) {
             return null;
         }
@@ -440,8 +494,12 @@ public final class DefaultProject {
      * @return The entries a task can use.
      */
     public List<Entry> usableEntries() {
+        return usable(entries());
+    }
+
+    private static List<Entry> usable(final List<Entry> entries) {
         final java.util.Set<String> names = new java.util.HashSet<>();
-        return entries().stream()
+        return entries.stream()
                 .filter(entry -> DefaultNames.fits(entry.name(), entry.upstream()))
                 .filter(entry -> !unclear(entry))
                 .filter(entry -> names.add(entry.name()))
@@ -479,7 +537,7 @@ public final class DefaultProject {
     private Path fileHeld() {
         final java.util.Map<String, org.fuin.porelo.core.project.file.RepositoryEntry>
                 repositories = new java.util.LinkedHashMap<>();
-        for (final Entry entry : usableEntries()) {
+        for (final Entry entry : usable(recordedEntries())) {
             repositories.put(
                     entry.name(),
                     new org.fuin.porelo.core.project.file.RepositoryEntry(
@@ -580,7 +638,7 @@ public final class DefaultProject {
     public @Nullable Entry asked(final String name) {
         return locked(
                 () -> {
-                    final List<Entry> entries = new ArrayList<>(entries());
+                    final List<Entry> entries = new ArrayList<>(recordedEntries());
                     for (int index = 0; index < entries.size(); index++) {
                         final Entry each = entries.get(index);
                         if (each.name().equals(name)) {

@@ -103,14 +103,16 @@ class StartInputsTest {
         inputs.judge(CanStartRequest.read(members).orThrow());
     }
 
-    // Harm: a person asks for an online start and gets a guarded one, unsaid.
+    // Harm: a daemon without a gate takes a start as online, whose pushes nothing could pass on.
     @Test
-    void anOnlineStartIsRefusedAtTheStartAndItsCheckNeverTakenAsGuarded() {
+    void anOnlineStartNeedsTheGateAtTheStartAndItsCheck() {
         final StartInputs all = offering("Gate", "Vault", "Projects");
+        start(all, Map.of("task", "t", "online", true));
+        canStart(all, Map.of("online", true));
 
-        refuses("online", () -> start(all, Map.of("task", "t", "online", true)));
-        refuses("online", () -> canStart(all, Map.of("online", true)));
-        start(all, Map.of("task", "t", "online", false));
+        final StartInputs gateless = offering("Vault", "Projects");
+        refuses("noGate", () -> start(gateless, Map.of("task", "t", "online", true)));
+        refuses("noGate", () -> canStart(gateless, Map.of("online", true)));
     }
 
     private static void refuses(

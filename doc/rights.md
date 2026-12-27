@@ -97,7 +97,7 @@ The operator is the human who owns the account.
 
 ## When comments wait
 
-What a task hands to its review waits by its place, its project's class, and whether a certified key signed it — never by anything the task says.
+What a task hands to its review waits by its place, its project's class (in `default` the class the submitting task was started with), and whether a certified key signed it — never by anything the task says.
 
 | Place | Signed | Unsigned |
 |---|---|---|
@@ -123,6 +123,6 @@ How review comments are read before a run sees them is set by the project's `rev
 
 Where a task's `push` goes beyond its gate is set by its project's class (see [Security classes](security.md#the-three-security-classes)):
 
-- **An `online` project:** the task branch goes on to the upstream at once, under the name described in [Running](running.md#being-told-what-the-build-of-a-push-did).
+- **An `online` project, and a task of `default` started with `--online`:** the task branch goes on to the upstream at once, under the name described in [Running](running.md#being-told-what-the-build-of-a-push-did).
 - **A task that goes on in a pull request:** its work goes to [that pull request's branch](how-it-works-details.md#going-on-in-a-pull-request) alone.
 - **On a host:** the gate passes the task's branch to the host's forge as `porelo/<task>`, whatever the project's branch scheme says; how work goes on from there to the central forge is in [Hosts](hosts.md#a-push-judged-when-it-arrives).

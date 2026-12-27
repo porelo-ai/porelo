@@ -206,7 +206,11 @@ class ClaimFileTest {
     @Test
     void aClaimedBranchReadsBackAndStaysWhenAnotherProcessTakesTheClaimOver() throws IOException {
         final ClaimFile claims = claims();
-        final Claim claimed = reserved().on(new ClaimFile.Branch("shop", "porelo/x"));
+        final Claim claimed =
+                reserved()
+                        .on(
+                                new ClaimFile.Branch(
+                                        "shop", "porelo/x", "https://forge.example/uc/shop.git"));
         claims.write(claimed, false);
 
         assertThat(claims.required(NAME)).isEqualTo(claimed);

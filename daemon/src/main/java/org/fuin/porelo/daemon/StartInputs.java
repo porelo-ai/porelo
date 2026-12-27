@@ -78,10 +78,6 @@ final class StartInputs {
 
     private void judge(final WireRecord asked, final Map<String, String> marks) {
         final Map<String, Object> given = asked.toDocument();
-        if (Boolean.TRUE.equals(given.get("online"))) {
-            // No start is made online yet, and none is taken silently as guarded.
-            throw new InvalidParameter("online");
-        }
         marks.forEach(
                 (input, function) -> {
                     if (asksForSomething(given.get(input)) && !parts.functions().offers(function)) {

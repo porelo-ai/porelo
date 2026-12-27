@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Stream;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -130,6 +131,8 @@ public final class RepositoryOwnSettings {
                             : name.equals(ImageChoice.FILE)
                                     ? ImageChoice.FILE + " of " + repository.name()
                                     : OVERRIDE;
+            // Before the merge, which would not tell a value that is there from one that is not.
+            OnlineStart.refuseClass(file);
             layers.add(new RepositorySettings.Layer(source, text(file)));
         }
         final ProjectReader.WithRepository read =
@@ -188,13 +191,57 @@ public final class RepositoryOwnSettings {
             candidates.add(ToolsDraft.remote(context, entry.name()));
         }
         if (!entry.checkout().isEmpty()) {
-            final Path top = Path.of(entry.checkout());
-            candidates.add(top.resolve("." + ImageChoice.FILE));
-            candidates.add(top.resolve(ImageChoice.FILE));
+            candidates.addAll(checkoutFiles(Path.of(entry.checkout())));
         }
         return candidates.stream()
                 .filter(file -> Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
                 .toList();
+    }
+
+    /** A checkout's own files that are there, the person's before the repository's. */
+    static List<Path> checkoutFiles(final Path top) {
+        return Stream.of(top.resolve("." + ImageChoice.FILE), top.resolve(ImageChoice.FILE))
+                .filter(file -> Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
+                .toList();
+    }
+
+    /**
+     * As {@link #refuseClass(Path)}, by a repository's name in {@value DefaultProject#NAME}.
+     *
+     * @param context This machine.
+     * @param repository The name; one that is not there has no files.
+     * @throws ProjectException Naming the file that has one, or one that does not read.
+     */
+    public static void refuseClass(final PoreloContext context, final String repository) {
+        ownFiles(context, repository).forEach(OnlineStart::refuseClass);
+    }
+
+    /** A file as a layer of its own, named by its path. */
+    static RepositorySettings.Layer layer(final Path file) {
+        return new RepositorySettings.Layer(file.toString(), text(file));
+    }
+
+    /**
+     * Refuses a security class in a checkout's own files, whatever they say: a start in {@value
+     * DefaultProject#NAME} chooses it.
+     *
+     * @param checkout The checkout's top directory.
+     * @throws ProjectException Naming the file that has one, or one that does not read.
+     */
+    public static void refuseClass(final Path checkout) {
+        checkoutFiles(checkout).forEach(OnlineStart::refuseClass);
+    }
+
+    /**
+     * As {@link #refuseClass(Path)}, in every file that adds to an entry of {@value
+     * DefaultProject#NAME}, its tools draft among them.
+     *
+     * @param context This machine.
+     * @param entry The entry.
+     * @throws ProjectException Naming the file that has one, or one that does not read.
+     */
+    public static void refuseClass(final PoreloContext context, final DefaultProject.Entry entry) {
+        ownFiles(context, entry).forEach(OnlineStart::refuseClass);
     }
 
     /**

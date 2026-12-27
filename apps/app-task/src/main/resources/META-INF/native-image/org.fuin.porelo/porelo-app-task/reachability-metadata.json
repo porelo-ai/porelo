@@ -719,6 +719,9 @@
           "name": "notes"
         },
         {
+          "name": "online"
+        },
+        {
           "name": "place"
         },
         {

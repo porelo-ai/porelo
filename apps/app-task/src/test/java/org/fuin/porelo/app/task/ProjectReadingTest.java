@@ -190,4 +190,30 @@ class ProjectReadingTest {
         @Override
         public void ended(final StartResult result) {}
     }
+
+    // Harm: an online start says guarded, and the person waits for work that is out already.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"guarded", "online"})
+    void theLineOfDefaultNamesTheClassTheTaskHas(final String named) {
+        final Project project =
+                ProjectReader.read(
+                        new StringReader(
+                                """
+                                project:
+                                  name: "default"
+                                  security_class: "%s"
+                                  central: "https://forge.example/you/shop.git"
+                                image:
+                                  from: "ubuntu:24.04"
+                                """
+                                        .formatted(named)),
+                        "test");
+        final Notices notices = new Notices();
+
+        read(parts(file -> project, (task, of) -> null), request("marker"), notices);
+
+        assertThat(notices.lines)
+                .singleElement(org.assertj.core.api.InstanceOfAssertFactories.STRING)
+                .startsWith("project        default - Porelo's settings: " + named + ", ");
+    }
 }

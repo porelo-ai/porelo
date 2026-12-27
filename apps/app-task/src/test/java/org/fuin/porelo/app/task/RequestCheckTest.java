@@ -474,6 +474,7 @@ class RequestCheckTest {
         beside.put("--all-repositories", request().allRepositories(true));
         beside.put("--read-only", request().readOnly(true));
         beside.put("--source", request().checkout(new NewCheckout("/f", "c")));
+        beside.put("--online", request().online(true));
         beside.forEach(
                 (option, asked) -> {
                     final StartResult.Refused refused =

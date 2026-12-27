@@ -5,6 +5,7 @@ import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.agents.AgentChoice;
 import org.fuin.porelo.app.model.ImageChoice;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RepositorySettingsText;
 import org.fuin.porelo.core.project.Project;
@@ -165,6 +166,12 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
         final Project settled;
         try {
             settled = withOwnSettings(project, input.projectFile(), repository, notices);
+        } catch (final OnlineStart.Refused ex) {
+            return new StepOutcome.Refused<>(
+                    new StartResult.Refused(
+                            StartRefusal.ONLINE_REFUSED,
+                            List.of(String.valueOf(ex.getMessage())),
+                            true));
         } catch (ProjectException ex) {
             return refused(String.valueOf(ex.getMessage()));
         }

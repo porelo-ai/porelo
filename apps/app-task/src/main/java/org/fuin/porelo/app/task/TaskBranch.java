@@ -1,9 +1,11 @@
 package org.fuin.porelo.app.task;
 
 import java.util.Map;
+import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.core.project.BranchScheme;
 import org.fuin.porelo.core.project.Parameters;
@@ -272,12 +274,14 @@ public final class TaskBranch {
     }
 
     /**
-     * Returns the task of the same project and repository that already carries a branch: two would
-     * pass their work on onto one, and one of them would move the other's.
+     * Returns the task of the same project that already carries a branch of the same repository or
+     * at the same address: two would pass their work on onto one, and one of them would move the
+     * other's.
      *
      * @param context The machine.
      * @param project The project's name.
      * @param repository The repository's name.
+     * @param address Where the branch is pushed, or "" when nowhere is known.
      * @param branch The branch.
      * @param container This task's container, which a resume finds holding its own branch.
      * @return The other task's container, or {@code null}.
@@ -286,13 +290,12 @@ public final class TaskBranch {
             final PoreloContext context,
             final String project,
             final String repository,
+            final String address,
             final String branch,
             final String container) {
         for (final org.fuin.porelo.runtime.ContainerSummary task :
                 context.containers().poreloTasks()) {
-            if (task.name().equals(container)
-                    || !project.equals(task.project())
-                    || !sameRepository(project, repository, task.repository())) {
+            if (task.name().equals(container) || !project.equals(task.project())) {
                 continue;
             }
             org.fuin.porelo.wire.TaskProfile profile =
@@ -303,11 +306,27 @@ public final class TaskBranch {
                         org.fuin.porelo.wire.TaskProfile.readFrom(
                                 context.paths().tasks().taskRecord(task.name()));
             }
-            if (profile != null && branch.equals(profile.forgeBranchOrToday())) {
+            if (profile != null
+                    && branch.equals(profile.forgeBranchOrToday())
+                    && (sameRepository(project, repository, task.repository())
+                            || pushedTo(context, task.name(), address))) {
                 return task.name();
             }
         }
         return null;
+    }
+
+    /** One whose record does not read may push there, so it holds its branch. */
+    private static boolean pushedTo(
+            final PoreloContext context, final String container, final String address) {
+        try {
+            final WorkTarget target = WorkTarget.recorded(context, container);
+            return target != null
+                    && !address.isEmpty()
+                    && RepositoryAddress.same(target.address(), address);
+        } catch (final ProjectException | java.io.UncheckedIOException ex) {
+            return true;
+        }
     }
 
     /** A task labelled before repositories were worked on the project's own one. */

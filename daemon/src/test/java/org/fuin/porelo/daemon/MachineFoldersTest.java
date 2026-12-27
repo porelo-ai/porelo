@@ -282,6 +282,28 @@ class MachineFoldersTest {
                                         || command.arguments().contains("fetch"));
     }
 
+    // Harm: a person is shown the checkout's origin and an online task's work goes elsewhere.
+    @Test
+    void theCentralOfACheckoutIsWhatItsOwnFilesNameAndNoneWhereNoOnlineTaskCouldStart()
+            throws IOException {
+        final Path app = repository("app", "main");
+        assertThat(call("Checkout", Map.of("path", app.toString()))).containsEntry("central", "");
+        git(app, "remote", "add", "origin", "https://example.invalid/me/app.git");
+        final Path own = app.resolve(".porelo.yml");
+        Files.writeString(
+                own,
+                "project:\n  central: https://me:planted-secret@example.invalid/team/app.git\n");
+
+        assertThat(call("Checkout", Map.of("path", app.toString())))
+                .containsEntry("origin", "https://example.invalid/me/app.git")
+                .containsEntry("central", "https://example.invalid/team/app.git");
+
+        Files.writeString(own, "project:\n  central: ''\n");
+        assertThat(call("Checkout", Map.of("path", app.toString())))
+                .as("never origin in its place")
+                .containsEntry("central", "");
+    }
+
     @Test
     void aCheckoutsOwnSettingsStartNoProgram() throws IOException {
         final Path app = repository("app", "main");

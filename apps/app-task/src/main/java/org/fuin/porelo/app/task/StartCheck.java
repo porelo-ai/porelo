@@ -23,10 +23,12 @@ import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.MirrorFile;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.ModelChoice;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RepositorySettingsSignature;
 import org.fuin.porelo.app.model.RepositorySettingsText;
 import org.fuin.porelo.app.model.UpstreamProbe;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.vault.AgentLogin;
@@ -87,8 +89,9 @@ public final class StartCheck {
         if (unclear != null) {
             return refused(Outcome.UPSTREAM_UNREADABLE, unclear);
         }
-        final java.util.function.Supplier<Result> checked = () -> givenRule(context, request);
         final String effort = request.effort();
+        final java.util.function.Supplier<Result> checked =
+                () -> classed(context, request, StartCheck::givenRule);
         final Result found =
                 effort == null
                         ? checked.get()
@@ -96,6 +99,71 @@ public final class StartCheck {
         // Whatever took the interrupt for an answer further down, none is given.
         CalledOff.check();
         return found;
+    }
+
+    /**
+     * Asks in the class the start chose: for an online one on the entry and at the address it would
+     * settle, as if they were there. A class a file names, and an online start that cannot be, are
+     * answered before a repository is probed.
+     */
+    private static Result classed(
+            final PoreloContext context,
+            final StartCheckRequest request,
+            final java.util.function.BiFunction<PoreloContext, StartCheckRequest, Result> rest) {
+        final Path file = request.projectFile();
+        final String repository = request.repository();
+        final String project;
+        try {
+            project = file == null ? "" : context.projectReader().read(file).name();
+        } catch (final RuntimeException ex) {
+            CalledOff.passOn(ex);
+            // The rest answers a file that does not read.
+            return rest.apply(context, request);
+        }
+        try {
+            if (request.online()) {
+                if (request.goesOnIn() != null) {
+                    return pullRequestRefused(LaunchRequest.goesOnInBeside("--online"));
+                }
+                OnlineChoice.refuseBeside(
+                        !request.needsRepository(),
+                        request.readOnly(),
+                        request.allRepositories(),
+                        request.upstream(),
+                        request.checkout() != null || !request.sources().isEmpty());
+                final OnlineStart start = OnlineStart.of(context, project, repository);
+                OnlineChoice.refuseExisting(context, project, request.taskName());
+                return start.asked(
+                        (viewed, name) ->
+                                rest.apply(
+                                        viewed,
+                                        request.toBuilder()
+                                                .repository(name)
+                                                .online(false)
+                                                .build()));
+            }
+            if (DefaultProject.is(project) && repository != null) {
+                RepositoryOwnSettings.refuseClass(context, repository);
+            }
+        } catch (final OnlineStart.Refused ex) {
+            return onlineRefused(String.valueOf(ex.getMessage()));
+        } catch (final org.fuin.porelo.core.project.ProjectException ex) {
+            if (request.online()) {
+                // Never asked as a guarded start instead.
+                return onlineRefused(String.valueOf(ex.getMessage()));
+            }
+        }
+        return rest.apply(context, request);
+    }
+
+    /**
+     * Answers a start that cannot be online, or whose repository's files choose a class.
+     *
+     * @param detail Why, in the words the start refuses with.
+     * @return The answer.
+     */
+    public static Result onlineRefused(final String detail) {
+        return refused(Outcome.ONLINE_REFUSED, detail);
     }
 
     /**
@@ -111,7 +179,12 @@ public final class StartCheck {
             final PoreloContext context,
             final StartCheckRequest request,
             final GoesOnIn.Reader pullRequests) {
-        final Result found = goingOn(context, check(context, request), request, pullRequests);
+        final Result found =
+                classed(
+                        context,
+                        request,
+                        (viewed, asked) ->
+                                goingOn(viewed, check(viewed, asked), asked, pullRequests));
         CalledOff.check();
         return found;
     }
@@ -154,9 +227,17 @@ public final class StartCheck {
         if (refused != null) {
             return pullRequestRefused(refused);
         }
+        final WorkTarget target =
+                WorkTarget.ofStart(context, project, chosen, found.branch(), false);
         // No container of its own to leave out: the task is not there.
         final String holder =
-                TaskBranch.heldBy(context, project.name(), chosen.name(), found.branch(), "");
+                TaskBranch.heldBy(
+                        context,
+                        project.name(),
+                        chosen.name(),
+                        target == null ? "" : target.address(),
+                        found.branch(),
+                        "");
         return holder == null
                 ? rest
                 : pullRequestRefused(TaskBranch.goingOnHeld(found.branch(), holder));
@@ -197,7 +278,8 @@ public final class StartCheck {
                         !request.needsRepository(),
                         request.allRepositories(),
                         request.readOnly(),
-                        !request.sources().isEmpty() || request.checkout() != null);
+                        !request.sources().isEmpty() || request.checkout() != null,
+                        request.online());
         if (goingOnRefused != null) {
             return pullRequestRefused(goingOnRefused);
         }
@@ -903,6 +985,13 @@ public final class StartCheck {
          * beside an option it cannot go with. {@code detail} says which.
          */
         PULL_REQUEST_REFUSED,
+
+        /**
+         * The start chose online and cannot be: outside {@code default}, with no central address or
+         * beside an option it cannot go with; or a file chose a class for a repository of {@code
+         * default}, which only a start does. {@code detail} says which.
+         */
+        ONLINE_REFUSED,
 
         /** The files a start would be given are refused. {@code detail} says why, as Start does. */
         GIVEN_REFUSED,
@@ -2240,6 +2329,8 @@ public final class StartCheck {
                         : judged;
             }
             found = RepositoryOwnSettings.of(context, projectFile, chosen);
+        } catch (final OnlineStart.Refused ex) {
+            return onlineRefused(String.valueOf(ex.getMessage()));
         } catch (RuntimeException ex) {
             CalledOff.passOn(ex);
             return rest;

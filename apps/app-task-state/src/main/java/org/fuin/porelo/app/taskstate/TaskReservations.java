@@ -328,26 +328,29 @@ public final class TaskReservations {
          *
          * @param repository The repository's name in the task's project.
          * @param branch The branch, without {@code refs/heads/}.
-         * @return The actual name of another task that has claimed it; empty once it is claimed.
+         * @param address Where it is pushed, or "" when nowhere is known.
+         * @return The actual name of another task that has claimed it, there or at that address;
+         *     empty once it is claimed.
          * @throws ContainerNameTaken When another task's claim does not read.
          * @throws IOException When the claims cannot be listed or written.
          */
-        public java.util.Optional<String> claimBranch(String repository, String branch)
-                throws IOException {
+        public java.util.Optional<String> claimBranch(
+                String repository, String branch, String address) throws IOException {
             return locked(
                     () -> {
                         final Claim own = claims.required(container);
                         if (!own.attempt().equals(attempt))
                             throw taken(own.project(), own.task(), container, own);
-                        final var wanted = new ClaimFile.Branch(repository, branch);
+                        final var wanted = new ClaimFile.Branch(repository, branch, address);
                         for (String other : claims.claimed(name -> !name.equals(container))) {
                             // One that does not read may hold the branch, so it refuses the start.
                             final Claim claim = claims.read(other, own.project(), own.task());
-                            if (claim != null
+                            if (claim == null) continue;
+                            final ClaimFile.Branch held = claim.branch();
+                            if (held != null
                                     && claim.stage() != Stage.RETIRED
                                     && claim.project().equals(own.project())
-                                    && wanted.equals(claim.branch()))
-                                return java.util.Optional.of(other);
+                                    && wanted.meets(held)) return java.util.Optional.of(other);
                         }
                         claims.write(own.on(wanted), true);
                         return java.util.Optional.empty();

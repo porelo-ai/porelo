@@ -17,6 +17,7 @@ import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.NodeTuple;
 import org.yaml.snakeyaml.nodes.ScalarNode;
 import org.yaml.snakeyaml.nodes.SequenceNode;
+import org.yaml.snakeyaml.nodes.Tag;
 
 /**
  * A project file with the files of a repository added to it: the project's form, less what makes a
@@ -124,6 +125,36 @@ public final class RepositorySettings {
                 merged.removed().stream()
                         .map(each -> new Removal(each.path(), each.by()))
                         .toList());
+    }
+
+    /**
+     * Returns what a file says under {@code project}, before it is merged with anything.
+     *
+     * @param layer The file.
+     * @param key The key, {@code central} for instance.
+     * @return Its value, "" for one that says nothing, or {@code null} when the file does not name
+     *     it.
+     * @throws ProjectException If the file is no YAML or names it twice.
+     */
+    public static @Nullable String projectValue(final Layer layer, final String key) {
+        String found = null;
+        if (value(Binding.compose(new StringReader(layer.text()), layer.source()), "project")
+                instanceof MappingNode section) {
+            for (final NodeTuple tuple : section.getValue()) {
+                if (!key.equals(text(tuple.getKeyNode()))) {
+                    continue;
+                }
+                if (found != null) {
+                    throw new ProjectException(
+                            layer.source() + ": 'project." + key + "' is there twice");
+                }
+                found =
+                        Tag.NULL.equals(tuple.getValueNode().getTag())
+                                ? ""
+                                : text(tuple.getValueNode()).strip();
+            }
+        }
+        return found;
     }
 
     /** A repository adds to a project and never names, lists or becomes one. */

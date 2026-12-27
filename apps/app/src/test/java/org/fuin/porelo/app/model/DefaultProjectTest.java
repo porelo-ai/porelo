@@ -137,7 +137,7 @@ class DefaultProjectTest {
         final DefaultProject project = new DefaultProject(context());
 
         final DefaultProject.Entry added =
-                project.add("git@forge.example:you/Web-App.git", null, "/home/you/web-app");
+                project.add("git@forge.example:you/Web-App.git", null, "");
 
         assertThat(added.name()).isEqualTo("web-app");
         assertThat(project.add("https://forge.example/you/Web-App", null, ""))
@@ -147,6 +147,16 @@ class DefaultProjectTest {
                 .as("a name already taken")
                 .isEqualTo("web-app-2");
         assertThat(project.entries()).hasSize(2);
+        assertThat(
+                        project.add(
+                                        "https://forge.example/you/Web-App",
+                                        null,
+                                        "/home/you/web-app",
+                                        "")
+                                .name())
+                .as("a checkout's online tasks have an entry of their own at that address")
+                .isEqualTo("web-app-3");
+        assertThat(project.add("https://forge.example/you/Web-App", null, "")).isEqualTo(added);
     }
 
     @Test

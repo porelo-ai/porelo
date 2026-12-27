@@ -258,6 +258,16 @@ class ChildStartAdmissionTest {
                 .isEqualTo(new ChildStartRefusal.ParameterNotAllowed("clearance"));
     }
 
+    // Harm: an agent lets another one's work out of the machine unread.
+    @Test
+    void aTaskStartsNoOtherOneOnline() throws Exception {
+        final Map<String, Object> call = start("child", "alpha");
+        call.put("online", true);
+
+        assertThat(refused(call, ONE))
+                .isEqualTo(new ChildStartRefusal.ParameterNotAllowed("online"));
+    }
+
     @Test
     void aCallerWithoutTheRightToStartOrWithoutPartsThatReadIsRefused() throws Exception {
         records.parts.put(LEAD, TaskParts.ownWork());

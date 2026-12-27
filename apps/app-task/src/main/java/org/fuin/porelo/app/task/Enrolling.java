@@ -9,6 +9,7 @@ import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.wire.Directories;
@@ -216,6 +217,7 @@ final class Enrolling implements LaunchStep<EnrollingAsked, Enrolled> {
                         : null;
         ports.recordedPlace(place);
         RunPlace.record(context, container, place, input.parts());
+        WorkTarget.forget(context, container);
         if (workspace != null) {
             ports.recordStartingBranch(state, workspace);
         }

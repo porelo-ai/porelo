@@ -3,6 +3,7 @@ package org.fuin.porelo.app.gate;
 import java.util.Objects;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.gate.review.ProfileRefused;
 import org.fuin.porelo.gate.review.ReviewPlace;
@@ -57,7 +58,8 @@ public final class HoldingRule {
     }
 
     /**
-     * Reads a project's security class from its project file, as the gate reads it.
+     * Reads the security class a task runs in, as the gate reads it: its project's, and for a task
+     * of {@code default} the one its start chose.
      *
      * <p>A stand-in answers a fixed class.
      */
@@ -65,13 +67,14 @@ public final class HoldingRule {
     public interface Classes {
 
         /**
-         * Returns a project's class.
+         * Returns a task's class.
          *
-         * @param project The project's name.
+         * @param project The name of the task's project.
+         * @param task The task's container.
          * @return Its class.
-         * @throws RuntimeException When its project file cannot be read.
+         * @throws RuntimeException When its project file or its own record cannot be read.
          */
-        SecurityClass of(String project);
+        SecurityClass of(String project, String task);
     }
 
     private final Classes classes;
@@ -79,14 +82,14 @@ public final class HoldingRule {
     /**
      * Constructor.
      *
-     * @param classes Reads a project's class.
+     * @param classes Reads a task's class.
      */
     public HoldingRule(final Classes classes) {
         this.classes = Objects.requireNonNull(classes, "classes");
     }
 
     /**
-     * Returns a machine's rule, each class read from the project file at each question.
+     * Returns a machine's rule, each class read anew at each question.
      *
      * @param context The machine.
      * @return The rule.
@@ -96,18 +99,22 @@ public final class HoldingRule {
     }
 
     /**
-     * Returns how a machine's project classes are read: from the project file, at each question.
+     * Returns how a machine's task classes are read: from the project file, and for a task of
+     * {@code default} from what its start recorded, at each question.
      *
      * @param context The machine.
      * @return The reader.
      */
     public static Classes classes(final PoreloContext context) {
-        return project -> GateSupport.byName(context, project).securityClass();
+        return (project, task) ->
+                WorkTarget.classedOf(context, GateSupport.byName(context, project), task)
+                        .securityClass();
     }
 
     /**
      * Returns where a run's checked items go.
      *
+     * @param task The container of the task that submitted them.
      * @param run The run, whose pinned state says whether its place is a pull request and whose
      *     pinned push names the task's project.
      * @param place The run's place, as found by its name: a waiting push at the gate, or a pull
@@ -117,7 +124,8 @@ public final class HoldingRule {
      * @throws ProfileRefused For a pull request of an offline project, a place that is neither a
      *     gate push nor a pull request, and when the project file cannot be read.
      */
-    public Way way(final Run run, final ReviewPlace place, final boolean unsigned)
+    public Way way(
+            final String task, final Run run, final ReviewPlace place, final boolean unsigned)
             throws ProfileRefused {
         if (place instanceof WaitingPushPlace) {
             return Way.THREADS;
@@ -125,28 +133,32 @@ public final class HoldingRule {
         if (run.pinned().facts() == null) {
             throw new ProfileRefused(NO_PLACE);
         }
-        final Way way = atPullRequest(run);
+        final Way way = atPullRequest(task, run);
         // Toward a forge only a hold shows the owner account that no certified key signed it.
         return unsigned ? Way.HOLD : way;
     }
 
     /**
-     * Whether an item this rule let go at once may still go: its project's class, read anew, still
+     * Whether an item this rule let go at once may still go: its task's class, read anew, still
      * sends a pull request's items at once.
      *
      * @param project The project the rule judged when it released the item.
+     * @param task The container of the item's task.
      * @return True while the class is {@code online}; false once it is {@code guarded} or {@code
      *     offline}.
-     * @throws RuntimeException When the project file cannot be read; nothing is sent then.
+     * @throws RuntimeException When the class cannot be read; nothing is sent then.
      */
-    public boolean stillAtOnce(final String project) {
-        return classes.of(Objects.requireNonNull(project, "project")) == SecurityClass.ONLINE;
+    public boolean stillAtOnce(final String project, final String task) {
+        return classes.of(
+                        Objects.requireNonNull(project, "project"),
+                        Objects.requireNonNull(task, "task"))
+                == SecurityClass.ONLINE;
     }
 
-    private Way atPullRequest(final Run run) throws ProfileRefused {
+    private Way atPullRequest(final String task, final Run run) throws ProfileRefused {
         final SecurityClass security;
         try {
-            security = classes.of(run.push().project());
+            security = classes.of(run.push().project(), task);
         } catch (RuntimeException ex) {
             // Fail closed: a class that cannot be read never lets an item out unheld.
             throw new ProfileRefused(CLASS_UNREADABLE);

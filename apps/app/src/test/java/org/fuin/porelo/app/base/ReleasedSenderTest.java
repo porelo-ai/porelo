@@ -516,6 +516,9 @@ class ReleasedSenderTest {
             assertThat(fixture.classesAsked)
                     .as("the class asked, of the project the rule judged")
                     .containsExactly(PROJECT);
+            assertThat(fixture.tasksAsked)
+                    .as("and of the task that submitted it")
+                    .containsExactly(TASK);
         }
     }
 
@@ -637,6 +640,8 @@ class ReleasedSenderTest {
         final Map<String, SecurityClass> classes = new HashMap<>();
 
         final List<String> classesAsked = new ArrayList<>();
+
+        final List<String> tasksAsked = new ArrayList<>();
         final List<org.fuin.porelo.gate.review.ReviewNeed> needs = new ArrayList<>();
 
         Instant now = START;
@@ -672,8 +677,9 @@ class ReleasedSenderTest {
                         return lent.lend(ReviewStandIns.id(need));
                     },
                     clock,
-                    project -> {
+                    (project, task) -> {
                         classesAsked.add(project);
+                        tasksAsked.add(task);
                         final SecurityClass known = classes.get(project);
                         if (known == null) {
                             throw new IllegalStateException("no project file");

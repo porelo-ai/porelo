@@ -249,6 +249,99 @@ class CheckoutWorkMethodsTest {
                 });
     }
 
+    // Harm: a person is told another address than the one the work goes to, or an online start
+    // that cannot be is made guarded.
+    @Test
+    void anOnlineStartIsAnsweredWithItsAddressAndRefusedWithItsReasonMakingNothing()
+            throws Exception {
+        final List<String> before = entries();
+        serving(
+                client -> {
+                    final Map<String, Object> online =
+                            client.call("CanStart", online("task", "next"));
+                    assertThat(online.get("target"))
+                            .isEqualTo(
+                                    Map.of(
+                                            "kind",
+                                            "FORGE",
+                                            "address",
+                                            origin.toString(),
+                                            "branch",
+                                            "porelo/next"));
+                    assertThat(online).doesNotContainEntry("outcome", "ONLINE_REFUSED");
+
+                    for (final String option : List.of("noGate", "readOnly", "allRepositories")) {
+                        final Map<String, Object> asked = online(option, true);
+                        if ("allRepositories".equals(option)) {
+                            asked.remove("repository");
+                        }
+                        refusedAlike(client, asked, "takes no --");
+                    }
+                    final Map<String, Object> elsewhere = online("project", "acme");
+                    assertThat(client.call("Start", elsewhere))
+                            .as("before the project is taken")
+                            .containsEntry("reason", "online_refused");
+                    git(checkout, "remote", "remove", "origin");
+                    refusedAlike(client, online("task", "next"), "has no origin");
+                    Files.writeString(
+                            checkout.resolve(".porelo.yml"),
+                            "project:\n  security_class: online\n");
+                    refusedAlike(client, online("task", "next"), "--online");
+                    final Map<String, Object> guarded = online("task", "next");
+                    guarded.remove("online");
+                    assertThat(client.call("CanStart", guarded))
+                            .as("a class in a file is no guarded start's either")
+                            .containsEntry("outcome", "ONLINE_REFUSED");
+                });
+        assertThat(entries()).as("nothing made").isEqualTo(before);
+    }
+
+    // Harm: the start says no address, or takes the guarded entry of the checkout.
+    @Test
+    void anOnlineStartSaysItsAddressAndGoesOnOnAnEntryOfItsOwn() throws Exception {
+        serving(
+                client ->
+                        assertThat(
+                                        String.valueOf(
+                                                client.call("Start", online("task", "next"))
+                                                        .get("output")))
+                                .contains("every push goes on to " + origin));
+
+        assertThat(new DefaultProject(context).entries())
+                .filteredOn(entry -> entry.upstream().equals(origin.toString()))
+                .singleElement()
+                .extracting(DefaultProject.Entry::checkout)
+                .isEqualTo(checkout.toString());
+    }
+
+    private static Map<String, Object> online(final String member, final Object value) {
+        final Map<String, Object> asked = new java.util.LinkedHashMap<>();
+        asked.put("project", "default");
+        asked.put("repository", "app");
+        asked.put("online", true);
+        asked.put(member, value);
+        return asked;
+    }
+
+    private static void refusedAlike(
+            final DaemonClient client, final Map<String, Object> asked, final String words)
+            throws Exception {
+        final Map<String, Object> check = client.call("CanStart", asked);
+        assertThat(check).as("%s", asked).containsEntry("outcome", "ONLINE_REFUSED");
+        assertThat(String.valueOf(check.get("detail"))).contains(words);
+        final Map<String, Object> start = client.call("Start", asked);
+        assertThat(start)
+                .as("%s", asked)
+                .containsEntry("reason", "online_refused")
+                .containsEntry("container", "");
+        assertThat(String.valueOf(start.get("output"))).contains(words);
+    }
+
+    private List<String> entries() {
+        return new DefaultProject(context)
+                .entries().stream().map(DefaultProject.Entry::name).toList();
+    }
+
     private Path bare(final String name) throws IOException {
         final Path seed = dir.resolve("seed-" + name);
         git(dir, "init", "-q", "-b", "main", seed.toString());

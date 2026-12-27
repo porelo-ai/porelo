@@ -106,6 +106,44 @@ class WorkTargetTest {
         assertThat(WorkTarget.waiting(mirror, "writer")).isNull();
     }
 
+    // Harm: a class that is missing or does not read lets guarded work leave unreviewed.
+    @Test
+    void aRecordWithoutAClassIsGuardedAndOneThatDoesNotReadIsRefused() throws Exception {
+        final WorkTarget online =
+                new WorkTarget(
+                        WorkTarget.Kind.FORGE,
+                        FORGE,
+                        "porelo/writer",
+                        org.fuin.porelo.core.project.SecurityClass.ONLINE);
+        online.writeForGate(mirror, "writer");
+        assertThat(WorkTarget.waiting(mirror, "writer")).isEqualTo(online);
+        final Path file;
+        try (var files = Files.walk(mirror.getParent())) {
+            file = files.filter(each -> each.endsWith(WorkTarget.FILE)).findFirst().orElseThrow();
+        }
+        final String record =
+                "{\"kind\":\"FORGE\",\"address\":\"" + FORGE + "\",\"branch\":\"b\"%s}";
+
+        Files.writeString(file, record.formatted(""));
+        assertThat(WorkTarget.waiting(mirror, "writer"))
+                .as("its target kept")
+                .isEqualTo(new WorkTarget(WorkTarget.Kind.FORGE, FORGE, "b"));
+        for (final String broken :
+                new String[] {"\"ONLINE \"", "\"offline\"", "\"\"", "null", "1"}) {
+            Files.writeString(file, record.formatted(",\"class\":" + broken));
+            assertThatThrownBy(() -> WorkTarget.waiting(mirror, "writer"))
+                    .as(broken)
+                    .isInstanceOf(ProjectException.class)
+                    .hasMessageContaining("cannot be read");
+        }
+        Files.writeString(
+                file,
+                "{\"kind\":\"CHECKOUT\",\"address\":\"/x\",\"branch\":\"\",\"class\":\"online\"}");
+        assertThatThrownBy(() -> WorkTarget.waiting(mirror, "writer"))
+                .as("a checkout takes guarded work alone")
+                .isInstanceOf(ProjectException.class);
+    }
+
     // Harm: work whose record is damaged goes to another place instead.
     @Test
     void aRecordThatDoesNotReadIsRefused() throws Exception {

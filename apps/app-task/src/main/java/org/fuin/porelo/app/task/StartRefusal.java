@@ -134,6 +134,13 @@ public enum StartRefusal {
     /** A repository the task's checkout is made of cannot take part. */
     SOURCES_REFUSED(65),
 
+    /**
+     * The start chose online and cannot be: outside {@code default}, with no central address, or
+     * beside an option it cannot go with; or a file chose a class for a repository of {@code
+     * default}, which only a start does. Nothing was made.
+     */
+    ONLINE_REFUSED(64),
+
     /** The new checkout cannot be made at its place. */
     CHECKOUT_REFUSED(64),
 

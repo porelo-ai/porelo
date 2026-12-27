@@ -92,7 +92,7 @@ public final class ReleasedSender {
      * @param role Names the vault entry each task's items are written with at a place.
      * @param credentials Lends an entry's credential for one write.
      * @param clock What the time a pass runs at, and a retry is counted from, is read from.
-     * @param classes Reads a project's class anew for each item the holding rule released.
+     * @param classes Reads a task's class anew for each item the holding rule released.
      */
     public ReleasedSender(
             final ReviewHolds holds,
@@ -249,7 +249,7 @@ public final class ReleasedSender {
                     "was not sent and stays due: it names no project the rule judged");
         }
         try {
-            return rule.stillAtOnce(project);
+            return rule.stillAtOnce(project, held.task());
         } catch (RuntimeException ex) {
             throw new IllegalStateException(
                     "was not sent and stays due: the project's class cannot be read: "

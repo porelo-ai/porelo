@@ -157,6 +157,10 @@ with a commit that lacks a trailer the project asks for ([Running](running.md#a-
 to the task's own branch goes through, since an agent that rebases needs it, as long as the branch holds at the
 upstream what this gate put there. A commit anybody else put there is never replaced: the push is refused.
 
+A project's file makes all its tasks online. In `default`, `porelo task start --online` makes that one task online,
+and no file does; see [an online local repository](how-it-works-details.md#an-online-local-repository). A task cannot
+start another one online.
+
 That branch is settled at the start: a
 start whose branch the upstream holds already, or whose project's pattern matches the upstream's default branch, is
 refused before anything is made, so no task builds on a branch that is not its own.

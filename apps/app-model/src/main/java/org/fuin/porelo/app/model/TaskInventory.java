@@ -1649,11 +1649,21 @@ public final class TaskInventory {
         }
     }
 
-    /** The class its project has now, which is what starts a helper, or {@code null}. */
+    /**
+     * The class its project has now, or its start chose in {@code default}, which is what starts a
+     * helper, or {@code null}.
+     */
     private org.fuin.porelo.core.project.@Nullable SecurityClass classNow(
-            final @Nullable String project) {
+            final @Nullable String project, final String container) {
         final org.fuin.porelo.core.project.Project named = projectNow(project);
-        return named == null ? null : named.securityClass();
+        try {
+            return named == null
+                    ? null
+                    : WorkTarget.classedOf(parts.paths().get(), named, container).securityClass();
+        } catch (final org.fuin.porelo.core.project.ProjectException
+                | java.io.UncheckedIOException ex) {
+            return null;
+        }
     }
 
     /**
@@ -1733,7 +1743,7 @@ public final class TaskInventory {
                             parts.mirror().apply(project, task.repository()),
                             within,
                             task.sources());
-            final boolean followed = SourceBuilds.follows(classNow(project));
+            final boolean followed = SourceBuilds.follows(classNow(project, task.name()));
             final Map<String, TaskBuilds.SourceView> views =
                     followed
                             ? sourceBuilds(task.name(), task.running(), task.sources(), pushes)

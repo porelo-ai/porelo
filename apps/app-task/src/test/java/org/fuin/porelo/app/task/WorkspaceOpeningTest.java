@@ -59,6 +59,8 @@ class WorkspaceOpeningTest {
 
     private @Nullable String goesOnIn;
 
+    private boolean online;
+
     private @Nullable RuntimeException branchRefused;
 
     private @Nullable TaskBase startsFrom;
@@ -88,6 +90,7 @@ class WorkspaceOpeningTest {
                 .parameters(Map.of())
                 .base(requested)
                 .goesOnIn(goesOnIn)
+                .online(online)
                 .build();
     }
 
@@ -276,6 +279,15 @@ class WorkspaceOpeningTest {
     void aStartThatGoesOnInAPullRequestNeverGoesOnWithoutItsGate() {
         // Harm: a shell in an empty workspace, taken for the pull request's.
         goesOnIn = "https://forge.example/a/b/pull/7";
+
+        assertThat(refusal(open(true, null, new RecordedNotices())).reason())
+                .isEqualTo(StartRefusal.GATE_NOT_OPEN);
+    }
+
+    // Harm: a task shown as online whose work nothing passes on.
+    @Test
+    void anOnlineStartNeverGoesOnWithoutItsGate() {
+        online = true;
 
         assertThat(refusal(open(true, null, new RecordedNotices())).reason())
                 .isEqualTo(StartRefusal.GATE_NOT_OPEN);

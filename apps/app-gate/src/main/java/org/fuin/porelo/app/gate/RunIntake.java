@@ -252,7 +252,7 @@ public final class RunIntake implements ReviewerComments {
         }
         // Judged with every item, before any goes; the push is discarded last.
         final TaskReject.Act last = judge.judge(task, run, place.get(), read.reject());
-        final HoldingRule.Way way = rule.way(run, place.get(), unsigned);
+        final HoldingRule.Way way = rule.way(task, run, place.get(), unsigned);
         if (way != HoldingRule.Way.HOLD) {
             if (!items.isEmpty()) {
                 unheld.write(

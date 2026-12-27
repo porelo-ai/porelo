@@ -99,6 +99,7 @@ Choose start options for the job:
 | Restart tasks interrupted by reboot | `--restarted` |
 | Preview a start or control its questions | `--dry-run`, `--no-input`, `--yes` |
 | Choose gate or upstream behavior | `--no-gate`, `--upstream` |
+| Send one task's pushes on at once, without your approval | `--online`, in `default` alone |
 
 `--stop-on-exit` and `--end-with-agent` are off by default. `--end-with-agent` implies
 `--stop-on-exit` and leaves no shell after the agent. Both choices stay with the task when you

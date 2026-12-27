@@ -544,6 +544,26 @@ egress. No gate, nothing pushed, and its end asks nothing about work, as with `-
 `--all-repositories`, `--branch`, `--from`, `--no-gate` or `--upstream` (exit 64), and comes back only as it was
 made. See [a task that only reads](running.md#a-task-that-only-reads-and-files-it-is-given).
 
+#### Making one task online
+
+`--online` makes this one task of `default` online: every push goes on to the central forge at once, with no approval,
+and its review comments are sent as it writes them. That forge is the `central` the checkout's own `.porelo.yml` or
+`porelo.yml` names, else the checkout's `origin`; the start prints the address before it makes anything, and
+`CanStart` answers it as `target`. Without the option the task is `guarded`, whatever ran in that checkout before.
+`porelo task status` and `porelo task list` show the class each task was started with.
+
+It is refused before anything is made (exit 64, reason `online_refused`; `CanStart` answers `ONLINE_REFUSED`):
+
+- in a project other than `default`, whose file says its class;
+- where the checkout has neither a `central` nor an `origin`;
+- where a file of the repository names a `security_class`, which refuses a guarded start too;
+- beside `--no-gate`, `--read-only`, `--all-repositories`, `--upstream` or `--source`;
+- for a task that is there already, which keeps its class;
+- on a host with a forge of its own, for a repository there.
+
+Beside a pull request to go on in, `Start` answers `wrong_use` and `CanStart` `PULL_REQUEST_REFUSED`. A task cannot
+start another one online.
+
 #### Files supplied at start
 
 `--given <name>=<file>`, repeatable, gives the task the UTF-8 text of `<file>` to read at `/run/porelo/given/<name>`,
@@ -2598,7 +2618,8 @@ daemon answers `MethodNotFound`, which a client reads as "this machine cannot pr
 
 ### Credentials for default repositories
 
-Approved work in `default` reaches `origin` with your own ssh agent or key, or a token stored with
+Work of `default` that goes to a forge - an online task's, and approved work of a repository added by its address -
+reaches it with your own ssh agent or key, or a token stored with
 `porelo credentials`; never handed into the task. The daemon uses the agent that your
 systemd user environment names in `SSH_AUTH_SOCK`, else the one it was started with; for an agent started in a
 shell, run `systemctl --user import-environment SSH_AUTH_SOCK` there. Without one, only a key without a

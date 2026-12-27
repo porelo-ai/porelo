@@ -4,6 +4,8 @@ import java.io.PrintWriter;
 import java.util.Optional;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
+import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.NoAgent;
@@ -318,12 +320,22 @@ final class BringBackChecks {
                     null,
                     String.valueOf(ex.getMessage()));
         }
+        if (request.online()) {
+            return TaskBringBack.refused(
+                    reporter,
+                    container,
+                    project.name(),
+                    StartRefusal.ONLINE_REFUSED,
+                    null,
+                    OnlineChoice.kept(container));
+        }
         final String recorded = summary.repository();
         if (named != null
                 && !named.isBlank()
                 && recorded != null
                 && !recorded.isBlank()
-                && !named.equals(recorded)) {
+                && !named.equals(recorded)
+                && !oneCheckout(project, named, recorded)) {
             return TaskBringBack.refused(
                     reporter,
                     container,
@@ -468,5 +480,27 @@ final class BringBackChecks {
             // An agent that cannot be asked is refused where it is started, in its own words.
             return null;
         }
+    }
+
+    /**
+     * Tells whether two repositories of {@code default} are one checkout's: the one its guarded
+     * tasks work on and one its online tasks do. A start names the checkout, and the task goes on
+     * on the one it recorded.
+     */
+    private boolean oneCheckout(final Project project, final String named, final String recorded) {
+        if (!DefaultProject.is(project.name())) {
+            return false;
+        }
+        final String checkout = checkoutOf(named);
+        return !checkout.isEmpty() && RepositoryAddress.same(checkout, checkoutOf(recorded));
+    }
+
+    private String checkoutOf(final String repository) {
+        return new DefaultProject(context)
+                .usableEntries().stream()
+                        .filter(entry -> entry.name().equals(repository))
+                        .map(DefaultProject.Entry::checkout)
+                        .findFirst()
+                        .orElse("");
     }
 }

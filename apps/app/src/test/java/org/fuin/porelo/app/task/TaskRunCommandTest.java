@@ -3326,6 +3326,98 @@ public class TaskRunCommandTest {
         return context;
     }
 
+    // Harm: '--online' starts guarded, or work goes to an address nobody was told before.
+    @Test
+    void onlineIsChosenForTheOneTaskAndItsAddressSaidFirst(@TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir, true);
+        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
+        final String address = "https://forge.example/you/shop.git";
+        firstStartOrigin = address;
+
+        firstStartAt(
+                context,
+                checkout,
+                false,
+                "",
+                "chosen",
+                "--online",
+                "--no-input",
+                "--attach",
+                "shell",
+                "--detach");
+
+        assertThat(out.toString())
+                .as("said: %s", err)
+                .contains("every push goes on to " + address)
+                .contains("security class online");
+        assertThat(out.toString().indexOf(address))
+                .as("before anything of the task is said")
+                .isLessThan(out.toString().indexOf("security class"));
+        assertThat(new DefaultProject(context).entries())
+                .singleElement()
+                .satisfies(
+                        entry -> {
+                            assertThat(entry.upstream()).isEqualTo(address);
+                            assertThat(entry.checkout()).isEqualTo(checkout.toString());
+                        });
+
+        out.getBuffer().setLength(0);
+        firstStartAt(
+                context,
+                checkout,
+                false,
+                "",
+                "after",
+                "--no-input",
+                "--attach",
+                "shell",
+                "--detach");
+        assertThat(out.toString())
+                .as("without the choice, whatever ran before: %s", err)
+                .contains("security class guarded");
+    }
+
+    @Test
+    void anOnlineStartThatCannotBeIsRefusedBeforeAnythingIsMade(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
+        for (final String option : List.of("--no-gate", "--read-only", "--all-repositories")) {
+            err.getBuffer().setLength(0);
+            assertThat(firstStartAt(context, checkout, false, "", "t", "--online", option))
+                    .as(option)
+                    .isEqualTo(64);
+            assertThat(err.toString()).contains("--online").contains("takes no " + option);
+        }
+        firstStartOrigin = null;
+        err.getBuffer().setLength(0);
+        assertThat(firstStartAt(context, checkout, false, "", "t", "--online")).isEqualTo(64);
+        assertThat(err.toString()).contains("has no origin", "central");
+        firstStartOrigin = "https://forge.example/you/shop.git";
+        Files.writeString(checkout.resolve("porelo.yml"), "project:\n  security_class: guarded\n");
+        for (final List<String> start : List.of(List.of("t", "--online"), List.of("t"))) {
+            err.getBuffer().setLength(0);
+            assertThat(firstStartAt(context, checkout, false, "", start.toArray(String[]::new)))
+                    .isEqualTo(64);
+            assertThat(err.toString()).contains("porelo.yml", "--online");
+        }
+        err.getBuffer().setLength(0);
+        assertThat(
+                        firstStartAt(
+                                context,
+                                checkout,
+                                false,
+                                "",
+                                "t",
+                                "--online",
+                                "-p",
+                                projectFile(dir, MINIMAL)))
+                .as("a named project")
+                .isEqualTo(64);
+        assertThat(err.toString()).contains("says its class in its project file");
+        assertThat(inDefault(context)).as("nothing made").isEmpty();
+    }
+
     private static List<String> inDefault(final PoreloContext context) {
         return new DefaultProject(context)
                 .entries().stream().map(DefaultProject.Entry::name).toList();

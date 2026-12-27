@@ -146,7 +146,7 @@ class RunIntakeRejectTest {
                         rights,
                         entry -> new ForgeCredential(ReviewStandIns.id(entry), "secret"),
                         Clock.systemUTC(),
-                        project -> {
+                        (project, task) -> {
                             throw new IllegalStateException("a waiting push never asks the class");
                         },
                         lookupTask -> "uc");
@@ -162,7 +162,7 @@ class RunIntakeRejectTest {
                                 new Runs(runs),
                                 places,
                                 new HoldingRule(
-                                        project -> {
+                                        (project, task) -> {
                                             throw new IllegalStateException(
                                                     "a waiting push never asks the class");
                                         }),

@@ -274,6 +274,10 @@ public final class GateSupport {
                                                     locked.run();
                                                     return Boolean.TRUE;
                                                 }));
+        if (DefaultProject.is(project.name())) {
+            // Its tasks choose their class one by one, and an online one's push waits for nobody.
+            gate.passedOn(push -> WorkTarget.passesOn(gate.mirror(), push));
+        }
         if (offHost != null) {
             // A task started before the host stopped carrying it can still be looked at, rejected
             // and removed; only its forwarding is refused.
@@ -309,7 +313,7 @@ public final class GateSupport {
                 upstream == null ? WorkTarget.ofWaiting(context, project, repository, push) : null;
         return gate(
                 context,
-                project,
+                WorkTarget.classed(context, project, repository, push),
                 target == null || target.kind() == WorkTarget.Kind.SOURCES
                         ? repository
                         : repository.reachedAt(target.address()),

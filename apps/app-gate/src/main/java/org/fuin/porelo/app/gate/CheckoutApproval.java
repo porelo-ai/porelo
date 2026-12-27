@@ -30,10 +30,10 @@ import org.jspecify.annotations.Nullable;
  * porelo/<task>}, after showing it and asking.
  *
  * <p>Everything {@code porelo gate approve} needs is known in the checkout: its project and
- * repository follow from its {@code origin} as they did when the task started, the upstream is the
- * checkout itself, and the branch is named after the task. What comes is what waits at the gate -
- * the agent commits and pushes there - never what is only in the container, and nothing goes to a
- * remote of the checkout: the push goes to the checkout's own directory.
+ * repository are the entry {@code default} has for it, the upstream is the checkout itself, and the
+ * branch is named after the task. What comes is what waits at the gate - the agent commits and
+ * pushes there - never what is only in the container, and nothing goes to a remote of the checkout:
+ * the push goes to the checkout's own directory.
  */
 final class CheckoutApproval {
 

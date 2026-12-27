@@ -44,7 +44,9 @@ final class ProjectReading implements LaunchStep<Requested, ProjectRead> {
                         notices,
                         "project        "
                                 + DefaultProject.NAME
-                                + " - Porelo's settings: guarded, nothing reachable"
+                                + " - Porelo's settings: "
+                                + read.securityClass().name().toLowerCase(java.util.Locale.ROOT)
+                                + ", nothing reachable"
                                 + " beyond the agent's provider, blocked connections refused");
             }
 

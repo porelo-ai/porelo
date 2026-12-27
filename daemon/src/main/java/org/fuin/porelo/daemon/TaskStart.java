@@ -13,10 +13,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.app.task.LaunchExisting;
 import org.fuin.porelo.app.task.LaunchOptions;
 import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.Notice;
+import org.fuin.porelo.app.task.OnlineChoice;
 import org.fuin.porelo.app.task.StartAsked;
 import org.fuin.porelo.app.task.StartRefusal;
 import org.fuin.porelo.app.task.StartResult;
@@ -46,6 +48,7 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.StartRuleBroken;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartsHeld;
 import org.fuin.porelo.contracts.http.Answers;
 import org.fuin.porelo.contracts.http.InvalidParameter;
+import org.fuin.porelo.core.project.ProjectException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -56,13 +59,15 @@ import org.jspecify.annotations.Nullable;
  */
 final class TaskStart {
 
-    private final PoreloContext context;
+    /** The machine; an online start's reads 'default' as that one task runs it. */
+    private PoreloContext context;
+
     private final org.fuin.porelo.app.vault.AgentSignInRuns signIns;
     private final ReviewParts reviews;
     private final org.fuin.porelo.app.task.CertificateWaits certificates;
-    private final StartRequest request;
+    private StartRequest request;
     private final StartTold told;
-    private final StartAsked start;
+    private StartAsked start;
     private final Answers<? super StartAnswer> replies;
     private final org.fuin.porelo.contracts.http.Caller caller;
     private final Runnable begun;
@@ -248,14 +253,25 @@ final class TaskStart {
         }
         // Every start of an organization's project reads it anew, before anything else asks for
         // its file.
-        final org.fuin.porelo.app.task.TaskStarting starting =
-                org.fuin.porelo.app.task.TaskStarting.of(context);
-        if (projectRefused(starting)) {
+        if (on(request.online()) && !start.asks().projectNamed().isEmpty()) {
+            try {
+                OnlineStart.refuseProject(start.asks().projectNamed());
+            } catch (final OnlineStart.Refused ex) {
+                nothingMadeOnline(ex);
+                return;
+            }
+        }
+        if (projectRefused(org.fuin.porelo.app.task.TaskStarting.of(context))) {
             return;
         }
         final @Nullable String callerKey = start.callerKeyGiven();
         // Chosen once: the name the task runs under and the note about it are one value.
         final org.fuin.porelo.app.task.TaskNames.Chosen unnamed = unnamed(start.asks(), context);
+        if (on(request.online()) && onlineRefused(unnamed)) {
+            return;
+        }
+        final org.fuin.porelo.app.task.TaskStarting starting =
+                org.fuin.porelo.app.task.TaskStarting.of(context);
         final LaunchRequest asked = request(request, context, unnamed, caller, told);
         final TaskLaunch launch = launchOf(asked, unnamed, callerKey, whole);
         launching.set(launch);
@@ -322,6 +338,40 @@ final class TaskStart {
                     ex.code());
             return true;
         }
+    }
+
+    /**
+     * Settles an online start, its address said before its entry is made: from here on the start is
+     * made on that entry.
+     *
+     * @return Whether it was answered, because it cannot be online.
+     */
+    private boolean onlineRefused(final org.fuin.porelo.app.task.TaskNames.@Nullable Chosen unnamed)
+            throws IOException {
+        final OnlineStart.Made made;
+        try {
+            made =
+                    OnlineChoice.settled(
+                            context, request(request, context, unnamed, caller, told), answer);
+        } catch (final ProjectException ex) {
+            nothingMadeOnline(ex);
+            return true;
+        }
+        if (made != null) {
+            context = made.context();
+            request = request.toBuilder().repository(made.repository()).build();
+            start = StartAsked.of(request);
+        }
+        return false;
+    }
+
+    private void nothingMadeOnline(final ProjectException why) throws IOException {
+        final StartResult.Refused refused =
+                new StartResult.Refused(
+                        StartRefusal.ONLINE_REFUSED,
+                        List.of(String.valueOf(why.getMessage())),
+                        true);
+        nothingMade(refused, refused.exitCode());
     }
 
     /** Says why nothing was created and answers as a start that would have created. */
@@ -788,7 +838,10 @@ final class TaskStart {
         }
         if (launch.startingBranch() != null) {
             reply.baseBranch(launch.startingBranch().branch());
-            reply.baseSource(launch.startingBranch().source());
+            // The branch the work goes to was named with the start, as one of 'from' is.
+            final String source = launch.startingBranch().source();
+            reply.baseSource(
+                    org.fuin.porelo.app.model.TaskBase.BRANCH.equals(source) ? "FROM" : source);
         }
         final String baseCommit = launch.baseCommit();
         if (existing == null && baseCommit != null) {

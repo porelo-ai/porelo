@@ -214,6 +214,13 @@ final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpe
                     "the gate did not open, so the task cannot go on in the pull request: fix what"
                             + " is said above");
         }
+        if (workspace == null && gated && input.request().online()) {
+            // Without its gate nothing passes its work on, as beside --no-gate.
+            return refused(
+                    StartRefusal.GATE_NOT_OPEN,
+                    "the gate did not open, so nothing would pass the online task's work on: fix"
+                            + " what is said above");
+        }
         final ProjectException previewRefusal = input.previewRefusal();
         if (workspace == null && previewRefusal != null) {
             return refused(

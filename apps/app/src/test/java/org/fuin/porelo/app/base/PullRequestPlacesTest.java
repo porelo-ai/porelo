@@ -516,7 +516,7 @@ class PullRequestPlacesTest {
                         rights,
                         entry -> new ForgeCredential(ReviewStandIns.id(entry), "w"),
                         Clock.systemUTC(),
-                        project -> {
+                        (project, holder) -> {
                             throw new IllegalStateException(
                                     "an item the owner account released never asks the class");
                         },
@@ -571,7 +571,7 @@ class PullRequestPlacesTest {
                         new Rights(),
                         entry -> new ForgeCredential(ReviewStandIns.id(entry), "w"),
                         Clock.systemUTC(),
-                        project -> {
+                        (project, holder) -> {
                             throw new IllegalStateException(
                                     "an item the owner account released never asks the class");
                         },
@@ -607,7 +607,7 @@ class PullRequestPlacesTest {
                         rights,
                         entry -> new ForgeCredential(ReviewStandIns.id(entry), "w"),
                         Clock.systemUTC(),
-                        project -> {
+                        (project, holder) -> {
                             throw new IllegalStateException(
                                     "an item the owner account released never asks the class");
                         },

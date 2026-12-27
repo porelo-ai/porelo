@@ -172,19 +172,32 @@ page of each and says where the rest starts, and the window asks for the next pa
 
 ### An online local repository
 
-**An example: `default` run `online` against a repository on your own machine.** Give the work a
-bare repository of its own to arrive in, and clone your checkout from it. Your own `.porelo.yml`
-makes the class `online`, which needs a `central`, and names that same bare repository, so the
-checkout's `origin` and the project's `central` are one place.
-Set `$XDG_DATA_HOME` to your data directory before running the example:
+**A task of `default` is `guarded` unless its start chooses online**, for that one task. The choice is recorded with the
+task, so a guarded and an online task of one checkout run side by side: the one's work waits for you and comes back into
+the checkout, the other's goes on to the central forge as it is pushed.
+
+**The central forge of a checkout** is the `central` its own files name, your `.porelo.yml` before the repository's
+`porelo.yml`, else its `origin`. The start names the address before it makes anything. A checkout with neither starts
+guarded tasks alone. The example gives the work a bare repository on your own machine to arrive in:
 
 ```
 git init --bare ~/shop-central.git
 git clone file://$HOME/shop-central.git ~/shop
 cd ~/shop
-printf 'project:\n  security_class: "online"\n  central: "file://%s/shop-central.git"\n' "$HOME" > .porelo.yml
-porelo task start shop-work      # asks once to allow both settings, then starts
+git commit --allow-empty -m "Begin" && git push origin HEAD
+porelo task start shop-work --online      # names ~/shop-central.git, then starts
 ```
+
+To send online work elsewhere than to `origin`, name that place in the checkout's `.porelo.yml`:
+
+```yaml
+project:
+  central: "https://forge.example/you/shop.git"
+```
+
+An online task starts from what the central forge holds. A branch of your checkout with a commit that is not there yet
+is refused; publish it first. A `security_class` in the `porelo.yml` or `.porelo.yml` of a repository of `default` is
+refused, whatever it says: no file makes a task online.
 
 The agent's branch `porelo/<task>` arrives in `~/shop-central.git` as soon as the task pushes it,
 never on the branch you have checked out. You take it as any other branch:

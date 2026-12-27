@@ -97,7 +97,7 @@ class RunIntakeTest {
                     runs,
                     (name, lookupTask, project) -> Optional.ofNullable(places.get(name)),
                     // A guarded project's pull request: every item waits for the owner account.
-                    new HoldingRule(project -> SecurityClass.GUARDED),
+                    new HoldingRule((project, task) -> SecurityClass.GUARDED),
                     new UnheldWrites(
                             new CommentIntake(
                                     check,

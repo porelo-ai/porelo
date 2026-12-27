@@ -69,6 +69,7 @@ public final class WorkOrigin {
         // push to.
         final String path = top.toString();
         refuseWithoutCommit(context, top);
+        RepositoryOwnSettings.refuseClass(top);
         final DefaultProject fallback = new DefaultProject(context);
         final DefaultProject.Entry kept = fallback.withUpstream(path);
         try {
@@ -90,6 +91,35 @@ public final class WorkOrigin {
         } catch (DefaultProject.Refused ex) {
             throw new ProjectException(String.valueOf(ex.getMessage()));
         }
+    }
+
+    /**
+     * Returns where a task that is there already works, when it was started in the checkout a
+     * person stands in: a start naming it brings it back on the entry it recorded, and chooses
+     * none.
+     *
+     * @param context This machine.
+     * @param directory Where the person stands.
+     * @param task The task's name.
+     * @return The choice, or {@code null} when no such task was started there.
+     */
+    public static @Nullable Choice startedHere(
+            final PoreloContext context, final Path directory, final String task) {
+        final java.util.List<TaskTarget.CheckoutTask> started =
+                TaskTarget.tasksOfCheckout(context, directory);
+        if (started == null) {
+            return null;
+        }
+        return started.stream()
+                .filter(each -> each.task().equals(task) || each.container().equals(task))
+                .findFirst()
+                .map(
+                        each ->
+                                new Choice(
+                                        each.project(),
+                                        each.repository(),
+                                        each.project() + " - that of the task " + each.container()))
+                .orElse(null);
     }
 
     /**

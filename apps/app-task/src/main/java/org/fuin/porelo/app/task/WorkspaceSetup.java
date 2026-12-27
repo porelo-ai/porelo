@@ -311,7 +311,7 @@ final class WorkspaceSetup {
                     return null;
                 }
             }
-            if (online && stands) {
+            if ((online || gate.passesOn(task)) && stands) {
                 // What an earlier task of this name left went on to the upstream long ago; here it
                 // would only make the new task's plain push "fetch first", and an agent that
                 // followed git's hint pull it into its own.

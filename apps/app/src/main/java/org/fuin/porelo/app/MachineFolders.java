@@ -11,10 +11,12 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.contracts.daemon.machine.CheckoutAnswer;
 import org.fuin.porelo.contracts.daemon.machine.FolderAnswer;
 import org.fuin.porelo.contracts.daemon.machine.FolderEntry;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.gate.SubtreeHistory;
 
 /**
@@ -130,8 +132,17 @@ public final class MachineFolders {
                 .path(path.toString())
                 .branch(git.branch())
                 .origin(git.origin())
-                .central(git.origin())
+                .central(central(runner, top))
                 .build();
+    }
+
+    /** Where an online task of the checkout would send its work; "" where none could start. */
+    private static String central(final CommandRunner runner, final Path checkout) {
+        try {
+            return OnlineStart.central(runner, checkout);
+        } catch (final ProjectException ex) {
+            return "";
+        }
     }
 
     private static void requireOpen(final Path folder) throws Refused {

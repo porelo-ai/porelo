@@ -24,6 +24,7 @@ import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.app.model.DefaultProposal;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.NoAgent;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
@@ -353,6 +354,15 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     "Runs without a workspace or a git gate. The agent gets an empty"
                             + " directory and cannot commit anywhere.")
     private boolean noGate;
+
+    @Option(
+            names = "--online",
+            description =
+                    "Makes this one task of 'default' online: every push goes on to the central"
+                            + " forge at once, with no approval. That is the 'central' your"
+                            + " checkout's .porelo.yml or porelo.yml names, else its origin; the"
+                            + " start says it before it makes anything. Default: guarded.")
+    private boolean online;
 
     @Option(
             names = "--source",
@@ -1574,6 +1584,20 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             }
         }
 
+        if (online) {
+            // Before anything is asked or read, as the start refuses them.
+            try {
+                OnlineChoice.refuseBeside(
+                        noGate,
+                        readOnly,
+                        allRepositories,
+                        upstream,
+                        checkout != null || !sources.isEmpty());
+            } catch (final OnlineStart.Refused ex) {
+                return refused(err, StartRefusal.ONLINE_REFUSED, ex.getMessage());
+            }
+        }
+
         if (allRepositories) {
             // Before anything is asked or read: each of these names one repository or its gate,
             // and a task that reads them all has neither.
@@ -1722,6 +1746,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         }
 
         final Path projectFile;
+        boolean onlineSettled = false;
         try {
             if (projectName == null) {
                 // No project named: the checkout stood in goes into 'default', which every machine
@@ -1730,7 +1755,26 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         spec.commandLine().getParseResult().hasMatchedPositional(0)
                                 ? existingOutsideACheckout()
                                 : null;
-                if (existing != null && existing.project() != null) {
+                // A stopped task goes on on the entry it recorded, found before one is chosen.
+                final WorkOrigin.Choice startedHere =
+                        existing == null
+                                        && spec.commandLine()
+                                                .getParseResult()
+                                                .hasMatchedPositional(0)
+                                ? WorkOrigin.startedHere(context, standing, task)
+                                : null;
+                if (online && (existing != null || startedHere != null)) {
+                    throw new OnlineStart.Refused(OnlineChoice.kept(task));
+                }
+                if (online && repository == null) {
+                    // Settled on the checkout stood in, without an entry of a guarded task made.
+                    projectName = org.fuin.porelo.app.account.DefaultProject.NAME;
+                    if (spec.commandLine().getParseResult().hasMatchedPositional(0)) {
+                        OnlineChoice.refuseExisting(context, projectName, task);
+                    }
+                    takeOnline(OnlineStart.here(context, standing));
+                    onlineSettled = true;
+                } else if (existing != null && existing.project() != null) {
                     // Outside a checkout, a name an existing task has is that task, by either of
                     // its names, as for every other task command: a stopped one is brought back
                     // without its project named.
@@ -1741,6 +1785,12 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                             + projectName
                                             + " - that of the task "
                                             + existing.name());
+                } else if (startedHere != null) {
+                    projectName = startedHere.project();
+                    if (repository == null && !allRepositories) {
+                        repository = startedHere.repository();
+                    }
+                    said().println("project        " + startedHere.said());
                 } else {
                     // Before anything is taken from a repository, a person says yes to it; a start
                     // with nobody to ask goes on without it.
@@ -1769,6 +1819,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             // answer, and it prefers the one a start judged. Every start of an organization's
             // project
             // reads it anew.
+            if (online) {
+                OnlineStart.refuseProject(projectName);
+            }
             try {
                 starting.apply(context).take(projectName);
             } catch (final ProjectTaking.Refused ex) {
@@ -1851,6 +1904,13 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     return refused(err, StartRefusal.WRONG_USE, ex.getMessage());
                 }
             }
+            if (online && !onlineSettled) {
+                final OnlineStart settled = OnlineStart.of(context, projectName, repository);
+                if (spec.commandLine().getParseResult().hasMatchedPositional(0)) {
+                    OnlineChoice.refuseExisting(context, projectName, task);
+                }
+                takeOnline(settled);
+            }
             if (!spec.commandLine().getParseResult().hasMatchedPositional(0)
                     && repository != null
                     && !repository.isBlank()) {
@@ -1860,7 +1920,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 // which is spelled differently.
                 final String inProject = projectName;
                 final java.util.List<TaskTarget.CheckoutTask> all =
-                        certifiedAhead != null && !certifiedAhead.isEmpty()
+                        // An online start is always a new task's: one that is there keeps its
+                        // class.
+                        online || certifiedAhead != null && !certifiedAhead.isEmpty()
                                 ? java.util.List.of()
                                 : TaskTarget.tasksOfCheckout(context, standing);
                 final java.util.List<TaskTarget.CheckoutTask> started =
@@ -1905,6 +1967,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     }
                 }
             }
+        } catch (final OnlineStart.Refused ex) {
+            // A class a file names, found before the checkout is added to 'default'.
+            return refused(err, StartRefusal.ONLINE_REFUSED, ex.getMessage());
         } catch (final ProjectException ex) {
             // The project is read before the start to name its repository and task, which the
             // start takes as given.
@@ -1937,7 +2002,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             base =
                     from != null
                             ? TaskBase.named(from)
-                            : noGate || dryRun || repository == null || exists(project)
+                            // The launch takes an online task's from its entry's checkout.
+                            : online || noGate || dryRun || repository == null || exists(project)
                                     ? null
                                     : TaskBase.requested(
                                             context,
@@ -2077,6 +2143,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         .sources(chosenSources)
                         .checkout(newCheckout)
                         .conversation(conversation)
+                        .online(online)
                         .build();
         final LaunchOptions.Builder options =
                 LaunchOptions.builder(request)
@@ -2643,6 +2710,13 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
      *     first.
      */
     private int restarted(final PrintWriter out, final PrintWriter err) {
+        if (online) {
+            // They keep the class they were started with.
+            return refused(
+                    err,
+                    StartRefusal.ONLINE_REFUSED,
+                    "--restarted brings back tasks that keep their class, so it takes no --online");
+        }
         if (spec.commandLine().getParseResult().hasMatchedPositional(0)) {
             err.println(
                     "porelo: --restarted brings back every task a restart took down, so it takes no task name");
@@ -2980,6 +3054,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     "--conversation",
                     "--upstream",
                     "--no-gate",
+                    "--online",
                     "--all-repositories",
                     "--read-only",
                     "--given",
@@ -3083,5 +3158,14 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         } catch (NumberFormatException ex) {
             return text;
         }
+    }
+
+    /** Says where an online task's work goes, and only then makes the entry it works on. */
+    private void takeOnline(final OnlineStart settled) {
+        said().println(settled.said());
+        said().flush();
+        final OnlineStart.Made made = settled.made();
+        context = made.context();
+        repository = made.repository();
     }
 }

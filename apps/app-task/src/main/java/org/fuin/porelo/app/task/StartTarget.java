@@ -1,8 +1,10 @@
 package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.core.project.Project;
@@ -39,6 +41,21 @@ public final class StartTarget {
         if (named == null || named.isBlank()) {
             return null;
         }
+        if (request.online()) {
+            try {
+                return OnlineStart.of(context, context.projectReader().read(file).name(), named)
+                        .asked(
+                                (viewed, name) ->
+                                        of(
+                                                viewed,
+                                                request.toBuilder()
+                                                        .repository(name)
+                                                        .online(false)
+                                                        .build()));
+            } catch (final ProjectException ex) {
+                return null;
+            }
+        }
         final Project project;
         final Repository repository;
         final String task;
@@ -55,9 +72,13 @@ public final class StartTarget {
         }
         final WorkTarget target;
         if (new TaskIdentities(context).lookup(task, project.name())
-                instanceof TaskIdentities.Found) {
-            // A task that is there keeps the target its own start settled.
-            target = WorkTarget.ofWaiting(context, project, repository, task);
+                instanceof TaskIdentities.Found found) {
+            // A task that is there keeps the target its own start settled, on the entry it chose.
+            final WorkTarget kept =
+                    DefaultProject.is(project.name())
+                            ? WorkTarget.recorded(context, found.identity().container())
+                            : null;
+            target = kept != null ? kept : WorkTarget.ofWaiting(context, project, repository, task);
         } else {
             target = WorkTarget.ofEntry(context, project, repository, "");
         }
@@ -68,7 +89,8 @@ public final class StartTarget {
                 : new WorkTarget(
                         target.kind(),
                         target.address(),
-                        branch(project, repository, task, request));
+                        branch(project, repository, task, request),
+                        target.securityClass());
     }
 
     /** The branch the start would settle, or "" when it would be refused or a forge says it. */

@@ -44,6 +44,7 @@ import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.HostForgeAddress;
 import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.app.model.ModelChoice;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RunLimit;
@@ -2820,9 +2821,53 @@ public final class TaskLaunch {
             verifiedAt = read.verifiedAt();
             underway.project(read.project());
             underway.projectFile(read.projectFile());
-            return CARRY_ON;
+            return refusedClass(read.project(), reporter);
         }
         return ended(outcome);
+    }
+
+    /**
+     * Refuses a start that chose online where the project is not read as online for it, or one that
+     * did not and would be: a task of {@code default} is online by its own start's choice alone.
+     */
+    private java.util.Optional<StartResult> refusedClass(
+            final Project project, final LaunchReporter reporter) {
+        final boolean online =
+                DefaultProject.is(project.name())
+                        && project.securityClass()
+                                == org.fuin.porelo.core.project.SecurityClass.ONLINE;
+        if (online != request.online()) {
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.ONLINE_REFUSED,
+                            true,
+                            online
+                                    ? "'"
+                                            + project.name()
+                                            + "' reads as online and this start did not choose it"
+                                    : "this start chose online and no address was settled for it"));
+        }
+        final String named = classInFiles(project);
+        return named == null
+                ? CARRY_ON
+                : java.util.Optional.of(reporter.refuse(StartRefusal.ONLINE_REFUSED, true, named));
+    }
+
+    /** The refusal of a class a file of the repository names, or {@code null}. */
+    private @Nullable String classInFiles(final Project project) {
+        final String repository = request.repository();
+        if (!DefaultProject.is(project.name()) || repository == null || repository.isBlank()) {
+            return null;
+        }
+        try {
+            RepositoryOwnSettings.refuseClass(context, repository);
+            return null;
+        } catch (final OnlineStart.Refused ex) {
+            return ex.getMessage();
+        } catch (final ProjectException ex) {
+            // A file that does not read is refused as itself, where its settings are taken.
+            return null;
+        }
     }
 
     /**
@@ -3148,7 +3193,8 @@ public final class TaskLaunch {
         final String claimed =
                 held == null || onHost()
                         ? null
-                        : held.claimBranch(repository.name(), branch).orElse(null);
+                        : held.claimBranch(repository.name(), branch, destination(branch))
+                                .orElse(null);
         final GoesOnIn going = goesOn;
         final Project project = underway.project();
         if (going == null) {
@@ -3163,11 +3209,27 @@ public final class TaskLaunch {
                                 context,
                                 project.name(),
                                 repository.name(),
+                                destination(branch),
                                 branch,
                                 startContainer(project));
         return holder == null
                 ? CARRY_ON
                 : refusedBranch(branch, TaskBranch.goingOnHeld(branch, holder));
+    }
+
+    /** Where the task's branch is pushed, "" when nowhere is known. */
+    private String destination(final String branch) {
+        final org.fuin.porelo.core.project.Repository repository = workedOn;
+        final WorkTarget target =
+                repository == null
+                        ? null
+                        : WorkTarget.ofStart(
+                                context,
+                                underway.project(),
+                                repository,
+                                branch,
+                                request.checkout() != null);
+        return target == null ? "" : target.address();
     }
 
     private java.util.Optional<StartResult> refusedBranch(
@@ -4446,14 +4508,11 @@ public final class TaskLaunch {
                                                         at.repository(),
                                                         reporter.notices(),
                                                         () ->
-                                                                TaskBase.select(
-                                                                        context,
+                                                                branchOf(
                                                                         project,
+                                                                        at.repository(),
                                                                         workspace.gate().mirror(),
-                                                                        checkoutsBranch(
-                                                                                project,
-                                                                                at.repository(),
-                                                                                base)));
+                                                                        base));
                                         if (startingBranch != null) {
                                             workspace.startingFrom(startingBranch);
                                         }
@@ -4756,8 +4815,10 @@ public final class TaskLaunch {
                                             settled.writeTo(state);
                                             settled.writeForGate(
                                                     workspace.gate().mirror(), request.task());
-                                            recordTarget(state, workspace.gate().mirror());
                                         }
+                                        // Of an empty repository too: the record is what says the
+                                        // task's class.
+                                        recordTarget(state, workspace.gate().mirror());
                                     }
 
                                     /** {@inheritDoc} */
@@ -6779,6 +6840,10 @@ public final class TaskLaunch {
         } catch (ProjectException ex) {
             return java.util.Optional.empty();
         }
+        if (classInFiles(project) != null) {
+            // The launch's own refusal too, before a credential is asked for.
+            return java.util.Optional.empty();
+        }
         workedOn = repository;
         final NoticeWriter out = NoticeWriter.of(notices, Notice.Stream.OUT);
         final NoticeWriter err = NoticeWriter.of(notices, Notice.Stream.ERR);
@@ -6970,6 +7035,20 @@ public final class TaskLaunch {
             final Project project,
             final org.fuin.porelo.core.project.Repository repository,
             final @Nullable TaskBase asked) {
+        final java.nio.file.Path own = OnlineStart.checkout(context, project, repository);
+        if (own != null) {
+            if (asked != null) {
+                return asked;
+            }
+            if (!java.nio.file.Files.isDirectory(own)) {
+                throw new ProjectException(
+                        "the checkout "
+                                + own
+                                + " is no longer there to say the starting branch; name one with"
+                                + " --from");
+            }
+            return TaskBase.checkedOut(context, own);
+        }
         final String checkout = repository.upstream();
         return asked != null
                         || checkout == null
@@ -6978,7 +7057,23 @@ public final class TaskLaunch {
                 : TaskBase.requested(context, project, repository, Path.of(checkout), null);
     }
 
-    /** Keeps with the task and its gate where the approved work goes. */
+    /** Settles the starting branch, which for an online task holds all its checkout's does. */
+    private @Nullable TaskBase branchOf(
+            final Project project,
+            final org.fuin.porelo.core.project.Repository repository,
+            final Path mirror,
+            final @Nullable TaskBase asked) {
+        final TaskBase chosen =
+                TaskBase.select(
+                        context, project, mirror, checkoutsBranch(project, repository, asked));
+        final Path checkout = OnlineStart.checkout(context, project, repository);
+        if (chosen != null && checkout != null) {
+            OnlineStart.requirePublished(context, checkout, mirror, chosen.branch());
+        }
+        return chosen;
+    }
+
+    /** Keeps with the task and its gate where the work goes and the class the start chose. */
     private void recordTarget(final Path state, final Path mirror) {
         final WorkTarget target =
                 WorkTarget.ofStart(
@@ -7131,6 +7226,7 @@ public final class TaskLaunch {
                         context,
                         project.name(),
                         workedOn.name(),
+                        destination(forgeBranch),
                         forgeBranch,
                         startContainer(project));
         return other == null ? null : branchOfAnother(forgeBranch, other);

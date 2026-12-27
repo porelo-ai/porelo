@@ -63,6 +63,7 @@ class LaunchRequestTest {
                 .conversation("plan-7")
                 .fromLanded(new LandedBase("a", "main", null))
                 .goesOnIn("https://forge.example/a/b/pull/7")
+                .online(true)
                 .build();
     }
 
@@ -156,7 +157,8 @@ class LaunchRequestTest {
                                 null,
                                 null,
                                 null,
-                                null));
+                                null,
+                                false));
     }
 
     @ParameterizedTest
@@ -248,6 +250,7 @@ class LaunchRequestTest {
         assertThat(full.conversation()).as("conversation").isEqualTo("plan-7");
         assertThat(full.fromLanded()).as("fromLanded").isEqualTo(new LandedBase("a", "main", null));
         assertThat(full.goesOnIn()).as("goesOnIn").isEqualTo("https://forge.example/a/b/pull/7");
+        assertThat(full.online()).as("online").isTrue();
     }
 
     @Test
@@ -273,6 +276,7 @@ class LaunchRequestTest {
     void theSetterOrderDoesNotMatter() {
         final LaunchRequest.Builder reversed = LaunchRequest.builder();
         reversed.goesOnIn("https://forge.example/a/b/pull/7");
+        reversed.online(true);
         reversed.fromLanded(new LandedBase("a", "main", null));
         reversed.conversation("plan-7");
         reversed.checkout(new NewCheckout("/f", "c"));

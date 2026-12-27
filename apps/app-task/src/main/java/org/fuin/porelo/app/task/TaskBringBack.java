@@ -10,6 +10,7 @@ import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.process.CommandException;
@@ -189,9 +190,9 @@ final class TaskBringBack {
             // anything.
             return new BringBackOutcome.NotThere();
         }
-        final Project project;
+        final Project read;
         try {
-            project = context.projectReader().read(request.projectFile());
+            read = context.projectReader().read(request.projectFile());
         } catch (RuntimeException ex) {
             // Not this method's refusal to make: the launch reads the same file and says what is
             // wrong with it far better than a guess here would.
@@ -203,10 +204,23 @@ final class TaskBringBack {
         // named as the request names it.
         final String container;
         try {
-            request = ports.adopt(project, reporter.notices());
-            container = ports.startContainer(project);
+            request = ports.adopt(read, reporter.notices());
+            container = ports.startContainer(read);
         } catch (CommandException ex) {
-            return runtimeNotAsked(reporter, request.task(), project.name(), ex.getMessage());
+            return runtimeNotAsked(reporter, request.task(), read.name(), ex.getMessage());
+        }
+        // In the class its own start chose, whatever this one's machine reads.
+        final Project project;
+        try {
+            project = WorkTarget.classedOf(context, read, container);
+        } catch (final ProjectException | java.io.UncheckedIOException ex) {
+            return refused(
+                    reporter,
+                    container,
+                    read.name(),
+                    StartRefusal.RECORD_UNREADABLE,
+                    null,
+                    String.valueOf(ex.getMessage()));
         }
         // What a person is asked from here on names the task in the step log.
         try (PersonWait.Within _ = PersonWait.start(() -> container)) {

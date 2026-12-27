@@ -12,6 +12,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.Directories;
@@ -134,8 +135,18 @@ final class ClaimFile {
      *
      * @param repository The repository's name in its project.
      * @param name The branch's name, without {@code refs/heads/}.
+     * @param address Where it is pushed, or "" when nowhere is known.
      */
-    record Branch(String repository, String name) {}
+    record Branch(String repository, String name, String address) {
+
+        /** Whether both would push onto one branch: of one repository, or at one address. */
+        boolean meets(final Branch other) {
+            return name.equals(other.name)
+                    && (repository.equals(other.repository)
+                            || !address.isEmpty()
+                                    && RepositoryAddress.same(address, other.address));
+        }
+    }
 
     private final PoreloPaths paths;
 
@@ -275,7 +286,10 @@ final class ClaimFile {
                         Long.parseLong(text(map, "pid")),
                         text(map, "started"),
                         map.containsKey("branch")
-                                ? new Branch(text(map, "repository"), text(map, "branch"))
+                                ? new Branch(
+                                        text(map, "repository"),
+                                        text(map, "branch"),
+                                        map.containsKey("address") ? text(map, "address") : "")
                                 : null);
         final boolean unknown =
                 result.stage() == Stage.RETIRED
@@ -346,6 +360,7 @@ final class ClaimFile {
             if (branch != null) {
                 map.put("repository", branch.repository());
                 map.put("branch", branch.name());
+                map.put("address", branch.address());
             }
             Files.writeString(temp, Json.write(map) + "\n");
             try (var channel = FileChannel.open(temp, StandardOpenOption.WRITE)) {

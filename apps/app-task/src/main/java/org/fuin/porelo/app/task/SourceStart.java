@@ -7,6 +7,7 @@ import java.util.function.Function;
 import org.fuin.porelo.app.account.LocalGit;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.app.model.SubtreeSources;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.app.model.UpstreamProbe;
@@ -241,6 +242,11 @@ public final class SourceStart {
         final List<Path> places = new ArrayList<>();
         if (at != null) {
             places.add(at);
+        }
+        final Path from = OnlineStart.checkout(context, project, repository);
+        if (from != null && !places.contains(from)) {
+            // What the person confirmed in the checkout holds for its online tasks too.
+            places.add(from);
         }
         places.add(SubtreeSources.place(context, project, repository));
         final List<String> own = new ArrayList<>();

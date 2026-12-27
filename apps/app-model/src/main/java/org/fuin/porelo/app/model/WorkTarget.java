@@ -10,6 +10,7 @@ import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.UnattendedGit;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.GatePaths;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.base.JsonException;
 import org.fuin.porelo.core.process.LocalRepository;
@@ -33,8 +34,11 @@ import org.jspecify.annotations.Nullable;
  * @param address The checkout's top folder, or the central forge's address without a credential; ""
  *     for {@link Kind#SOURCES}, whose addresses stand in the task's sources.
  * @param branch The branch the start settled, or "" when it is worked out at the approval.
+ * @param securityClass The class the start chose: {@code online}, whose work goes on at once, or
+ *     {@code guarded}. It decides for a task of {@code default} alone; every other project's file
+ *     says its class.
  */
-public record WorkTarget(Kind kind, String address, String branch) {
+public record WorkTarget(Kind kind, String address, String branch, SecurityClass securityClass) {
 
     /** What approved work goes into. */
     public enum Kind {
@@ -51,11 +55,31 @@ public record WorkTarget(Kind kind, String address, String branch) {
     /** Durable, host-owned start information. */
     public static final String FILE = "target.json";
 
-    /** Refuses a target without the address its kind needs. */
+    private static final String CLASS = "class";
+
+    /**
+     * The target of guarded work.
+     *
+     * @param kind What it goes into.
+     * @param address The address.
+     * @param branch The branch, or "".
+     */
+    public WorkTarget(final Kind kind, final String address, final String branch) {
+        this(kind, address, branch, SecurityClass.GUARDED);
+    }
+
+    /** Refuses a target without the address its kind needs, or of a class that sends nothing. */
     public WorkTarget {
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(address, "address");
         Objects.requireNonNull(branch, "branch");
+        Objects.requireNonNull(securityClass, "securityClass");
+        if (securityClass == SecurityClass.OFFLINE) {
+            throw new IllegalArgumentException("offline work goes nowhere");
+        }
+        if (kind == Kind.CHECKOUT && securityClass != SecurityClass.GUARDED) {
+            throw new IllegalArgumentException("only guarded work comes back into a checkout");
+        }
         if (kind == Kind.SOURCES != address.isEmpty()) {
             throw new IllegalArgumentException(
                     "a target names an address unless it is its sources");
@@ -82,8 +106,8 @@ public record WorkTarget(Kind kind, String address, String branch) {
             final Repository repository,
             final String branch,
             final boolean makesCheckout) {
-        return makesCheckout
-                ? new WorkTarget(Kind.SOURCES, "", "")
+        return makesCheckout && project.securityClass() != SecurityClass.OFFLINE
+                ? new WorkTarget(Kind.SOURCES, "", "", project.securityClass())
                 : ofEntry(context, project, repository, branch);
     }
 
@@ -111,7 +135,128 @@ public record WorkTarget(Kind kind, String address, String branch) {
         return new WorkTarget(
                 intoCheckout(context, project, repository) ? Kind.CHECKOUT : Kind.FORGE,
                 upstream,
-                branch);
+                branch,
+                project.securityClass());
+    }
+
+    /**
+     * Returns a project as an online task of {@code default} runs it.
+     *
+     * @param project The project as its file says it.
+     * @param address The central address the task passes its work on to.
+     * @return It, online.
+     */
+    public static Project online(final Project project, final String address) {
+        return project.toBuilder().securityClass(SecurityClass.ONLINE).upstream(address).build();
+    }
+
+    /**
+     * Returns a project as the task of a push runs it: one of {@code default} in the class its
+     * start recorded, and guarded without a record; every other project as its file says.
+     *
+     * <p>Never asked for a new start, whose class is the one it settles itself: the record may be
+     * an earlier task's of the same name.
+     *
+     * @param context The machine.
+     * @param project The project as its file says it.
+     * @param repository The repository.
+     * @param push The push's name: its task's, or that of an agent's rescued work.
+     * @return The project in the task's class.
+     * @throws ProjectException When there is a record that cannot be read.
+     */
+    public static Project classed(
+            final PoreloContext context,
+            final Project project,
+            final Repository repository,
+            final String push) {
+        return DefaultProject.is(project.name())
+                ? as(project, waiting(GateSupport.mirror(context, project, repository), push))
+                : project;
+    }
+
+    /**
+     * As {@link #classed}, by the task's container instead of its push.
+     *
+     * @param context The machine.
+     * @param project The project as its file says it.
+     * @param container The task's container.
+     * @return The project in the task's class.
+     * @throws ProjectException When there is a record that cannot be read.
+     */
+    public static Project classedOf(
+            final PoreloContext context, final Project project, final String container) {
+        return classedOf(context.paths(), project, container);
+    }
+
+    /** As {@link #classedOf(PoreloContext, Project, String)}, by the paths its reader has. */
+    static Project classedOf(
+            final PoreloPaths paths, final Project project, final String container) {
+        return DefaultProject.is(project.name())
+                ? as(project, recorded(paths, container))
+                : project;
+    }
+
+    private static Project as(final Project project, final @Nullable WorkTarget kept) {
+        if (kept == null || kept.securityClass() != SecurityClass.ONLINE) {
+            // Guarded whatever the file would say: only a start makes a task of it online.
+            return project.securityClass() == SecurityClass.GUARDED
+                    ? project
+                    : project.toBuilder().securityClass(SecurityClass.GUARDED).build();
+        }
+        return online(
+                project,
+                kept.address().isEmpty()
+                        ? Objects.requireNonNullElse(project.upstream(), "")
+                        : kept.address());
+    }
+
+    /**
+     * Returns the record a task keeps with its state, else its durable copy after a restart.
+     *
+     * @param context The machine.
+     * @param container The task's container.
+     * @return It, or {@code null} when none is kept.
+     * @throws ProjectException When it cannot be read.
+     */
+    public static @Nullable WorkTarget recorded(
+            final PoreloContext context, final String container) {
+        return recorded(context.paths(), container);
+    }
+
+    private static @Nullable WorkTarget recorded(final PoreloPaths paths, final String container) {
+        final WorkTarget live = readFrom(paths.tasks().containerState(container));
+        return live != null ? live : readFrom(paths.tasks().taskRecord(container));
+    }
+
+    /**
+     * Forgets what an earlier task of a container's name recorded, before a new one records its
+     * own: a task without a gate records nothing, and is guarded.
+     *
+     * @param context The machine.
+     * @param container The new task's container.
+     * @throws IOException When a record cannot be deleted; the start then does not go on.
+     */
+    public static void forget(final PoreloContext context, final String container)
+            throws IOException {
+        Files.deleteIfExists(context.paths().tasks().containerState(container).resolve(FILE));
+        Files.deleteIfExists(context.paths().tasks().taskRecord(container).resolve(FILE));
+    }
+
+    /**
+     * Tells whether a task of a mirror recorded that its work goes on at once, so that what it
+     * pushed waits for nobody.
+     *
+     * @param mirror The gate's mirror.
+     * @param push The push's name.
+     * @return Whether it did; {@code false} for a record that cannot be read, whose work is shown.
+     */
+    static boolean passesOn(final Path mirror, final String push) {
+        try {
+            final WorkTarget kept = waiting(mirror, push);
+            return kept != null && kept.securityClass() == SecurityClass.ONLINE;
+        } catch (final ProjectException | UncheckedIOException ex) {
+            return false;
+        }
     }
 
     /**
@@ -173,7 +318,7 @@ public record WorkTarget(Kind kind, String address, String branch) {
                         && !DefaultProject.is(project.name())
                         && upstream != null
                         && !upstream.isBlank()
-                ? new WorkTarget(Kind.FORGE, upstream, kept.branch())
+                ? new WorkTarget(Kind.FORGE, upstream, kept.branch(), kept.securityClass())
                 : kept;
     }
 
@@ -237,7 +382,16 @@ public record WorkTarget(Kind kind, String address, String branch) {
         try {
             Files.writeString(
                     state.resolve(FILE),
-                    Json.write(Map.of("kind", kind.name(), "address", address, "branch", branch)));
+                    Json.write(
+                            Map.of(
+                                    "kind",
+                                    kind.name(),
+                                    "address",
+                                    address,
+                                    "branch",
+                                    branch,
+                                    CLASS,
+                                    securityClass.name().toLowerCase(java.util.Locale.ROOT))));
         } catch (final IOException ex) {
             throw new UncheckedIOException("could not record where the task's work goes", ex);
         }
@@ -277,12 +431,23 @@ public record WorkTarget(Kind kind, String address, String branch) {
                     && doc.get("kind") instanceof String kind
                     && doc.get("address") instanceof String address
                     && doc.get("branch") instanceof String branch) {
-                return new WorkTarget(Kind.valueOf(kind), address, branch);
+                return new WorkTarget(Kind.valueOf(kind), address, branch, classIn(doc));
             }
         } catch (final IOException ex) {
             throw new UncheckedIOException("could not read where the task's work goes", ex);
         } catch (final JsonException | IllegalArgumentException ex) {
             throw unreadable();
+        }
+        throw unreadable();
+    }
+
+    /** A record from before a start chose a class is guarded work's. */
+    private static SecurityClass classIn(final Map<?, ?> doc) {
+        if (!doc.containsKey(CLASS) || "guarded".equals(doc.get(CLASS))) {
+            return SecurityClass.GUARDED;
+        }
+        if ("online".equals(doc.get(CLASS))) {
+            return SecurityClass.ONLINE;
         }
         throw unreadable();
     }
