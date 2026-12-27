@@ -181,6 +181,26 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
     }
 
     /**
+     * Says why a start in a checkout that stands on a task's branch is refused.
+     *
+     * @param base The branch the start would take.
+     * @return The words, or {@code null} for every other branch.
+     */
+    public static @Nullable String onATasksBranch(final @Nullable TaskBase base) {
+        if (base == null
+                || !"CHECKOUT".equals(base.source())
+                || !base.branch().startsWith("porelo/")) {
+            return null;
+        }
+        return "your checkout stands on '"
+                + base.branch()
+                + "', a name the gate keeps for a task's work and never takes from a checkout: switch"
+                + " to another branch (git switch) and bring the work into it there (git merge "
+                + base.branch()
+                + "), or name a branch the repository's source holds with --from";
+    }
+
+    /**
      * Settles and verifies the branch after the mirror has refreshed, before a container exists.
      */
     public static @Nullable TaskBase select(
@@ -206,6 +226,10 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
                         "the mirror has no default branch; name one with --from");
             }
             chosen = new TaskBase(ref.substring("refs/heads/".length()), "DEFAULT");
+        }
+        final String tasks = onATasksBranch(chosen);
+        if (tasks != null) {
+            throw new ProjectException(tasks);
         }
         final var exists =
                 context.runner()

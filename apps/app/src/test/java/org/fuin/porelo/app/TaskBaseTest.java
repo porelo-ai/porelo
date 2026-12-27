@@ -178,6 +178,39 @@ class TaskBaseTest {
                 .hasMessageContaining("not in the mirror");
     }
 
+    // Harm: a person is told to publish a branch the gate never takes, and is stuck there.
+    @Test
+    void aCheckoutOnATasksBranchIsToldTheTwoWaysOnAndStartsAfterTheMerge() throws Exception {
+        final Path checkout = checkout();
+        final Path mirror = dir.resolve("mirror.git");
+        git(dir, "clone", "-q", "--mirror", checkout.toString(), mirror.toString());
+        git(checkout, "switch", "-q", "-c", "porelo/earlier");
+        final Project project = project("");
+        final PoreloContext context = context();
+        final TaskBase standing =
+                TaskBase.requested(context, project, project.ownRepository(), checkout, null);
+
+        assertThatThrownBy(() -> TaskBase.select(context, project, mirror, standing))
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("porelo/earlier")
+                .hasMessageContaining("git switch")
+                .hasMessageContaining("git merge porelo/earlier")
+                .hasMessageContaining("--from")
+                .hasMessageNotContaining("publish");
+
+        git(checkout, "switch", "-q", "develop");
+        git(checkout, "merge", "-q", "porelo/earlier");
+        assertThat(
+                        TaskBase.select(
+                                context,
+                                project,
+                                mirror,
+                                TaskBase.requested(
+                                        context, project, project.ownRepository(), checkout, null)))
+                .extracting(TaskBase::branch)
+                .isEqualTo("develop");
+    }
+
     @Test
     void aMirrorWithNoCommitIsNamedAsARepositoryWithNoCommit() throws Exception {
         final Path empty = Files.createDirectories(dir.resolve("empty"));

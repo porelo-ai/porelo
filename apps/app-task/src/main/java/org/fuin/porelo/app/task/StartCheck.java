@@ -27,6 +27,7 @@ import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RepositorySettingsSignature;
 import org.fuin.porelo.app.model.RepositorySettingsText;
+import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.app.taskstate.TaskGiven;
@@ -566,15 +567,18 @@ public final class StartCheck {
                         settled);
         final Result rest =
                 needsRepository
-                        ? withBranch(
+                        ? offATasksBranch(
                                 context,
-                                checked,
-                                projectFile,
-                                repository,
-                                request.taskName(),
-                                request.parameters(),
-                                request.branch(),
-                                request.goesOnIn() != null)
+                                request,
+                                withBranch(
+                                        context,
+                                        checked,
+                                        projectFile,
+                                        repository,
+                                        request.taskName(),
+                                        request.parameters(),
+                                        request.branch(),
+                                        request.goesOnIn() != null))
                         : checked;
         return withSettings(
                 context,
@@ -847,7 +851,8 @@ public final class StartCheck {
         /**
          * The task's branch at the forge, named outright or made by the project's scheme, is not
          * one its pattern accepts or git can name, or a placeholder in its template has no value.
-         * {@code detail} names it and the pattern.
+         * {@code detail} names it and the pattern. Also for a checkout that stands on a task's own
+         * branch, from which no task starts.
          */
         BRANCH_REFUSED,
 
@@ -1631,6 +1636,58 @@ public final class StartCheck {
         return "the project's host services ("
                 + String.join(", ", hostServices)
                 + ") are reached at the gate's address, and this task would have no gate";
+    }
+
+    /**
+     * Returns the answer with the branch of the checkout judged, as the start takes it: one the
+     * gate keeps for a task's work is no branch to start from.
+     */
+    private static Result offATasksBranch(
+            final PoreloContext context, final StartCheckRequest request, final Result rest) {
+        final Path file = request.projectFile();
+        final String named = request.repository();
+        if (rest.outcome() == Outcome.BRANCH_REFUSED
+                || file == null
+                || named == null
+                || named.isBlank()
+                || request.from() != null
+                || request.fromLanded() != null
+                || request.goesOnIn() != null
+                || request.readOnly()
+                || request.allRepositories()) {
+            return rest;
+        }
+        final String refused;
+        try {
+            final org.fuin.porelo.core.project.Project project = context.projectReader().read(file);
+            final org.fuin.porelo.core.project.Repository repository =
+                    GateSupport.repository(project, named);
+            final String checkout = repository.upstream();
+            final String task = request.taskName();
+            if (checkout == null
+                    || !WorkTarget.intoCheckout(context, project, repository)
+                    || task != null
+                            && !task.isBlank()
+                            && new TaskIdentities(context).lookup(task, project.name())
+                                    instanceof TaskIdentities.Found) {
+                return rest;
+            }
+            refused =
+                    TaskBase.onATasksBranch(
+                            TaskBase.requested(
+                                    context, project, repository, Path.of(checkout), null));
+        } catch (final org.fuin.porelo.core.project.ProjectException ex) {
+            // The other checks and the start report their own refusals.
+            return rest;
+        }
+        return refused == null
+                ? rest
+                : new Result(
+                        Outcome.BRANCH_REFUSED,
+                        rest.agent(),
+                        rest.provider(),
+                        rest.credential(),
+                        refused);
     }
 
     /**

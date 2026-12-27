@@ -27,6 +27,7 @@ import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
+import org.fuin.porelo.runtime.TestRuntimes;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -121,6 +122,47 @@ class SourceStartTest {
         assertThat(inDefault(own))
                 .as("a start in a checkout asks none: its work comes back into the checkout")
                 .isEmpty();
+    }
+
+    // Harm: a window offers the start, and it then ends in words that tell the person to publish.
+    @Test
+    void theCheckRefusesACheckoutOnATasksBranchAndNoOther() throws Exception {
+        final Path checkout = checkoutWithLib();
+        final DefaultProject.Entry own =
+                new DefaultAddition(DefaultAddition.Parts.of(context)).addCheckout(checkout, null);
+        git(checkout, "switch", "-q", "-c", "porelo/earlier");
+
+        final StartCheck.Result refused = canStart(own);
+
+        assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.BRANCH_REFUSED);
+        assertThat(refused.detail()).contains("porelo/earlier").contains("git merge");
+
+        git(checkout, "switch", "-q", "-c", "porelo-notes");
+        assertThat(canStart(own).outcome()).isNotEqualTo(StartCheck.Outcome.BRANCH_REFUSED);
+    }
+
+    private StartCheck.Result canStart(final DefaultProject.Entry entry) {
+        final ProcessCommandRunner real = new ProcessCommandRunner();
+        // Only git runs here: no container is there to ask about.
+        final PoreloContext withoutContainers =
+                new PoreloContext(
+                                command ->
+                                        "git".equals(command.arguments().getFirst())
+                                                ? real.run(command)
+                                                : new CommandResult(command, 0, "", ""),
+                                context.paths(),
+                                arguments -> 0)
+                        .withRuntimes(TestRuntimes.PODMAN);
+        return StartCheck.check(
+                withoutContainers,
+                StartCheckRequest.builder()
+                        .projectFile(new DefaultProject(context).file())
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .repository(entry.name())
+                        .taskName("next")
+                        .build());
     }
 
     private List<SourceChecks.Outcome> inDefault(final DefaultProject.Entry entry) {

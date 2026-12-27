@@ -47,7 +47,7 @@ Feature: Work starts without a project, in the project every machine has
             """
             base=$(mktemp -d)
             repo="own$(basename "$base" | tr 'A-Z' 'a-z' | tr -dc 'a-z0-9')"
-            trap 'porelo task remove porelo-default_ownwork --force > /dev/null 2>&1; porelo project default remove "$repo" > /dev/null 2>&1; rm -rf "$base"' EXIT
+            trap 'porelo task remove porelo-default_ownwork --force > /dev/null 2>&1; porelo task remove porelo-default_ownnext --force > /dev/null 2>&1; porelo project default remove "$repo" > /dev/null 2>&1; rm -rf "$base"' EXIT
             origin="file://$HOME/claimant/.git/upstream.git"
             git init -q --bare -b main ~/claimant/.git/upstream.git
             sed -i "/^project:/a\  upstream: \"$origin\"" ~/claimant/project.yml
@@ -71,6 +71,13 @@ Feature: Work starts without a project, in the project every machine has
             porelo gate approve ownwork --project default --repository "$repo" --commit "$reviewed"; echo "approve exit $?"
             git log --format='%s' -1 porelo/ownwork | sed 's/^/in the checkout: /'
             git --git-dir ~/claimant/.git/upstream.git for-each-ref --format='%(refname:short)' | sed 's/^/at the origin: /'
+            git switch -q porelo/ownwork
+            timeout 300 porelo task start ownnext --agent stub --attach shell --detach --clearance deny --no-input > "$base/next" 2>&1; echo "from the task's branch: exit $?"
+            tr '\n' ' ' < "$base/next" | tr -s ' ' | grep -o 'git merge porelo/ownwork' | sed 's/^/told: /'
+            porelo task list --json | python3 -c 'import json,sys; print(sum(1 for t in json.load(sys.stdin)["tasks"] if t["task"] == "ownnext"))' | sed 's/^/made of it: /'
+            git switch -q main && git merge -q porelo/ownwork
+            timeout 300 porelo task start ownnext --agent stub --attach shell --detach --clearance deny --no-input > "$base/next" 2>&1; echo "after the merge: exit $?"
+            podman exec --user agent porelo-default_ownnext tail -1 /workspace/README.md | sed 's/^/the next task holds: /'
             """
         Then its output contains "start exit 0"
         And its output contains "lines about a project.yml: 0"
@@ -81,6 +88,12 @@ Feature: Work starts without a project, in the project every machine has
         And its output contains "in the checkout: acceptance: work of a checkout"
         And its output contains "at the origin: main"
         And its output does not contain "at the origin: porelo/ownwork"
+        And its output contains "from the task's branch: exit "
+        And its output does not contain "from the task's branch: exit 0"
+        And its output contains "told: git merge porelo/ownwork"
+        And its output contains "made of it: 0"
+        And its output contains "after the merge: exit 0"
+        And its output contains "the next task holds: done by the agent"
 
     @first-start-answers
     Scenario: a repository removed from 'default' leaves no allowance behind for one added later under its name

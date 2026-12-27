@@ -1,0 +1,2 @@
+title: "A start from a checkout that stands on a task's branch `porelo/<task>` is refused with the two ways on: bring the work into another branch, or name one with `--from`. `CanStart` says it before the start"
+type: fixed

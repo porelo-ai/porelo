@@ -293,8 +293,8 @@ copy of the branch forward to your commit. Where that copy holds commits your ch
 you reset it since, or another checkout of the project moved it - or the two went different ways,
 it is never moved back: the start names both commits and starts from the gate's.
 
-A task's own
-branch checked out here is never brought in; name another with `--from`.
+A checkout that stands on a task's own branch, `porelo/<task>`, starts no task: switch to another branch and merge that
+work there, or name a branch with `--from`.
 
 - When the agent exits you get a shell in the workspace. `--attach shell` skips the agent;
   `-P "your prompt"` runs it without a terminal.
