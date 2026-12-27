@@ -292,13 +292,16 @@ class ProcessCommandRunnerTest {
         assertThatThrownBy(
                         () ->
                                 runner.run(
-                                        Command.of(
-                                                        "sh",
-                                                        "-c",
-                                                        "echo $$ > \"$1\"; exec sleep 30",
-                                                        "sh",
-                                                        pid.toString())
-                                                .withTimeout(Duration.ofMillis(500))))
+                                        (WINDOWS
+                                                        ? namingItselfOnWindows(pid)
+                                                        : Command.of(
+                                                                "sh",
+                                                                "-c",
+                                                                "echo $$ > \"$1\"; exec sleep 30",
+                                                                "sh",
+                                                                pid.toString()))
+                                                .withTimeout(
+                                                        Duration.ofMillis(WINDOWS ? 12_000 : 500))))
                 .isInstanceOfSatisfying(
                         CommandException.class, ex -> assertThat(ex.timedOut()).isTrue());
         final long ended = Long.parseLong(java.nio.file.Files.readString(pid).strip());
@@ -309,6 +312,20 @@ class ProcessCommandRunnerTest {
             Thread.onSpinWait();
         }
         assertThat(ProcessHandle.of(ended).map(ProcessHandle::isAlive).orElse(false)).isFalse();
+    }
+
+    /**
+     * A program of Windows that writes its own process id: a shell of git's counts processes for
+     * itself, so the number it names is nobody's to Windows, or somebody else's.
+     */
+    private static Command namingItselfOnWindows(final java.nio.file.Path pid) {
+        return Command.of(
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                "[IO.File]::WriteAllText('"
+                        + pid.toString().replace("'", "''")
+                        + "', $PID); Start-Sleep -Seconds 30");
     }
 
     @Test
