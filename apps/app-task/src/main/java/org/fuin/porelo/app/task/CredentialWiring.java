@@ -258,30 +258,21 @@ public final class CredentialWiring {
             err.flush();
             throw new BrokerDown("could not start the repository broker");
         }
-        // From its start, as the credential broker's patience runs from its own.
-        final long deadline =
-                org.fuin.porelo.wire.HelperPid.deadline(
-                        context.limits().machines(GateWiring.HELPER_PATIENCE));
-        final String token = awaitToken(tokenFile, context.limits());
+        final HelperWait wait = new HelperWait(broker, context.limits());
+        final String token = wait.token(tokenFile);
         // Its pid as well as its token: one that never records it is a broker nothing that cleans
         // up by the pid files finds, and the start that went on left it running.
         if (token == null
-                || !listens(port, deadline, context.limits())
-                || org.fuin.porelo.wire.HelperPid.await(
-                                state.resolve(REPOSITORY_BROKER + ".pid"),
-                                deadline,
-                                context.limits())
-                        .isEmpty()) {
+                || !wait.until(() -> listens(port))
+                || !wait.recorded(state.resolve(REPOSITORY_BROKER + ".pid"))) {
+            final String failed = wait.failed("porelo: the repository broker did not come up");
             // Ended here, by its own handle: it may never have recorded its pid, and the pid files
             // of the name are every start's.
             org.fuin.porelo.wire.HelperPid.end(
                     broker.toHandle(),
                     context.limits().machines(GateWiring.HELPER_GRACE),
                     context.limits());
-            err.println(
-                    logEnd(
-                            "porelo: the repository broker did not come up",
-                            state.resolve(REPOSITORY_BROKER + ".log")));
+            err.println(logEnd(failed, state.resolve(REPOSITORY_BROKER + ".log")));
             err.flush();
             throw new BrokerDown("the repository broker did not come up");
         }
@@ -432,12 +423,6 @@ public final class CredentialWiring {
     static java.util.List<String> openVaultValues(final PoreloContext context) {
         return vaultValues(context).orElse(java.util.List.of());
     }
-
-    /** How often a start looks for a helper's token file. */
-    static final java.time.Duration LOOK = java.time.Duration.ofMillis(100);
-
-    /** How long a start waits for the credential proxy's token file. */
-    static final java.time.Duration TOKEN_PATIENCE = java.time.Duration.ofSeconds(20);
 
     /**
      * Returns where the agent was told to send its requests.
@@ -841,29 +826,21 @@ public final class CredentialWiring {
             throw new BrokerDown("could not start the credential proxy");
         }
 
-        // From its start, as the gate's patience runs from its own.
-        final long recorded =
-                org.fuin.porelo.wire.HelperPid.deadline(
-                        context.limits().machines(GateWiring.HELPER_PATIENCE));
-        final String token = awaitToken(tokenFile, context.limits());
-        final boolean listens = token != null && listens(port, recorded, context.limits());
+        final HelperWait wait = new HelperWait(broker, context.limits());
+        final String token = wait.token(tokenFile);
         // Recorded before its token is published; a broker whose pid is not there is one nothing
         // that cleans up by the pid files finds, and the start that went on left it running.
         if (token == null
-                || !listens
-                || org.fuin.porelo.wire.HelperPid.await(
-                                state.resolve("vault.pid"), recorded, context.limits())
-                        .isEmpty()) {
+                || !wait.until(() -> listens(port))
+                || !wait.recorded(state.resolve("vault.pid"))) {
+            final String failed = wait.failed("porelo: the credential proxy did not come up");
             // Ended here, by its own handle: it may never have recorded its pid, and then nothing
             // that cleans up by the pid files finds it.
             org.fuin.porelo.wire.HelperPid.end(
                     broker.toHandle(),
                     context.limits().machines(GateWiring.HELPER_GRACE),
                     context.limits());
-            err.println(
-                    logEnd(
-                            "porelo: the credential proxy did not come up",
-                            state.resolve("vault.log")));
+            err.println(logEnd(failed, state.resolve("vault.log")));
             err.flush();
             throw new BrokerDown("the credential proxy did not come up");
         }
@@ -895,7 +872,8 @@ public final class CredentialWiring {
             final String minted =
                     name.equals(primaryName) && own == null
                             ? token
-                            : awaitToken(routeTokens.resolve(name + ".token"), context.limits());
+                            // Written before the one waited for: one not there never comes.
+                            : HelperWait.written(routeTokens.resolve(name + ".token"));
             if (minted == null) {
                 final String missing = "porelo: the credential proxy wrote no token for " + name;
                 // One proxy wrote one log: its lines are said with the first of them.
@@ -1122,68 +1100,25 @@ public final class CredentialWiring {
     }
 
     /**
-     * Waits for a broker to have written its token, which it does once it listens: a container
-     * started with an empty one fails to authenticate, which looks like a bad credential.
-     *
-     * @param tokenFile File the broker writes its token to.
-     * @param limits The account's time factors.
-     * @return The token, or {@code null} if it did not appear in time.
-     */
-    private static @Nullable String awaitToken(
-            java.nio.file.Path tokenFile, org.fuin.porelo.wire.LimitFactors limits) {
-        final long deadline = System.nanoTime() + limits.services(TOKEN_PATIENCE).toNanos();
-        final java.time.Duration look = limits.polling(LOOK);
-        while (System.nanoTime() < deadline) {
-            try {
-                if (java.nio.file.Files.exists(tokenFile)) {
-                    final String token = java.nio.file.Files.readString(tokenFile).strip();
-                    if (!token.isEmpty()) {
-                        return token;
-                    }
-                }
-                Thread.sleep(look);
-            } catch (java.io.IOException ex) {
-                return null;
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                return null;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Waits until something listens on a port of this host's loopback; its holder never does. Read
-     * from the kernel's table: a connection made only to ask is gone before the broker looks up its
+     * Whether something listens on a port of this host's loopback; its holder never does. Read from
+     * the kernel's table: a connection made only to ask is gone before the broker looks up its
      * account, and would be logged as one refused.
      */
-    private static boolean listens(
-            final int port, final long deadline, final org.fuin.porelo.wire.LimitFactors limits) {
-        final java.time.Duration look = limits.polling(LOOK);
-        while (true) {
-            try {
-                for (final String table : java.util.List.of("/proc/net/tcp", "/proc/net/tcp6")) {
-                    final java.nio.file.Path sockets = java.nio.file.Path.of(table);
-                    // A host without IPv6 has no second one.
-                    if (java.nio.file.Files.exists(sockets)
-                            && NetworkServices.listensOnHost(
-                                    java.nio.file.Files.readString(sockets), port)) {
-                        return true;
-                    }
+    private static boolean listens(final int port) {
+        try {
+            for (final String table : java.util.List.of("/proc/net/tcp", "/proc/net/tcp6")) {
+                final java.nio.file.Path sockets = java.nio.file.Path.of(table);
+                // A host without IPv6 has no second one.
+                if (java.nio.file.Files.exists(sockets)
+                        && NetworkServices.listensOnHost(
+                                java.nio.file.Files.readString(sockets), port)) {
+                    return true;
                 }
-            } catch (java.io.IOException ex) {
-                // Asked again until the deadline.
             }
-            if (System.nanoTime() - deadline >= 0) {
-                return false;
-            }
-            try {
-                Thread.sleep(look);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
+        } catch (java.io.IOException ex) {
+            // Asked again until the wait ends.
         }
+        return false;
     }
 
     /**

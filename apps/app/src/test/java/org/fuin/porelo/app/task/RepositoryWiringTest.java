@@ -213,7 +213,8 @@ class RepositoryWiringTest {
     private void brokerStarts(final Path dir, final boolean recordsItsPid) throws Exception {
         recorded.clear();
         commands.clear();
-        final PoreloContext context = vaulted(dir);
+        final PoreloContext context =
+                vaulted(dir).withLimits(org.fuin.porelo.wire.LimitFactors.parse("machines=0.2"));
         final List<ProcessHandle> owned = new ArrayList<>();
         final CredentialWiring held =
                 new CredentialWiring(

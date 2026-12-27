@@ -336,19 +336,16 @@ final class ContainerService {
                                 .redirectOutput(RunLog.into(state.resolve(HELPER + ".log"))));
         recorder.record(HELPER, command, Map.of(), TaskHelpers.AFTER);
         // Until it recorded its pid nothing that cleans up can find it.
-        if (HelperPid.await(
-                        state.resolve(HELPER + ".pid"),
-                        HelperPid.deadline(context.limits().machines(GateWiring.HELPER_PATIENCE)),
-                        context.limits())
-                .isPresent()) {
+        final HelperWait wait = new HelperWait(started, context.limits());
+        if (wait.recorded(state.resolve(HELPER + ".pid"))) {
             return null;
         }
+        final String failed = wait.failed("the container server did not come up");
         HelperPid.end(
                 started.toHandle(),
                 context.limits().machines(GateWiring.HELPER_GRACE),
                 context.limits());
-        return HelperLogEnd.after(
-                "the container server did not come up", state.resolve(HELPER + ".log"), List.of());
+        return HelperLogEnd.after(failed, state.resolve(HELPER + ".log"), List.of());
     }
 
     /**

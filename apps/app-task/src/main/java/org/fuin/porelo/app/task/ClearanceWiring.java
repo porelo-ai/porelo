@@ -203,6 +203,7 @@ public final class ClearanceWiring {
                                         container,
                                         command,
                                         starter,
+                                        HelperWait.PATIENCE,
                                         // The start that fails may take the log with it.
                                         (what, log) ->
                                                 HelperLogEnd.after(
@@ -253,6 +254,7 @@ public final class ClearanceWiring {
                 container,
                 command,
                 ProcessBuilder::start,
+                HelperWait.HELD_UP,
                 (what, log) -> what + "; see " + log);
     }
 
@@ -261,6 +263,7 @@ public final class ClearanceWiring {
             String container,
             java.util.List<String> command,
             HelperStarts.Starter starter,
+            java.time.Duration patience,
             java.util.function.BiFunction<String, java.nio.file.Path, String> why)
             throws java.io.IOException {
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
@@ -281,64 +284,23 @@ public final class ClearanceWiring {
         // A connection made before it listens is dropped without the watcher seeing it. Its pid
         // record also has to be there before anything that cleans up by pid files can find it.
         final org.fuin.porelo.wire.LimitFactors limits = context.limits();
-        final long recorded =
-                org.fuin.porelo.wire.HelperPid.deadline(
-                        limits.machines(GateWiring.HELPER_PATIENCE));
+        final HelperWait wait = new HelperWait(watcher, limits, patience);
+        final java.nio.file.Path socket = state.resolve("clearance.sock");
         final java.util.Optional<ProcessHandle> up =
-                listening(
-                                state.resolve("clearance.sock"),
-                                limits.machines(WATCHER_PATIENCE),
-                                limits.polling(LOOK),
-                                watcher::isAlive)
-                        ? org.fuin.porelo.wire.HelperPid.await(
-                                state.resolve("watcher.pid"), recorded, limits)
+                wait.until(() -> java.nio.file.Files.exists(socket))
+                                && wait.recorded(state.resolve("watcher.pid"))
+                        ? org.fuin.porelo.wire.HelperPid.verified(state.resolve("watcher.pid"))
                         : java.util.Optional.empty();
         if (up.isEmpty()) {
+            final String failed = wait.failed("the clearance watcher did not come up");
             final boolean ended =
                     org.fuin.porelo.wire.HelperPid.end(
                             watcher.toHandle(), limits.machines(GateWiring.HELPER_GRACE), limits);
             throw new java.io.IOException(
                     why.apply(
-                            "the clearance watcher did not come up"
-                                    + (ended ? "" : " and did not end"),
+                            failed + (ended ? "" : "; it did not end when it was stopped"),
                             state.resolve("clearance.log")));
         }
         return up.get();
-    }
-
-    /** How long a start waits for its watcher to listen. */
-    static final java.time.Duration WATCHER_PATIENCE = java.time.Duration.ofSeconds(10);
-
-    /** How often that wait looks for the socket. */
-    static final java.time.Duration LOOK = java.time.Duration.ofMillis(50);
-
-    /**
-     * Waits until a socket is there, the process that would make it has exited, or the patience
-     * runs out.
-     *
-     * @param socket The socket.
-     * @param patience How long to wait.
-     * @param look How often to look.
-     * @param alive Whether the process that makes it still runs.
-     * @return {@code true} once it exists.
-     */
-    static boolean listening(
-            java.nio.file.Path socket,
-            java.time.Duration patience,
-            java.time.Duration look,
-            java.util.function.BooleanSupplier alive) {
-        final long until = System.nanoTime() + patience.toNanos();
-        while (!java.nio.file.Files.exists(socket)) {
-            if (System.nanoTime() > until || !alive.getAsBoolean()) {
-                return false;
-            }
-            try {
-                Thread.sleep(look);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
-        }
-        return true;
     }
 }

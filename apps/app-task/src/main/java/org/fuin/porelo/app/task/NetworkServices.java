@@ -414,7 +414,8 @@ public final class NetworkServices {
             final Process keeper = begin(container, KEEPER, holding, state);
             boolean recorded = false;
             try {
-                if (up(keeper, state.resolve(KEEPER + ".pid"), limits)) {
+                final HelperWait wait = new HelperWait(keeper, limits);
+                if (wait.recorded(state.resolve(KEEPER + ".pid"))) {
                     // Under the lock still: the next choice reads it.
                     parts.recorder().record(KEEPER, holding, Map.of(), TaskHelpers.BEFORE);
                     recorded = true;
@@ -424,7 +425,7 @@ public final class NetworkServices {
                 if (keeper.isAlive() || keeper.exitValue() != NOT_BOUND || attempt == TRIES) {
                     throw new Down(
                             HelperLogEnd.after(
-                                    "the task's ports on this host could not be held",
+                                    wait.failed("the task's ports on this host could not be held"),
                                     state.resolve(KEEPER + ".log"),
                                     parts.secrets().get()));
                 }
@@ -451,13 +452,13 @@ public final class NetworkServices {
         final List<String> command = command(state, names, ports);
         try {
             final Process begun = begin(container, HELPER, command, state);
-            if (!up(begun, state.resolve(HELPER + ".pid"), limits)) {
+            final HelperWait wait = new HelperWait(begun, limits);
+            if (!wait.recorded(state.resolve(HELPER + ".pid"))) {
+                final String failed = wait.failed("the task's resolver and proxy did not come up");
                 end(begun, limits);
                 throw new Down(
                         HelperLogEnd.after(
-                                "the task's resolver and proxy did not come up",
-                                state.resolve(HELPER + ".log"),
-                                parts.secrets().get()));
+                                failed, state.resolve(HELPER + ".log"), parts.secrets().get()));
             }
         } catch (IOException ex) {
             throw new Down("the task's resolver and proxy could not start: " + ex.getMessage());
@@ -530,22 +531,6 @@ public final class NetworkServices {
         } catch (NumberFormatException ex) {
             return List.of();
         }
-    }
-
-    /** Waits until the program recorded its pid, which it does once it holds every port. */
-    private static boolean up(final Process begun, final Path pid, final LimitFactors limits) {
-        final long deadline = HelperPid.deadline(limits.machines(GateWiring.HELPER_PATIENCE));
-        while (System.nanoTime() - deadline < 0) {
-            final Optional<ProcessHandle> recorded =
-                    HelperPid.await(pid, HelperPid.deadline(limits.polling(LOOK)), limits);
-            if (recorded.isPresent() && begun.isAlive()) {
-                return true;
-            }
-            if (!begun.isAlive() || Thread.currentThread().isInterrupted()) {
-                return false;
-            }
-        }
-        return false;
     }
 
     /** The program's command line, which a resume starts again as it is. */

@@ -1724,7 +1724,8 @@ class TaskLifecycleCommandsTest {
 
         // Counted as started once its process was, a gate that never came up left the resume
         // answering 0 for a task with no gate, and running where no pid file named it.
-        final PoreloContext context = context(dir);
+        final PoreloContext context =
+                context(dir).withLimits(org.fuin.porelo.wire.LimitFactors.parse("machines=0.2"));
         stoppedTask(context);
         runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
         runner.answering("container inspect", RUNNING);
@@ -1817,7 +1818,8 @@ class TaskLifecycleCommandsTest {
 
         // Its stop's failure dropped, a rollback whose 'podman stop' answered 125 still said
         // nothing of the task was left running, while its container was.
-        final PoreloContext context = context(dir);
+        final PoreloContext context =
+                context(dir).withLimits(org.fuin.porelo.wire.LimitFactors.parse("machines=0.2"));
         stoppedTask(context);
         runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
         runner.answering("container inspect", RUNNING);
@@ -1851,7 +1853,8 @@ class TaskLifecycleCommandsTest {
 
         // Only asked to go, a watcher still running from before ignored SIGTERM and outlived a
         // resume that failed for another helper.
-        final PoreloContext context = context(dir);
+        final PoreloContext context =
+                context(dir).withLimits(org.fuin.porelo.wire.LimitFactors.parse("machines=0.2"));
         stoppedTask(context);
         runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
         runner.answering("container inspect", RUNNING);
@@ -1920,7 +1923,8 @@ class TaskLifecycleCommandsTest {
 
         // The container was started whatever came of its broker, and a resume that answered 70
         // left it running with no credential behind its socket.
-        final PoreloContext context = context(dir);
+        final PoreloContext context =
+                context(dir).withLimits(org.fuin.porelo.wire.LimitFactors.parse("machines=0.2"));
         stoppedTask(context);
         runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
         runner.answering("container inspect", RUNNING);

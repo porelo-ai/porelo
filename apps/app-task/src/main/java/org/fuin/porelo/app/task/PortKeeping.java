@@ -198,11 +198,8 @@ final class PortKeeping implements AutoCloseable {
                         .redirectOutput(ProcessBuilder.Redirect.appendTo(output.toFile()))
                         .start();
         final boolean up =
-                TaskResumer.cameUp(
-                        context,
-                        begun,
-                        pid(container),
-                        HelperPid.deadline(context.limits().machines(GateWiring.HELPER_PATIENCE)));
+                new HelperWait(begun, context.limits(), HelperWait.HELD_UP)
+                        .recorded(pid(container));
         // A task that ended by itself meanwhile has nobody left to end it.
         if (up && runs(container)) {
             log.accept(container + ": what holds its ports had ended and was started again");

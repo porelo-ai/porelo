@@ -29,7 +29,8 @@ class FailedNetworkServicesTest {
     void whatHoldsThePortsSaysWhyWithoutItsSecrets() {
         assertThatThrownBy(() -> start("hold"))
                 .isInstanceOf(NetworkServices.Down.class)
-                .hasMessageStartingWith("the task's ports on this host could not be held; ")
+                .hasMessageStartingWith(
+                        "the task's ports on this host could not be held: it ended with exit code ")
                 .satisfies(ex -> PlantedLog.assertSaidWithoutSecrets(ex.getMessage()));
     }
 
@@ -37,7 +38,8 @@ class FailedNetworkServicesTest {
     void theResolverAndProxySayWhyWithoutTheirSecrets() {
         assertThatThrownBy(() -> start("serve"))
                 .isInstanceOf(NetworkServices.Down.class)
-                .hasMessageStartingWith("the task's resolver and proxy did not come up; ")
+                .hasMessageStartingWith(
+                        "the task's resolver and proxy did not come up: it ended with exit code ")
                 .satisfies(ex -> PlantedLog.assertSaidWithoutSecrets(ex.getMessage()));
     }
 

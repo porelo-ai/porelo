@@ -81,12 +81,6 @@ public final class McpWiring {
     /** What became of it, for {@code task status}. */
     public static final String RECORD = "mcp.json";
 
-    /** How long a start waits for {@code ready}. */
-    static final Duration READY = Duration.ofSeconds(20);
-
-    /** How often a start looks whether it is ready. */
-    static final Duration LOOK = Duration.ofMillis(50);
-
     /** How long a stop waits for it to end. */
     static final Duration STOP_PATIENCE = Duration.ofSeconds(10);
 
@@ -503,33 +497,20 @@ public final class McpWiring {
             Path socket,
             org.fuin.porelo.wire.LimitFactors limits,
             UnaryOperator<String> why) {
-        final long deadline = System.nanoTime() + limits.machines(READY).toNanos();
-        final Duration look = limits.polling(LOOK);
-        while (System.nanoTime() < deadline) {
-            if (ready(state)) {
-                return;
-            }
-            if (!process.isAlive()) {
-                if (ready(state)) {
-                    return;
-                }
-                final int code = process.exitValue();
-                write(state, socket, stateOf(code), code);
-                throw refusedFor(code, why);
-            }
-            try {
-                Thread.sleep(look);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                break;
-            }
+        final HelperWait wait = new HelperWait(process, limits);
+        if (wait.until(() -> ready(state))) {
+            return;
         }
+        if (!process.isAlive()) {
+            final int code = process.exitValue();
+            write(state, socket, stateOf(code), code);
+            throw refusedFor(code, why);
+        }
+        final String failed = wait.failed(BINARY + " said no 'ready'");
         process.toHandle().descendants().forEach(ProcessHandle::destroy);
         process.destroy();
         write(state, socket, "failed", -1);
-        throw new Refused(
-                Refusal.NOT_READY,
-                why.apply(BINARY + " said no 'ready' within " + READY.toSeconds() + " seconds"));
+        throw new Refused(Refusal.NOT_READY, why.apply(failed));
     }
 
     private static boolean ready(Path state) {

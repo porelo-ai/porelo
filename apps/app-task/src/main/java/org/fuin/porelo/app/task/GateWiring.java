@@ -590,9 +590,6 @@ final class GateWiring {
         return java.util.List.copyOf(result);
     }
 
-    /** How long a start waits for a helper to record its pid. */
-    static final java.time.Duration HELPER_PATIENCE = java.time.Duration.ofSeconds(20);
-
     /**
      * How long a helper given up on has to go when asked, before it is killed: the one grace in
      * {@link org.fuin.porelo.wire.HelperPid#GRACE}, which doctor's throwaway task gives as well.
@@ -683,12 +680,9 @@ final class GateWiring {
                     TaskHelpers.AFTER);
             // Until it recorded its pid nothing that cleans up can find it, and the task it
             // serves has no gate: a start that went on answered success without one.
-            if (org.fuin.porelo.wire.HelperPid.await(
-                            state.resolve("gate.pid"),
-                            org.fuin.porelo.wire.HelperPid.deadline(
-                                    context.limits().machines(HELPER_PATIENCE)),
-                            context.limits())
-                    .isEmpty()) {
+            final HelperWait wait = new HelperWait(started, context.limits());
+            if (!wait.recorded(state.resolve("gate.pid"))) {
+                final String failed = wait.failed("porelo: the git gate did not come up");
                 // Signalled is not yet gone: the start answers once it no longer runs, killed
                 // when it did not go when asked.
                 org.fuin.porelo.wire.HelperPid.end(
@@ -697,7 +691,7 @@ final class GateWiring {
                         context.limits());
                 err.println(
                         HelperLogEnd.afterCredentials(
-                                "porelo: the git gate did not come up",
+                                failed,
                                 state.resolve("gate.log"),
                                 0,
                                 CredentialWiring.vaultValues(context),

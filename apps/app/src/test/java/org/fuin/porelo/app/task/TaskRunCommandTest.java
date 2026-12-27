@@ -7924,7 +7924,9 @@ public class TaskRunCommandTest {
 
         // Answered 0, such a start left a task with no gate, and the gate it had started was named
         // by no pid file, so nothing that cleans up ever found it.
-        final PoreloContext context = countingContext(dir);
+        final PoreloContext context =
+                countingContext(dir)
+                        .withLimits(org.fuin.porelo.wire.LimitFactors.parse("machines=0.2"));
         PlantedLog.store(context);
         PlantedLog.open(context);
         final Path directory = Files.createDirectories(dir.resolve("helpers"));
@@ -8088,7 +8090,9 @@ public class TaskRunCommandTest {
 
         // Taken for "nothing brokered", a broker that never wrote its token let the start go on and
         // answer 0 for an agent with no credential, while the broker it started ran on.
-        final PoreloContext context = brokeredContext(dir);
+        final PoreloContext context =
+                brokeredContext(dir)
+                        .withLimits(org.fuin.porelo.wire.LimitFactors.parse("machines=0.2"));
         final Path helpers = Files.createDirectories(dir.resolve("helpers"));
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(PoreloBinary.NAMED, broker(helpers, false, ownPorelo).toString());
@@ -8107,7 +8111,9 @@ public class TaskRunCommandTest {
             assertThat(started)
                     .as("a broker that never came up fails the start: %s", err)
                     .isEqualTo(70);
-            assertThat(err.toString()).contains("the credential proxy did not come up");
+            assertThat(err.toString())
+                    .contains("the credential proxy did not come up: it still ran after 2")
+                    .contains("'limits.machines'");
             assertThat(HelperStandIn.started(helpers)).as("its broker was started").isEqualTo(1);
             assertThat(HelperStandIn.anyRunning(helpers))
                     .as("and is not left running: %s", out)
@@ -8124,12 +8130,88 @@ public class TaskRunCommandTest {
     }
 
     @Test
+    void aStartWaitsForABrokerThatIsSlowAndStillRuns(@TempDir Path dir) throws IOException {
+
+        final PoreloContext context =
+                brokeredContext(dir)
+                        .withLimits(org.fuin.porelo.wire.LimitFactors.parse("services=0.1"));
+        final Path helpers = Files.createDirectories(dir.resolve("helpers"));
+        final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
+        final Path program = broker(helpers, true, ownPorelo);
+        Files.writeString(
+                program,
+                Files.readString(program).replaceFirst("previous=\n", "sleep 5\n  previous=\n"));
+        System.setProperty(PoreloBinary.NAMED, program.toString());
+        try {
+            final long before = System.nanoTime();
+            final int started =
+                    execute(
+                            context,
+                            "task",
+                            "start",
+                            "-p",
+                            projectFile(dir, MINIMAL),
+                            "--agent",
+                            "preview",
+                            "--no-gate");
+            final long seconds = java.time.Duration.ofNanos(System.nanoTime() - before).toSeconds();
+            assertThat(err.toString())
+                    .as("after %s s, exit %s", seconds, started)
+                    .doesNotContain("did not come up");
+        } finally {
+            System.setProperty(PoreloBinary.NAMED, ownPorelo);
+            HelperStandIn.stop(helpers);
+            if (org.fuin.porelo.vault.KernelKeyring.available()) {
+                new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
+                        .forget();
+            }
+        }
+    }
+
+    @Test
+    void aStartSaysThatItsBrokerEndedAndHow(@TempDir Path dir) throws IOException {
+
+        final PoreloContext context = brokeredContext(dir);
+        final Path helpers = Files.createDirectories(dir.resolve("helpers"));
+        final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
+        final Path program = broker(helpers, true, ownPorelo);
+        Files.writeString(
+                program,
+                Files.readString(program).replaceFirst("previous=\n", "exit 3\n  previous=\n"));
+        System.setProperty(PoreloBinary.NAMED, program.toString());
+        try {
+            final int started =
+                    execute(
+                            context,
+                            "task",
+                            "start",
+                            "-p",
+                            projectFile(dir, MINIMAL),
+                            "--agent",
+                            "preview",
+                            "--no-gate");
+            assertThat(started).isEqualTo(70);
+            assertThat(err.toString())
+                    .contains("the credential proxy did not come up: it ended with exit code 3");
+        } finally {
+            System.setProperty(PoreloBinary.NAMED, ownPorelo);
+            HelperStandIn.stop(helpers);
+            if (org.fuin.porelo.vault.KernelKeyring.available()) {
+                new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
+                        .forget();
+            }
+        }
+    }
+
+    @Test
     void aStartWhoseBrokerNeverRecordsItsPidFailsAndLeavesItNotRunning(@TempDir Path dir)
             throws IOException {
 
         // Taken as up once its token was there, a broker that never recorded its pid let the start
         // answer 0, and nothing that cleans up by the pid files ever found it.
-        final PoreloContext context = brokeredContext(dir);
+        final PoreloContext context =
+                brokeredContext(dir)
+                        .withLimits(org.fuin.porelo.wire.LimitFactors.parse("machines=0.2"));
         final Path helpers = Files.createDirectories(dir.resolve("helpers"));
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(
@@ -8254,7 +8336,9 @@ public class TaskRunCommandTest {
         // Taken as up once it listened, and said and gone on without when it was not, a
         // repository broker that never recorded its pid let the start answer 0, and nothing that
         // cleans up by the pid files ever found it.
-        final PoreloContext context = brokeredContext(dir);
+        final PoreloContext context =
+                brokeredContext(dir)
+                        .withLimits(org.fuin.porelo.wire.LimitFactors.parse("machines=0.2"));
         recordsNexus(context);
         final Path helpers = Files.createDirectories(dir.resolve("helpers"));
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
@@ -8605,7 +8689,9 @@ public class TaskRunCommandTest {
 
         // Taken as up once it listened, a watcher that never recorded its pid let the start answer
         // 0, and nothing that cleans up by the pid files ever found it.
-        final PoreloContext context = countingContext(dir);
+        final PoreloContext context =
+                countingContext(dir)
+                        .withLimits(org.fuin.porelo.wire.LimitFactors.parse("machines=0.2"));
         PlantedLog.store(context);
         PlantedLog.open(context);
         final Path directory = Files.createDirectories(dir.resolve("helpers"));

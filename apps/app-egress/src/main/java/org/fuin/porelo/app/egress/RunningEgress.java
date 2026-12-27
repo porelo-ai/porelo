@@ -153,11 +153,11 @@ public final class RunningEgress {
      * How long a withdrawal waits for a restart of its task, under the {@code machines} factor,
      * before it is refused.
      *
-     * <p>A restart's own longest wait is a helper's, {@code GateWiring.HELPER_PATIENCE} of 20
-     * seconds, so a restart of a task with helpers routinely runs for seconds and may run for that
-     * long. The daemon's caller of a withdrawal waits for its one answer at most its client's
-     * default deadline of 30 seconds: 20 seconds here leave the withdrawal's own reading and saving
-     * 10 seconds within it, so a refusal reaches that caller instead of its timeout.
+     * <p>A restart of a task with helpers routinely runs for seconds and, on a slow machine, for as
+     * long as a helper is waited for, which is longer than this: the withdrawal is refused then and
+     * asked for again. The daemon's caller of a withdrawal waits for its one answer at most its
+     * client's default deadline of 30 seconds: 20 seconds here leave the withdrawal's own reading
+     * and saving 10 seconds within it, so a refusal reaches that caller instead of its timeout.
      */
     static final java.time.Duration RESTART_WAIT = java.time.Duration.ofSeconds(20);
 

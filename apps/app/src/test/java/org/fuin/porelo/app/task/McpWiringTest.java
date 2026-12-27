@@ -453,7 +453,7 @@ class McpWiringTest {
                         .orElseThrow();
 
         org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
-                java.time.Duration.ofSeconds(10),
+                java.time.Duration.ofSeconds(25),
                 () ->
                         assertThatThrownBy(() -> McpWiring.start(context, endpoint))
                                 .isInstanceOfSatisfying(

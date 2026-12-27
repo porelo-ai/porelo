@@ -58,9 +58,12 @@ class McpServersAtStartTest {
         broker = new java.net.ServerSocket(0, 5, java.net.InetAddress.ofLiteral("127.0.0.1"));
     }
 
+    private final List<Process> standIns = new ArrayList<>();
+
     @org.junit.jupiter.api.AfterEach
     void listenNoMore() throws java.io.IOException {
         broker.close();
+        standIns.forEach(Process::destroyForcibly);
     }
 
     @Test
@@ -164,10 +167,20 @@ class McpServersAtStartTest {
                         8,
                         null,
                         builder -> {
+                            final Path said = dir.resolve("said");
                             final Process proxy =
-                                    builder.command("/bin/sh", "-c", PlantedLog.shell()).start();
+                                    running(
+                                            builder.command(
+                                                    "/bin/sh",
+                                                    "-c",
+                                                    PlantedLog.shell()
+                                                            + "; : > '"
+                                                            + said
+                                                            + "'; exec sleep 60"));
                             try {
-                                proxy.waitFor();
+                                while (proxy.isAlive() && !Files.exists(said)) {
+                                    Thread.sleep(10);
+                                }
                             } catch (final InterruptedException ex) {
                                 throw new java.io.IOException(ex);
                             }
@@ -306,11 +319,18 @@ class McpServersAtStartTest {
     }
 
     /** What the broker leaves once it serves: its pid and a token for each route. */
-    private static Process standIn(final Path state) throws java.io.IOException {
+    private Process standIn(final Path state) throws java.io.IOException {
         HelperPid.record(state.resolve("vault.pid"));
         Files.writeString(state.resolve("vault.token"), "porelo_docs");
         Files.writeString(state.resolve("routes").resolve("more.token"), "porelo_more");
-        return new ProcessBuilder("true").start();
+        return running(new ProcessBuilder("sleep", "60"));
+    }
+
+    /** Starts a stand-in that still runs when the start looks at it, and ends it with the test. */
+    private Process running(final ProcessBuilder builder) throws java.io.IOException {
+        final Process begun = builder.start();
+        standIns.add(begun);
+        return begun;
     }
 
     private CredentialWiring.CredentialPlumbing start(

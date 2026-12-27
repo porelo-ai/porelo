@@ -1,0 +1,2 @@
+title: "A task start on a slow machine waits up to 120 seconds, times `limits.machines`, for a helper that still runs, instead of 20; one that ended fails the start at once, and the message says which it was, with the exit code"
+type: fixed

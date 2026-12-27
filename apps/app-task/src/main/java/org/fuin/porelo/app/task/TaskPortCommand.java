@@ -151,6 +151,9 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
         return port < PortForward.LOWEST ? 0 : port;
     }
 
+    /** How long a forward waits for the relay in the task to join it and to record itself. */
+    static final java.time.Duration RELAY_PATIENCE = java.time.Duration.ofSeconds(20);
+
     /** The most bytes a Unix socket's path holds. */
     static final int SOCKET_PATH_MAX = 107;
 
@@ -497,8 +500,7 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             }
             if (HelperPid.await(
                             taskRecord(state, port),
-                            HelperPid.deadline(
-                                    context.limits().machines(GateWiring.HELPER_PATIENCE)),
+                            HelperPid.deadline(context.limits().machines(RELAY_PATIENCE)),
                             context.limits())
                     .isEmpty()) {
                 err.println("porelo: the relay in the task did not come up; see " + log);
@@ -589,7 +591,7 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
                         process,
                         started,
                         joined,
-                        context.limits().machines(GateWiring.HELPER_PATIENCE),
+                        context.limits().machines(RELAY_PATIENCE),
                         context.limits());
         if (refused.isPresent()) {
             throw new IOException(

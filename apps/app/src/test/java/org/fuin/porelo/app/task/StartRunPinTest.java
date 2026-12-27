@@ -456,7 +456,8 @@ class StartRunPinTest {
         assertThat(
                         said(dir, code)
                                 .replaceAll("(?m)^ {2}before it:\\n|^ {4}.*\\n", "")
-                                .replaceAll("(last line of its log: ).*", "$1<said>"))
+                                .replaceAll("(last line of its log: ).*", "$1<said>")
+                                .replaceAll("(ended with exit code )\\d+", "$1<code>"))
                 .isEqualTo(
                         """
                 exit 70
@@ -464,7 +465,7 @@ class StartRunPinTest {
                 porelo: credential 'marker': nobody has granted it yet; a person authorizes it once with 'porelo vault authorize marker' - the task starts, and requests that need it will fail until the authorization server sells a token
                 porelo: no git gate for this task: name the reviewed commit in full
                 porelo: neither 'stub' nor the provider 'preview' names the variable a task's token goes in, so nothing is brokered for it; it will not authenticate. Add 'token_env' to the provider's definition.
-                porelo: the credential proxy did not come up; the last line of its log: <said>
+                porelo: the credential proxy did not come up: it ended with exit code <code>; the last line of its log: <said>
                 out:
                 agent stub, named with --agent
                 task           t1

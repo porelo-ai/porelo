@@ -776,10 +776,14 @@ A task's MCP start cannot request the wait.
 | `AGENT` | Running the agent, when a prompt is given |
 
 HELPERS ends DONE even when a helper printed a warning; the warning remains in the lines.
-A helper that has not come up within 20 seconds fails HELPERS: the start exits 70 and leaves nothing of the task
-running. A resume whose helpers do not all come up stops the task again, says how many came up and exits 70; when it
-cannot stop it, it names what may still run. A task started before its helpers carried its process's start
-resumes only after a fresh start.
+A helper that ends before it has come up fails HELPERS at once, and one that still runs is waited for up to 120
+seconds, times `limits.machines`. The message says which of the two it was, the start exits 70 and leaves nothing of
+the task running. A resume waits for its helpers the same way; when they do not all come up it stops the task again,
+says how many came up and exits 70; when it cannot stop it, it names what may still run. A task started before its
+helpers carried its process's start resumes only after a fresh start.
+
+The 120 seconds hold for a start and a resume alone. A change of a running task's clearance and `porelo task port` wait
+up to 20 seconds, times `limits.machines`.
 
 | State | What it says |
 |---|---|
