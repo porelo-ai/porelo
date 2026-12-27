@@ -42,6 +42,23 @@ Feature: The commands a machine answers about itself
         And its output contains "hooks registered"
         And its output contains "podman"
 
+    Scenario: doctor starts no KeePassXC that only comes first in the path
+        # The program gets the master password, so whoever may write a folder of the path must not choose it.
+        When a script runs:
+            """
+            first=$(mktemp -d)
+            printf '#!/bin/sh\necho started >> "%s/marker"\n' "$first" > "$first/keepassxc-cli"
+            chmod 755 "$first/keepassxc-cli"
+            PATH="$first:$PATH" keepassxc-cli && echo "found first: $(cat "$first/marker")"
+            rm "$first/marker"
+            PATH="$first:$PATH" porelo doctor > "$first/said" 2>&1
+            grep -o keepassxc-extension "$first/said" | head -1
+            [ -e "$first/marker" ] && echo "it was started" || echo "it was left alone"
+            """
+        Then its output contains "found first: started"
+        And its output contains "keepassxc-extension"
+        And its output contains "it was left alone"
+
     Scenario: panic says what it would stop without stopping anything
         When a script runs "porelo panic --dry-run"
         Then it exits zero

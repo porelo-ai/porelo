@@ -6,12 +6,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.KeePassXcPrograms;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.wire.HostSystem;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -26,7 +29,12 @@ public final class KeePassXcNeeds {
     /** The name of the need that says whether an agent answers. */
     static final String AGENT = "ssh-agent";
 
-    private static final String INSTALL = "install KeePassXC from the package keepassxc-full";
+    /** How {@code keepassxc-cli.exe} ends where Windows finds a library of it nowhere. */
+    static final int NO_LIBRARY = -1073741515;
+
+    /** What an administrator does about an agent of Windows that is switched off. */
+    static final String SERVICE =
+            "an administrator switches on the Windows service OpenSSH Authentication Agent";
 
     private static final String ABSENT = " is not installed";
 
@@ -85,22 +93,33 @@ public final class KeePassXcNeeds {
      * Reads the needs on this machine.
      *
      * @param context The machine.
-     * @param program The {@code keepassxc-cli} to ask.
+     * @return The needs in the order a person meets them; without KeePassXC, only that it is not
+     *     there.
+     */
+    public static List<Need> read(final AccountContext context) {
+        return read(context, KeePassXcPrograms.here(), KeePassXcNeeds::runs);
+    }
+
+    /**
+     * Reads them.
+     *
+     * @param context The machine.
+     * @param programs KeePassXC's programs.
      * @param running Whether KeePassXC runs.
      * @return The needs in the order a person meets them; without KeePassXC, only that it is not
      *     there.
      */
-    public static List<Need> read(
+    static List<Need> read(
             final AccountContext context,
-            final String program,
+            final KeePassXcPrograms programs,
             final Function<AccountContext, State> running) {
         final List<Need> needs = new ArrayList<>();
-        final Need extension = extension(context, program);
+        final Need extension = extension(context, programs);
         needs.add(extension);
         if (extension.absent()) {
             return List.copyOf(needs);
         }
-        needs.add(settings(context));
+        needs.add(settings(context, programs.system()));
         needs.add(
                 switch (running.apply(context)) {
                     case READY -> new Need("keepassxc-running", State.READY, "it runs", "");
@@ -117,7 +136,7 @@ public final class KeePassXcNeeds {
                                     "cannot tell whether KeePassXC runs",
                                     "see that it does");
                 });
-        needs.add(agent(context, context.environment().apply("SSH_AUTH_SOCK")));
+        needs.add(agent(context, context.environment().apply("SSH_AUTH_SOCK"), programs.system()));
         return List.copyOf(needs);
     }
 
@@ -128,7 +147,14 @@ public final class KeePassXcNeeds {
      * @param context The machine.
      * @return How it stands.
      */
-    public static State runs(final AccountContext context) {
+    static State runs(final AccountContext context) {
+        return HostSystem.current() == HostSystem.WINDOWS
+                ? among(ProcessHandle.allProcesses().map(KeePassXcNeeds::program).toList())
+                : listed(context);
+    }
+
+    /** Asks {@code ps}, which every other system has. */
+    static State listed(final AccountContext context) {
         final CommandResult listed;
         try {
             listed =
@@ -139,39 +165,70 @@ public final class KeePassXcNeeds {
         } catch (CommandException ex) {
             return State.CANNOT_TELL;
         }
-        if (!listed.successful()) {
+        return listed.successful()
+                ? among(listed.standardOutput().lines().toList())
+                : State.CANNOT_TELL;
+    }
+
+    /** Looks for KeePassXC among the programs that run; a list of none was no answer. */
+    static State among(final List<String> programs) {
+        if (programs.stream().allMatch(String::isEmpty)) {
             return State.CANNOT_TELL;
         }
-        return listed.standardOutput().lines().anyMatch(KeePassXcNeeds::isKeePassXc)
+        return programs.stream().anyMatch(KeePassXcNeeds::isKeePassXc)
                 ? State.READY
                 : State.MISSING;
+    }
+
+    /** A process's program, empty where Windows does not name another account's. */
+    private static String program(final ProcessHandle process) {
+        return process.info().command().orElse("");
     }
 
     /**
      * Tells KeePassXC by the name of its process, under a wrapper's name too, from its tools.
      *
      * @param command The name, or the program.
-     * @return Whether it is KeePassXC itself.
+     * @return Whether it is KeePassXC itself, which macOS and Windows write with capitals.
      */
     static boolean isKeePassXc(final String command) {
-        final String name = command.strip().substring(command.strip().lastIndexOf('/') + 1);
+        final String whole = command.strip().toLowerCase(Locale.ROOT);
+        final String name =
+                whole.substring(Math.max(whole.lastIndexOf('/'), whole.lastIndexOf('\\')) + 1);
         return name.contains("keepassxc") && !name.contains("-cli") && !name.contains("-proxy");
     }
 
-    private static Need extension(final AccountContext context, final String program) {
+    private static Need extension(final AccountContext context, final KeePassXcPrograms programs) {
+        final Path missing = programs.missing();
+        if (missing != null) {
+            return notInstalled(missing, programs.system());
+        }
+        final String refused = programs.refusal();
+        if (refused != null) {
+            return new Need(
+                    EXTENSION,
+                    State.MISSING,
+                    "KeePassXC is not started, since it would get your master password: "
+                            + AnswerText.printable(refused),
+                    "put that right" + OWN_AGENT);
+        }
         final String tell = "cannot tell whether KeePassXC has its SSH agent extension";
         final CommandResult said;
         try {
-            said =
-                    context.runner()
-                            .run(
-                                    Command.of(program, "--debug-info")
-                                            .withEnvironment(Map.of("LC_ALL", "C")));
+            said = context.runner().run(programs.call(context, programs.cli(), "--debug-info"));
         } catch (CommandException ex) {
-            return notInstalled(program);
+            return notInstalled(programs.cli(), programs.system());
         }
         if (said.exitCode() == 126 || said.exitCode() == 127) {
-            return notInstalled(program);
+            return notInstalled(programs.cli(), programs.system());
+        }
+        if (said.exitCode() == NO_LIBRARY) {
+            return new Need(
+                    EXTENSION,
+                    State.MISSING,
+                    "keepassxc-cli does not start, a Windows library is missing",
+                    "install Microsoft's Visual C++ runtime, vc_redist.x64.exe in KeePassXC's"
+                            + " folder");
         }
         final String words = said.standardOutput() + said.standardError();
         // KeePassXC's own language setting outranks the locale, and only the list's lines stay
@@ -186,26 +243,36 @@ public final class KeePassXcNeeds {
                 EXTENSION,
                 State.MISSING,
                 "this KeePassXC has no SSH agent extension",
-                INSTALL + OWN_AGENT);
+                install(programs.system()) + OWN_AGENT);
     }
 
     private static boolean namesTheAgent(final String line) {
-        return line.startsWith("- ") && line.toUpperCase(java.util.Locale.ROOT).contains("SSH");
+        return line.startsWith("- ") && line.toUpperCase(Locale.ROOT).contains("SSH");
     }
 
-    private static Need notInstalled(final String program) {
+    private static Need notInstalled(final Path program, final HostSystem system) {
         return new Need(
                 EXTENSION,
                 State.MISSING,
-                AnswerText.printable(program) + ABSENT,
-                INSTALL + OWN_AGENT);
+                AnswerText.printable(program.toString()) + ABSENT,
+                install(system)
+                        + ", since one that lies elsewhere is not used, or give --key with a key"
+                        + " your ssh agent serves already");
+    }
+
+    private static String install(final HostSystem system) {
+        return switch (system) {
+            case LINUX -> "install KeePassXC from the package keepassxc-full";
+            case MACOS -> "install KeePassXC into /Applications";
+            case WINDOWS -> "install KeePassXC with its installer, for every account";
+        };
     }
 
     /** KeePassXC's own settings; other install forms keep them elsewhere, so absent is unknown. */
-    private static Need settings(final AccountContext context) {
+    private static Need settings(final AccountContext context, final HostSystem system) {
         final String name = "keepassxc-settings";
         final String turnOn = "in KeePassXC: Settings, SSH Agent, Enable SSH Agent integration";
-        final @Nullable Path file = settingsFile(context);
+        final @Nullable Path file = settingsFile(context.environment(), system);
         final List<String> lines;
         try {
             lines =
@@ -218,9 +285,29 @@ public final class KeePassXcNeeds {
         if (lines.isEmpty()) {
             return cannotTell(name, turnOn);
         }
-        return enabled(lines)
-                ? new Need(name, State.READY, "KeePassXC's agent integration is on", "")
-                : new Need(name, State.MISSING, "KeePassXC's agent integration is off", turnOn);
+        if (!chosen(lines, "Enabled", false)) {
+            return new Need(name, State.MISSING, "KeePassXC's agent integration is off", turnOn);
+        }
+        if (system == HostSystem.WINDOWS) {
+            final String choose =
+                    "in KeePassXC: Settings, SSH Agent, choose Use OpenSSH and not Use Pageant";
+            if (!chosen(lines, "UseOpenSSH", false)) {
+                return new Need(
+                        name,
+                        State.MISSING,
+                        "KeePassXC does not give its keys to Windows' own agent, since Use"
+                                + " OpenSSH is not chosen",
+                        choose);
+            }
+            if (chosen(lines, "UsePageant", true)) {
+                return new Need(
+                        name,
+                        State.MISSING,
+                        "KeePassXC gives its keys to Pageant, since Use Pageant is chosen",
+                        choose);
+            }
+        }
+        return new Need(name, State.READY, "KeePassXC's agent integration is on", "");
     }
 
     private static Need cannotTell(final String name, final String turnOn) {
@@ -232,31 +319,54 @@ public final class KeePassXcNeeds {
                 "see that it is on, " + turnOn);
     }
 
-    private static @Nullable Path settingsFile(final AccountContext context) {
-        final String config = context.environment().apply("XDG_CONFIG_HOME");
-        if (config != null && config.startsWith("/")) {
-            return Path.of(config, "keepassxc", "keepassxc.ini");
+    /** Where KeePassXC keeps its settings on a system; {@code null} without the folder's name. */
+    static @Nullable Path settingsFile(
+            final Function<String, @Nullable String> environment, final HostSystem system) {
+        final String ini = "keepassxc.ini";
+        if (system == HostSystem.WINDOWS) {
+            final String roaming = environment.apply("APPDATA");
+            return roaming == null || roaming.isBlank() ? null : Path.of(roaming, "KeePassXC", ini);
         }
-        final String home = context.environment().apply("HOME");
-        return home != null && home.startsWith("/")
-                ? Path.of(home, ".config", "keepassxc", "keepassxc.ini")
-                : null;
+        final String home = environment.apply("HOME");
+        final Path account = home != null && home.startsWith("/") ? Path.of(home) : null;
+        if (system == HostSystem.MACOS) {
+            return account == null
+                    ? null
+                    : account.resolve(Path.of("Library", "Application Support", "KeePassXC", ini));
+        }
+        final String config = environment.apply("XDG_CONFIG_HOME");
+        if (config != null && config.startsWith("/")) {
+            return Path.of(config, "keepassxc", ini);
+        }
+        return account == null ? null : account.resolve(Path.of(".config", "keepassxc", ini));
     }
 
-    private static boolean enabled(final List<String> lines) {
+    /** One choice of the agent's section; KeePassXC writes no line for what it holds by itself. */
+    private static boolean chosen(
+            final List<String> lines, final String choice, final boolean unwritten) {
         boolean inside = false;
         for (final String line : lines) {
             final String kept = line.strip();
             if (kept.startsWith("[")) {
                 inside = kept.equals("[SSHAgent]");
-            } else if (inside && kept.equals("Enabled=true")) {
-                return true;
+            } else if (inside && kept.startsWith(choice + "=")) {
+                return kept.substring(choice.length() + 1).equals("true");
             }
         }
-        return false;
+        return unwritten;
     }
 
-    private static Need agent(final AccountContext context, final @Nullable String socket) {
+    private static Need agent(
+            final AccountContext context, final @Nullable String socket, final HostSystem system) {
+        if (system == HostSystem.WINDOWS) {
+            return socket != null && KeePassXcKey.answers(context, socket)
+                    ? new Need(AGENT, State.READY, "Windows' own ssh agent answers", "")
+                    : new Need(
+                            AGENT,
+                            State.MISSING,
+                            "Windows' own ssh agent does not answer",
+                            SERVICE);
+        }
         final String start = "start an ssh-agent, and name it in SSH_AUTH_SOCK";
         if (socket == null || socket.isEmpty()) {
             return new Need(AGENT, State.MISSING, "SSH_AUTH_SOCK names no agent", start);

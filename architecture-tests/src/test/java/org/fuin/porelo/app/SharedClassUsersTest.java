@@ -92,8 +92,8 @@ class SharedClassUsersTest {
                                     "EcosystemLookup",
                                     "ForgeIdentity",
                                     "HostVaultAccess",
-                                    // Asked by GivenToken alone; apart, so that a test names
-                                    // programs of its own.
+                                    // Asked by one area; apart from GivenToken, so that
+                                    // a test names programs of its own.
                                     "KeePassXcPrograms",
                                     // Two classes of app-account itself use it too.
                                     "OfferedCredentials",

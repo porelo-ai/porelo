@@ -43,8 +43,14 @@ class IdentityBackupKeyCommandTest {
 
     private boolean terminal = true;
 
+    /** Whether another account may change the program that asks the passphrase. */
+    private boolean changeable;
+
     /** The organization as one whose forge says who owns it only to a token, when a test asks. */
     private @Nullable ClosedOrganization closed;
+
+    /** Whether another key's public half lies beside the file once it is made. */
+    private boolean otherPublicHalf;
 
     @BeforeEach
     void founded() throws Exception {
@@ -73,7 +79,12 @@ class IdentityBackupKeyCommandTest {
                                     ran.add(command);
                                     final List<String> keygen = new ArrayList<>(command);
                                     keygen.addAll(List.of("-N", ""));
-                                    return registry.runner.run(Command.of(keygen)).exitCode();
+                                    final int made =
+                                            registry.runner.run(Command.of(keygen)).exitCode();
+                                    if (otherPublicHalf) {
+                                        writeOther(Path.of(command.getLast() + ".pub"));
+                                    }
+                                    return made;
                                 },
                                 registry.environment()));
         cli.setOut(new PrintWriter(registry.out));
@@ -88,13 +99,26 @@ class IdentityBackupKeyCommandTest {
                                 .getSubcommands()
                                 .get("backup-key")
                                 .getCommand();
-        command.terminal = () -> terminal;
+        command.keygen =
+                () ->
+                        new BackupKeygen(
+                                "ssh-keygen",
+                                each -> changeable ? each + " may be changed by bob" : null,
+                                () -> terminal);
         if (asks != null) {
             command.given.at(asks.forge());
         }
         final List<String> all = new ArrayList<>(List.of("identity", "backup-key"));
         all.addAll(List.of(args));
         return cli.execute(all.toArray(String[]::new));
+    }
+
+    private static void writeOther(final Path pub) {
+        try {
+            Files.writeString(pub, "ssh-rsa AAAA michael\n");
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
     }
 
     /**
@@ -353,6 +377,35 @@ class IdentityBackupKeyCommandTest {
         assertThat(ran).isEmpty();
     }
 
+    /** Harm: whoever may change ssh-keygen reads the passphrase of the last key there is. */
+    @Test
+    void noPassphraseIsAskedByAProgramAnotherAccountMayChange() throws Exception {
+        owner();
+        changeable = true;
+        final Path file = dir.resolve("backup");
+
+        assertThat(backupKey("--organization", "--out", file.toString())).isEqualTo(65);
+
+        assertThat(err()).contains("ssh-keygen may be changed by bob");
+        assertThat(ran).isEmpty();
+        assertThat(file).doesNotExist();
+
+        changeable = false;
+        assertThat(backupKey("--organization", "--out", file.toString())).as(err()).isZero();
+        changeable = true;
+        final String tip = organization.tip();
+        assertThat(
+                        backupKey(
+                                "--organization",
+                                "--use",
+                                file.toString(),
+                                "--card",
+                                registry.paths.xdg().config().resolve("identity/card").toString()))
+                .isEqualTo(65);
+        assertThat(err()).contains("ssh-keygen may be changed by bob");
+        assertThat(organization.tip()).isEqualTo(tip);
+    }
+
     /** Someone else's public half is theirs, whichever of the two names is taken. */
     @Test
     void a_public_half_already_there_is_neither_overwritten_nor_removed() throws Exception {
@@ -379,6 +432,20 @@ class IdentityBackupKeyCommandTest {
         assertThat(answer().get("reason")).isEqualTo("moved-on");
         assertThat(ran).as("the key was made").hasSize(1);
         assertThat(file).as("a key never filed is not kept").doesNotExist();
+        assertThat(Path.of(file + ".pub")).doesNotExist();
+    }
+
+    /** Harm: a key of another kind is filed as the backup, and no signature by it is taken. */
+    @Test
+    void a_public_half_of_another_kind_is_filed_nowhere_and_no_file_stays() throws Exception {
+        owner();
+        otherPublicHalf = true;
+        final Path file = dir.resolve("backup");
+
+        assertThat(backupKey("--organization", "--out", file.toString())).isEqualTo(65);
+
+        assertThat(err()).contains("wrote no Ed25519 key");
+        assertThat(file).doesNotExist();
         assertThat(Path.of(file + ".pub")).doesNotExist();
     }
 

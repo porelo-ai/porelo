@@ -1,0 +1,2 @@
+title: Porelo takes KeePassXC, for `--keepassxc` and `doctor`, from `/usr/bin` alone, owned by root, and no longer searches for it in `PATH`, since it gets the master password; one that lies elsewhere, such as in `/usr/local/bin`, is refused
+type: changed

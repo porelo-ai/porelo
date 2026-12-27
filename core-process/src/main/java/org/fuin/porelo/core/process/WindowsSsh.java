@@ -1,5 +1,6 @@
 package org.fuin.porelo.core.process;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.jspecify.annotations.Nullable;
@@ -20,6 +21,22 @@ public final class WindowsSsh {
      */
     public static String program(final String name) {
         return program(name, System.getenv("SystemRoot"));
+    }
+
+    /**
+     * Returns one of the programs from the system folder Windows itself names, for one that asks a
+     * passphrase: no variable of the environment chooses it.
+     *
+     * @param name Its name, such as {@code ssh-keygen}.
+     * @return Its path, with slashes that a shell and git's settings leave as they are.
+     * @throws IOException If Windows does not name the folder.
+     */
+    public static String ofSystem(final String name) throws IOException {
+        return WindowsFolders.system()
+                .resolve("OpenSSH")
+                .resolve(name + ".exe")
+                .toString()
+                .replace('\\', '/');
     }
 
     /**

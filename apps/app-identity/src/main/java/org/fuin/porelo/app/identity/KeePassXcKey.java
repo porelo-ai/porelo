@@ -8,25 +8,25 @@ import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Arrays;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.IdentityStore;
-import org.fuin.porelo.app.account.ShellSeconds;
-import org.fuin.porelo.app.account.StandardInput;
+import org.fuin.porelo.app.account.KeePassXcPrograms;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
-import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SigningKey;
 import org.fuin.porelo.vault.SshAgentClient;
+import org.fuin.porelo.wire.HostSystem;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -34,31 +34,23 @@ import org.jspecify.annotations.Nullable;
  * rotate} and {@code revoke --lost}, and waits for the agent to serve it.
  *
  * <p>The key exists in this process only, until {@code keepassxc-cli} has taken it as an attachment
- * of a new entry: it is handed over a pipe that is the wrapper shell's standard input, which the
- * shell moves to descriptor 3 before it reopens this process's own terminal, where it asks once for
- * the master password and gives it to each {@code keepassxc-cli}. No file holds the key and no
- * argument carries it; this process never sees the password.
+ * of a new entry. No file holds it and no argument carries it; how it and the master password reach
+ * {@code keepassxc-cli} is the session's.
  *
- * @param program The {@code keepassxc-cli} run.
- * @param gui KeePassXC itself, its window: locked and asked to show a database whose new entry its
- *     agent does not serve yet.
+ * @param programs KeePassXC's programs, asked for once a key is to be made.
+ * @param terminal The person's terminal.
+ * @param session Makes the entry.
  * @param patience How long the agent is waited for to serve the key.
- * @param terminalIn What {@code keepassxc-cli} reads the password from: this process's own input.
- * @param terminalOut Where {@code keepassxc-cli} prompts and talks: this process's own error
- *     output, so the answer on standard output stays the verb's alone.
  * @param typing How long a person has for one prompt; a person's own time, so it follows no factor.
- * @param judging Whether the two are looked at before anything runs; a test's are files.
  * @param running Whether KeePassXC runs; a test says, and a real one looks.
  */
 record KeePassXcKey(
-        String program,
-        String gui,
+        Supplier<KeePassXcPrograms> programs,
+        KeePassXcTerminal terminal,
+        KeePassXcSession session,
         Duration patience,
-        Path terminalIn,
-        Path terminalOut,
         Duration typing,
-        boolean judging,
-        java.util.function.Function<AccountContext, KeePassXcNeeds.State> running) {
+        Function<AccountContext, KeePassXcNeeds.State> running) {
 
     /** The attachment KeePassXC's agent integration takes the key from. */
     static final String KEY_ATTACHMENT = "id_ed25519";
@@ -78,9 +70,6 @@ record KeePassXcKey(
     /** How long a person has to type the master password at one prompt. */
     static final Duration TYPING = Duration.ofSeconds(120);
 
-    /** What {@code keepassxc --lock} says when it locked a running KeePassXC's databases. */
-    private static final String LOCKED = "have been locked";
-
     /**
      * Hands a database to the running KeePassXC and returns at once: detached, so that a KeePassXC
      * that quit since the lock opens its own window without holding this command until it closes.
@@ -89,39 +78,6 @@ record KeePassXcKey(
 
     /** How often the agent is asked while it is waited for. */
     private static final Duration POLL = Duration.ofMillis(250);
-
-    /**
-     * One password for the whole making, read here from the terminal with its echo off and given by
-     * the shell's own {@code printf}, so that it is on no command line and this process never holds
-     * it. The key is the pipe on standard input, moved to descriptor 3; the settings come from an
-     * argument, being no secret. Each step says how it ended on what was standard output.
-     */
-    private static final String SESSION =
-            """
-            set +xe; unset pw
-            exec 3<&0 <"$1" 4>&1 >>"$2" 2>&1
-            n=$3; cli=$4; db=$5; entry=$6; settings=$7
-            s=$(stty -g 2>/dev/null)
-            trap '[ -z "$s" ] || stty "$s"' EXIT; trap 'exit 130' INT TERM
-            stty -echo 2>/dev/null
-            printf 'Enter password to unlock %s: ' "$db"
-            pw=$(timeout --foreground "$n" sh -c 'IFS= read -r p; printf %s "$p"'); c=$?
-            [ -z "$s" ] || stty "$s"; echo
-            [ "$c" -lt 124 ] || { echo "typed $c" >&4; exit 0; }
-            printf '%s\\n' "$pw" | "$cli" add -q "$db" "$entry"; c=$?
-            echo "add $c" >&4; [ "$c" -eq 0 ] || exit 0
-            printf '%s\\n' "$pw" | "$cli" attachment-import -q "$db" "$entry" id_ed25519 /dev/fd/3; c=$?
-            echo "key $c" >&4
-            if [ "$c" -eq 0 ]; then
-              printf %s "$settings" | base64 -d | { printf '%s\\n' "$pw" | \
-                "$cli" attachment-import -q "$db" "$entry" KeeAgent.settings /dev/fd/5; } 5<&0; c=$?
-              echo "settings $c" >&4
-            fi
-            [ "$c" -eq 0 ] && exit 0
-            r=$(printf '%s\\n' "$pw" | LC_ALL=C "$cli" rm "$db" "$entry" 2>/dev/null); c=$?
-            [ "$c" -eq 0 ] || r=stays
-            printf 'rm %s\\n' "$r" >&4
-            """;
 
     /** An entry path: groups and a name, none empty, no control character, no leading dash. */
     private static final java.util.regex.Pattern ENTRY =
@@ -145,20 +101,19 @@ record KeePassXcKey(
     private record Kept(String entry, String fingerprint, String action) {}
 
     /**
-     * The real one: {@code keepassxc-cli} from {@code PATH}, on this process's own terminal.
+     * The real one: KeePassXC at its system's place, on this process's own terminal.
      *
      * @return It.
      */
     static KeePassXcKey real() {
-        final String self = "/proc/" + ProcessHandle.current().pid() + "/fd/";
+        final HostSystem system = HostSystem.current();
+        final boolean windows = system == HostSystem.WINDOWS;
         return new KeePassXcKey(
-                "keepassxc-cli",
-                "keepassxc",
+                KeePassXcPrograms::here,
+                windows ? new ConsoleTerminal() : UnixTerminal.of(system),
+                windows ? PipeSession.real() : ShellSession.of(system),
                 WAIT,
-                Path.of(self + "0"),
-                Path.of(self + "2"),
                 TYPING,
-                true,
                 KeePassXcNeeds::runs);
     }
 
@@ -223,10 +178,7 @@ record KeePassXcKey(
         ready(context);
         if (!answers(context, socket)) {
             throw new IdentityChange.Refused(
-                    65,
-                    "key-not-in-agent",
-                    "no ssh-agent answers at SSH_AUTH_SOCK, so KeePassXC could not give it the"
-                            + " key; start one, then ask again");
+                    65, "key-not-in-agent", noAgent(programs.get().system()));
         }
         final Path file = database.toAbsolutePath();
         if (!Files.isRegularFile(file)) {
@@ -279,7 +231,7 @@ record KeePassXcKey(
             final BooleanSupplier served) {
         try (PersonWait wait = PersonWait.begun(StepLog.Name.WAIT_PASSPHRASE)) {
             show(context, file);
-            say(
+            terminal.say(
                     "KeePassXC loads the new key only when "
                             + AnswerText.printable(file)
                             + " is unlocked again, so Porelo has locked KeePassXC's databases:"
@@ -305,72 +257,15 @@ record KeePassXcKey(
      */
     void usable(final AccountContext context) throws IdentityChange.Refused {
         if (!context.input().terminal()) {
-            throw noTerminal("standard input is not a terminal");
+            throw KeePassXcTerminal.none("standard input is not a terminal");
         }
-        if (judging) {
-            judged(terminalIn, "standard input");
-            judged(terminalOut, "standard error");
-        }
-    }
-
-    private static void judged(final Path descriptor, final String which)
-            throws IdentityChange.Refused {
-        final Path device;
-        try {
-            device = Files.readSymbolicLink(descriptor);
-        } catch (IOException | UnsupportedOperationException ex) {
-            throw noTerminal(
-                    "cannot read "
-                            + descriptor
-                            + " to see what "
-                            + which
-                            + " is, as under a /proc mounted with hidepid");
-        }
-        if (!StandardInput.isTerminal(descriptor)) {
-            throw noTerminal(which + " is not a terminal");
-        }
-        // The one name every process has for its own terminal, which belongs to root.
-        if (!device.toString().equals("/dev/tty")) {
-            try {
-                owned(Files.getOwner(device).getName(), System.getProperty("user.name"), which);
-            } catch (IOException ex) {
-                throw noTerminal(which + " is a terminal that cannot be read");
-            }
-        }
-        if (!Files.isReadable(device) || !Files.isWritable(device)) {
-            throw noTerminal(which + " is a terminal this account cannot open");
-        }
-    }
-
-    /**
-     * Refuses a terminal of another account, where {@code su} or {@code sudo -u} leaves it.
-     *
-     * @param owner Whose it is.
-     * @param me Who this is.
-     * @param which What it is to this process.
-     * @throws IdentityChange.Refused 64 {@code terminal-not-yours}.
-     */
-    static void owned(final String owner, final String me, final String which)
-            throws IdentityChange.Refused {
-        if (!owner.equals(me)) {
-            throw new IdentityChange.Refused(
-                    64,
-                    "terminal-not-yours",
-                    which
-                            + " is a terminal of "
-                            + AnswerText.printable(owner)
-                            + ", and this runs as "
-                            + AnswerText.printable(me)
-                            + ": keepassxc-cli could not ask there; log in as "
-                            + AnswerText.printable(me)
-                            + " rather than through su or sudo");
-        }
+        terminal.usable();
     }
 
     /** Says what is missing before any password is asked; what cannot be told does not refuse. */
     void ready(final AccountContext context) throws IdentityChange.Refused {
         final List<KeePassXcNeeds.Need> missing =
-                KeePassXcNeeds.read(context, program, running).stream()
+                KeePassXcNeeds.read(context, programs.get(), running).stream()
                         .filter(need -> need.state() == KeePassXcNeeds.State.MISSING)
                         .filter(need -> !KeePassXcNeeds.AGENT.equals(need.name()))
                         .toList();
@@ -385,15 +280,6 @@ record KeePassXcKey(
                 65,
                 missing.getFirst().absent() ? "key-store-missing" : "key-store-not-ready",
                 words + "no password was asked and nothing changed; then ask again");
-    }
-
-    private static IdentityChange.Refused noTerminal(final String why) {
-        return new IdentityChange.Refused(
-                64,
-                "no-terminal",
-                "keepassxc-cli asks for the database's master password on a terminal, and "
-                        + why
-                        + "; use --key with a key your SSH agent serves, or run this in a terminal, with neither redirected");
     }
 
     private static Path keptDirectory(final AccountContext context) {
@@ -466,21 +352,28 @@ record KeePassXcKey(
             final String action,
             final String id)
             throws IdentityChange.Refused {
-        final SigningKey key = SigningKey.generate(login);
-        final String fingerprint = PersonCard.fingerprint(PersonCard.keyLine(key));
-        keep(context, id, new Kept(entry, fingerprint, action));
-        final byte[] secret = key.openSshPrivateKey();
-        final Map<String, String> ended;
-        try {
-            ended = session(context, secret, database, entry);
-        } finally {
-            Arrays.fill(secret, (byte) 0);
-        }
-        if ("0".equals(ended.get("settings"))) {
+        final AtomicReference<@Nullable String> made = new AtomicReference<>();
+        final Map<String, String> ended =
+                session.run(
+                        context,
+                        programs.get(),
+                        () -> {
+                            final SigningKey key = SigningKey.generate(login);
+                            final String fingerprint =
+                                    PersonCard.fingerprint(PersonCard.keyLine(key));
+                            keep(context, id, new Kept(entry, fingerprint, action));
+                            made.set(fingerprint);
+                            return key.openSshPrivateKey();
+                        },
+                        database,
+                        entry,
+                        typing);
+        final String fingerprint = made.get();
+        if (fingerprint != null && "0".equals(ended.get(KeePassXcSession.SETTINGS))) {
             return fingerprint;
         }
         forget(context, id);
-        if (ended.containsKey("typed")) {
+        if (ended.containsKey(KeePassXcSession.TYPED)) {
             throw new IdentityChange.Refused(
                     64,
                     "no-password",
@@ -488,14 +381,13 @@ record KeePassXcKey(
                             + typing.toSeconds()
                             + " s; nothing was kept");
         }
-        final String added = ended.getOrDefault("add", "127");
+        final String added = ended.getOrDefault(KeePassXcSession.ADD, "127");
         if (added.equals("126") || added.equals("127")) {
             throw new IdentityChange.Refused(
                     65,
                     "key-store-missing",
-                    AnswerText.printable(program)
-                            + " is not installed; install KeePassXC from the package"
-                            + " keepassxc-full, then ask again");
+                    AnswerText.printable(programs.get().cli().toString())
+                            + " could not be started; nothing was kept");
         }
         if (!added.equals("0")) {
             throw new IdentityChange.Refused(
@@ -507,65 +399,32 @@ record KeePassXcKey(
                             + " kept");
         }
         final String shown = String.valueOf(AnswerText.printable(entry));
-        final String removed = ended.getOrDefault("rm", "stays");
+        final String removed = ended.getOrDefault(KeePassXcSession.REMOVED, KeePassXcSession.STAYS);
         throw new IdentityChange.Refused(
                 65,
                 "key-store-refused",
                 "keepassxc-cli made the entry "
                         + shown
                         + " but did not take "
-                        + ("0".equals(ended.get("key")) ? "its agent settings" : "the key")
+                        + ("0".equals(ended.get(KeePassXcSession.KEY))
+                                ? "its agent settings"
+                                : "the key")
                         + "; "
-                        + (removed.startsWith("Successfully recycled")
-                                ? "it went to the database's recycle bin, where the private key"
-                                        + " stays until the bin is emptied"
-                                : removed.equals("stays")
-                                        ? "it is not removed: remove " + shown + " in KeePassXC"
-                                        : "it was removed"));
+                        + removal(removed, shown));
     }
 
-    /**
-     * Runs the one session, the key on the pipe it reads as {@code /dev/fd/3}.
-     *
-     * @return How each step ended, by the step's name; empty when it could not run.
-     */
-    private Map<String, String> session(
-            final AccountContext context,
-            final byte[] secret,
-            final String database,
-            final String entry) {
-        final Map<String, String> ended = new LinkedHashMap<>();
-        try {
-            // The pipe's bytes are borrowed: the caller clears them once this returns.
-            final CommandResult result =
-                    context.runner()
-                            .run(
-                                    Command.of(
-                                                    "sh",
-                                                    "-c",
-                                                    SESSION,
-                                                    "porelo-keepassxc",
-                                                    terminalIn.toString(),
-                                                    terminalOut.toString(),
-                                                    ShellSeconds.decimal(typing),
-                                                    program,
-                                                    database,
-                                                    entry,
-                                                    Base64.getEncoder().encodeToString(settings()))
-                                            .withBinaryInput(secret));
-            result.standardOutput()
-                    .lines()
-                    .forEach(
-                            line -> {
-                                final int space = line.indexOf(' ');
-                                if (space > 0) {
-                                    ended.put(line.substring(0, space), line.substring(space + 1));
-                                }
-                            });
-        } catch (CommandException ex) {
-            // Nothing ran, which the caller reads as no keepassxc-cli.
+    /** What became of the entry, by what {@code keepassxc-cli} said, in whatever language. */
+    static String removal(final String said, final String entry) {
+        if (said.equals(KeePassXcSession.STAYS)) {
+            return "it is not removed: remove " + entry + " in KeePassXC";
         }
-        return ended;
+        if (said.startsWith("Successfully recycled")) {
+            return "it went to the database's recycle bin, where the private key stays until the"
+                    + " bin is emptied";
+        }
+        return said.startsWith("Successfully deleted")
+                ? "it was removed"
+                : "it was removed, to the database's recycle bin if it has one";
     }
 
     /** Asks the agent until it serves the key, at most {@code within}, every {@code poll}. */
@@ -597,16 +456,16 @@ record KeePassXcKey(
 
     /**
      * Locks the running KeePassXC's databases, which is what makes it load a new entry once one is
-     * unlocked again. Its words tell a running KeePassXC from none; it exits 0 either way.
+     * unlocked again. Whether one runs is told by the processes: its words differ by system and
+     * language, and it exits 0 either way.
      *
      * @return Whether a running KeePassXC locked its databases.
      */
     private boolean lock(final AccountContext context) {
+        final KeePassXcPrograms found = programs.get();
         try {
-            final CommandResult result =
-                    context.runner()
-                            .run(Command.of(gui, "--lock").withEnvironment(Map.of("LC_ALL", "C")));
-            return (result.standardOutput() + result.standardError()).contains(LOCKED);
+            return context.runner().run(found.call(context, found.window(), "--lock")).successful()
+                    && running.apply(context) != KeePassXcNeeds.State.MISSING;
         } catch (CommandException ex) {
             return false;
         }
@@ -614,24 +473,26 @@ record KeePassXcKey(
 
     /** Asks the running KeePassXC to show the database, whose unlock view the person then uses. */
     private void show(final AccountContext context, final String database) {
+        final KeePassXcPrograms found = programs.get();
         try {
-            context.runner().run(Command.of("sh", "-c", SHOW, "porelo-keepassxc", gui, database));
-        } catch (CommandException ex) {
+            if (found.system() == HostSystem.WINDOWS) {
+                KeePassXcPrograms.builder(found.call(context, found.window(), database))
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                        .redirectError(ProcessBuilder.Redirect.DISCARD)
+                        .start();
+                return;
+            }
+            context.runner()
+                    .run(
+                            Command.of(
+                                    "sh",
+                                    "-c",
+                                    SHOW,
+                                    "porelo-keepassxc",
+                                    found.window().toString(),
+                                    database));
+        } catch (CommandException | IOException ex) {
             // Not shown: the person unlocks it in KeePassXC as the words say.
-        }
-    }
-
-    /** Writes a line where keepassxc-cli talks to the person: their terminal. */
-    private void say(final String line) {
-        try {
-            Files.writeString(
-                    terminalOut,
-                    line,
-                    StandardCharsets.UTF_8,
-                    java.nio.file.StandardOpenOption.WRITE,
-                    java.nio.file.StandardOpenOption.APPEND);
-        } catch (java.io.IOException ex) {
-            // The answer's words say the same.
         }
     }
 
@@ -666,8 +527,32 @@ record KeePassXcKey(
                         + ", then ask again with --id "
                         + id
                         + ", which makes no second key, or name the key with --key "
-                        + fingerprint,
+                        + fingerprint
+                        + elsewhere(programs.get().system()),
                 more);
+    }
+
+    /** What is wrong when no agent answers that could take the key. */
+    private static String noAgent(final HostSystem system) {
+        return system == HostSystem.WINDOWS
+                ? "Windows' own ssh agent does not answer, so KeePassXC could not give it the key: "
+                        + KeePassXcNeeds.SERVICE
+                        + ", then ask again"
+                : "no ssh-agent answers at SSH_AUTH_SOCK, so KeePassXC could not give it the key;"
+                        + " start one, then ask again";
+    }
+
+    /** What else keeps an agent from serving a key KeePassXC holds, on a system that has it. */
+    static String elsewhere(final HostSystem system) {
+        return switch (system) {
+            case LINUX -> "";
+            case MACOS ->
+                    "; KeePassXC and this terminal use two agents when SSH_AUTH_SOCK was changed"
+                            + " in the shell's own settings";
+            case WINDOWS ->
+                    "; the service OpenSSH Authentication Agent has to run, and in KeePassXC Use"
+                            + " OpenSSH be chosen and not Use Pageant";
+        };
     }
 
     /** Whether an agent answers at the socket, whatever it serves. */

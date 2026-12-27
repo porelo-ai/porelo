@@ -132,6 +132,7 @@ class UnboundedStartTest {
                     Map.entry(file("apps/app-vault", "app/vault/EchoOff"), TERMINAL),
                     Map.entry(file("apps/app-identity", "app/identity/KeePassXcKey"), TERMINAL),
                     Map.entry(file("apps/app-identity", "app/identity/KeePassXcNeeds"), TERMINAL),
+                    Map.entry(file("apps/app-identity", "app/identity/ShellSession"), TERMINAL),
                     Map.entry(file("apps/app-vault", "app/vault/HostFollow"), HOST),
                     Map.entry(file("apps/app-vault", "app/vault/HostFollowCommand"), HOST),
                     Map.entry(file("apps/app-vault", "app/vault/HostForgeTokenCommand"), HOST),

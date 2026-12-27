@@ -1,0 +1,2 @@
+title: A key is made in KeePassXC with `--keepassxc` on macOS and Windows too, and `identity backup-key` makes and uses its file there with the system's own `ssh-keygen`
+type: added

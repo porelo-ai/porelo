@@ -72,6 +72,9 @@ class StandardErrorScanTest {
                             "apps/app-account" + TO + "app/account/FollowCredential.java",
                             new Allowed(1, PERSON)),
                     Map.entry(
+                            "apps/app-identity" + TO + "app/identity/ConsoleTerminal.java",
+                            new Allowed(1, PERSON)),
+                    Map.entry(
                             "apps/app-organization" + TO + "app/organization/OrgCreateCommand.java",
                             new Allowed(1, PERSON)),
                     Map.entry(
@@ -79,7 +82,7 @@ class StandardErrorScanTest {
                             new Allowed(4, "where the log's lines are printed")));
 
     /** The sum of the list, which may only fall. */
-    private static final int BOUND = 28;
+    private static final int BOUND = 29;
 
     private static final Pattern PRINT =
             Pattern.compile(

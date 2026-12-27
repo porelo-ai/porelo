@@ -4,13 +4,16 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.fuin.porelo.core.process.TerminalDevice;
+import org.fuin.porelo.core.process.WindowsConsole;
+import org.fuin.porelo.wire.HostSystem;
 
 /**
  * This process's standard input, and whether a person types into it.
  *
- * <p>Asked of {@code /proc/self/fd/0} rather than of {@link System#console()}: the console asks
- * about standard output too, so a command whose output is piped would take a terminal on its input
- * for none. Secret readers must refuse when this says terminal but no console can hide input.
+ * <p>Asked of the descriptor itself rather than of {@link System#console()}: the console asks about
+ * standard output too, so a command whose output is piped would take a terminal on its input for
+ * none. Secret readers must refuse when this says terminal but no console can hide input.
  *
  * @param stream What it reads.
  * @param terminal Whether it is a terminal.
@@ -45,8 +48,17 @@ public record StandardInput(InputStream stream, boolean terminal, boolean output
     public static StandardInput real() {
         return new StandardInput(
                 System.in,
-                isTerminal(Path.of("/proc/self/fd/0")),
-                isTerminal(Path.of("/proc/self/fd/1")));
+                isTerminal(0, HostSystem.current()),
+                isTerminal(1, HostSystem.current()));
+    }
+
+    /** Asks each system in its own way: only Linux has a {@code /proc}. */
+    static boolean isTerminal(final int descriptor, final HostSystem system) {
+        return switch (system) {
+            case LINUX -> isTerminal(Path.of("/proc/self/fd/" + descriptor));
+            case MACOS -> TerminalDevice.of(descriptor) != null;
+            case WINDOWS -> WindowsConsole.is(descriptor);
+        };
     }
 
     /**

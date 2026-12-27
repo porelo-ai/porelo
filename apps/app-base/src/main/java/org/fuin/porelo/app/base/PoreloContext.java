@@ -825,7 +825,7 @@ public record PoreloContext(
                         programs(),
                         paths,
                         TerminalPrograms::run,
-                        System::getenv,
+                        org.fuin.porelo.core.process.AccountEnvironment.real(),
                         REAL_RECOGNIZES_TASKS,
                         VaultPrompt.terminal(),
                         StandardInput.real(),

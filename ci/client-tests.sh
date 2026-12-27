@@ -13,8 +13,9 @@ esac
 
 wire='OwnerOnlyPathsTest,OwnerOnlyFolderTest,ProgramWritersTest'
 process='OwnerOnlyPathsOnWindowsTest,XdgPathsTest,WindowsSshTest,WindowsFoldersTest,IgnoredChildSignalTest,ProcessCommandRunnerTest,BoundedCommandRunnerTest'
+process+=',AccountEnvironmentTest,HiddenLineTest,OfferedPipeTest'
 vault='SshAgentClientTest,PrivateDirectoryTest'
-account='AccountConfigPlaceTest,FileLocksTest,RemoteStartConnectionTest#thePinsFileIsClosedToEveryOtherAccount'
+account='AccountConfigPlaceTest,FileLocksTest,KeePassXcPlaceTest,RemoteStartConnectionTest#thePinsFileIsClosedToEveryOtherAccount'
 tree='TreeOverSshTest,TreeRepositoryHistoryTest,RepositoryFileJudgeTest,CardProposalsTest'
 if [ "$system" = Windows ]; then
     # A process costs far more there, so of the longest class the ones that judge signatures and the trust record.
@@ -31,6 +32,8 @@ if [ "$system" = Windows ]; then
     done
 else
     tree+=',GitTreeStoreTest'
+    # It needs a pipe that a file system keeps.
+    account+=',PipeSessionTest'
 fi
 
 "$maven" -B -s settings.xml test -pl apps/app -am -Dspotless.check.skip=true -Dsurefire.failIfNoSpecifiedTests=false \

@@ -1537,7 +1537,7 @@ public final class MachineReadiness {
     private java.util.List<Probe> keepassxc() {
         return within(
                 () ->
-                        KeePassXcNeeds.read(context, "keepassxc-cli", KeePassXcNeeds::runs).stream()
+                        KeePassXcNeeds.read(context).stream()
                                 .map(KeePassXcNeeds.Need::probe)
                                 .toList(),
                 java.time.Duration.ofSeconds(10));

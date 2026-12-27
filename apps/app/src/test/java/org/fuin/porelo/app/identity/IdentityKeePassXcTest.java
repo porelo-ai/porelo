@@ -17,9 +17,11 @@ import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.RegistryCheckout;
 import org.fuin.porelo.app.account.AccountConfig;
 import org.fuin.porelo.app.account.IdentityStore;
+import org.fuin.porelo.app.account.KeePassXcPrograms;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SshAgentClient;
+import org.fuin.porelo.wire.HostSystem;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -171,7 +173,7 @@ class IdentityKeePassXcTest {
         org.assertj.core.api.Assertions.assertThat(
                         KeePassXcNeeds.read(
                                 registry.context(),
-                                keepass.program.toString(),
+                                keepass.programs(),
                                 context -> KeePassXcNeeds.State.READY))
                 .as("no settings file in this account: a state of its own")
                 .filteredOn(need -> need.name().equals("keepassxc-settings"))
@@ -187,7 +189,7 @@ class IdentityKeePassXcTest {
         final List<Probe> probes =
                 KeePassXcNeeds.read(
                                 registry.context(),
-                                keepass.program.toString(),
+                                keepass.programs(),
                                 context -> KeePassXcNeeds.State.MISSING)
                         .stream()
                         .map(KeePassXcNeeds.Need::probe)
@@ -212,7 +214,7 @@ class IdentityKeePassXcTest {
         org.assertj.core.api.Assertions.assertThat(
                         KeePassXcNeeds.read(
                                 registry.context(),
-                                keepass.program.toString(),
+                                keepass.programs(),
                                 context -> KeePassXcNeeds.State.READY))
                 .as("KeePassXC's own language outranks the locale")
                 .filteredOn(need -> need.name().equals(KeePassXcNeeds.EXTENSION))
@@ -229,7 +231,7 @@ class IdentityKeePassXcTest {
         org.assertj.core.api.Assertions.assertThat(
                         KeePassXcNeeds.read(
                                 registry.context(),
-                                keepass.program.toString(),
+                                keepass.programs(),
                                 context -> KeePassXcNeeds.State.READY))
                 .as("a list in words it does not read says nothing it can refuse on")
                 .filteredOn(need -> need.name().equals(KeePassXcNeeds.EXTENSION))
@@ -243,9 +245,7 @@ class IdentityKeePassXcTest {
 
         final List<KeePassXcNeeds.Need> needs =
                 KeePassXcNeeds.read(
-                        registry.context(),
-                        dir.resolve("nowhere").toString(),
-                        context -> KeePassXcNeeds.State.MISSING);
+                        registry.context(), nowhere(), context -> KeePassXcNeeds.State.MISSING);
 
         org.assertj.core.api.Assertions.assertThat(needs)
                 .as("a host or a person with an agent of their own has nothing to fix")
@@ -256,14 +256,14 @@ class IdentityKeePassXcTest {
     @org.junit.jupiter.api.Test
     void whatIsRunningIsAskedOfTheMachineByItsProcessNames() {
         org.assertj.core.api.Assertions.assertThat(
-                        KeePassXcNeeds.runs(listing(0, "systemd\nkeepassxc\n")))
+                        KeePassXcNeeds.listed(listing(0, "systemd\nkeepassxc\n")))
                 .as("its name shows though it hides where its program lies")
                 .isEqualTo(KeePassXcNeeds.State.READY);
         org.assertj.core.api.Assertions.assertThat(
-                        KeePassXcNeeds.runs(listing(0, "systemd\nkeepassxc-proxy\n")))
+                        KeePassXcNeeds.listed(listing(0, "systemd\nkeepassxc-proxy\n")))
                 .as("a tool of it is not it")
                 .isEqualTo(KeePassXcNeeds.State.MISSING);
-        org.assertj.core.api.Assertions.assertThat(KeePassXcNeeds.runs(listing(1, "")))
+        org.assertj.core.api.Assertions.assertThat(KeePassXcNeeds.listed(listing(1, "")))
                 .as("nothing was asked, so nothing is known")
                 .isEqualTo(KeePassXcNeeds.State.CANNOT_TELL);
     }
@@ -316,10 +316,27 @@ class IdentityKeePassXcTest {
                                 "/nix/store/x/bin/.keepassxc-wrapped",
                                 "/usr/bin/keepassxc-cli",
                                 "/usr/bin/keepassxc-proxy",
+                                "/Applications/KeePassXC.app/Contents/MacOS/KeePassXC",
+                                "/Applications/KeePassXC.app/Contents/MacOS/keepassxc-proxy",
+                                "C:\\Program Files\\KeePassXC\\KeePassXC.exe",
+                                "C:\\Program Files\\KeePassXC\\keepassxc-cli.exe",
                                 "/usr/bin/ssh-agent"))
                 .as("only KeePassXC itself holds databases open")
                 .filteredOn(KeePassXcNeeds::isKeePassXc)
-                .containsExactly("/usr/bin/keepassxc", "/nix/store/x/bin/.keepassxc-wrapped");
+                .containsExactly(
+                        "/usr/bin/keepassxc",
+                        "/nix/store/x/bin/.keepassxc-wrapped",
+                        "/Applications/KeePassXC.app/Contents/MacOS/KeePassXC",
+                        "C:\\Program Files\\KeePassXC\\KeePassXC.exe");
+    }
+
+    /** A place no KeePassXC lies at. */
+    private KeePassXcPrograms nowhere() {
+        return new KeePassXcPrograms(
+                HostSystem.LINUX,
+                dir.resolve("nowhere"),
+                dir.resolve("nowhere-either"),
+                each -> null);
     }
 
     private Path cardFile() {
@@ -468,7 +485,7 @@ class IdentityKeePassXcTest {
     /** Under su or sudo -u the terminal is the other account's, and nobody is asked on it. */
     @Test
     void a_terminal_of_another_account_is_refused() {
-        assertThatThrownBy(() -> KeePassXcKey.owned("bob", "alice", "standard input"))
+        assertThatThrownBy(() -> UnixTerminal.owned("bob", "alice", "standard input"))
                 .isInstanceOfSatisfying(
                         IdentityChange.Refused.class,
                         ex -> {
@@ -813,6 +830,88 @@ class IdentityKeePassXcTest {
                 .doesNotExist();
     }
 
+    private void refusedWithNoPassword(final KeePassXcKey store, final KeePassXcStandIn keepass)
+            throws Exception {
+        assertThat(create(store, "--keepassxc", keepass.database.toString(), "--json"))
+                .isEqualTo(64);
+        assertThat(registry.answer().get("reason")).isEqualTo("no-password");
+        assertThat(keepass.calls()).as("keepassxc-cli never got a word").isEmpty();
+        assertThat(served()).isEmpty();
+    }
+
+    /** Harm: half a password is tried on the database, and the refusal speaks of a wrong one. */
+    @Test
+    void anInputThatEndsBeforeTheLineDoesIsNoPasswordAndReachesNoDatabase() throws Exception {
+        final KeePassXcStandIn keepass = standIn(KeePassXcStandIn.Mode.SERVES);
+        final Path half = Files.writeString(dir.resolve("half"), "a master pass");
+
+        refusedWithNoPassword(keepass.typing(half, Duration.ofSeconds(5)), keepass);
+        refusedWithNoPassword(keepass.withMacTools(half, Duration.ofSeconds(5)), keepass);
+    }
+
+    /** Harm: on a Mac a person who walks away leaves a terminal that asks for ever. */
+    @Test
+    void theToolsOfAMacAskOnceAndEndAtTheLimitWithoutTimeout() throws Exception {
+        final KeePassXcStandIn keepass = standIn(KeePassXcStandIn.Mode.SERVES);
+        final Path silent = dir.resolve("silent");
+        registry.runner.runOrFail(
+                org.fuin.porelo.core.process.Command.of("mkfifo", silent.toString()));
+        try (java.io.RandomAccessFile held = new java.io.RandomAccessFile(silent.toFile(), "rw")) {
+            refusedWithNoPassword(keepass.withMacTools(silent, Duration.ofSeconds(1)), keepass);
+        }
+
+        assertThat(
+                        create(
+                                keepass.withMacTools(keepass.typed, Duration.ofSeconds(60)),
+                                "--keepassxc",
+                                keepass.database.toString(),
+                                "--entry",
+                                "alice",
+                                "--json"))
+                .as(registry.err.toString())
+                .isZero();
+        assertThat(keepass.calls()).isEqualTo(keepass.madeInto("alice"));
+        assertThat(served()).containsExactly((String) registry.answer().get("key"));
+        assertThat(ShellSession.MACOS)
+                .as("each program by its full path, and none a Mac may lack")
+                .satisfies(
+                        tools ->
+                                assertThat(List.of(tools.shell(), tools.stty(), tools.base64()))
+                                        .allMatch(each -> each.startsWith("/")))
+                .extracting(ShellSession.Tools::reads)
+                .asString()
+                .startsWith("/bin/bash ")
+                .doesNotContain("timeout");
+    }
+
+    /** Harm: a program that has no business with the key can read it from the pipe. */
+    @Test
+    void onlyTheImportOfTheKeyInheritsItsPipe() throws Exception {
+        final KeePassXcStandIn keepass = standIn(KeePassXcStandIn.Mode.SERVES);
+
+        assertThat(
+                        create(
+                                keepass.store(Duration.ofSeconds(10)),
+                                "--keepassxc",
+                                keepass.database.toString(),
+                                "--entry",
+                                "alice"))
+                .as(registry.err.toString())
+                .isZero();
+
+        assertThat(keepass.inherited().stream().filter(each -> !each.contains(" 4 ")).toList())
+                .as("the key's pipe for the key, the settings' for the settings, nothing else")
+                .satisfiesExactly(
+                        key ->
+                                assertThat(key)
+                                        .startsWith("attachment-import ")
+                                        .contains(" 3 pipe:"),
+                        settings ->
+                                assertThat(settings)
+                                        .startsWith("attachment-import ")
+                                        .contains(" 5 pipe:"));
+    }
+
     /** A person's own time to type is theirs, whatever factor the account sets for services. */
     @Test
     void a_persons_time_to_type_follows_no_factor() throws Exception {
@@ -1071,16 +1170,15 @@ class IdentityKeePassXcTest {
     @Test
     void without_keepassxc_cli_it_is_refused_key_store_missing() throws Exception {
         final KeePassXcStandIn keepass = standIn(KeePassXcStandIn.Mode.SERVES);
+        final KeePassXcKey there = keepass.store(Duration.ofSeconds(1));
         final KeePassXcKey missing =
                 new KeePassXcKey(
-                        dir.resolve("nowhere").toString(),
-                        dir.resolve("nowhere-either").toString(),
-                        Duration.ofSeconds(1),
-                        Path.of("/dev/null"),
-                        keepass.terminal,
-                        KeePassXcKey.TYPING,
-                        false,
-                        context -> KeePassXcNeeds.State.READY);
+                        this::nowhere,
+                        there.terminal(),
+                        there.session(),
+                        there.patience(),
+                        there.typing(),
+                        there.running());
 
         assertThat(create(missing, "--keepassxc", keepass.database.toString(), "--json"))
                 .isEqualTo(65);

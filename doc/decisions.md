@@ -119,7 +119,7 @@ would change the answer.
 | An organization is judged path by path, and a first card by the forge's public key list | each path by the signers its rule names, never the commit's signer alone; a first card trusted from `<forge>/<login>.keys`, not the forge's API; written by plain signed Git | [entry](#an-organization-is-judged-path-by-path-and-a-first-card-by-the-forges-public-key-list) |
 | Accept a proposed card by fast-forwarding the person's own commit | the person's signature stays unchanged; an authenticated admin leases the judged main tip; no new reader rule | [entry](#accept-a-proposed-card-by-fast-forwarding-the-persons-own-commit) |
 | The organization adapter is an executable of its own | asked across a process boundary through `organization/api`; trusting it is the user's choice, and Porelo vouches for its Git implementation | [entry](#the-organization-adapter-is-an-executable-of-its-own) |
-| A new key goes straight into KeePassXC, and a running KeePassXC is locked to serve it | accepted: no key file and no master password in Porelo; every database the running KeePassXC has open is locked, and the others stay locked until the person unlocks them | [entry](#a-new-key-goes-straight-into-keepassxc-and-a-running-keepassxc-is-locked-to-serve-it) |
+| A new key goes straight into KeePassXC, and a running KeePassXC is locked to serve it | accepted: no key file, and the master password in Porelo on Windows alone, for the seconds of its calls; every database the running KeePassXC has open is locked, and the others stay locked until the person unlocks them | [entry](#a-new-key-goes-straight-into-keepassxc-and-a-running-keepassxc-is-locked-to-serve-it) |
 | An organization's trust record is checked, not hardened against whoever writes the state directory | accepted: a record that fails a check is discarded and the registry walked again from its founding commit; a writer of `$XDG_STATE_HOME` can change Porelo's config and binaries too | [entry](#an-organizations-trust-record-is-checked-not-hardened-against-whoever-writes-the-state-directory) |
 | A backup key replaces only the card of the person who filed it | it replaces that login's key and nothing else, revoking the old one; an owner's backup signs `owners.yml` and the new key the card; nobody may name a backup for someone else | [entry](#a-backup-key-replaces-only-the-card-of-the-person-who-filed-it) |
 | An owner handing on a key changes the owners first | two commits in one push: the old key signs `owners.yml` with the new key, the new key signs the card; no rule lets a non-owner's key change `owners.yml` | [entry](#an-owner-handing-on-a-key-changes-the-owners-first) |
@@ -1883,14 +1883,18 @@ signed commit is the proof, and it is made where the key is.
 `--keepassxc` makes a person's new key in memory and hands it to `keepassxc-cli` over a pipe, so no key file is
 written anywhere; a key held only by the agent is not enough, since it is lost at restart. The shell Porelo starts for
 it reads the master password on the person's terminal with its echo off and gives it to each `keepassxc-cli` on a pipe;
-the Porelo process never holds it. KeePassXC 2.7.10 does not serve an entry added while
+the Porelo process never holds it. On Windows, which has no such shell, the Porelo process reads it from the console
+and holds it for the seconds of its calls. It overwrites its own copies, but Java's memory is not promised to hold no
+other one. The key goes there over a named pipe only this account may open, and is made only once the `keepassxc-cli`
+Porelo started has opened it. KeePassXC is taken from one place on each system and not searched in `PATH`, since it
+gets the master password. KeePassXC 2.7.10 does not serve an entry added while
 its database is open, not even after its D-Bus `openDatabase` of that database; it serves it once the database is
 locked and unlocked again, or when KeePassXC starts anew. So when the agent has not served the key after 3 seconds,
 Porelo runs `keepassxc --lock`, asks KeePassXC to show the database, and the person unlocks it in KeePassXC's own
 window. **The exposure:** `keepassxc --lock` locks every database the running KeePassXC has open, not only this one;
 the others stay locked until the person unlocks them. **Why it stays:** unlocking through D-Bus
 `openDatabase(file, password, keyfile)` would serve the key with no step by the person, but it needs the master
-password in the Porelo process, which never holds it. **What would change the answer:** a KeePassXC that serves an
+password in the Porelo process, which on Linux never holds it, and neither macOS nor Windows has D-Bus. **What would change the answer:** a KeePassXC that serves an
 entry added to an open database.
 
 ## An organization's trust record is checked, not hardened against whoever writes the state directory

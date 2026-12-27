@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.GivenToken;
 import org.fuin.porelo.contracts.base.Json;
@@ -23,6 +23,8 @@ import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.VaultException;
+import org.fuin.porelo.wire.HostSystem;
+import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
@@ -115,8 +117,8 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, AccountConte
 
     @Mixin final GivenToken given = new GivenToken();
 
-    /** Whether a terminal is there to ask the passphrase on; replaced by a test. */
-    BooleanSupplier terminal = () -> System.console() != null;
+    /** The program that asks the passphrase, and whether it can; replaced by a test. */
+    Supplier<BackupKeygen> keygen = BackupKeygen::here;
 
     @Override
     public void setContext(final AccountContext context) {
@@ -290,16 +292,18 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, AccountConte
                 throw new IdentityChange.Refused(65, "file-exists", half + " exists already");
             }
         }
-        if (!terminal.getAsBoolean()) {
+        final BackupKeygen asking = this.keygen.get();
+        if (!asking.terminal().getAsBoolean()) {
             throw new IdentityChange.Refused(
                     65, "no-terminal", "the backup key's passphrase is asked on a terminal");
         }
-        // ssh-keygen asks the passphrase itself, twice, and writes the file with mode 0600.
+        final String keygen = asking.judged();
+        // ssh-keygen asks the passphrase itself, twice, and writes the file for the person alone.
         final int made =
                 machine.exec()
                         .applyAsInt(
                                 List.of(
-                                        "ssh-keygen",
+                                        keygen,
                                         "-q",
                                         "-t",
                                         "ed25519",
@@ -312,14 +316,28 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, AccountConte
         if (made != 0 || !Files.isRegularFile(file)) {
             Files.deleteIfExists(pub);
             throw new IdentityChange.Refused(
-                    65, null, "ssh-keygen made no key (exit " + made + ")");
+                    65, null, BackupKeygen.NAME + " made no key (exit " + made + ")");
         }
         try {
-            return publicHalf(file);
+            if (HostSystem.current() == HostSystem.WINDOWS) {
+                // Its ssh-keygen leaves the system and the administrators in the access list.
+                OwnerOnlyPaths.close(file);
+            }
+            return publicLine(pub);
         } finally {
             // Only the file is the person's to keep; its public half is filed.
             Files.deleteIfExists(pub);
         }
+    }
+
+    /** The key in the public file {@code ssh-keygen} writes, without its comment. */
+    private static String publicLine(final Path pub) throws IdentityChange.Refused, IOException {
+        final String[] words = Files.readString(pub).strip().split(" ", 3);
+        if (words.length < 2 || !words[0].equals("ssh-ed25519")) {
+            throw new IdentityChange.Refused(
+                    65, null, BackupKeygen.NAME + " wrote no Ed25519 key into " + pub);
+        }
+        return words[0] + " " + words[1];
     }
 
     /** The public half of a key file; its secret part stays in the file. */
@@ -356,6 +374,8 @@ public class IdentityBackupKeyCommand implements Callable<Integer>, AccountConte
             final PersonCard own,
             final String change)
             throws IdentityChange.Refused, IOException {
+        // Git has it sign with the file, and it asks the passphrase.
+        keygen.get().judged();
         final Path file = java.util.Objects.requireNonNull(use).toAbsolutePath();
         final String login = own.login();
         final String key = publicHalf(file);

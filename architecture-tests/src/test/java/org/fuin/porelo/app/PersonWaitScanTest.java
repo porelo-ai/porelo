@@ -104,7 +104,7 @@ class PersonWaitScanTest {
                             "apps/app-vault/src/main/java/org/fuin/porelo/app/vault/CredentialsDeclareCommand.java",
                             DATA),
                     Map.entry(
-                            "apps/app-identity/src/main/java/org/fuin/porelo/app/identity/IdentityBackupKeyCommand.java",
+                            "apps/app-identity/src/main/java/org/fuin/porelo/app/identity/BackupKeygen.java",
                             TERMINAL),
                     Map.entry(
                             "apps/app-cli/src/main/java/org/fuin/porelo/app/cli/VaultCredentialCommand.java",

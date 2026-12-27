@@ -12,9 +12,11 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.stream.Stream;
+import org.fuin.porelo.app.account.KeePassXcPrograms;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SigningKey;
+import org.fuin.porelo.wire.HostSystem;
 
 /**
  * A stand-in {@code keepassxc-cli} in a test's directory: it notes each argument list, says whether
@@ -63,6 +65,14 @@ public final class KeePassXcStandIn {
     final Path gui;
     final Path guiCalls;
 
+    /** What the person types: one line, the master password. */
+    final Path typed;
+
+    /** Whether the window is gone each time it is asked to lock. */
+    private boolean quits;
+
+    private int locksSeen;
+
     /** What the machine says of KeePassXC: it runs, until a test says otherwise. */
     private boolean running = true;
 
@@ -89,6 +99,7 @@ public final class KeePassXcStandIn {
         during = this.dir.resolve("during");
         settings = this.dir.resolve("settings");
         terminal = this.dir.resolve("terminal");
+        typed = Files.writeString(this.dir.resolve("typed"), "a master password\n");
         final String add =
                 switch (mode) {
                     case SERVES -> "SSH_AUTH_SOCK=\"$sock\" ssh-add -q - < \"$5\" || exit 1";
@@ -117,6 +128,8 @@ public final class KeePassXcStandIn {
                         + "\\nCryptographic libraries:\\n- x\\n'; fi\n"
                         + "  exit 0\n"
                         + "fi\n"
+                        + "for fd in 3 4 5 6 7 8 9; do [ -e /proc/$$/fd/$fd ] &&"
+                        + " echo \"$1 $4 $fd $(readlink /proc/$$/fd/$fd)\" >> \"$here/open\"; done\n"
                         + "printf '%s\\n' \"$*\" | sed 's/ -q / /' >> \"$here/arguments\"\n"
                         + "[ \"$2\" = -q ] && { c=$1; shift 2; set -- \"$c\" \"$@\"; }\n"
                         + "case \"$1\" in\n"
@@ -182,12 +195,12 @@ public final class KeePassXcStandIn {
     }
 
     /**
-     * Makes the stand-in {@code keepassxc}, KeePassXC's window, running or not. Running, it locks
-     * its databases on {@code --lock} and, given a database, stands for the person unlocking it in
-     * the window; not running, it says so on {@code --lock}, and a database given to it would start
-     * a new window, which it notes.
+     * Makes the stand-in {@code keepassxc}, KeePassXC's window, running or gone each time it is
+     * asked to lock. Running, a database given to it stands for the person unlocking it in the
+     * window; not running, that would start a new window, which it notes.
      */
     public void running(final boolean running) throws IOException {
+        quits = !running;
         final String script =
                 "#!/bin/sh\n"
                         + "here='"
@@ -195,57 +208,74 @@ public final class KeePassXcStandIn {
                         + "'\n"
                         + "printf '%s\\n' \"$*\" >> \"$here/gui-calls\"\n"
                         + "case \"$1\" in\n"
-                        + "--lock) "
-                        + (running
-                                ? "echo 'Databases have been locked.' ;;\n"
-                                : "echo 'KeePassXC is not running. No open database to lock' ;;\n")
+                        // Its words are in the language it is set to, and told nobody.
+                        + "--lock) ;;\n"
                         + "*) "
                         + (running
-                                ? "touch \"$here/unlocked\"; echo 'Another instance of KeePassXC is"
-                                        + " already running.' ;;\n"
+                                ? "touch \"$here/unlocked\" ;;\n"
                                 : "echo started >> \"$here/gui-calls\" ;;\n")
                         + "esac\n";
         Files.writeString(gui, script);
         Files.setPosixFilePermissions(gui, PosixFilePermissions.fromString("rwx------"));
     }
 
-    /** The store the verbs run: this stand-in, its terminal a file, waiting this long. */
-    public KeePassXcKey store(final Duration wait) {
-        return new KeePassXcKey(
-                program.toString(),
-                gui.toString(),
-                wait,
-                Path.of("/dev/null"),
-                terminal,
-                KeePassXcKey.TYPING,
-                false,
-                context -> running ? KeePassXcNeeds.State.READY : KeePassXcNeeds.State.MISSING);
+    /** The two stand-in programs, which nobody else may write. */
+    KeePassXcPrograms programs() {
+        return new KeePassXcPrograms(HostSystem.LINUX, program, gui, each -> null);
     }
 
-    /** As {@link #store}, on a terminal that is the given pipe, a prompt waiting this long. */
-    KeePassXcKey typing(final Path pipe, final Duration typing) {
+    private KeePassXcKey store(
+            final Path in,
+            final Path out,
+            final ShellSession.Tools tools,
+            final Duration wait,
+            final Duration typing,
+            final boolean judging) {
+        final UnixTerminal.Ends ends = new UnixTerminal.Proc(in, out);
         return new KeePassXcKey(
-                program.toString(),
-                gui.toString(),
-                Duration.ofSeconds(10),
-                pipe,
-                terminal,
+                this::programs,
+                new UnixTerminal(ends, judging),
+                new ShellSession(tools, ends),
+                wait,
                 typing,
-                false,
-                context -> running ? KeePassXcNeeds.State.READY : KeePassXcNeeds.State.MISSING);
+                context -> state());
+    }
+
+    private KeePassXcNeeds.State state() {
+        try {
+            final int locks = java.util.Collections.frequency(guiCalls(), "--lock");
+            final boolean gone = quits && locks > locksSeen;
+            locksSeen = locks;
+            return running && !gone ? KeePassXcNeeds.State.READY : KeePassXcNeeds.State.MISSING;
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    /** The store the verbs run: this stand-in, its terminal two files, waiting this long. */
+    public KeePassXcKey store(final Duration wait) {
+        return store(typed, terminal, ShellSession.LINUX, wait, KeePassXcKey.TYPING, false);
+    }
+
+    /** As {@link #store}, with the programs macOS has. */
+    KeePassXcKey withMacTools(final Path in, final Duration typing) {
+        return store(in, terminal, ShellSession.MACOS, Duration.ofSeconds(10), typing, false);
+    }
+
+    /** As {@link #store}, on a terminal that is the given file, a prompt waiting this long. */
+    KeePassXcKey typing(final Path in, final Duration typing) {
+        return store(in, terminal, ShellSession.LINUX, Duration.ofSeconds(10), typing, false);
     }
 
     /** As {@link #store}, with its input and error output as given and looked at first. */
     public KeePassXcKey on(final Path in, final Path out) {
-        return new KeePassXcKey(
-                program.toString(),
-                gui.toString(),
-                Duration.ofSeconds(10),
-                in,
-                out,
-                KeePassXcKey.TYPING,
-                true,
-                context -> running ? KeePassXcNeeds.State.READY : KeePassXcNeeds.State.MISSING);
+        return store(
+                in, out, ShellSession.LINUX, Duration.ofSeconds(10), KeePassXcKey.TYPING, true);
+    }
+
+    /** Each descriptor above the error output a call had, as {@code call attachment number}. */
+    List<String> inherited() throws IOException {
+        return Files.readAllLines(dir.resolve("open"));
     }
 
     /** The entries the database holds outside its recycle bin. */

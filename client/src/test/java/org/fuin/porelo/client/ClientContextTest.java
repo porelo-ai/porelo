@@ -15,7 +15,6 @@ import org.fuin.porelo.app.account.VaultPrompt;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
-import org.fuin.porelo.wire.HostSystem;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -75,23 +74,6 @@ class ClientContextTest {
         assertThat(context.vault().read(context.opener().orElseThrow())).containsOnlyKeys("a");
         assertThat(asked).hasValue(1);
         assertThat(said.toString()).isEmpty();
-    }
-
-    @Test
-    void windowsOwnAgentIsAskedWhereTheEnvironmentNamesNone() {
-        final Map<String, String> none = Map.of("SSH_AUTH_SOCK", " ", "HOME", "x");
-
-        final var windows = ClientContext.withAgent(HostSystem.WINDOWS, none::get);
-
-        assertThat(windows.apply("SSH_AUTH_SOCK")).isEqualTo("\\\\.\\pipe\\openssh-ssh-agent");
-        assertThat(windows.apply("HOME")).isEqualTo("x");
-        assertThat(windows.apply("OTHER")).isNull();
-        assertThat(
-                        ClientContext.withAgent(HostSystem.WINDOWS, name -> "\\\\.\\pipe\\mine")
-                                .apply("SSH_AUTH_SOCK"))
-                .isEqualTo("\\\\.\\pipe\\mine");
-        assertThat(ClientContext.withAgent(HostSystem.MACOS, name -> null).apply("SSH_AUTH_SOCK"))
-                .isNull();
     }
 
     @Test

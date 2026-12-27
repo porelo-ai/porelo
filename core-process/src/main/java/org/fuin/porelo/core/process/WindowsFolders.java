@@ -34,6 +34,26 @@ public final class WindowsFolders {
         0x1a
     };
 
+    /** {@code FOLDERID_System}, as Windows keeps an identifier in memory. */
+    private static final byte[] SYSTEM = {
+        0x77,
+        0x4e,
+        (byte) 0xc1,
+        0x1a,
+        (byte) 0xe7,
+        0x02,
+        0x5d,
+        0x4e,
+        (byte) 0xb7,
+        0x44,
+        0x2e,
+        (byte) 0xb1,
+        (byte) 0xae,
+        0x51,
+        (byte) 0x98,
+        (byte) 0xb7
+    };
+
     private WindowsFolders() {}
 
     /** Looked up at the first question, so that no other system has to have the functions. */
@@ -68,20 +88,33 @@ public final class WindowsFolders {
      * @throws IOException If Windows does not name it.
      */
     public static Path programs() throws IOException {
+        return known(PROGRAMS, "program folder");
+    }
+
+    /**
+     * Returns the folder of Windows' own programs.
+     *
+     * @return The folder.
+     * @throws IOException If Windows does not name it.
+     */
+    public static Path system() throws IOException {
+        return known(SYSTEM, "system folder");
+    }
+
+    private static Path known(final byte[] folder, final String what) throws IOException {
         try (Arena arena = Arena.ofConfined()) {
             final MemorySegment named = arena.allocate(ValueLayout.ADDRESS);
             final int code =
                     (int)
                             Native.KNOWN.invokeExact(
-                                    arena.allocateFrom(ValueLayout.JAVA_BYTE, PROGRAMS),
+                                    arena.allocateFrom(ValueLayout.JAVA_BYTE, folder),
                                     0,
                                     MemorySegment.NULL,
                                     named);
             final MemorySegment path = named.get(ValueLayout.ADDRESS, 0);
             try {
                 if (code != 0) {
-                    throw new IOException(
-                            "Windows does not name its program folder (" + code + ")");
+                    throw new IOException("Windows does not name its " + what + " (" + code + ")");
                 }
                 return Path.of(
                         path.reinterpret(Long.MAX_VALUE).getString(0, StandardCharsets.UTF_16LE));
@@ -91,7 +124,7 @@ public final class WindowsFolders {
         } catch (IOException ex) {
             throw ex;
         } catch (Throwable ex) {
-            throw new IOException("Windows could not be asked for its program folder: " + ex, ex);
+            throw new IOException("Windows could not be asked for its " + what + ": " + ex, ex);
         }
     }
 }

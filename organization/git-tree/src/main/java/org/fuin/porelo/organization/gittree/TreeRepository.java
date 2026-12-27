@@ -984,7 +984,10 @@ final class TreeRepository implements AutoCloseable {
                 new ArrayList<>(List.of("-c", "user.signingkey=" + signingKey(signing, key)));
         if (HostSystem.current() == HostSystem.WINDOWS) {
             // Git's own does not reach Windows' agent, and this one checks no signature for git.
-            arguments.addAll(List.of("-c", "gpg.ssh.program=" + WindowsSsh.program("ssh-keygen")));
+            arguments.addAll(List.of("-c", "gpg.ssh.program=" + WindowsSsh.ofSystem("ssh-keygen")));
+        } else if (HostSystem.current() == HostSystem.MACOS) {
+            // The system's own, which asks a key file's passphrase as the one that made it did.
+            arguments.addAll(List.of("-c", "gpg.ssh.program=/usr/bin/ssh-keygen"));
         }
         arguments.addAll(List.of("commit-tree", "-S"));
         if (!parent.isEmpty()) {

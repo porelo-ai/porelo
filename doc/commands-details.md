@@ -2026,13 +2026,25 @@ The id is made as `lost-<UTC date>-<n>`. `--dry-run` with `--keepassxc` makes no
 
 `--keepassxc DATABASE [--entry GROUP/NAME]` on `identity create`, `rotate` and `revoke --lost`
 
-First reads what it needs, changing nothing and before any password: that this KeePassXC has its SSH agent extension, that its settings turn the agent integration on (settings not found are said and do not refuse), and that it runs.
+KeePassXC is taken from one place on each system, since it gets the master password, and never searched in `PATH`; nobody else may be able to change it there:
+
+| System | Place | Who else may write on the way to it |
+|---|---|---|
+| Linux | `/usr/bin/keepassxc-cli` and `/usr/bin/keepassxc` | nobody but root |
+| macOS | `/Applications/KeePassXC.app` | the administrators of the Mac |
+| Windows | `KeePassXC` in the program folder Windows itself names | the system, the administrators and Windows' installer |
+
+One that lies elsewhere is not used: give `--key` with a key your ssh agent serves already.
+
+First reads what it needs, changing nothing and before any password: that this KeePassXC starts and has its SSH agent extension, that its settings turn the agent integration on (settings not found are said and do not refuse), and that it runs. On Windows its settings must also choose *Use OpenSSH* and not *Use Pageant*, and the service *OpenSSH Authentication Agent* must run, which an administrator switches on.
 
 What is missing is refused as `key-store-not-ready`, each with its next step. It then makes the new Ed25519 key in memory and adds it to the KeePassXC database with `keepassxc-cli`: an entry (default `porelo-<login>-<UTC yyyyMMdd-HHmmss>` at the database's root) with the private key as the attachment `id_ed25519` and the agent settings as `KeeAgent.settings` (added to the agent when the database is opened or unlocked, removed when it is locked, never saved to a temporary file).
 
 Each attachment reaches `keepassxc-cli` on a pipe, read as `/dev/fd/3` and `/dev/fd/5`: the key never in a file or an argument, the settings, no secret, in an argument to the shell. The master password is asked once, on your terminal, by the shell Porelo starts for this, which gives it to each `keepassxc-cli` on a pipe; the Porelo process never holds it, and it is on no command line.
 
-Porelo then forgets the key and waits for the agent `SSH_AUTH_SOCK` names to serve it. KeePassXC loads an entry added while its database is open only once that database is unlocked again, so when the agent has not served the key after 3 seconds, Porelo locks every database the running KeePassXC has open (`keepassxc --lock`; the others stay locked until you unlock them), asks it to show the database, says so on your terminal and waits up to 60 seconds for you to unlock the database in KeePassXC's window; a KeePassXC that is not running is not started, and the answer is `key-not-served` at once.
+Windows has neither that shell nor such paths. There the Porelo process asks for the master password itself, without showing it, holds it for the seconds of its calls and gives it to each `keepassxc-cli` on standard input. The key and the settings go over a named pipe of a random name that only your account may open; the key is made only once the `keepassxc-cli` Porelo started has opened it.
+
+Porelo then forgets the key and waits for the agent to serve it: the one `SSH_AUTH_SOCK` names, on Windows always Windows' own, whatever that variable says. KeePassXC loads an entry added while its database is open only once that database is unlocked again, so when the agent has not served the key after 3 seconds, Porelo locks every database the running KeePassXC has open (`keepassxc --lock`; the others stay locked until you unlock them), asks it to show the database, says so on your terminal and waits up to 60 seconds for you to unlock the database in KeePassXC's window; a KeePassXC that is not running is not started, and the answer is `key-not-served` at once.
 
 Then it makes and signs the card through the agent as for `--key`. The answer is the verb's, with `"entry"` and `"agent": "holds"`. Exit 64 `no-terminal` where standard input or standard error is no terminal this account can open, `terminal-not-yours` on another account's, under `su` or `sudo -u`, both before `keepassxc-cli` starts, `no-password` when a prompt waits 120 seconds, and for an entry path with an empty part or a leading `-`;
 
@@ -2042,13 +2054,15 @@ at once when KeePassXC is not running; the words say which): the entry is kept a
 
 An entry made whose attachment is then refused is removed, to the database's recycle bin if it has one, where the private key stays until the bin is emptied; the answer says which, or that it is left for you to remove. KeePassXC from the deb `keepassxc-full`; the snap cannot reach the agent socket under `/run/user`.
 
+KeePassXC takes the key out when the database is locked; after KeePassXC ended without locking it, `ssh-add -d FILE.pub` with the key's public half in a file does so, and `ssh-add -D` takes out every key. Not shown yet on Windows: KeePassXC's window giving the key to that agent and the agent serving it.
+
 ### identity backup-key
 
 | Command |
 |---|
 | `porelo identity backup-key (--organization \| --host HOST) (--out FILE \| --use FILE --card NEW_CARD) [--base REVISION] [--id ID] [--json]` |
 
-A second, offline key for an owner's place or a host admin's. `--out` runs `ssh-keygen -t ed25519 -f FILE` on the terminal, which asks the passphrase twice and writes the file with mode 0600; FILE and `FILE.pub` must not exist, unless the same `--id` asks again, when the public half is read from FILE. It is filed through the store, signed by the person's key through the agent, and answers:
+A second, offline key for an owner's place or a host admin's. `--out` runs `ssh-keygen -t ed25519 -f FILE` on the terminal, which asks the passphrase twice and writes the file for your account alone; FILE and `FILE.pub` must not exist, unless the same `--id` asks again, when the public half is read from FILE. On macOS and Windows it is the system's own `ssh-keygen`, by its full path, and refused (65) where another account could change it. It is filed through the store, signed by the person's key through the agent, and answers:
 
 | Response |
 |---|
