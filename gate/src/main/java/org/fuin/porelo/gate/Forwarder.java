@@ -643,7 +643,7 @@ final class Forwarder {
      * @throws GateException If no commit is named, it is not named in full, or the ref holds
      *     another.
      */
-    private String reviewedCommit(String name, String reviewed) {
+    String reviewedCommit(String name, String reviewed) {
         if (reviewed.isBlank()) {
             // Never the ref as it stands now: that is whatever was pushed last, seen or not.
             throw new GateException(

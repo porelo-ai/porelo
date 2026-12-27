@@ -209,6 +209,8 @@ final class CheckoutApproval {
         try {
             // Again after the question: the person may have switched the checkout meanwhile.
             CheckoutPlace.refuse(context, gate, chosen.name(), branch, captured.commit());
+        } catch (GateException.MovedSinceReview ex) {
+            return refuse(UNBOUND, String.valueOf(ex.getMessage()));
         } catch (GateException ex) {
             return refuse(NOT_MOVED, String.valueOf(ex.getMessage()));
         }

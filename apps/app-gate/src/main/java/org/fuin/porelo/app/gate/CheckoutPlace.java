@@ -30,6 +30,7 @@ final class CheckoutPlace {
      * @param branch The branch it would write.
      * @param commit The commit it would write there.
      * @throws GateException.BranchCheckedOut When a worktree has that branch checked out.
+     * @throws GateException.MovedSinceReview When another commit waits.
      * @throws GateException When the checkout is no longer there.
      */
     static void refuse(
@@ -41,6 +42,10 @@ final class CheckoutPlace {
         final String address = gate.forwardsTo();
         if (address == null) {
             return;
+        }
+        // First: of a commit the mirror does not hold nobody can say where it grew from.
+        if (gate.waiting(name) != null) {
+            gate.requireReviewed(name, commit);
         }
         final WorkTarget kept = WorkTarget.waiting(gate.mirror(), name);
         if (kept != null && kept.address().equals(address)) {

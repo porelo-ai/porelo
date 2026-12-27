@@ -237,6 +237,7 @@ class GateTerminalSafetyTest {
                         + "\t"
                         + commit
                         + "\t1700000000\tcommit\treviewed\n");
+        runner.answering("rev-parse --verify refs/porelo/incoming/", commit + "\n");
         final List<String> questions = new ArrayList<>();
 
         final int code =

@@ -202,6 +202,33 @@ class CheckoutWorkMethodsTest {
         assertThat(git(checkout, "status", "--porcelain")).isEmpty();
     }
 
+    // Harm: the person is told their checkout is another repository, and looks for a fault there.
+    @Test
+    void aCommitTheGateDoesNotHoldIsAnsweredAsMovedWithTheOneThatWaits() throws Exception {
+        final Project project = GateSupport.byName(context, DefaultProject.NAME);
+        final Path mirror = GateSupport.mirror(context, project, project.repository("app"));
+        new WorkTarget(WorkTarget.Kind.CHECKOUT, checkout.toString(), "porelo/writer")
+                .writeForGate(mirror, "writer");
+        new TaskBase("main", "CHECKOUT").writeForGate(mirror, "writer");
+        final Map<String, Object> unknown = new java.util.HashMap<>(approval());
+        unknown.put("commit", "0".repeat(40));
+
+        serving(
+                client -> {
+                    final ContractException refused =
+                            catchThrowableOfType(
+                                    ContractException.class, () -> client.call("Approve", unknown));
+                    assertThat(refused).isNotNull();
+                    assertThat(refused.error())
+                            .as("said: %s", refused.parameters())
+                            .isEqualTo("MovedSinceReview");
+                    assertThat(refused.parameters()).containsEntry("now", work);
+                });
+
+        assertThat(git(checkout, "for-each-ref", "--format=%(refname)", "refs/heads"))
+                .isEqualTo("refs/heads/main");
+    }
+
     // Harm: the person put another repository where the checkout was, and gets a stranger's branch.
     @Test
     void anotherRepositoryAtTheCheckoutsPlaceGetsNothingAndTheOwnOneStillDoes() throws Exception {

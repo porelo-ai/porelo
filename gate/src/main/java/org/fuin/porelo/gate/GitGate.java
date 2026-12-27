@@ -1358,6 +1358,18 @@ public class GitGate {
     }
 
     /**
+     * Refuses a commit that is not the one waiting under a name, in the words an approval refuses
+     * it.
+     *
+     * @param name The task's name, without the namespace prefix.
+     * @param reviewed The full id of the commit the person reviewed.
+     * @throws GateException If no commit is named, it is not named in full, or another one waits.
+     */
+    public void requireReviewed(String name, String reviewed) {
+        forwarder.reviewedCommit(name, reviewed);
+    }
+
+    /**
      * A task's work that waits at the gate, in full.
      *
      * @param commit The commit it holds.
