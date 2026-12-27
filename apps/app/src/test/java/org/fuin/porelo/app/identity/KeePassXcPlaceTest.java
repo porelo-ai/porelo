@@ -14,6 +14,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.wire.HostSystem;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -211,14 +212,47 @@ class KeePassXcPlaceTest {
         }
     }
 
+    /** Harm: KeePassXC runs, and a person on Windows is told that it does not. */
     @Test
-    void whetherItRunsIsToldFromTheProcessesAndAListOfNoneIsNoAnswer() {
-        assertThat(KeePassXcNeeds.among(List.of("", "C:\\x\\KeePassXC.exe")))
+    void onWindowsItIsToldByTheNamesWindowsListsAndAListOfNoneIsNoAnswer() {
+        final String others = "\"System\",\"4\",\"Services\",\"0\",\"144 K\"\r\n";
+
+        assertThat(
+                        tasks(
+                                0,
+                                others
+                                        + "\"KeePassXC.exe\",\"2908\",\"Console\",\"1\",\"94,940 K\"\r\n"))
                 .isEqualTo(KeePassXcNeeds.State.READY);
-        assertThat(KeePassXcNeeds.among(List.of("", "C:\\x\\explorer.exe")))
+        assertThat(tasks(0, others + "\"keepassxc-proxy.exe\",\"7\",\"Console\",\"1\",\"9 K\"\r\n"))
+                .as("a tool of it is not it")
                 .isEqualTo(KeePassXcNeeds.State.MISSING);
-        assertThat(KeePassXcNeeds.among(List.of("", "")))
+        assertThat(tasks(0, "INFO: No tasks are running which match the specified criteria.\r\n"))
                 .isEqualTo(KeePassXcNeeds.State.CANNOT_TELL);
+        assertThat(tasks(0, "\"KeePassXC"))
+                .as("half a line names nothing")
+                .isEqualTo(KeePassXcNeeds.State.CANNOT_TELL);
+        assertThat(tasks(1, "")).isEqualTo(KeePassXcNeeds.State.CANNOT_TELL);
+    }
+
+    private KeePassXcNeeds.State tasks(final int exit, final String said) {
+        final Path program = Path.of("tasklist.exe");
+        return KeePassXcNeeds.tasks(
+                machine(
+                        command -> {
+                            assertThat(command.arguments())
+                                    .containsExactly(program.toString(), "/FO", "CSV", "/NH");
+                            return new CommandResult(command, exit, said, "");
+                        }),
+                program);
+    }
+
+    /** Asks Windows itself, as the program does. */
+    @EnabledOnOs(OS.WINDOWS)
+    @Test
+    void windowsListsItsProcessesByName() {
+        assertThat(KeePassXcNeeds.runs(machine(new ProcessCommandRunner())))
+                .as("its list is read, whether one runs here or not")
+                .isNotEqualTo(KeePassXcNeeds.State.CANNOT_TELL);
     }
 
     @Test

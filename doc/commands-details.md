@@ -2036,7 +2036,7 @@ KeePassXC is taken from one place on each system, since it gets the master passw
 
 One that lies elsewhere is not used: give `--key` with a key your ssh agent serves already.
 
-First reads what it needs, changing nothing and before any password: that this KeePassXC starts and has its SSH agent extension, that its settings turn the agent integration on (settings not found are said and do not refuse), and that it runs. On Windows its settings must also choose *Use OpenSSH* and not *Use Pageant*, and the service *OpenSSH Authentication Agent* must run, which an administrator switches on.
+First reads what it needs, changing nothing and before any password: that this KeePassXC starts and has its SSH agent extension, that its settings turn the agent integration on (settings not found are said and do not refuse), and that it runs. On Windows its settings must also choose *Use OpenSSH* and not *Use Pageant*, and the service *OpenSSH Authentication Agent* must run, which an administrator switches on. A KeePassXC of another account signed in at the same time counts as running there; yours is then opened with the database, for you to unlock.
 
 What is missing is refused as `key-store-not-ready`, each with its next step. It then makes the new Ed25519 key in memory and adds it to the KeePassXC database with `keepassxc-cli`: an entry (default `porelo-<login>-<UTC yyyyMMdd-HHmmss>` at the database's root) with the private key as the attachment `id_ed25519` and the agent settings as `KeeAgent.settings` (added to the agent when the database is opened or unlocked, removed when it is locked, never saved to a temporary file).
 
@@ -2054,7 +2054,7 @@ at once when KeePassXC is not running; the words say which): the entry is kept a
 
 An entry made whose attachment is then refused is removed, to the database's recycle bin if it has one, where the private key stays until the bin is emptied; the answer says which, or that it is left for you to remove. KeePassXC from the deb `keepassxc-full`; the snap cannot reach the agent socket under `/run/user`.
 
-KeePassXC takes the key out when the database is locked; after KeePassXC ended without locking it, `ssh-add -d FILE.pub` with the key's public half in a file does so, and `ssh-add -D` takes out every key. Not shown yet on Windows: KeePassXC's window giving the key to that agent and the agent serving it.
+KeePassXC takes the key out when the database is locked; after KeePassXC ended without locking it, `ssh-add -d FILE.pub` with the key's public half in a file does so, and `ssh-add -D` takes out every key.
 
 ### identity backup-key
 

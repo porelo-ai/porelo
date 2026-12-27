@@ -14,6 +14,7 @@ import org.fuin.porelo.app.account.KeePassXcPrograms;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.WindowsFolders;
 import org.fuin.porelo.wire.HostSystem;
 import org.jspecify.annotations.Nullable;
 
@@ -148,9 +149,40 @@ public final class KeePassXcNeeds {
      * @return How it stands.
      */
     static State runs(final AccountContext context) {
-        return HostSystem.current() == HostSystem.WINDOWS
-                ? among(ProcessHandle.allProcesses().map(KeePassXcNeeds::program).toList())
-                : listed(context);
+        if (HostSystem.current() != HostSystem.WINDOWS) {
+            return listed(context);
+        }
+        try {
+            return tasks(context, WindowsFolders.system().resolve("tasklist.exe"));
+        } catch (IOException ex) {
+            return State.CANNOT_TELL;
+        }
+    }
+
+    /**
+     * Asks Windows' own {@code tasklist}, which names a process by its program's name: Java names
+     * it by the program's place, which KeePassXC keeps back.
+     *
+     * @param context The machine.
+     * @param program The whole path of {@code tasklist}.
+     * @return How it stands.
+     */
+    static State tasks(final AccountContext context, final Path program) {
+        final CommandResult listed;
+        try {
+            listed = context.runner().run(Command.of(program.toString(), "/FO", "CSV", "/NH"));
+        } catch (CommandException ex) {
+            return State.CANNOT_TELL;
+        }
+        // The first field of a line is the program's name; a line of words has no quotes.
+        return listed.successful()
+                ? among(
+                        listed.standardOutput()
+                                .lines()
+                                .filter(line -> line.indexOf('"') == 0 && line.indexOf('"', 1) > 0)
+                                .map(line -> line.substring(1, line.indexOf('"', 1)))
+                                .toList())
+                : State.CANNOT_TELL;
     }
 
     /** Asks {@code ps}, which every other system has. */
@@ -178,11 +210,6 @@ public final class KeePassXcNeeds {
         return programs.stream().anyMatch(KeePassXcNeeds::isKeePassXc)
                 ? State.READY
                 : State.MISSING;
-    }
-
-    /** A process's program, empty where Windows does not name another account's. */
-    private static String program(final ProcessHandle process) {
-        return process.info().command().orElse("");
     }
 
     /**
