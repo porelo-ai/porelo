@@ -140,19 +140,27 @@ class GateGoingOnTest {
     }
 
     @Test
-    void aPushNeverGoesOverAnotherPersonsCommitNotEvenAsAFastForward() {
+    void aPushNeverReplacesAnotherPersonsCommitAndLandsOnceItContainsIt() {
         online().goOnIn("next", BRANCH, head);
         final String theirs = anotherPersonPushes();
         git(work, "checkout", "-q", "--detach", theirs);
         final String onTop = commit("on top of theirs");
 
-        for (final String mine : List.of(rewritten, onTop)) {
-            arrived("next", mine);
-            assertThat(online().passOn("next", BRANCH, mine))
-                    .contains(theirs)
-                    .contains("nothing was replaced");
-            assertThat(upstreamAt()).isEqualTo(theirs);
-        }
+        arrived("next", rewritten);
+        assertThat(online().passOn("next", BRANCH, rewritten))
+                .contains(theirs)
+                .contains("nothing was replaced");
+        assertThat(upstreamAt()).isEqualTo(theirs);
+
+        arrived("next", onTop);
+        assertThat(online().passOn("next", BRANCH, onTop)).as("theirs is in it").isNull();
+        assertThat(upstreamAt()).isEqualTo(onTop);
+
+        arrived("next", rewritten);
+        assertThat(online().passOn("next", BRANCH, rewritten))
+                .as("the head is this gate's, and theirs is in it")
+                .contains("nothing was replaced");
+        assertThat(upstreamAt()).isEqualTo(onTop);
     }
 
     @Test
@@ -196,15 +204,17 @@ class GateGoingOnTest {
         final String theirs = anotherPersonPushes();
         git(work, "checkout", "-q", "--detach", theirs);
         final String onTop = commit("on top of theirs");
-        for (final String mine : List.of(rewritten, onTop)) {
-            assertThatThrownBy(() -> approving("next", mine, guarded()))
-                    .hasMessageContaining(theirs)
-                    .hasMessageContaining("nothing was replaced");
-            assertThat(upstreamAt()).isEqualTo(theirs);
-            assertThat(git(mirror, "rev-parse", GitGate.INCOMING + "next"))
-                    .as("the work waits")
-                    .isEqualTo(mine);
-        }
+        assertThatThrownBy(() -> approving("next", rewritten, guarded()))
+                .isInstanceOf(GateException.BranchMoved.class)
+                .hasMessageContaining(theirs)
+                .hasMessageContaining("nothing was replaced");
+        assertThat(upstreamAt()).isEqualTo(theirs);
+        assertThat(git(mirror, "rev-parse", GitGate.INCOMING + "next"))
+                .as("the work waits")
+                .isEqualTo(rewritten);
+
+        approving("next", onTop, guarded());
+        assertThat(upstreamAt()).as("theirs is in it").isEqualTo(onTop);
     }
 
     @Test

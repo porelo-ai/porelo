@@ -918,6 +918,8 @@ public class GitHttpServer implements AutoCloseable {
         command.addAll(List.of("-c", "transfer.hideRefs=" + GitGate.GOING_ON));
         // The base of a task is its own: what another task started on is not another's to read.
         command.addAll(List.of("-c", "transfer.hideRefs=" + GitGate.BASE));
+        // What its branch held when its work was refused is that task's own to bring in.
+        command.addAll(List.of("-c", "transfer.hideRefs=" + GitGate.MOVED));
         // A push nobody has judged yet is nobody's to read, its own task's neither.
         command.addAll(List.of("-c", "transfer.hideRefs=" + GitGate.ARRIVING));
         if (ref != null && ref.startsWith(GitGate.INCOMING)) {
@@ -926,6 +928,10 @@ public class GitHttpServer implements AutoCloseable {
                             "-c",
                             "transfer.hideRefs=!"
                                     + GitGate.BASE
+                                    + ref.substring(GitGate.INCOMING.length()),
+                            "-c",
+                            "transfer.hideRefs=!"
+                                    + GitGate.MOVED
                                     + ref.substring(GitGate.INCOMING.length())));
         }
         // Where work landed, for the readers that name its task alone: later entries win, and

@@ -103,6 +103,12 @@ public class GitGate {
     static final String GOING_ON = "refs/porelo/going-on/";
 
     /**
+     * What a task's branch held at the upstream when its work was refused there, one ref per task:
+     * shown to that task alone, so it can bring its work up to date. No push may name it.
+     */
+    public static final String MOVED = "refs/porelo/moved/";
+
+    /**
      * Where a task's work landed.
      *
      * @param branch The branch it was forwarded to.
@@ -210,6 +216,9 @@ public class GitGate {
 
     private @Nullable PullRequests pullRequests;
 
+    /** Whether approved work goes into a person's checkout. */
+    private volatile boolean checkout;
+
     /** How long a push passed on to the upstream may wait for it. */
     private java.time.Duration passOnLimit = org.fuin.porelo.core.project.Limits.DEFAULT_PASS_ON;
 
@@ -269,6 +278,17 @@ public class GitGate {
     }
 
     /**
+     * Says that approved work goes into a person's checkout, where no commit is ever replaced: the
+     * person may already stand on it.
+     *
+     * @return This gate.
+     */
+    public GitGate intoCheckout() {
+        checkout = true;
+        return this;
+    }
+
+    /**
      * Constructor for a gate whose mirror is seeded from the upstream it forwards to.
      *
      * @param runner Runs git.
@@ -324,7 +344,8 @@ public class GitGate {
                         refusals,
                         () -> forwardRefused,
                         this::openReview,
-                        () -> pullRequests != null);
+                        () -> pullRequests != null,
+                        () -> checkout);
     }
 
     /** Opens the review through the caller's {@link PullRequests}, when it gave one. */

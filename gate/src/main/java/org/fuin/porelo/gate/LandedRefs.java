@@ -92,6 +92,70 @@ final class LandedRefs {
     }
 
     /**
+     * Whether this gate made a branch at its upstream for a task: only what it sent to such a
+     * branch may be replaced there.
+     */
+    boolean made(final String name, final String branch) {
+        return reader.resolves(madeRef(name, branch));
+    }
+
+    /** Keeps that the upstream had no such branch until this gate made it for a task. */
+    void recordMade(final String name, final String branch, final String commit) {
+        access.gitIn("update-ref", madeRef(name, branch), commit);
+        final String theirs = theirsRef(name, branch);
+        if (reader.resolves(theirs)) {
+            // What somebody added to the branch before went with it.
+            access.gitIn("update-ref", "-d", theirs);
+        }
+    }
+
+    /** Keeps the last commit this gate did not send that a task's work was put on top of. */
+    void recordTheirs(final String name, final String branch, final String commit) {
+        access.gitIn("update-ref", theirsRef(name, branch), commit);
+    }
+
+    /**
+     * Whether a commit leaves out what somebody else added to a branch since the task works there:
+     * it came in with a push of the task, so the branch's head alone no longer tells of it.
+     */
+    boolean leavesOutTheirs(final String name, final String branch, final String commit) {
+        final String theirs = reader.commitAt(theirsRef(name, branch));
+        return theirs != null
+                && !access.gitIn("rev-list", "--max-count=1", theirs, "^" + commit)
+                        .standardOutput()
+                        .isBlank();
+    }
+
+    private String madeRef(final String name, final String branch) {
+        return forwardedRef(taskOf(name), branch) + "-made";
+    }
+
+    private String theirsRef(final String name, final String branch) {
+        return forwardedRef(taskOf(name), branch) + "-theirs";
+    }
+
+    /**
+     * Shows a task what its branch holds at the upstream, for its work to be brought up to date.
+     *
+     * @param name The work's name.
+     * @param commit The commit, already in the mirror.
+     * @return The ref the task fetches it by.
+     */
+    String showMoved(final String name, final String commit) {
+        final String ref = GitGate.MOVED + taskOf(name);
+        access.gitIn("update-ref", ref, commit);
+        return ref;
+    }
+
+    /** Forgets what a task's branch held when its work was refused. */
+    void forgetMoved(final String name) {
+        final String ref = GitGate.MOVED + taskOf(name);
+        if (reader.resolves(ref)) {
+            access.gitIn("update-ref", "-d", ref);
+        }
+    }
+
+    /**
      * Returns the first of {@code <branch>-2}, {@code -3}, ... the upstream does not hold, for a
      * person whose approve met earlier work: a suggestion, never a force over the branch that is
      * taken.
@@ -368,7 +432,7 @@ final class LandedRefs {
                     + " is no longer at the upstream; nothing was pushed, and the branch is not made"
                     + " anew";
         }
-        if (name.endsWith(GitGate.RESCUED) && sentSinceKept(task, goingOn, at, commit)) {
+        if (newerSent(name, goingOn, at, commit)) {
             return goingOn.branch()
                     + " holds "
                     + at
@@ -386,6 +450,15 @@ final class LandedRefs {
                 + at
                 + " at the upstream, which is neither the commit this task started from nor one this"
                 + " gate put there; nothing was replaced";
+    }
+
+    /** Whether kept work is older than what this gate sent to the branch since. */
+    boolean newerSent(
+            final String name,
+            final GitGate.GoingOn goingOn,
+            final String at,
+            final String commit) {
+        return name.endsWith(GitGate.RESCUED) && sentSinceKept(taskOf(name), goingOn, at, commit);
     }
 
     /**
@@ -581,6 +654,7 @@ final class LandedRefs {
             access.gitIn("update-ref", "-d", GitGate.LANDED + name + "/" + landed.branch());
         }
         forgetForwarded(name);
+        forgetMoved(name);
     }
 
     /**
@@ -643,6 +717,7 @@ final class LandedRefs {
                 // Gone meanwhile: what was checked is forgotten all the same.
             }
         }
+        forgetMoved(name);
         if (reader.resolves(GitGate.RESCUES + name) && goingOn(name) != null) {
             // An approval of the waiting work leases on what this gate sent to that branch.
             return;

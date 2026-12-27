@@ -1012,6 +1012,8 @@ final class GateMethods implements GateServer {
             throw new MovedSinceReview(name, ex.reviewed(), ex.now());
         } catch (GateException.BranchCheckedOut ex) {
             throw GateRefusals.branchCheckedOut(ex);
+        } catch (GateException.BranchMoved ex) {
+            throw GateRefusals.branchMoved(ex);
         } catch (GateException.BranchExists ex) {
             // Typed, so an interface offers another branch in the same dialog instead
             // of showing git's text.

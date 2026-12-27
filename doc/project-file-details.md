@@ -147,7 +147,8 @@ whose pattern matches the upstream's default branch, is refused, since that bran
 tasks of one repository never share a branch.
 
 A task of `default` started with `--online` has no project file, and goes on on a branch that is there: the one named
-with `--branch`, else the feature branch its checkout stands on.
+with `--branch`, else the feature branch its checkout stands on. Started with `--from` from any other branch, its
+work goes to `porelo/<task>`.
 
 ### Approval destination
 

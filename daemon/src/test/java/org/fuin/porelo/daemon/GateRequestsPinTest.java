@@ -314,7 +314,7 @@ class GateRequestsPinTest {
 
     // Harm: an approval replaces work on a branch it did not grow from.
     @Test
-    void approveOntoABranchHoldingOtherWorkIsBranchExists() throws Exception {
+    void approveOntoABranchHoldingOtherWorkIsBranchMoved() throws Exception {
         final Path other = dir.resolve("other");
         git(dir, "init", "-q", "-b", "main", other.toString());
         commit(other, "other work");
@@ -336,8 +336,8 @@ class GateRequestsPinTest {
                                         head,
                                         "branch",
                                         "main"),
-                                "BranchExists",
-                                Map.of("branch", "main", "at", theirs)));
+                                "BranchMoved",
+                                Map.of("branch", "main", "now", theirs)));
     }
 
     // Harm: a bundle of another push than the one named, or one that ignores what it was asked.

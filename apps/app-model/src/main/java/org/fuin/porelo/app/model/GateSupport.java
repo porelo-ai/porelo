@@ -311,14 +311,18 @@ public final class GateSupport {
             final @Nullable String upstream) {
         final WorkTarget target =
                 upstream == null ? WorkTarget.ofWaiting(context, project, repository, push) : null;
-        return gate(
-                context,
-                WorkTarget.classed(context, project, repository, push),
-                target == null || target.kind() == WorkTarget.Kind.SOURCES
-                        ? repository
-                        : repository.reachedAt(target.address()),
-                upstream,
-                null);
+        final GitGate gate =
+                gate(
+                        context,
+                        WorkTarget.classed(context, project, repository, push),
+                        target == null || target.kind() == WorkTarget.Kind.SOURCES
+                                ? repository
+                                : repository.reachedAt(target.address()),
+                        upstream,
+                        null);
+        return target != null && target.kind() == WorkTarget.Kind.CHECKOUT
+                ? gate.intoCheckout()
+                : gate;
     }
 
     /**

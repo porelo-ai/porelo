@@ -2141,6 +2141,13 @@ A task started online from the same checkout passes its work on to the central f
 names the address before anything is made, and is refused where there is neither. The task begins from what the forge
 holds, so a branch with a commit only the checkout has is refused until that commit is published.
 
+Work reaches a branch that existed before the task only by a fast-forward push, never forced, not even with a lease: a
+branch that moved since the task took it is refused, and the refusal says that it moved. Only on a branch the gate made
+for the task, and in a pull request the task goes on in, may the task replace its own earlier commit, under a lease on
+what the gate put there. A signed approval makes its merge onto the branch's current head, so it only adds to the branch
+and replaces no commit; a conflict stops it. An online start without an ssh key
+for the origin is refused with the line that adds one.
+
 The start chooses the class for that one task: `guarded`, unless it is started `--online`. The task's class is recorded
 with the place its work goes to, and the gate, `porelo task status` and the holding of review comments read it there for
 as long as the task lives. Work without a recorded class is guarded. A guarded and an online task of one checkout so

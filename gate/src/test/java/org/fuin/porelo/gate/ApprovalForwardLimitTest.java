@@ -95,7 +95,15 @@ class ApprovalForwardLimitTest {
         assertThat(pushLimits).containsExactly(Duration.ofSeconds(10));
         assertThat(asked)
                 .as("nothing is recorded as forwarded or landed")
-                .noneMatch(each -> each.contains("update-ref"));
+                .noneMatch(
+                        each ->
+                                each.contains("update-ref")
+                                        && (each.contains(GitGate.FORWARDED + "task-1/")
+                                                || each.stream()
+                                                        .anyMatch(
+                                                                word ->
+                                                                        word.startsWith(
+                                                                                GitGate.LANDED))));
     }
 
     @Test

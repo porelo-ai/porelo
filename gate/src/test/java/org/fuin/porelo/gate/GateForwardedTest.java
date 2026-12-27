@@ -245,13 +245,19 @@ class GateForwardedTest {
 
     // Off a host the branch may be main: an amendment forced over it rewrites shared history.
     @Test
-    void offAHostAnAmendedApprovalStillRefusesTheBranchItsFirstApprovalWentTo() {
+    void offAHostAnAmendedApprovalReplacesTheBranchItMadeAndNeverOneThatWasThere() {
         final GitGate offHost =
                 new GitGate(runner, mirror, GateMode.GATEKEEPING, upstream.toString());
+        offHost.approve("fix", "main", amended);
+        waiting("fix", first);
 
-        assertThatThrownBy(() -> offHost.approve("fix", "porelo/fix", amended))
-                .isInstanceOf(GateException.BranchExists.class);
-        assertThat(git(upstream, "rev-parse", "porelo/fix")).isEqualTo(first);
+        assertThatThrownBy(() -> offHost.approve("fix", "main", first))
+                .isInstanceOf(GateException.BranchMoved.class);
+        assertThat(git(upstream, "rev-parse", "main")).isEqualTo(amended);
+
+        waiting("fix", amended);
+        offHost.approve("fix", "porelo/fix", amended);
+        assertThat(git(upstream, "rev-parse", "porelo/fix")).isEqualTo(amended);
     }
 
     // Ownership refs must not expose another task's approved work through a second name.
@@ -306,7 +312,7 @@ class GateForwardedTest {
 
         assertThatThrownBy(() -> gate(runner).approve("other", "porelo/fix", amended))
                 .as("only the authoring task may replace its approval")
-                .isInstanceOf(GateException.BranchExists.class);
+                .isInstanceOf(GateException.BranchMoved.class);
         assertThat(git(upstream, "rev-parse", "porelo/fix"))
                 .as("the first task's work survives")
                 .isEqualTo(first);
@@ -319,7 +325,7 @@ class GateForwardedTest {
 
         assertThatThrownBy(() -> gate(runner).approve("fix", "review/other", amended))
                 .as("ownership belongs to the branch that was actually forwarded")
-                .isInstanceOf(GateException.BranchExists.class);
+                .isInstanceOf(GateException.BranchMoved.class);
         assertThat(git(upstream, "rev-parse", "review/other"))
                 .as("the unrecognized branch survives")
                 .isEqualTo(first);
@@ -355,7 +361,7 @@ class GateForwardedTest {
 
         assertThatThrownBy(() -> gate(runner).approve("fix", "porelo/fix", amended))
                 .as("unrecognized work still needs another branch")
-                .isInstanceOf(GateException.BranchExists.class);
+                .isInstanceOf(GateException.BranchMoved.class);
         assertThat(git(upstream, "rev-parse", "porelo/fix"))
                 .as("the unrecognized head is unchanged")
                 .isEqualTo(held);

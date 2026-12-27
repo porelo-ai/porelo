@@ -1,0 +1,2 @@
+title: "Approved work and an online task's push only ever add to a branch that was there before the task. A task replaces its own earlier commit only on a branch its gate made and in the pull request it goes on in, and never a commit somebody else added. A branch that moved is named with the commit it holds, and the task fetches that commit from its gate, merges it and pushes again. A signed approval still merges onto the branch's current head"
+type: changed

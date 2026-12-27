@@ -836,7 +836,7 @@ A container another program made since under that name is not taken for the task
 
 **Elsewhere, what a refusal would send you to type is asked at a terminal**, by the same rules: `prune` and `clear`
 list what would go and then ask whether to remove it, no by default, where they said to run them again with `--yes`;
-`gate approve` onto a branch that holds unrecognized earlier work offers the next free one (`-2`, `-3` …);
+`gate approve` onto a `porelo/<task>` that holds earlier work this gate did not put there offers the next free one (`-2`, `-3` …);
 `project remove` offers to stop the project's running tasks, and to destroy unreviewed work only on an explicit yes
 after naming it.
 
@@ -1758,12 +1758,17 @@ a task's start makes the mirror.
 
 ### Amended approvals and host identity lifetime
 
-On the host's own forge, an amended approval may replace the task's branch only while its head is the last
-commit this gate forwarded for the same task, using `--force-with-lease` on that commit, and the same pull
-request follows the amendment. Other divergent work still refuses and offers another branch; off a host, where
-the branch may be one others build on, an amended approval always does. What was
-forwarded for a removed task is not a new task's of the same name: its approval onto that branch is refused
-unless its work builds on what the branch holds.
+A branch that was there before the task only ever takes a fast-forward: no approval and no push of an online task
+carries a force option there. On a branch the gate made for the task, and in a pull request the task goes on in, an
+amended commit replaces the one before it, using `--force-with-lease` on the commit the gate sent there last; on the
+host's own forge the same pull request follows the amendment. Work that leaves out a commit somebody else added is
+refused, even once the gate sent a commit on top of it. What was forwarded for a removed task is not a new task's of
+the same name.
+
+A refused branch **moved at the upstream**: the refusal names it and the commit it holds, nothing is replaced and the
+work waits. The task finds that commit at its gate under `refs/porelo/moved/<task>`, fetches it, merges it and pushes
+again; no other task is shown it. A signed approval merges onto what the branch holds and so only adds to it. Into a
+checkout nothing is ever replaced, since the person may already stand on the branch.
 
 If the forge refuses
 the pull request call, the command exits non-zero and names its status and message: the push has

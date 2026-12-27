@@ -45,6 +45,9 @@ final class Forwarder {
 
     private final BooleanSupplier reviewConfigured;
 
+    /** Whether approved work goes into a person's checkout, where nothing is ever replaced. */
+    private final BooleanSupplier intoCheckout;
+
     /** Opens or reuses the review of a branch that was pushed, as the gate's caller says. */
     @FunctionalInterface
     interface ReviewOpener {
@@ -72,7 +75,8 @@ final class Forwarder {
             GitRefusals refusals,
             Supplier<@Nullable String> forwardRefused,
             ReviewOpener opener,
-            BooleanSupplier reviewConfigured) {
+            BooleanSupplier reviewConfigured,
+            BooleanSupplier intoCheckout) {
         this.access = access;
         this.runner = access.runner();
         this.mirror = access.mirror();
@@ -87,6 +91,7 @@ final class Forwarder {
         this.forwardRefused = forwardRefused;
         this.opener = opener;
         this.reviewConfigured = reviewConfigured;
+        this.intoCheckout = intoCheckout;
     }
 
     // Every address the project file names goes to git after '--end-of-options': written as
@@ -106,25 +111,25 @@ final class Forwarder {
         // could not be forwarded to a private upstream unless the account happened to have a key of
         // its own lying about, which is exactly the arrangement the vault exists to replace.
         try (GitCredentials.Lease lease = lending.get().forPush(upstream)) {
-            final String owned = refuseEarlierWork(lease, upstream, branch, commit, name);
+            final Onto onto = refuseEarlierWork(lease, upstream, branch, commit, name);
             final List<String> push = new ArrayList<>(List.of("push"));
-            if (owned != null) {
-                // A changed head after the check belongs to another writer, even on this task's
-                // branch.
-                push.add("--force-with-lease=refs/heads/" + branch + ":" + owned);
-            }
+            push.addAll(onto.option(branch));
             push.addAll(List.of("--end-of-options", upstream, commit + ":refs/heads/" + branch));
             final List<String> arguments = new ArrayList<>(List.of("--git-dir", mirror.toString()));
             arguments.addAll(push);
             try {
-                forwardWithin(lease, arguments, branch, commit);
+                forwardWithin(lease, arguments, branch, commit, name);
             } catch (GateException.ForgeSilent ex) {
+                // The forge may still take it: the next approval then finds its own work.
+                keep(name, branch, commit, onto);
                 if (landedRefs.goingOnAt(name, branch) != null) {
-                    // The forge may still take it: the next approval then finds its own work.
                     landedRefs.recordMaybeSent(name, branch, commit);
+                } else {
+                    landedRefs.recordStalled(name, branch, commit);
                 }
                 throw ex;
             }
+            sent(name, branch, commit, onto);
         }
         return completeApproval(name, branch, commit, commit);
     }
@@ -206,39 +211,93 @@ final class Forwarder {
         return url;
     }
 
-    /** Returns the head an approval may replace on the branch its task goes on in, or refuses. */
-    private String ownHead(
-            final String name,
-            final GitGate.GoingOn goingOn,
-            final String listed,
-            final String commit) {
-        final String at = listed.isEmpty() ? null : listed.split("\\s+")[0];
-        final String refused = landedRefs.notItsOwn(name, goingOn, at, commit);
-        if (at == null || refused != null) {
-            throw new GateException(String.valueOf(refused));
+    /**
+     * What a push finds at its branch, and so what it may do there.
+     *
+     * @param at The commit the branch holds, or {@code null} when there is no such branch.
+     * @param own Whether the task may replace that commit.
+     * @param theirs Whether somebody else put it there.
+     */
+    private record Onto(@Nullable String at, boolean own, boolean theirs) {
+
+        boolean absent() {
+            return at == null;
         }
-        return at;
+
+        /** A push that makes a branch or replaces a commit does so only while nobody else came. */
+        List<String> option(final String branch) {
+            return at == null || own
+                    ? List.of(
+                            "--force-with-lease=refs/heads/"
+                                    + branch
+                                    + ":"
+                                    + (at == null ? "" : at))
+                    : List.of();
+        }
+    }
+
+    /** Keeps what a push that went through says of its branch for the task's next one. */
+    private void sent(
+            final String name, final String branch, final String commit, final Onto onto) {
+        keep(name, branch, commit, onto);
+        landedRefs.forgetMoved(name);
+    }
+
+    /** As {@link #sent}, also for a push the upstream may still take after its limit. */
+    private void keep(
+            final String name, final String branch, final String commit, final Onto onto) {
+        if (onto.absent()) {
+            landedRefs.recordMade(name, branch, commit);
+        } else if (onto.theirs()) {
+            landedRefs.recordTheirs(name, branch, String.valueOf(onto.at()));
+        }
+    }
+
+    /**
+     * Whether a task may replace what this gate put on a branch: one the gate made for it, or on a
+     * host's own forge the one its pull request is open from. Never in a person's checkout.
+     */
+    private boolean replaceable(final String name, final String branch) {
+        return !intoCheckout.getAsBoolean()
+                && (reviewConfigured.getAsBoolean() || landedRefs.made(name, branch));
+    }
+
+    /** Whether work grew from a commit; both are in the mirror. */
+    private boolean grew(final String at, final String commit) {
+        return comparing(
+                        commit,
+                        Command.of(
+                                "git",
+                                "--git-dir",
+                                mirror.toString(),
+                                "merge-base",
+                                "--is-ancestor",
+                                at,
+                                commit))
+                .successful();
     }
 
     /**
      * Refuses by name a branch that holds work the reviewed commit did not grow from, before git
      * refuses it as a non-fast-forward in its own words. A branch that is not there, or that the
-     * work grew from, passes. The task may replace this gate's own last forward with a lease.
+     * work grew from, passes. On a branch this gate made, and in the pull request the task goes on
+     * in, the task may replace what this gate put there.
      *
      * @param lease The upstream's credential.
      * @param upstream The upstream.
      * @param branch The branch to push to.
      * @param commit The reviewed commit.
-     * @param task The task whose last forward may be replaced.
-     * @return The head to lease for this task's last forward, or {@code null} for a plain push.
-     * @throws GateException.BranchExists When it holds earlier work.
+     * @param name The work's name.
+     * @return What the push finds there.
+     * @throws GateException.BranchExists When the task's default branch holds earlier work.
+     * @throws GateException.BranchMoved When it holds a commit the work does not contain.
      */
-    private @Nullable String refuseEarlierWork(
+    private Onto refuseEarlierWork(
             GitCredentials.Lease lease,
             String upstream,
             String branch,
             String commit,
-            String task) {
+            String name) {
         final String listed =
                 access.gitWith(
                                 lease,
@@ -248,46 +307,36 @@ final class Forwarder {
                                 "refs/heads/" + branch)
                         .standardOutput()
                         .strip();
-        final GitGate.GoingOn goingOn = landedRefs.goingOnAt(task, branch);
+        final String at = listed.isEmpty() ? null : listed.split("\\s+")[0];
+        final GitGate.GoingOn goingOn = landedRefs.goingOnAt(name, branch);
+        boolean own = false;
         if (goingOn != null) {
-            return ownHead(task, goingOn, listed, commit);
+            final String refused = landedRefs.notItsOwn(name, goingOn, at, commit);
+            if (at == null || refused != null && landedRefs.newerSent(name, goingOn, at, commit)) {
+                throw new GateException(String.valueOf(refused));
+            }
+            own = refused == null;
+        } else if (at == null) {
+            return new Onto(null, false, false);
+        } else if (replaceable(name, branch) && landedRefs.sentByThisGate(name, branch, at)) {
+            own = true;
         }
-        if (listed.isEmpty()) {
-            return null;
+        if (at.equals(commit) && !own) {
+            // A merge of what somebody else put there may be that very commit.
+            return new Onto(at, false, !landedRefs.sentByThisGate(name, branch, at));
         }
-        final String at = listed.split("\\s+")[0];
-        final String forwarded = landedRefs.forwardedRef(task, branch);
-        // Only where the branch is the task's own and a pull request carries it to the shared one:
-        // elsewhere the branch may be main, and an amended approval forced over it would rewrite
-        // history others already took.
-        if (reviewConfigured.getAsBoolean()
-                && reader.resolves(forwarded)
-                && at.equals(
-                        access.gitIn("rev-parse", "--verify", forwarded)
-                                .standardOutput()
-                                .strip())) {
-            return at;
-        }
-        if (at.equals(commit)) {
-            return null;
+        if (own && !landedRefs.leavesOutTheirs(name, branch, commit)) {
+            return new Onto(at, true, false);
         }
         access.gitWith(
                 lease, "fetch", "--quiet", "--end-of-options", upstream, "refs/heads/" + branch);
-        final CommandResult grewFrom =
-                comparing(
-                        commit,
-                        Command.of(
-                                "git",
-                                "--git-dir",
-                                mirror.toString(),
-                                "merge-base",
-                                "--is-ancestor",
-                                at,
-                                commit));
-        if (!grewFrom.successful()) {
+        if (grew(at, commit)) {
+            return new Onto(at, false, !own && !landedRefs.sentByThisGate(name, branch, at));
+        }
+        if (goingOn == null && (intoCheckout.getAsBoolean() || branch.equals("porelo/" + name))) {
             throw new GateException.BranchExists(branch, at);
         }
-        return null;
+        throw new GateException.BranchMoved(branch, at, landedRefs.showMoved(name, at));
     }
 
     /**
@@ -309,6 +358,7 @@ final class Forwarder {
         final String refused = passedOn(task, branch, commit);
         if (refused == null && task != null) {
             access.gitIn("update-ref", landedRefs.forwardedRef(task, branch), commit);
+            landedRefs.forgetMoved(task);
         }
         return refused;
     }
@@ -328,8 +378,7 @@ final class Forwarder {
         try (GitCredentials.Lease lease = lending.get().forPush(upstreamUrl)) {
             final java.time.Duration limit = passOnLimit.get();
             final long until = System.nanoTime() + limit.toNanos();
-            String at = null;
-            boolean leased = false;
+            Onto onto = null;
             // What the push has left of the limit; null until it starts.
             java.time.Duration left = null;
             try {
@@ -339,28 +388,42 @@ final class Forwarder {
                             + goingOn.branch()
                             + ", and its work goes to no other branch; nothing was pushed";
                 }
-                at = upstreamHead(lease, upstreamUrl, branch);
+                final String at = upstreamHead(lease, upstreamUrl, branch);
+                boolean own = false;
                 if (goingOn != null && task != null) {
                     final String notOwn = landedRefs.notItsOwn(task, goingOn, at, commit);
-                    if (notOwn != null) {
+                    if (at == null
+                            || notOwn != null && landedRefs.newerSent(task, goingOn, at, commit)) {
                         return notOwn;
                     }
+                    own = notOwn == null;
+                } else if (at != null && task != null) {
+                    own = replaceable(task, branch) && landedRefs.sentByThisGate(task, branch, at);
                 }
+                if (own && task != null && landedRefs.leavesOutTheirs(task, branch, commit)) {
+                    return moved(lease, upstreamUrl, task, branch, at);
+                }
+                onto =
+                        new Onto(
+                                at,
+                                own,
+                                !own
+                                        && at != null
+                                        && task != null
+                                        && !landedRefs.sentByThisGate(task, branch, at));
                 final List<String> all = new ArrayList<>(List.of("git"));
                 all.addAll(lease.arguments());
                 all.addAll(List.of("--git-dir", mirror.toString(), "push"));
-                if (at != null
-                        && task != null
-                        && (goingOn != null || landedRefs.sentByThisGate(task, branch, at))) {
-                    // Only what this gate put there may go; anything else takes a fast-forward.
-                    leased = true;
-                    all.add("--force-with-lease=refs/heads/" + branch + ":" + at);
-                }
+                // Only what this gate put there may go; anything else takes a fast-forward.
+                all.addAll(onto.option(branch));
                 all.addAll(
                         List.of("--end-of-options", upstreamUrl, commit + ":refs/heads/" + branch));
                 left = java.time.Duration.ofNanos(Math.max(1_000_000L, until - System.nanoTime()));
                 runner.runOrFail(
                         Command.of(all).withEnvironment(lease.environment()).withTimeout(left));
+                if (task != null) {
+                    sent(task, branch, commit, onto);
+                }
                 return null;
             } catch (CommandException ex) {
                 final java.time.Duration waited = ex.limit();
@@ -374,6 +437,9 @@ final class Forwarder {
                 if (waited != null) {
                     // It may have landed before the forge stalled: what it holds now decides.
                     final Boolean held = holds(lease, branch, commit);
+                    if (task != null && onto != null) {
+                        keep(task, branch, commit, onto);
+                    }
                     if (Boolean.TRUE.equals(held)) {
                         return null;
                     }
@@ -388,18 +454,8 @@ final class Forwarder {
                                     GateException.ForgeSilent.Again.PUSH)
                             .getMessage();
                 }
-                if (leased && ex.standardError().contains("[rejected]")) {
-                    return branch
-                            + " moved at the upstream while this push ran; nothing was replaced -"
-                            + " push again";
-                }
-                if (at != null && ex.standardError().contains("[rejected]")) {
-                    return branch
-                            + " holds "
-                            + at
-                            + " at the upstream, which the pushed commit does not contain and this"
-                            + " gate did not put there; nothing was replaced - fetch, put the work"
-                            + " on top of it and push again, or ask the person";
+                if (ex.standardError().contains("[rejected]")) {
+                    return moved(lease, upstreamUrl, task, branch, onto == null ? null : onto.at());
                 }
                 final String help = lease.failure(ex).getMessage();
                 return help == null || help.equals(ex.getMessage())
@@ -409,6 +465,51 @@ final class Forwarder {
         } catch (GateException ex) {
             return ex.getMessage();
         }
+    }
+
+    /**
+     * Says that a branch holds what the task's work may not replace, and shows the task what that
+     * is. The words stand without it when the upstream does not give it now.
+     *
+     * @param before What the branch held when the push began, or {@code null}.
+     */
+    private String moved(
+            final GitCredentials.Lease lease,
+            final String upstream,
+            final @Nullable String task,
+            final String branch,
+            final @Nullable String before) {
+        String now = before;
+        String shown = null;
+        try {
+            final String at = upstreamHead(lease, upstream, branch);
+            now = at == null ? now : at;
+            if (at != null && task != null) {
+                final List<String> all = new ArrayList<>(List.of("git"));
+                all.addAll(lease.arguments());
+                all.addAll(
+                        List.of(
+                                "--git-dir",
+                                mirror.toString(),
+                                "fetch",
+                                "--quiet",
+                                "--no-tags",
+                                "--end-of-options",
+                                upstream,
+                                "refs/heads/" + branch));
+                runner.runOrFail(
+                        Command.of(all)
+                                .withEnvironment(lease.environment())
+                                .withTimeout(passOnLimit.get()));
+                shown = landedRefs.showMoved(task, at);
+            }
+        } catch (CommandException | GateException ex) {
+            // The refusal stands all the same; the task then fetches at the next one.
+            shown = null;
+        }
+        return String.valueOf(
+                new GateException.BranchMoved(branch, now == null ? "another commit" : now, shown)
+                        .getMessage());
     }
 
     /** Asks the upstream what a branch holds now; {@code null} when it has no such branch. */
@@ -615,7 +716,12 @@ final class Forwarder {
                                     "refs/heads/" + branch)
                             .standardOutput()
                             .strip();
-            final String owned = goingOn == null ? null : ownHead(name, goingOn, listed, commit);
+            final String at = listed.isEmpty() ? null : listed.split("\\s+")[0];
+            final Onto found =
+                    goingOn == null
+                            ? null
+                            : refuseEarlierWork(lease, upstream, branch, commit, name);
+            final String owned = found == null ? null : found.at();
             access.gitAtWith(
                     lease,
                     target,
@@ -648,20 +754,30 @@ final class Forwarder {
                     new SignedMerge(arguments -> held.gitAt(target, arguments))
                             .inCheckout(name, "FETCH_HEAD");
             final List<String> push = new ArrayList<>(List.of("-C", target, "push"));
-            if (owned != null) {
-                push.add("--force-with-lease=refs/heads/" + branch + ":" + owned);
-            }
+            // The merge stands on what the branch holds, so it only adds to it.
+            final Onto onto =
+                    new Onto(
+                            at,
+                            false,
+                            found == null
+                                    ? at != null && !landedRefs.sentByThisGate(name, branch, at)
+                                    : found.theirs());
+            push.addAll(onto.option(branch));
             push.addAll(List.of("--end-of-options", upstream, "HEAD:refs/heads/" + branch));
             try {
-                forwardWithin(lease, push, branch, pushed);
+                forwardWithin(lease, push, branch, pushed, name);
             } catch (GateException.ForgeSilent ex) {
+                access.gitIn("fetch", "--quiet", "--end-of-options", target, "HEAD");
+                keep(name, branch, pushed, onto);
                 if (owned != null) {
-                    access.gitIn("fetch", "--quiet", "--end-of-options", target, "HEAD");
                     landedRefs.recordMaybeSent(name, branch, pushed);
+                } else {
+                    landedRefs.recordStalled(name, branch, pushed);
                 }
                 throw ex;
             }
             access.gitIn("fetch", "--quiet", "--end-of-options", target, "HEAD");
+            sent(name, branch, pushed, onto);
         }
         return completeApproval(name, branch, commit, pushed);
     }
@@ -675,6 +791,8 @@ final class Forwarder {
      * @param arguments What follows {@code git} and the lease's own arguments.
      * @param branch The upstream branch pushed to.
      * @param commit The commit the push sets it to.
+     * @param name The work's name.
+     * @throws GateException.BranchMoved When somebody else moved the branch meanwhile.
      * @throws GateException.ForgeSilent When the forge did not answer within the limit and, asked
      *     after, does not hold the commit or does not say.
      */
@@ -682,7 +800,8 @@ final class Forwarder {
             final GitCredentials.Lease lease,
             final List<String> arguments,
             final String branch,
-            final String commit) {
+            final String commit,
+            final String name) {
         final List<String> all = new ArrayList<>(List.of("git"));
         all.addAll(lease.arguments());
         all.addAll(arguments);
@@ -696,6 +815,9 @@ final class Forwarder {
         } catch (CommandException ex) {
             final java.time.Duration waited = ex.limit();
             if (waited == null) {
+                if (!intoCheckout.getAsBoolean() && ex.standardError().contains("[rejected]")) {
+                    throw movedMeanwhile(lease, branch, name, ex);
+                }
                 throw lease.failure(ex);
             }
             // It may have landed before the forge stalled: what it holds now decides.
@@ -704,6 +826,32 @@ final class Forwarder {
                 throw new GateException.ForgeSilent(
                         waited, held != null, GateException.ForgeSilent.Again.APPROVE);
             }
+        }
+    }
+
+    /** Names what a branch holds by now that moved between the check and the push. */
+    private GateException movedMeanwhile(
+            final GitCredentials.Lease lease,
+            final String branch,
+            final String name,
+            final CommandException rejected) {
+        final String upstream = forwardingTo();
+        try {
+            final String now = upstreamHead(lease, upstream, branch);
+            if (now == null) {
+                return lease.failure(rejected);
+            }
+            access.gitWith(
+                    lease,
+                    "fetch",
+                    "--quiet",
+                    "--no-tags",
+                    "--end-of-options",
+                    upstream,
+                    "refs/heads/" + branch);
+            return new GateException.BranchMoved(branch, now, landedRefs.showMoved(name, now));
+        } catch (CommandException | GateException ex) {
+            return lease.failure(rejected);
         }
     }
 

@@ -152,6 +152,16 @@ final class GateRefusals {
     }
 
     /**
+     * Names a branch that moved at the upstream since the work was put on it.
+     *
+     * @param ex The gate's refusal.
+     * @return The error.
+     */
+    static BranchMoved branchMoved(final GateException.BranchMoved ex) {
+        return new BranchMoved(ex.branch(), ex.now());
+    }
+
+    /**
      * A branch the checkout, or a worktree of it, has checked out.
      *
      * @param ex The refusal.

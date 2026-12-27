@@ -380,4 +380,57 @@ public class GateException extends RuntimeException {
             return at;
         }
     }
+
+    /**
+     * The branch the work goes to holds a commit the work does not contain, and which the task may
+     * not replace. Nothing was replaced; the work is brought up to date with it first.
+     */
+    public static final class BranchMoved extends GateException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final String branch;
+
+        private final String now;
+
+        /**
+         * Constructor.
+         *
+         * @param branch The branch.
+         * @param now The commit it holds.
+         * @param fetched The ref the task finds that commit under at its gate, or {@code null}.
+         */
+        public BranchMoved(
+                final String branch,
+                final String now,
+                final @org.jspecify.annotations.Nullable String fetched) {
+            super(
+                    branch
+                            + " moved at the upstream: it holds "
+                            + now
+                            + ", which this work does not contain; nothing was replaced - bring the"
+                            + " work up to date with it first"
+                            + (fetched == null
+                                    ? " and push again"
+                                    : ": 'git fetch porelo "
+                                            + fetched
+                                            + "' in the task, merge FETCH_HEAD and push again"));
+            this.branch = branch;
+            this.now = now;
+        }
+
+        /**
+         * @return The branch.
+         */
+        public String branch() {
+            return branch;
+        }
+
+        /**
+         * @return The commit it holds.
+         */
+        public String now() {
+            return now;
+        }
+    }
 }
