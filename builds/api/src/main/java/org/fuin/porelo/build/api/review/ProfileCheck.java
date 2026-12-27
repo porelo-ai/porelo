@@ -58,6 +58,10 @@ import org.jspecify.annotations.Nullable;
  *       message alone, the reason, is held to the rules of a shown text.
  * </ul>
  *
+ * <p>An outdated thread's {@code porelo/outdated} and {@code porelo/originalRevisionId} are the
+ * schema's alone: its region, the thread's original lines, is held to the rules of any region, and
+ * a reply to it to those of any reply.
+ *
  * <p>A refusal names its rule and a JSON Pointer, never the document's text.
  */
 public final class ProfileCheck {

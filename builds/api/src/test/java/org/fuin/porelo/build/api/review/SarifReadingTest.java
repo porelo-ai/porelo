@@ -56,6 +56,7 @@ class SarifReadingTest {
     @ValueSource(
             strings = {
                 "forge-page.sarif.json",
+                "forge-page-outdated.sarif.json",
                 "submitted-comment.sarif.json",
                 "submitted-reply.sarif.json"
             })

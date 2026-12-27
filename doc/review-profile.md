@@ -80,7 +80,7 @@ task, and Porelo share one format. Porelo writes profile 2 for a forge's convers
 
 - **Schema:** `review-profile-2.schema.json`, beside profile 1's schema in `porelo-contracts-adapter`.
 - **Fixtures:** The tests jar of `porelo-build-api` (`<type>test-jar</type>`) carries one passing fixture each for
-  a forge page, a submitted comment, a submitted reply, and a submitted resolve under
+  a forge page, a forge page with an outdated thread, a submitted comment, a submitted reply, and a submitted resolve under
   `org/fuin/porelo/build/api/review/fixtures/`, and failing fixtures under `fixtures/failing/`.
 
 Everything profile 1 states holds, with these differences:
@@ -126,6 +126,25 @@ Everything profile 1 states holds, with these differences:
   item's time so the last word of a thread shows when it was said, and writes it back unchanged on the pages a task
   reads.
 
+### An outdated thread
+
+A forge calls a thread outdated once the lines it was written on have changed since. Every item of such a
+`forge-account` thread, its opening comment and each reply, says so on a page:
+
+| Field | Value |
+|---|---|
+| `porelo/outdated` | only `true`, never `false`: the thread's lines changed since it was written; absent for every other thread |
+| `porelo/originalRevisionId` | the full id of the commit the thread was written against: required with `porelo/outdated` and refused without it |
+| `locations[0]` | the thread's original lines, with `porelo/diffSide` the side it was written on; they need not exist in the reviewed commit |
+
+- **The old side:** For a thread on the old side, `porelo/originalRevisionId` is the pull request's commit of that
+  time, while the lines are counted in the base of that time, which the forge does not name.
+- **No suggestion:** An outdated comment carries no `fixes`, since the lines a suggestion would replace are gone.
+- **A reply:** A submitted reply to an outdated thread is checked as any reply. A submission never carries either
+  field.
+- **The profile's number:** Profile 2 holds both fields under its number, since no release carries the profile
+  without them. A released profile takes no field without a new `porelo/profileVersion`.
+
 ### A submission
 
 A submission is what a producer sends: one or more results (new comments or replies) and any threads marked
@@ -139,9 +158,10 @@ resolved, omitting fields that only Porelo stamps for the channel.
   submission at a push carries one; pull request runs and pages never do. The receiver discards only the push the
   task's run reads, whatever the run names.
 - **Omitted result fields:** Results carry no `guid`, `porelo/threadState`, `porelo/sourceKind`, `porelo/taskId`,
-  `porelo/forgeAccountId`, `porelo/forgeAccountName`, `porelo/createdAt`, or `porelo/threadId`. A new comment opens
-  a thread; a reply names its thread in `porelo/replyTo` alone. A submitted reply's location is its thread's as the
-  producer read it and is not used to route the reply (`porelo/replyTo` alone routes it).
+  `porelo/forgeAccountId`, `porelo/forgeAccountName`, `porelo/createdAt`, `porelo/outdated`,
+  `porelo/originalRevisionId`, or `porelo/threadId`. A new comment opens a thread; a reply names its thread in
+  `porelo/replyTo` alone. A submitted reply's location is its thread's as the producer read it and is not used to
+  route the reply (`porelo/replyTo` alone routes it).
 - **Omitted run fields:** A submission's run carries no `porelo/completeness`, which belongs only to a page.
 - **Resolved threads:** The run's `porelo/resolveThreads` lists the threads the producer marks resolved: 1 to 100
   distinct ids, each 1 to 64 ASCII letters, digits, or hyphens as given by the conversation's `porelo/threadId`,
@@ -179,6 +199,7 @@ rule and a JSON Pointer, never the document's text.
 | `message.text` at most 8192 bytes of UTF-8 per result as given, before SARIF's escaping, as in profile 1 | `maxLength` 16384 on the written form, since each escape doubles one character; the bytes as given are the reader's |
 | a pull request run's `repositoryUri` is `https://<host>[:<port>]` and 2 to 8 path segments (on the machine's own forge `http://127.0.0.1:<port>` and as many), the host a DNS name of at most 253 characters (labels of 1 to 63 letters, digits and `-`, none starting or ending with `-`, no trailing dot) and the port 1 to 65535 without a leading zero, and its `porelo/pullRequest` that URL and 1 to 3 more segments, the last all digits; each segment 1 to 100 of `A-Z`, `a-z`, `0-9`, `.`, `_`, `~` and `-`, neither `.` nor `..`, so no percent-encoding, no empty segment and no trailing slash | no |
 | a forge account's `porelo/createdAt` is `YYYY-MM-DDThh:mm:ssZ`, a day its month has, an hour of 00 to 23 and a minute and a second of 00 to 59 | the form by `pattern`; that the day and time exist is the reader's |
+| `porelo/outdated` is `true` and stands with `porelo/originalRevisionId`, a full commit id, only on a `forge-account` result without `fixes` | `const`, `pattern`, `required` and `not` |
 
 ## Profile 3: imported scanner evidence
 

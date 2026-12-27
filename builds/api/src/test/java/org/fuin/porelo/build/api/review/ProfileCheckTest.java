@@ -107,13 +107,36 @@ class ProfileCheckTest {
         "fixtures/submitted-comment.sarif.json, TASK",
         "fixtures/submitted-reply.sarif.json, TASK",
         "fixtures/submitted-reject.sarif.json, TASK",
-        "fixtures/forge-page.sarif.json, ADAPTER"
+        "fixtures/forge-page.sarif.json, ADAPTER",
+        "fixtures/forge-page-outdated.sarif.json, ADAPTER"
     })
     void aDocumentHoldingToTheProfileAndItsChannelPasses(
             final String fixture, final Channel channel) throws Exception {
         final SarifSchema210 document = SarifReading.read(resource(fixture));
         assertThat(ProfileCheck.check(channel, document))
                 .as("%s from %s", fixture, channel)
+                .isSameAs(document);
+    }
+
+    @Test
+    void aReplyAtAnOutdatedThreadsOriginalLinesPassesAsAnyReply() throws Exception {
+        final String page =
+                new String(
+                        resource("fixtures/forge-page-outdated.sarif.json"),
+                        StandardCharsets.UTF_8);
+        final String reply =
+                new String(resource("fixtures/submitted-reply.sarif.json"), StandardCharsets.UTF_8);
+        assertThat(page)
+                .as("the outdated thread and its original lines")
+                .contains("\"porelo/threadId\": \"1834527690\"")
+                .contains("\"startLine\": 41, \"endLine\": 43");
+        assertThat(reply)
+                .as("the reply, to that thread at those lines")
+                .contains("\"porelo/replyTo\": \"1834527690\"")
+                .contains("\"startLine\": 41, \"endLine\": 43");
+        final SarifSchema210 document = SarifReading.read(reply.getBytes(StandardCharsets.UTF_8));
+        assertThat(ProfileCheck.check(Channel.TASK, document))
+                .as("the reply from a task")
                 .isSameAs(document);
     }
 

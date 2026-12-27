@@ -37,11 +37,12 @@ class ReviewProfileTest {
     @ValueSource(
             strings = {
                 "forge-page.sarif.json",
+                "forge-page-outdated.sarif.json",
                 "submitted-comment.sarif.json",
                 "submitted-reply.sarif.json",
                 "submitted-resolve.sarif.json"
             })
-    void aForgePageASubmittedCommentReplyAndResolveHoldToProfileTwo(final String fixture)
+    void forgePagesASubmittedCommentReplyAndResolveHoldToProfileTwo(final String fixture)
             throws IOException {
         assertThat(PROFILE_2.validate(fixture("fixtures/" + fixture), InputFormat.JSON))
                 .as("%s against profile 2", fixture)
@@ -63,7 +64,17 @@ class ReviewProfileTest {
         "result-with-markdown.sarif.json, forge-page.sarif.json,"
                 + " additionalProperties@$.runs[0].results[2].message",
         "pull-request-run-naming-project.sarif.json, forge-page.sarif.json,"
-                + " not@$.runs[0].properties"
+                + " not@$.runs[0].properties",
+        "forge-result-outdated-false.sarif.json, forge-page-outdated.sarif.json,"
+                + " const@$.runs[0].results[0].properties.porelo/outdated",
+        "forge-result-original-revision-without-outdated.sarif.json,"
+                + " forge-page-outdated.sarif.json, not@$.runs[0].results[0].properties",
+        "forge-result-outdated-without-original-revision.sarif.json,"
+                + " forge-page-outdated.sarif.json, required@$.runs[0].results[0].properties",
+        "forge-result-outdated-with-fixes.sarif.json, forge-page-outdated.sarif.json,"
+                + " not@$.runs[0].results[0].properties",
+        "submission-with-outdated.sarif.json, submitted-reply.sarif.json,"
+                + " not@$.runs[0].results[0].properties"
     })
     void aDocumentThatBreaksOnePointOfProfileTwoFailsItsSchemaAtThatPoint(
             final String failing, final String passing, final String expected) throws IOException {
@@ -196,7 +207,10 @@ class ReviewProfileTest {
                                 "porelo/taskId", "shop-2",
                                 "porelo/forgeAccountId", "583231",
                                 "porelo/forgeAccountName", "octocat",
-                                "porelo/createdAt", "2026-11-20T09:12:05Z")
+                                "porelo/createdAt", "2026-11-20T09:12:05Z",
+                                "porelo/outdated", true,
+                                "porelo/originalRevisionId",
+                                        "7c6b5a49382716f5e4d3c2b1a09f8e7d6c5b4a39")
                         .entrySet()) {
             final Map<String, Object> doc = parse(fixture("fixtures/submitted-comment.sarif.json"));
             properties(results(doc).get(0)).put(assigned.getKey(), assigned.getValue());
