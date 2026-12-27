@@ -12,6 +12,7 @@ import java.util.function.Function;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.wire.HostSystem;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,10 @@ class TreeRepositoryHistoryTest {
         @Override
         public CommandResult run(final Command command) {
             asked.add(command.arguments());
+            if (asks(command.arguments(), "--exec-path")) {
+                // Asked on Windows alone, where the checking program has to lie in that folder.
+                return new ProcessCommandRunner().run(command);
+            }
             final String output = answer.apply(command.arguments());
             return output == null ? new CommandResult(command, 1, "", "no") : kept(command, output);
         }

@@ -325,26 +325,22 @@ class ProcessCommandRunnerTest {
                                 () -> {
                                     try {
                                         runner.run(
-                                                Command.of(
-                                                        "sh",
-                                                        "-c",
-                                                        WINDOWS
-                                                                ? "sleep 30 & sleep 1;"
-                                                                        + " cat /proc/$!/winpid >"
-                                                                        + " \"$1\"; cat"
-                                                                        + " /proc/$$/winpid >"
-                                                                        + " \"$2\"; wait"
-                                                                : "sleep 30 & echo $! > \"$1\";"
+                                                WINDOWS
+                                                        ? ofWindows(child, started)
+                                                        : Command.of(
+                                                                "sh",
+                                                                "-c",
+                                                                "sleep 30 & echo $! > \"$1\";"
                                                                         + " echo $$ > \"$2\";"
                                                                         + " wait",
-                                                        "sh",
-                                                        child.toString(),
-                                                        started.toString()));
+                                                                "sh",
+                                                                child.toString(),
+                                                                started.toString()));
                                     } catch (Throwable ex) {
                                         failure.set(ex);
                                     }
                                 });
-        final java.time.Instant ready = java.time.Instant.now().plusSeconds(5);
+        final java.time.Instant ready = java.time.Instant.now().plusSeconds(WINDOWS ? 12 : 5);
         while ((!java.nio.file.Files.exists(started) || java.nio.file.Files.size(started) == 0)
                 && java.time.Instant.now().isBefore(ready)) {
             Thread.sleep(10);
@@ -373,6 +369,24 @@ class ProcessCommandRunnerTest {
                     .as("process %d is gone", pid)
                     .isFalse();
         }
+    }
+
+    /**
+     * A program of Windows with one of its own: a shell of git's starts its children through a
+     * process that ends at once, after which Windows names nobody they came from.
+     */
+    private static Command ofWindows(
+            final java.nio.file.Path child, final java.nio.file.Path started) {
+        return Command.of(
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                "$c = Start-Process ping -ArgumentList '-n','30','127.0.0.1' -NoNewWindow -PassThru;"
+                        + " [IO.File]::WriteAllText('"
+                        + child
+                        + "', $c.Id); [IO.File]::WriteAllText('"
+                        + started
+                        + "', $PID); $c.WaitForExit()");
     }
 
     @Test
