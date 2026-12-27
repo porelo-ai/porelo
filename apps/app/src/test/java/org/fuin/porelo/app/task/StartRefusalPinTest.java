@@ -159,7 +159,7 @@ class StartRefusalPinTest {
                         .upstream("https://git.example/acme.git"),
                 2,
                 """
-                porelo: a task in 'default' sends its approved work to its repository's origin and nowhere else; that is what a project repository is for: write its project.yml and follow it
+                porelo: a task in 'default' sends its approved work to where its history comes from and nowhere else; that is what a project repository is for: write its project.yml and follow it
                 """);
         assertThat(described())
                 .as("how the start ended, as a value")

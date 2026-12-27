@@ -141,13 +141,10 @@ final class FirstStartDraft {
                 List.of(),
                 List.of(),
                 "",
-                DefaultProject.NAME,
                 hash,
                 repositoryName(top),
                 file,
-                null,
                 List.of(),
-                null,
                 CheckoutProject.upstream(origin, top));
     }
 

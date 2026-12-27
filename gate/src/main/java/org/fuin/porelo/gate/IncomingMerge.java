@@ -502,7 +502,7 @@ public final class IncomingMerge {
             throw noBranch(agreed.branch());
         }
         if (!now.equals(agreed.branchCommit())) {
-            throw new MergeRefused.BranchMoved(now);
+            throw new MergeRefused.BranchMoved(agreed.branch(), now);
         }
         final String merge;
         try {
@@ -665,7 +665,7 @@ public final class IncomingMerge {
             throw noBranch(agreed.branch());
         }
         if (!now.equals(agreed.branchCommit())) {
-            throw new MergeRefused.BranchMoved(now);
+            throw new MergeRefused.BranchMoved(agreed.branch(), now);
         }
         final CommandResult result = failed.getResult();
         final String status = result == null ? "" : result.standardOutput();

@@ -6,16 +6,16 @@ import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.ForgeFactsView;
-import org.fuin.porelo.app.account.LocalGit;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.UnhandedWork;
-import org.fuin.porelo.app.model.WorkOrigin;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.LocalRepository;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
@@ -136,7 +136,12 @@ final class CheckoutApproval {
                     NOTHING,
                     "no task was started from " + top + ", so nothing waits at the gate for it");
         }
-        final List<PendingPush> waiting = gate.pendingDetail();
+        final List<PendingPush> waiting;
+        try {
+            waiting = waitingFor(top, gate);
+        } catch (ProjectException ex) {
+            return refuse(NOTHING, String.valueOf(ex.getMessage()));
+        }
         final PendingPush chosen = choose(waiting, task, yes, top, asker);
         if (chosen == null) {
             // The exit of the refusal that was said: guessed from the input, a name mistyped at the
@@ -158,8 +163,13 @@ final class CheckoutApproval {
             return refuse(
                     UNBOUND, ex.getMessage() + "; nothing moved, the work still waits at the gate");
         }
-        final String branch = branchOf(chosen.name());
+        final String branch = branchOf(gate, chosen.name());
         show(gate, chosen.name(), captured);
+        try {
+            CheckoutPlace.refuse(context, gate, chosen.name(), branch, captured.commit());
+        } catch (GateException ex) {
+            return refuse(NOT_MOVED, String.valueOf(ex.getMessage()));
+        }
         final String refused = refusal(top, gate.mirror(), branch, captured.commit());
         if (refused != null) {
             return refuse(NOT_MOVED, refused);
@@ -195,6 +205,12 @@ final class CheckoutApproval {
                 out.flush();
                 return NOT_MOVED;
             }
+        }
+        try {
+            // Again after the question: the person may have switched the checkout meanwhile.
+            CheckoutPlace.refuse(context, gate, chosen.name(), branch, captured.commit());
+        } catch (GateException ex) {
+            return refuse(NOT_MOVED, String.valueOf(ex.getMessage()));
         }
         try {
             gate.approve(chosen.name(), branch, captured.commit());
@@ -244,58 +260,37 @@ final class CheckoutApproval {
     /**
      * The gate of the repository this checkout is the source of, forwarding to the checkout; {@code
      * null} when no task was started from it.
-     *
-     * @throws ProjectException When the checkout's repository takes its work from a remote, which
-     *     is where the work goes, never into this checkout.
      */
     private @Nullable GitGate gateOf(final Path top) {
         final DefaultProject.Entry own = new DefaultProject(context).withUpstream(top.toString());
-        if (own != null) {
-            final Project project = GateSupport.byName(context, DefaultProject.NAME);
-            final Repository repository = project.repository(own.name());
-            gateProject = project;
-            gateRepository = own.name();
-            return repository == null
-                    ? null
-                    : GateSupport.gate(context, project, repository, null, null);
-        }
-        // Not its own source: a placed project naming its origin, or a repository added before
-        // the checkout was one. Its work goes to the remote - pushed there only by a person who
-        // says so, never by a question here.
-        final String origin = LocalGit.knownOrigin(context.runner(), top);
-        if (origin.isEmpty()) {
+        if (own == null) {
             return null;
         }
-        WorkOrigin.Choice choice = WorkOrigin.placedNaming(context, origin);
-        if (choice == null) {
-            final DefaultProject.Entry entry = new DefaultProject(context).withUpstream(origin);
-            if (entry == null) {
-                return null;
-            }
-            choice = new WorkOrigin.Choice(DefaultProject.NAME, entry.name(), "");
-        }
-        final GitGate gate =
-                GateSupport.gate(
-                        context,
-                        GateSupport.byName(context, choice.project()),
-                        java.util.Objects.requireNonNull(
-                                GateSupport.byName(context, choice.project())
-                                        .repository(choice.repository())),
-                        null,
-                        null);
-        if (Files.isDirectory(gate.mirror().resolve("objects"))
-                && !gate.pendingDetail().isEmpty()) {
-            throw new ProjectException(
-                    "the work of tasks on '"
-                            + choice.repository()
-                            + "' in '"
-                            + choice.project()
-                            + "' goes to "
-                            + origin
-                            + ", not into this checkout: review it with 'porelo gate review', which ends"
-                            + " with the 'porelo gate approve' command for the commit it showed");
-        }
-        return null;
+        final Project project = GateSupport.byName(context, DefaultProject.NAME);
+        final Repository repository = project.repository(own.name());
+        gateProject = project;
+        gateRepository = own.name();
+        return repository == null
+                ? null
+                : GateSupport.gate(context, project, repository, null, null);
+    }
+
+    /** The pushes whose start settled on this checkout; one that goes elsewhere is not its own. */
+    private List<PendingPush> waitingFor(final Path top, final GitGate gate) {
+        final Project project = java.util.Objects.requireNonNull(gateProject);
+        final Repository repository =
+                java.util.Objects.requireNonNull(
+                        project.repository(java.util.Objects.requireNonNull(gateRepository)));
+        return gate.pendingDetail().stream()
+                .filter(
+                        push -> {
+                            final WorkTarget target =
+                                    WorkTarget.ofWaiting(context, project, repository, push.name());
+                            return target != null
+                                    && target.kind() == WorkTarget.Kind.CHECKOUT
+                                    && target.address().equals(top.toString());
+                        })
+                .toList();
     }
 
     /** The project whose gate holds the work, once {@link #gateOf} found it. */
@@ -311,7 +306,11 @@ final class CheckoutApproval {
      * @param task The task's name.
      * @return The branch.
      */
-    private String branchOf(final String task) {
+    private String branchOf(final GitGate gate, final String task) {
+        final WorkTarget target = WorkTarget.waiting(gate.mirror(), task);
+        if (target != null && !target.branch().isEmpty()) {
+            return target.branch();
+        }
         if (gateProject != null) {
             final String recorded = RecordedBranch.of(context, gateProject.name(), task);
             if (recorded != null) {
@@ -479,23 +478,6 @@ final class CheckoutApproval {
      */
     private @Nullable String refusal(
             final Path top, final Path mirror, final String branch, final String commit) {
-        final CommandResult current =
-                context.runner()
-                        .run(
-                                Command.of(
-                                        "git",
-                                        "-C",
-                                        top.toString(),
-                                        "symbolic-ref",
-                                        "--quiet",
-                                        "--short",
-                                        "HEAD"));
-        if (current.successful() && current.standardOutput().strip().equals(branch)) {
-            return branch
-                    + " is checked out in "
-                    + top
-                    + "; switch to another branch first, nothing moved";
-        }
         final CommandResult existing =
                 context.runner()
                         .run(
@@ -536,5 +518,95 @@ final class CheckoutApproval {
         err.println("porelo: " + TerminalText.line(why));
         err.flush();
         return code;
+    }
+
+    /** Returns the worktree a branch is checked out in, or {@code null}. */
+    static @Nullable String checkedOut(
+            final CommandRunner runner, final Path place, final String branch) {
+        final CommandResult listed =
+                runner.run(
+                        Command.of(
+                                "git",
+                                "-C",
+                                place.toString(),
+                                "worktree",
+                                "list",
+                                "--porcelain",
+                                "-z"));
+        if (!listed.successful()) {
+            throw new GateException(
+                    "the worktrees of "
+                            + place
+                            + " cannot be listed, so it cannot be said whether "
+                            + branch
+                            + " is checked out; nothing moved");
+        }
+        String worktree = place.toString();
+        for (final String line : listed.standardOutput().split("\0", -1)) {
+            if (line.startsWith("worktree ")) {
+                worktree = line.substring("worktree ".length());
+            } else if (line.equals("branch refs/heads/" + branch)) {
+                return worktree;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Tells whether waiting work grew from a repository: whether that holds one of the commits the
+     * work was put on top of, which another repository at the same place does not.
+     *
+     * @param runner Runs git.
+     * @param place The repository.
+     * @param mirror The gate's mirror, which holds the work.
+     * @param commit The work.
+     * @param startedEmpty Whether the task started before the repository held any commit.
+     * @return Whether it did.
+     */
+    static boolean grewFrom(
+            final CommandRunner runner,
+            final Path place,
+            final Path mirror,
+            final String commit,
+            final boolean startedEmpty) {
+        final CommandResult listed =
+                runner.run(
+                        Command.of(
+                                "git",
+                                "-C",
+                                mirror.toString(),
+                                "rev-list",
+                                "--boundary",
+                                commit,
+                                "--not",
+                                "--branches"));
+        if (!listed.successful()) {
+            return false;
+        }
+        final List<String> under =
+                listed.standardOutput().isBlank()
+                        ? List.of(commit)
+                        : listed.standardOutput()
+                                .lines()
+                                .filter(line -> line.startsWith("-"))
+                                .map(line -> line.substring(1))
+                                .toList();
+        if (under.isEmpty()) {
+            return startedEmpty;
+        }
+        for (final String each : under) {
+            if (runner.run(
+                            Command.of(
+                                    "git",
+                                    "-C",
+                                    place.toString(),
+                                    "cat-file",
+                                    "-e",
+                                    each + "^{commit}"))
+                    .successful()) {
+                return true;
+            }
+        }
+        return false;
     }
 }

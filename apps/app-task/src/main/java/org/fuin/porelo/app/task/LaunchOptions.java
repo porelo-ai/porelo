@@ -44,8 +44,6 @@ public final class LaunchOptions {
 
     private final StartParts startParts;
 
-    private final Offer leavingDefault;
-
     private final @Nullable BufferedReader certifyIn;
 
     private final @Nullable PrintWriter certifyOut;
@@ -78,7 +76,6 @@ public final class LaunchOptions {
         this.runBegins = builder.runBegins;
         this.recordedLimit = builder.recordedLimit;
         this.startParts = builder.startParts;
-        this.leavingDefault = builder.leavingDefault;
         this.certifyIn = builder.certifyIn;
         this.certifyOut = builder.certifyOut;
         this.certificateWaits = builder.certificateWaits;
@@ -170,11 +167,6 @@ public final class LaunchOptions {
         return startParts.parts().readLanded();
     }
 
-    /** Who is asked whether to take the repository out of {@code default}; nobody by default. */
-    Offer leavingDefault() {
-        return leavingDefault;
-    }
-
     /** Where a start from the person's machine asks for its certificate, or {@code null}. */
     @Nullable BufferedReader certifyIn() {
         return certifyIn;
@@ -251,8 +243,6 @@ public final class LaunchOptions {
         private boolean recordedLimit;
 
         private StartParts startParts = StartParts.ownWork();
-
-        private Offer leavingDefault = Offer.NOBODY;
 
         private @Nullable BufferedReader certifyIn;
 
@@ -431,19 +421,6 @@ public final class LaunchOptions {
                 throw new IllegalArgumentException("'" + refused + "' is no task's name");
             }
             this.startParts = taken;
-            return this;
-        }
-
-        /**
-         * Asks once, at a start in {@code default} on a repository a project of the organization
-         * names, whether to take it out of {@code default}; the start goes on in {@code default}
-         * either way. Without it the start only says so, as a start through the daemon does.
-         *
-         * @param asking Who is asked: a person at a terminal.
-         * @return This builder.
-         */
-        public Builder askingToLeaveDefault(final Offer asking) {
-            this.leavingDefault = asking;
             return this;
         }
 

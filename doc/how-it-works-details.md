@@ -110,7 +110,7 @@ Every key is in [the project file](project-file.md). A project never runs; its n
 ### The default project
 
 **You do not need a project to start.** Every machine has the built-in project **`default`**, with
-Porelo's own settings. A `porelo task start` in a checkout no project names works in
+Porelo's own settings. A `porelo task start` in a checkout works in
 `default`, on the repository named after the checkout's directory, and approved work comes back
 into that checkout. `default` is `guarded`,
 reaches only the agent's provider, refuses blocked connections without asking, and has no
@@ -192,10 +192,10 @@ never on the branch you have checked out. You take it as any other branch:
 commits there when the agent amends or rebases. It never replaces a commit of yours: the agent's next push is refused
 until its work contains it.
 
-In `guarded`, `approve` is the only command that sends work anywhere: `porelo approve` brings a
-checkout's task into that checkout as `porelo/<task>`, and `porelo gate approve` forwards a followed
-repository's work to its `upstream` - the immediate Git destination: the host's forge or a central or
-company forge, named in the project file.
+In `guarded`, an approval is the only step that sends work anywhere, and the start settled where to. The work of a task
+started in a local checkout comes back into that checkout as `porelo/<task>`, whichever way it is approved, and you push
+it on yourself. The work of any other task goes to its repository's `upstream` - the immediate Git destination: the
+host's forge or a central or company forge, named in the project file.
 
 ### A checkout made of several repositories
 

@@ -402,8 +402,8 @@ class UnattendedGateTest {
             git(directory, "config", "--global", "user.signingkey", key + ".pub");
             git(directory, "config", "--global", "user.name", "Developer");
             git(directory, "config", "--global", "user.email", "developer@example.org");
-            // This fixture's upstream is the checkout itself; a forge's is bare.
-            git(checkout, "config", "receive.denyCurrentBranch", "updateInstead");
+            // This fixture's upstream is the checkout itself, which refuses a branch it stands on.
+            git(checkout, "switch", "-q", "-c", "elsewhere");
 
             assertThat(execute("approve", "--signed", "--branch", "main"))
                     .as(err.toString())

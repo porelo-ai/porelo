@@ -107,9 +107,7 @@ final class FirstStartAtTerminal {
             return null;
         }
         looked = answer.outcome();
-        final boolean asking =
-                answer.outcome() == FirstStart.Outcome.ASK_NEW
-                        || answer.outcome() == FirstStart.Outcome.ASK_UNKNOWN_FILE;
+        final boolean asking = answer.outcome() == FirstStart.Outcome.ASK_NEW;
         final java.util.List<String> unanswered = answer.unanswered().said();
         final boolean nothing = answer.outcome() == FirstStart.Outcome.NOTHING_RECOGNIZED;
         if (full || !asking) {
@@ -123,17 +121,7 @@ final class FirstStartAtTerminal {
         }
         try {
             return switch (answer.outcome()) {
-                case KNOWN ->
-                        DefaultProject.is(answer.project())
-                                ? firstStart.defaultChoice(directory)
-                                : new WorkOrigin.Choice(
-                                        answer.project(),
-                                        answer.repository(),
-                                        "'"
-                                                + answer.project()
-                                                + "', this machine's copy of the project.yml it"
-                                                + " approved");
-                case NOT_DEFAULT -> null;
+                case KNOWN -> firstStart.defaultChoice(directory);
                 case NO_PLUGIN -> {
                     say(
                             "no ecosystem adapter is installed, so nothing looked for what this"
@@ -150,7 +138,7 @@ final class FirstStartAtTerminal {
                                     + "'");
                     yield null;
                 }
-                case ASK_NEW, ASK_UNKNOWN_FILE -> asked(answer, offer, unasked);
+                case ASK_NEW -> asked(answer, offer, unasked);
             };
         } catch (FirstStart.Refused ex) {
             warn(
@@ -161,8 +149,6 @@ final class FirstStartAtTerminal {
                             + DefaultProject.NAME
                             + "', not from this file");
             return null;
-        } finally {
-            answer.discard();
         }
     }
 
@@ -180,23 +166,11 @@ final class FirstStartAtTerminal {
     private WorkOrigin.@Nullable Choice asked(
             final FirstStart.Answer answer, final @Nullable Offer offer, final String unasked)
             throws FirstStart.Refused {
-        final boolean isNew = answer.outcome() == FirstStart.Outcome.ASK_NEW;
         final Path file = java.util.Objects.requireNonNull(answer.target());
-        if (answer.refusal() != null && answer.found().isEmpty()) {
-            throw answer.refusal();
-        }
         if (!full) {
-            summed(answer, isNew, file);
+            summed(answer);
         } else {
-            said(answer, isNew, file);
-        }
-        if (answer.refusal() != null) {
-            throw answer.refusal();
-        }
-        if (!isNew) {
-            // A summary is a choice of what matters, and a person is answering for all of it.
-            say("the file in full, with each file it names:");
-            answer.file().lines().forEach(line -> say("  | " + line));
+            said(answer);
         }
         if (offer == null) {
             final String words =
@@ -204,25 +178,14 @@ final class FirstStartAtTerminal {
                             + DefaultProject.NAME
                             + "'. "
                             + unasked;
-            // A file standing here and passed over is not the same as no file at all.
-            if (isNew) {
-                say(words);
-            } else {
-                warn(words);
-            }
+            say(words);
             return null;
         }
         final boolean yes =
                 offer.confirm(
-                        isNew
-                                ? "This repository has no porelo.yml"
-                                : "This project.yml is not approved here",
-                        isNew
-                                ? "Write porelo.yml here, for you to commit, allow its settings,"
-                                        + " and start in 'default'?"
-                                : "Approve it as project '"
-                                        + answer.project()
-                                        + "' and start from it?",
+                        "This repository has no porelo.yml",
+                        "Write porelo.yml here, for you to commit, allow its settings,"
+                                + " and start in 'default'?",
                         "",
                         !answer.marked().isEmpty());
         if (!yes) {
@@ -240,17 +203,12 @@ final class FirstStartAtTerminal {
                         + project
                         + "', from "
                         + org.fuin.porelo.vault.RegistryText.printable(file.toString())
-                        + (isNew ? ", which is yours to commit and adapt" : ""));
+                        + ", which is yours to commit and adapt");
     }
 
     /** Everything, as {@code --notes} asks: each finding with its file and its note. */
-    private void said(final FirstStart.Answer answer, final boolean isNew, final Path file) {
-        say(
-                isNew
-                        ? "this repository has no porelo.yml. Read from it and this machine:"
-                        : "this machine has not approved "
-                                + org.fuin.porelo.vault.RegistryText.printable(file.toString())
-                                + ", which says:");
+    private void said(final FirstStart.Answer answer) {
+        say("this repository has no porelo.yml. Read from it and this machine:");
         for (final FirstStart.Found each : answer.found()) {
             if (each.unknown()) {
                 say(
@@ -281,7 +239,7 @@ final class FirstStartAtTerminal {
      * image line, as it runs as root of the build, each container image a build may start, and each
      * host only this checkout names.
      */
-    private void summed(final FirstStart.Answer answer, final boolean isNew, final Path file) {
+    private void summed(final FirstStart.Answer answer) {
         final java.util.List<String> items = new java.util.ArrayList<>();
         final java.util.List<String> whole = new java.util.ArrayList<>();
         for (final FirstStart.Found each : answer.found()) {
@@ -302,11 +260,7 @@ final class FirstStartAtTerminal {
         final int hosts = answer.hosts().size();
         final int notes = answer.notes().size();
         say(
-                (isNew
-                                ? "this repository has no porelo.yml"
-                                : "this machine has not approved "
-                                        + org.fuin.porelo.vault.RegistryText.printable(
-                                                file.toString()))
+                "this repository has no porelo.yml"
                         + (items.isEmpty() ? "" : "; found " + String.join(", ", items))
                         + "; opens "
                         + hosts
@@ -339,9 +293,7 @@ final class FirstStartAtTerminal {
      * @return Whether the adapters were spoken of.
      */
     boolean spokeOfAdapters() {
-        return looked != null
-                && looked != FirstStart.Outcome.KNOWN
-                && looked != FirstStart.Outcome.NOT_DEFAULT;
+        return looked != null && looked != FirstStart.Outcome.KNOWN;
     }
 
     /**

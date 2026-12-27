@@ -3,9 +3,11 @@
 Feature: A task works on the repositories its checkout holds as squashed subtrees
 
     Each source is a directory of the checkout, added with git subtree and --squash, so nothing of its history but one
-    tree reaches the task. The start finds them in the checkout's history, says where each comes from, and refuses
-    before anything is made where one cannot take part. The sources here are bare repositories on the machine; the one
-    whose right to push can be asked is served by the stub git forge.
+    tree reaches the task. Approved work of a start in a checkout comes back into it, so that start asks no source for an
+    address or the right to push. A start in a named project sends each directory's work to its source: it finds the
+    sources in the repository's history, says where each comes from, and refuses before anything is made where one cannot
+    take part. The sources here are bare repositories on the machine; the one whose right to push can be asked is served
+    by the stub git forge.
 
     The release of a task's work to its sources, and each source's build with a red one fixed by a second push, are
     added to the first scenario, where the task stands with both sources.
@@ -24,10 +26,15 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             base=$(mktemp -d)
             repo="subtree$(basename "$base" | tr 'A-Z' 'a-z' | tr -dc 'a-z0-9')"
             app="$base/$repo"
+            # Where a start goes, unless in_project says otherwise: the checkout, whose project is 'default'.
+            project=default
+            task=porelo-default_probe
+            named_project=()
             finished() {
-                porelo task remove porelo-default_probe --force > /dev/null 2>&1
+                porelo task remove "$task" --force > /dev/null 2>&1
                 (cd "$app" 2>/dev/null && for kept in lib docs; do porelo task subtree-source forget "$kept" > /dev/null 2>&1; done)
                 porelo project default remove "$repo" > /dev/null 2>&1
+                [ "$project" = default ] || porelo project remove "$project" --force > /dev/null 2>&1
                 rm -rf -- "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/mirrors/default/$repo.git" "$base"
                 rm -f -- ~/.porelo-acceptance-subtrees.sh
             }
@@ -67,8 +74,19 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
                 added "$@"
                 (cd "$app" && porelo task subtree-source keep "$1" --address "${4:-$base/$2.git}" --branch main > /dev/null)
             }
+            # in_project: from here on a start names a guarded project whose repository is the checkout, so its work goes to
+            # its sources
+            in_project() {
+                project="$repo"
+                task="porelo-${repo}_probe"
+                named_project=(--project "$repo" --repository "$repo")
+                local folder="${XDG_CONFIG_HOME:-$HOME/.config}/porelo/projects/$repo"
+                (umask 077; mkdir -p "$folder")
+                printf '%s\n' 'project:' "  name: \"$repo\"" '  security_class: "guarded"' "  upstream: \"$app\"" \
+                    'image:' '  from: "ubuntu:24.04"' > "$folder/project.yml"
+            }
             start() {
-                (cd "$app" && timeout 600 porelo task start probe --agent stub --detach --clearance deny > "$base/start.log" 2>&1)
+                (cd "$app" && timeout 600 porelo task start probe "${named_project[@]}" --agent stub --detach --clearance deny > "$base/start.log" 2>&1)
                 echo "start exit $?"
             }
             # named <directory> <address>: whether one line of the start says both
@@ -84,7 +102,7 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             }
             # can_start <task>: the outcome, then each source's
             can_start() {
-                ask_daemon 120 TaskControl/CanStart "{\"project\":\"default\",\"agent\":\"stub\",\"repository\":\"$repo\",\"task\":\"$1\"}" 2>/dev/null \
+                ask_daemon 120 TaskControl/CanStart "{\"project\":\"$project\",\"agent\":\"stub\",\"repository\":\"$repo\",\"task\":\"$1\"}" 2>/dev/null \
                     | python3 -I -c '
             import json, sys
             reply = json.load(sys.stdin)
@@ -112,9 +130,9 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             }
             # nothing_made: what a refused start of the task must not leave
             nothing_made() {
-                podman container exists porelo-default_probe
+                podman container exists "$task"
                 case $? in 0) echo "a container was made" ;; 1) echo "no container was made" ;; *) echo "podman could not be asked" ;; esac
-                porelo task list --json | python3 -I -c 'import json, sys; print("tasks listed:", sum(1 for t in json.load(sys.stdin)["tasks"] if t["task"] == "probe" and t["project"] == "default"))'
+                porelo task list --json | python3 -I -c 'import json, sys; print("tasks listed:", sum(1 for t in json.load(sys.stdin)["tasks"] if t["task"] == "probe" and t["project"] == sys.argv[1]))' "$project"
                 reservation
             }
             # reservation: a name let go of keeps its file, with the stage RETIRED
@@ -126,14 +144,14 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             except FileNotFoundError:
                 stage = "RETIRED"
             print("the name is free" if stage == "RETIRED" else "the name is taken: " + stage)
-            ' "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/task-identities/porelo-default_probe.json"
+            ' "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/task-identities/$task.json"
             }
             SH
             declare -f ask_daemon >> ~/.porelo-acceptance-subtrees.sh
             """
         And it exits zero
 
-    Scenario: two squashed subtrees are named beside the gate, and the task's workspace holds their files
+    Scenario: a start in a project names two squashed subtrees beside the gate, and the task's workspace holds their files
         When a script runs:
             """
             . ~/.porelo-acceptance-subtrees.sh
@@ -141,6 +159,7 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             source_repository one LIBRARY.md
             source_repository two MANUAL.md
             checkout
+            in_project
             subtree lib one --squash
             subtree docs two --squash
             set +e
@@ -152,9 +171,9 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             can_start another
             subtrees
             # Detached, so the start returns before the workspace is cloned from the gate.
-            for i in $(seq 1 120); do podman exec --user agent porelo-default_probe git -C /workspace rev-parse HEAD > /dev/null 2>&1 && break; sleep 1; done
-            podman exec --user agent porelo-default_probe cat /workspace/README.md /workspace/lib/LIBRARY.md /workspace/docs/MANUAL.md
-            podman exec --user agent porelo-default_probe git -C /workspace log --format='%an %ae %B' > "$base/history" \
+            for i in $(seq 1 120); do podman exec --user agent "$task" git -C /workspace rev-parse HEAD > /dev/null 2>&1 && break; sleep 1; done
+            podman exec --user agent "$task" cat /workspace/README.md /workspace/lib/LIBRARY.md /workspace/docs/MANUAL.md
+            podman exec --user agent "$task" git -C /workspace log --format='%an %ae %B' > "$base/history" \
                 && echo "source history in the task: $(grep -c -i 'source-subject\|source.person' "$base/history")"
             true
             """
@@ -174,6 +193,47 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
         And its output contains "a line of MANUAL.md"
         And its output contains "source history in the task: 0"
 
+    Scenario: a start in a checkout asks nothing of its two subtrees, though one has no address
+        # The start in a project is refused over the same two directories, which shows that the checkout alone lets it.
+        When a script runs:
+            """
+            . ~/.porelo-acceptance-subtrees.sh
+            set -e
+            source_repository one LIBRARY.md
+            source_repository two MANUAL.md
+            checkout
+            subtree lib one --squash
+            added docs two --squash
+            git -C "$app" remote remove docs
+            set +e
+            start
+            lines_about_subtrees
+            echo "lines naming a source: $(grep -c -F -e "$base/one.git" -e "$base/two.git" "$base/start.log")"
+            can_start another
+            subtrees
+            for i in $(seq 1 120); do podman exec --user agent "$task" git -C /workspace rev-parse HEAD > /dev/null 2>&1 && break; sleep 1; done
+            podman exec --user agent "$task" cat /workspace/README.md /workspace/lib/LIBRARY.md /workspace/docs/MANUAL.md
+            porelo task remove "$task" --force > /dev/null 2>&1
+            in_project
+            start | sed 's/^/in a project: /'
+            can_start probe | sed 's/^/in a project: /'
+            true
+            """
+        Then it exits zero
+        And its output has a line matching "start exit 0"
+        And its output contains "lines about subtrees: 0"
+        And its output contains "lines naming a source: 0"
+        And its output contains "can start: READY"
+        And its output contains "sources checked: 0"
+        And its output contains "subtree lib: one.git from: kept"
+        And its output contains "subtree docs: no address from: None"
+        And its output contains "a line of README.md"
+        And its output contains "a line of LIBRARY.md"
+        And its output contains "a line of MANUAL.md"
+        And its output contains "in a project: start exit 65"
+        And its output contains "in a project: sources checked: 2"
+        And its output contains "in a project: source docs: ADDRESS_UNKNOWN"
+
     Scenario: a submodule beside a subtree refuses the start, and nothing is made
         When a script runs:
             """
@@ -182,6 +242,7 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             source_repository one LIBRARY.md
             source_repository two MANUAL.md
             checkout
+            in_project
             subtree lib one --squash
             git -C "$app" -c protocol.file.allow=always submodule --quiet add "$base/two.git" vendored
             git -C "$app" commit -q -m "a submodule"
@@ -205,19 +266,20 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
         And its output contains "source vendored: SUBMODULE"
         And its output contains "source lib: READY"
 
-    Scenario: a checkout with a submodule and no subtree starts, and names no subtree
+    Scenario: a repository with a submodule and no subtree starts, and names no subtree
         When a script runs:
             """
             . ~/.porelo-acceptance-subtrees.sh
             set -e
             source_repository one LIBRARY.md
             checkout
+            in_project
             git -C "$app" -c protocol.file.allow=always submodule --quiet add "$base/one.git" vendored
             git -C "$app" commit -q -m "a submodule"
             set +e
             start
             lines_about_subtrees
-            podman container exists porelo-default_probe && echo "the task stands"
+            podman container exists "$task" && echo "the task stands"
             can_start another
             true
             """
@@ -236,6 +298,7 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             source_repository one LIBRARY.md
             source_repository two MANUAL.md
             checkout
+            in_project
             added lib one ""
             subtree docs two --squash
             set +e
@@ -267,6 +330,7 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             set -e
             source_repository one LIBRARY.md
             checkout
+            in_project
             subtree lib one --squash
             subtree docs one --squash
             set +e
@@ -305,6 +369,7 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             set -e
             source_repository one LIBRARY.md
             checkout
+            in_project
             forge=~/porelo-stub-git-forge
             mkdir -p "$forge/served/shop"
             ln -s "$base/one.git" "$forge/served/shop/one"
@@ -365,6 +430,7 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             set -e
             source_repository one LIBRARY.md
             checkout
+            in_project
             forge=~/porelo-stub-git-forge
             mkdir -p "$forge/served/shop"
             ln -s "$base/one.git" "$forge/served/shop/one"
@@ -381,8 +447,6 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             subtree lib one --squash "$address"
             git --git-dir="$base/one.git" config http.receivepack false
             set +e
-            # A start enters the repository in the project, which a check asks about by name. This one is refused, so
-            # nothing of it is left but that entry.
             start | sed 's/^/without the right: /'
             git --git-dir="$base/one.git" config http.receivepack true
             # The first check may still settle the credential's account, which is a change on this machine.
@@ -417,11 +481,12 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             set -e
             source_repository one LIBRARY.md
             checkout
+            in_project
             subtree lib one --squash
             set +e
             start
             warned lib
-            podman container exists porelo-default_probe && echo "the task stands"
+            podman container exists "$task" && echo "the task stands"
             can_start another
             true
             """
@@ -440,6 +505,7 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             set -e
             source_repository one LIBRARY.md
             checkout
+            in_project
             subtree lib one --squash
             printf '#!/bin/sh\n! grep -q " refs/heads/porelo/"\n' > "$base/one.git/hooks/pre-receive"
             chmod +x "$base/one.git/hooks/pre-receive"
@@ -448,7 +514,7 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             git -C "$base/one-work" push -q "$base/one.git" HEAD:refs/heads/porelo/probe > /dev/null 2>&1 || echo "the hook refuses the task's branch"
             start
             warned lib
-            podman container exists porelo-default_probe && echo "the task stands"
+            podman container exists "$task" && echo "the task stands"
             can_start another
             true
             """
@@ -460,17 +526,18 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
         And its output contains "the task stands"
         And its output contains "source lib: READY push checked: False"
 
-    Scenario: a checkout of one repository without subtrees starts as it always did, and names none
+    Scenario: a repository without subtrees starts, and names none
         When a script runs:
             """
             . ~/.porelo-acceptance-subtrees.sh
             set -e
             checkout
+            in_project
             set +e
             start
             grep -q '^gate  ' "$base/start.log" && echo "the start names its gate"
             lines_about_subtrees
-            podman container exists porelo-default_probe && echo "the task stands"
+            podman container exists "$task" && echo "the task stands"
             can_start another
             true
             """
@@ -490,6 +557,7 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             source_repository one LIBRARY.md
             source_repository two MANUAL.md
             checkout
+            in_project
             added lib one --squash
             git -C "$app" remote remove lib
             set +e

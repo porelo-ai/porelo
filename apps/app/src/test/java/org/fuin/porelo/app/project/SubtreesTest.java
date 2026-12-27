@@ -146,7 +146,7 @@ class SubtreesTest {
         assertThatThrownBy(
                         () ->
                                 new DefaultAddition(DefaultAddition.Parts.of(context))
-                                        .add("https://forge.example/a.git", null, checkout))
+                                        .addCheckout(checkout, null))
                 .isInstanceOf(DefaultProject.Refused.class)
                 .hasMessageContaining("git remote set-url origin ADDRESS")
                 .hasMessageNotContaining("marker-secret");

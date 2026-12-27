@@ -97,12 +97,12 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
     }
 
     GitGate gate(final Project project) {
-        return GateSupport.gate(
+        return GateSupport.gateOf(
                 context,
                 project,
                 GateSupport.repository(context, project, repository, name),
-                upstream,
-                null);
+                name,
+                upstream);
     }
 
     @Override

@@ -391,7 +391,8 @@ for the gate's mirror and its seeding.
 
 In `default`, `porelo task start` and `porelo approve` in a local checkout need no forge or project
 file at all. When you want a `project.yml` of your own with no forge, your code's repository on this machine
-can be the whole setup. Commit `project.yml` into it, start there, and approve onto a separate branch.
+can be the whole setup. Commit `project.yml` into it, start with `-p` and the project's name, and approve onto a separate
+branch.
 
 Approving onto the branch you have checked out there fails: git does not let a push move
 the branch under your working copy. The work stays pending until one approve succeeds.

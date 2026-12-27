@@ -216,7 +216,7 @@ class SignedMergeOverTheSocketTest {
                                 () -> client.call("SignedMergeMake", make(overtaken), LONG));
 
                 assertThat(moved.error()).isEqualTo("BranchMoved");
-                assertThat(moved.parameters()).isEqualTo(Map.of("now", now));
+                assertThat(moved.parameters()).isEqualTo(Map.of("branch", "main", "now", now));
                 assertThat(main()).isEqualTo(now);
 
                 final SignedMergePrepareAnswer shown = shown(client, change);

@@ -335,11 +335,21 @@ public abstract sealed class MergeRefused extends GateException {
 
         private static final long serialVersionUID = 1L;
 
+        private final String branch;
+
         private final String now;
 
-        public BranchMoved(final String now) {
-            super("the branch moved to " + now + "; nothing was pushed");
+        public BranchMoved(final String branch, final String now) {
+            super("the branch " + branch + " moved to " + now + "; nothing was pushed");
+            this.branch = branch;
             this.now = now;
+        }
+
+        /**
+         * @return The branch.
+         */
+        public String branch() {
+            return branch;
         }
 
         /**

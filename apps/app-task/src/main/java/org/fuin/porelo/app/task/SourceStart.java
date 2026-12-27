@@ -10,6 +10,7 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.SubtreeSources;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.app.model.UpstreamProbe;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
@@ -60,7 +61,8 @@ public final class SourceStart {
      * @param base The branch the task starts from.
      * @param ref The ref of the mirror that holds it.
      * @param branch The task's branch.
-     * @return What was found.
+     * @param makesCheckout Whether this start made the checkout from its sources.
+     * @return What was found; nothing for a start in a local checkout.
      */
     public static Found of(
             final PoreloContext context,
@@ -69,8 +71,10 @@ public final class SourceStart {
             final Path mirror,
             final TaskBase base,
             final String ref,
-            final String branch) {
-        if (project.securityClass() == SecurityClass.OFFLINE) {
+            final String branch,
+            final boolean makesCheckout) {
+        if (project.securityClass() == SecurityClass.OFFLINE
+                || !makesCheckout && WorkTarget.intoCheckout(context, project, repository)) {
             return Found.NOTHING;
         }
         final SubtreeHistory.Reading reading = read(context, mirror, ref);
@@ -111,6 +115,10 @@ public final class SourceStart {
             final @Nullable String landed,
             final @Nullable String branch,
             final KeptAnswers.Reading kept) {
+        if (WorkTarget.intoCheckout(context, project, repository)) {
+            // Approved work comes back into the checkout, and the person pushes each directory on.
+            return Found.NOTHING;
+        }
         final SubtreeHistory.Reading reading = here(context, project, repository, from, landed);
         if (reading == null) {
             return Found.NOTHING;

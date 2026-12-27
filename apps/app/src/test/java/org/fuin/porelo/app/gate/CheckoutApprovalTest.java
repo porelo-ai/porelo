@@ -10,6 +10,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import org.fuin.porelo.app.NoTasks;
+import org.fuin.porelo.app.PlacedFixture;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.StandardInput;
@@ -17,6 +18,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.WorkOrigin;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
@@ -259,10 +261,154 @@ class CheckoutApprovalTest {
                                 OWNER)
                         .run(other, null, null, true, question -> "y");
 
-        assertThat(code).isNotZero();
-        assertThat(err.toString()).contains("goes to").contains("porelo gate approve");
+        assertThat(code).as("said: %s", err).isEqualTo(CheckoutApproval.NOTHING);
         assertThat(git(other, "branch", "--list", "porelo/*")).isEmpty();
         assertThat(remote.pending()).containsExactly("remote-task");
+    }
+
+    // Harm: guarded work of a checkout leaves for the forge because a project names its origin.
+    @Test
+    void workOfACheckoutWhoseOriginAProjectNamesComesBackIntoTheCheckout() throws Exception {
+        PlacedFixture.place(
+                context,
+                "acme",
+                "project:\n  name: acme\n  security_class: guarded\n"
+                        + "image:\n  from: ubuntu:24.04\n"
+                        + "repositories:\n  app:\n    upstream: \""
+                        + origin
+                        + "\"\n");
+        assertThat(WorkOrigin.placedNaming(context, origin.toString()))
+                .as("the project does name it")
+                .isNotNull();
+        assertThat(WorkOrigin.fromCheckout(context, checkout).project()).isEqualTo("default");
+        final String work = agentPushes("writer", "the agent's change");
+
+        assertThat(cli("y\n", () -> {}, "approve", "writer")).as(err.toString()).isZero();
+
+        assertThat(git(checkout, "rev-parse", "porelo/writer")).isEqualTo(work);
+        assertThat(git(origin, "for-each-ref", "--format=%(refname)"))
+                .as("the checkout's origin gets no push")
+                .isEqualTo("refs/heads/main");
+    }
+
+    @Test
+    void theGatesOwnApprovalLandsInTheCheckoutToo() throws Exception {
+        final String work = agentPushes("writer", "the agent's change");
+
+        final int code =
+                cli(
+                        "",
+                        () -> {},
+                        "gate",
+                        "approve",
+                        "writer",
+                        "-p",
+                        "default",
+                        "-r",
+                        "app",
+                        "--commit",
+                        work);
+
+        assertThat(code).as(err.toString()).isZero();
+        assertThat(git(checkout, "rev-parse", "porelo/writer")).isEqualTo(work);
+        assertThat(git(origin, "for-each-ref", "--format=%(refname)")).isEqualTo("refs/heads/main");
+    }
+
+    // Harm: git moves the branch under the person's working copy, which then shows their files as
+    // changed.
+    @Test
+    void aBranchCheckedOutInTheCheckoutOrAWorktreeOfItIsRefusedByBothCommands() throws Exception {
+        final String work = agentPushes("writer", "the agent's change");
+        final Path beside = dir.resolve("beside");
+        git(checkout, "worktree", "add", "-q", "-b", "porelo/writer", beside.toString());
+        final String before = git(checkout, "rev-parse", "porelo/writer");
+
+        assertThat(approve("writer", work, true)).isNotZero();
+        assertThat(err.toString()).contains("porelo/writer", beside.toString());
+        final int code =
+                cli(
+                        "",
+                        () -> {},
+                        "gate",
+                        "approve",
+                        "writer",
+                        "-p",
+                        "default",
+                        "-r",
+                        "app",
+                        "--commit",
+                        work);
+
+        assertThat(code).as(err.toString()).isNotZero();
+        assertThat(err.toString()).contains("porelo/writer", beside.toString());
+        assertThat(git(checkout, "rev-parse", "porelo/writer")).isEqualTo(before);
+        assertThat(gate.pending()).as("the work still waits").containsExactly("writer");
+    }
+
+    @Test
+    void theBranchThePersonNamedAtTheStartIsTheOneTheWorkComesBackAs() throws Exception {
+        final String work = agentPushes("writer", "the agent's change");
+        new WorkTarget(WorkTarget.Kind.CHECKOUT, checkout.toString(), "feature/x")
+                .writeForGate(gate.mirror(), "writer");
+
+        assertThat(approve("writer", work, true)).as(err.toString()).isZero();
+
+        assertThat(git(checkout, "rev-parse", "feature/x")).isEqualTo(work);
+        assertThat(git(checkout, "branch", "--list", "porelo/*")).isEmpty();
+    }
+
+    // Harm: the entry changed since the start, and the work goes to a place nobody chose for it.
+    @Test
+    void workWhoseCheckoutIsGoneWaitsAndGoesNowhereElse() throws Exception {
+        final String work = agentPushes("writer", "the agent's change");
+        final Path gone = dir.resolve("gone");
+        new WorkTarget(WorkTarget.Kind.CHECKOUT, gone.toString(), "porelo/writer")
+                .writeForGate(gate.mirror(), "writer");
+
+        final int code =
+                cli(
+                        "",
+                        () -> {},
+                        "gate",
+                        "approve",
+                        "writer",
+                        "-p",
+                        "default",
+                        "-r",
+                        "app",
+                        "--commit",
+                        work);
+
+        assertThat(code).isNotZero();
+        assertThat(err.toString()).contains("no longer at", gone.toString());
+        assertThat(git(checkout, "branch", "--list", "porelo/*")).isEmpty();
+        assertThat(git(origin, "branch", "--list", "porelo/*")).isEmpty();
+        assertThat(gate.pending()).containsExactly("writer");
+    }
+
+    @Test
+    void anAddressTypedAtTheApprovalStillWins() throws Exception {
+        final String work = agentPushes("writer", "the agent's change");
+
+        final int code =
+                cli(
+                        "",
+                        () -> {},
+                        "gate",
+                        "approve",
+                        "writer",
+                        "-p",
+                        "default",
+                        "-r",
+                        "app",
+                        "--commit",
+                        work,
+                        "--upstream",
+                        origin.toString());
+
+        assertThat(code).as(err.toString()).isZero();
+        assertThat(git(origin, "rev-parse", "porelo/writer")).isEqualTo(work);
+        assertThat(git(checkout, "branch", "--list", "porelo/*")).isEmpty();
     }
 
     @Test

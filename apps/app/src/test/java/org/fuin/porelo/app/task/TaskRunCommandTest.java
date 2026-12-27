@@ -71,7 +71,6 @@ import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskSession;
 import org.fuin.porelo.app.model.TaskState;
-import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskGuide;
@@ -2122,9 +2121,6 @@ public class TaskRunCommandTest {
 
     private final List<String> firstStartAsked = new ArrayList<>();
 
-    /** What the start asked about taking its repository out of 'default'. */
-    private final List<String> leaveDefaultAsked = new ArrayList<>();
-
     /** What the start asked about proposing a repository's tools, and what the person answers. */
     private final List<String> proposalAsked = new ArrayList<>();
 
@@ -2186,17 +2182,6 @@ public class TaskRunCommandTest {
         assertThat(firstStartDetected).as("both still say what was found").isTrue();
         assertThat(firstStartLookedUp).as("a dry run promises nothing opened").isEmpty();
         assertThat(err.toString()).doesNotContain("fetched-maven");
-    }
-
-    @Test
-    void aStartWithAFileLooksNothingUp(@TempDir Path dir) throws IOException {
-        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
-        Files.writeString(checkout.resolve("project.yml"), APPROVED);
-
-        firstStartAt(context(dir, true), checkout, true, "n", "--attach", "shell", "--detach");
-
-        assertThat(firstStartAsked).as("the file is asked about").hasSize(1);
-        assertThat(firstStartLookedUp).isEmpty();
     }
 
     @Test
@@ -2417,11 +2402,6 @@ public class TaskRunCommandTest {
                 question -> {
                     taskAsked.add(question);
                     return taskAnswer;
-                };
-        start.leaveDefaultAsker =
-                question -> {
-                    leaveDefaultAsked.add(question);
-                    return answer;
                 };
         start.proposalAsker =
                 question -> {
@@ -2896,84 +2876,6 @@ public class TaskRunCommandTest {
     }
 
     @Test
-    void aCheckoutOnceInDefaultAndThenGivenAnApprovedFileTakesItsTaskAgain(@TempDir Path dir)
-            throws IOException {
-
-        // A start that asked nothing put the checkout in 'default'; the later approved file made
-        // the task, and each start after it saw only 'default' and made another.
-        // The approved file names its repository by this upstream, as a checkout cloned from it.
-        firstStartOrigin = "https://forge.example/acme/shop.git";
-        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
-        firstStartAt(context(dir, true), checkout, false, "y", "--attach", "shell", "--detach");
-        Files.writeString(
-                checkout.resolve("project.yml"), APPROVED.replace("strangers", "shop-project"));
-        firstStartAt(context(dir, true), checkout, true, "y", "--attach", "shell", "--detach");
-        out.getBuffer().setLength(0);
-        runner.answering(
-                "ps",
-                SHOP_TASK
-                        .replace("porelo-default-shop", "porelo-shop-project-shop")
-                        .replace("\tdefault\t", "\tshop-project\t"));
-
-        taskAnswer = "";
-        firstStartAt(context(dir, true), checkout, true, "y", "--attach", "shell", "--detach");
-
-        assertThat(out.toString()).contains("task           shop - ").doesNotContain("shop-2");
-    }
-
-    @Test
-    void aCheckoutsFileGivesOnlyTheNameAndTheApprovedCopyTheRest(@TempDir Path dir)
-            throws IOException {
-        // The approved file names its repository by this upstream, as a checkout cloned from it.
-        firstStartOrigin = "https://forge.example/acme/shop.git";
-        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
-        Files.writeString(
-                checkout.resolve("project.yml"), APPROVED.replace("strangers", "shop-project"));
-        firstStartAt(context(dir, true), checkout, true, "y", "--attach", "shell", "--detach");
-        runner.answering(
-                "ps",
-                SHOP_TASK
-                        .replace("porelo-default-shop", "porelo-shop-project_shop")
-                        .replace("\tdefault\t", "\tshop-project\t")
-                        .replace("abcdef\n", "abcdef\tshop\n"));
-        final Path file = checkout.resolve("project.yml");
-        final String text = Files.readString(file);
-        assertThat(text).contains("\n  shop:\n");
-
-        // An edit nobody approved names another repository for this checkout.
-        Files.writeString(file, text.replace("\n  shop:\n", "\n  other:\n"));
-
-        assertThat(TaskTarget.fromCheckout(context(dir, true), checkout))
-                .as("the approved copy says which repository this checkout is")
-                .containsExactly("porelo-shop-project_shop");
-    }
-
-    @Test
-    void aLinkInPlaceOfTheCheckoutsFileNamesNoProject(@TempDir Path dir) throws IOException {
-        firstStartOrigin = null;
-        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
-        Files.writeString(
-                checkout.resolve("project.yml"), APPROVED.replace("strangers", "shop-project"));
-        firstStartAt(context(dir, true), checkout, true, "y", "--attach", "shell", "--detach");
-        runner.answering(
-                "ps",
-                SHOP_TASK
-                        .replace("porelo-default-shop", "porelo-shop-project-shop")
-                        .replace("\tdefault\t", "\tshop-project\t"));
-        final Path file = checkout.resolve("project.yml");
-        final Path elsewhere =
-                Files.writeString(
-                        Files.createDirectories(dir.resolve("elsewhere")).resolve("project.yml"),
-                        Files.readString(file));
-        Files.delete(file);
-        Files.createSymbolicLink(file, elsewhere);
-
-        assertThat(TaskTarget.fromCheckout(context(dir, true), checkout))
-                .as("a start refuses a linked file, so nothing else follows it")
-                .isNull();
-    }
-
-    @Test
     void severalTasksAreChosenAtATerminalAndRefusedWithNoInput(@TempDir Path dir)
             throws IOException {
         final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
@@ -3428,45 +3330,16 @@ public class TaskRunCommandTest {
                 .entries().stream().map(DefaultProject.Entry::name).toList();
     }
 
-    // Harm: a repository the organization's project took keeps its work in 'default', unsaid.
+    // Harm: a start in 'default' asks the person to take their checkout out of it, or says the
+    // project that names its origin is where it belongs.
     @Test
-    void aStartInDefaultOnARepositoryTheOrganizationNamesSaysSoAndStartsThere(@TempDir Path dir)
-            throws IOException {
-        final PoreloContext context = startInDefaultNamedByTheOrganization(dir, true, "n");
-
-        assertThat(out.toString())
-                .contains("'acme' names this repository as 'storefront'")
-                .contains("porelo project default remove shop")
-                .contains(
-                        "\nnamed          'acme' names this repository as 'storefront', and a start"
-                                + " from its checkout goes there; 'porelo project default remove"
-                                + " shop' takes it out of 'default'\n");
-        assertThat(leaveDefaultAsked).hasSize(1);
-        assertThat(String.join("\n", runner.lines())).contains("porelo-default_shop");
-        assertThat(inDefault(context)).containsExactly("shop", "notes");
-    }
-
-    // Harm: the person's yes leaves the repository in 'default', or takes the start out of it.
-    @Test
-    void aYesAtTheTerminalTakesItOutOfDefaultAndTheStartStaysThere(@TempDir Path dir)
-            throws IOException {
+    void aStartInDefaultOnARepositoryTheOrganizationNamesStartsThereAndSaysNothingOfIt(
+            @TempDir Path dir) throws IOException {
         final PoreloContext context = startInDefaultNamedByTheOrganization(dir, true, "y");
 
+        assertThat(out.toString() + err)
+                .doesNotContain("names this repository", "project default remove", "'acme'");
         assertThat(String.join("\n", runner.lines())).contains("porelo-default_shop");
-        assertThat(out.toString())
-                .contains(
-                        "\nremoved        shop from 'default'; its mirror and anything waiting in it"
-                                + " stay\n");
-        assertThat(inDefault(context)).containsExactly("notes");
-    }
-
-    // Harm: a start nobody can answer removes a repository nobody said yes to.
-    @Test
-    void anUnattendedStartOnlySaysIt(@TempDir Path dir) throws IOException {
-        final PoreloContext context = startInDefaultNamedByTheOrganization(dir, false, "y");
-
-        assertThat(out.toString()).contains("porelo project default remove shop");
-        assertThat(leaveDefaultAsked).isEmpty();
         assertThat(inDefault(context)).containsExactly("shop", "notes");
     }
 
@@ -3484,39 +3357,6 @@ public class TaskRunCommandTest {
               shop:
                 upstream: "https://forge.example/acme/shop.git"
             """;
-
-    @Test
-    void namingAnApprovedProjectReadsTheCopyNotTheCheckout(@TempDir Path dir) throws IOException {
-        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
-        final Path file = Files.writeString(checkout.resolve("project.yml"), APPROVED);
-        final PoreloContext context = context(dir, true);
-        firstStartAt(context, checkout, true, "y", "--attach", "shell", "--detach");
-        Files.writeString(file, APPROVED.replace("\"guarded\"", "\"offline\""));
-        out.getBuffer().setLength(0);
-        err.getBuffer().setLength(0);
-
-        firstStartAt(context, checkout, true, "n", "-p", "strangers", "--dry-run", "-r", "shop");
-
-        assertThat(out.toString()).contains("security class guarded");
-        assertThat(out.toString()).doesNotContain("offline");
-    }
-
-    @Test
-    void aNoToAChangedFileStartsInDefaultAndNotInTheCopy(@TempDir Path dir) throws IOException {
-        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
-        final Path file = Files.writeString(checkout.resolve("project.yml"), APPROVED);
-        final PoreloContext context = context(dir, true);
-        firstStartAt(context, checkout, true, "y", "--attach", "shell", "--detach");
-        Files.writeString(file, APPROVED.replace("approved.example", "edited.example"));
-        out.getBuffer().setLength(0);
-        firstStartAsked.clear();
-
-        firstStartAt(context, checkout, true, "n", "--attach", "shell", "--detach");
-
-        assertThat(firstStartAsked).hasSize(1);
-        assertThat(out.toString()).contains("project        ").contains("'default'");
-        assertThat(out.toString()).doesNotContain("'strangers'");
-    }
 
     private static final String RUNNING_SHELL =
             "porelo-uc-shell\tUp 4 minutes\t1700000000\t0\tuc\tguarded\tuc\t\n";

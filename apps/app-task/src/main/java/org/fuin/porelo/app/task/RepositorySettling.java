@@ -3,10 +3,7 @@ package org.fuin.porelo.app.task;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
-import org.fuin.porelo.app.account.DefaultProject;
-import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.OrganizationProjects;
-import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.app.model.HostCentral;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
@@ -65,38 +62,6 @@ final class RepositorySettling implements LaunchStep<ProjectRead, RepositorySett
          * @return The follow.
          */
         CentralFreshness.Follow follow();
-
-        /**
-         * Finds the project of the organization that names a repository of {@code default}.
-         *
-         * @param repository The repository's name.
-         * @return What names it, or {@code null}.
-         */
-        DefaultNamed.@Nullable Named namedIn(String repository);
-
-        /**
-         * Returns who is asked whether to take a repository out of {@code default}.
-         *
-         * @return The offer.
-         */
-        Offer leaving();
-
-        /**
-         * Keeps that the repository leaves {@code default} once the start is through.
-         *
-         * @param repository The repository's name.
-         */
-        void leaveDefault(String repository);
-
-        /**
-         * Says whether the line about a repository of {@code default} was said already.
-         *
-         * @return {@code true} when it was.
-         */
-        boolean namedInDefaultSaid();
-
-        /** Keeps that the line about a repository of {@code default} was said. */
-        void namedInDefaultSaying();
 
         /**
          * Checks the credentials of a new start, saying what refuses it.
@@ -195,12 +160,6 @@ final class RepositorySettling implements LaunchStep<ProjectRead, RepositorySett
                 return refused(StartRefusal.CENTRAL_BEHIND, behind);
             }
         }
-        if (DefaultProject.is(project.name()) && !ports.namedInDefaultSaid()) {
-            // Once, however often a refused start is tried again on this launch.
-            ports.namedInDefaultSaying();
-            sayNamedInDefault(notices, repository.name());
-        }
-
         if (!input.request().dryRun()) {
             // Added before the claim: a claim or a draw that went through is taken back when the
             // reservation after it fails.
@@ -252,33 +211,5 @@ final class RepositorySettling implements LaunchStep<ProjectRead, RepositorySett
                 placed,
                 repository,
                 Instant.now());
-    }
-
-    /**
-     * Says, once and not as a failure, that a project of the organization names this repository of
-     * {@code default} and how it is taken out, and asks a person who can answer.
-     */
-    private void sayNamedInDefault(final StartNotices notices, final String repository) {
-        final DefaultNamed.@Nullable Named named = ports.namedIn(repository);
-        if (named == null) {
-            return;
-        }
-        notices.notice(Notice.said("named          " + named.said()));
-        notices.flush();
-        final Offer leaving = ports.leaving();
-        if (!ports.request().dryRun()
-                && leaving != Offer.NOBODY
-                && leaving.confirm(
-                        "'" + named.project() + "' names '" + repository + "'",
-                        "Take it out of '"
-                                + DefaultProject.NAME
-                                + "' once this start is through and no task of it works on"
-                                + " it? This start goes on in '"
-                                + DefaultProject.NAME
-                                + "' either way",
-                        "",
-                        true)) {
-            ports.leaveDefault(repository);
-        }
     }
 }

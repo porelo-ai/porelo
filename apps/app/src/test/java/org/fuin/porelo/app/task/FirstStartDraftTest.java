@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.ProjectApprovals;
@@ -51,13 +50,10 @@ class FirstStartDraftTest {
                 List.of(),
                 List.of(),
                 TEXT,
-                DefaultProject.NAME,
                 hash,
                 "shop",
                 checkout.resolve(FirstStartDraft.REPOSITORY_FILE),
-                null,
                 List.of(),
-                null,
                 ORIGIN);
     }
 
@@ -136,7 +132,6 @@ class FirstStartDraftTest {
                 new FirstStartDraft(context).knownRepository(file, checkout, ORIGIN);
 
         assertThat(answer.outcome()).isEqualTo(FirstStart.Outcome.KNOWN);
-        assertThat(answer.project()).isEqualTo(DefaultProject.NAME);
         assertThat(answer.hash())
                 .isEqualTo(
                         ProjectApprovals.hash(checkout, List.of(FirstStartDraft.REPOSITORY_FILE)));

@@ -94,6 +94,46 @@ class HostForgeAddressTest {
         assertThat(host.refusal(file, "first", null)).isNull();
     }
 
+    // Harm: a start in a checkout is refused on a host, though its work never reaches a forge.
+    @Test
+    void aGuardedStartInACheckoutNeedsNoCentralAddressAndAnyOtherRowStillDoes() throws Exception {
+        final Path checkout = Files.createDirectories(dir.resolve("app"));
+        final String rows =
+                """
+                project:
+                  name: default
+                  security_class: %s
+                  central: "git@central.example:acme/app.git"
+                image:
+                  from: ubuntu:24.04
+                repositories:
+                  app:
+                    upstream: "%s"
+                  remote:
+                    upstream: "git@central.example:acme/app.git"
+                """;
+        final Project guarded =
+                ProjectReader.read(
+                        new StringReader(rows.formatted("guarded", checkout)), "project.yml");
+        assertThat(host.refusal(guarded, "app", null)).as("no checkout yet").isNotNull();
+        Files.createDirectories(checkout.resolve(".git"));
+
+        assertThat(host.refusal(guarded, "app", null)).isNull();
+        assertThat(host.refusal(guarded, "app", "git@elsewhere.example:x.git"))
+                .as("an address named for the start")
+                .isNotNull();
+        assertThat(host.refusal(guarded, "remote", null)).as("a row by its address").isNotNull();
+        assertThat(
+                        host.refusal(
+                                ProjectReader.read(
+                                        new StringReader(rows.formatted("online", checkout)),
+                                        "project.yml"),
+                                "app",
+                                null))
+                .as("work that goes on without a person")
+                .isNotNull();
+    }
+
     @Test
     void aStartMayNotNameAnotherAddressThanTheForgesOnAHost() {
         final Project file = project("    central: \"git@central.example:acme/first.git\"\n");

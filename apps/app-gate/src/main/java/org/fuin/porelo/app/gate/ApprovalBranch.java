@@ -4,6 +4,7 @@ import java.nio.file.Files;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.app.taskstate.TaskHistory;
 import org.fuin.porelo.core.project.BranchScheme;
 import org.fuin.porelo.core.project.Project;
@@ -115,6 +116,18 @@ public final class ApprovalBranch {
         final String goesOnIn = goesOnIn(context, project, repository, task);
         if (goesOnIn != null) {
             return goesOnIn;
+        }
+        final WorkTarget target =
+                WorkTarget.waiting(GateSupport.mirror(context, project, repository), task);
+        if (target != null && target.kind() == WorkTarget.Kind.CHECKOUT) {
+            return target.branch().isEmpty() ? "porelo/" + task : target.branch();
+        }
+        if (target != null
+                && target.kind() == WorkTarget.Kind.FORGE
+                && !target.branch().isEmpty()
+                && (!declared || scheme.accepts(target.branch()))) {
+            // Kept with the work, so it holds after the task and its records are gone.
+            return target.branch();
         }
         final TaskIdentity identity = TaskHistory.forPush(context, project.name(), task);
         final String recorded = identity == null ? null : recorded(context, identity.container());

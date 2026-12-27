@@ -104,7 +104,6 @@ class LaunchOptionsTest {
         assertThat(options.reads()).isEmpty();
         assertThat(options.runPlace()).isNull();
         assertThat(options.offer()).isSameAs(org.fuin.porelo.app.account.Offer.NOBODY);
-        assertThat(options.leavingDefault()).isSameAs(org.fuin.porelo.app.account.Offer.NOBODY);
         assertThat(options.runStarts()).isSameAs(TaskLaunch.RunStarts.NONE);
     }
 }

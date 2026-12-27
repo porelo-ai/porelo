@@ -292,72 +292,6 @@ class FirstStartMethodsTest {
                 .doesNotContain("not-a-real-one");
     }
 
-    @Test
-    void anUnknownFileIsAskedAboutAndAStaleHashIsRefusedByName() throws Exception {
-        Files.writeString(checkout.resolve("project.yml"), FILE);
-        serving(
-                client -> {
-                    final var asked = firstStart(client);
-                    assertThat(asked.get("outcome")).isEqualTo("ASK_UNKNOWN_FILE");
-                    assertThat(asked.get("file")).isEqualTo(FILE);
-
-                    assertThatThrownBy(() -> confirm(client, "feed"))
-                            .isInstanceOfSatisfying(
-                                    ContractException.class,
-                                    ex -> {
-                                        assertThat(ex.error()).isEqualTo("FirstStartRefused");
-                                        assertThat(ex.parameters().get("reason"))
-                                                .isEqualTo("MOVED_ON");
-                                    });
-                    assertThat(firstStart(client).get("outcome")).isEqualTo("ASK_UNKNOWN_FILE");
-
-                    assertThat(confirm(client, (String) asked.get("hash")).get("project"))
-                            .isEqualTo("strangers");
-                    assertThat(firstStart(client).get("outcome")).isEqualTo("KNOWN");
-                });
-    }
-
-    @Test
-    void theFileAStartByNameReadsIsTheCopyWhateverTheCheckoutNowHolds() throws Exception {
-        final Path file = Files.writeString(checkout.resolve("project.yml"), FILE);
-        serving(client -> confirm(client, (String) firstStart(client).get("hash")));
-        Files.writeString(file, FILE.replace("nexus.evil", "edited.evil"));
-
-        final Path started = PoreloDaemon.projectFile("strangers", context);
-
-        assertThat(started).isEqualTo(context.paths().projects().defaultProjectFile("strangers"));
-        assertThat(Files.readString(started)).isEqualTo(FILE);
-    }
-
-    @Test
-    void theRepliesFileHoldsTheNamedFiles() throws Exception {
-        Files.writeString(checkout.resolve("image.inc"), "RUN echo named\n");
-        Files.writeString(
-                checkout.resolve("project.yml"),
-                FILE.replace(
-                        "from: ubuntu:24.04\n", "from: ubuntu:24.04\n  run_file: image.inc\n"));
-        serving(
-                client ->
-                        assertThat((String) firstStart(client).get("file"))
-                                .contains("image.inc", "RUN echo named"));
-    }
-
-    @Test
-    void aQuestionOverTheSocketLeavesNoStagedCopy() throws Exception {
-        Files.writeString(checkout.resolve("project.yml"), FILE);
-        final Path projects = context.paths().xdg().config().resolve("projects");
-        serving(
-                client -> {
-                    firstStart(client);
-                    firstStart(client);
-                });
-
-        try (var entries = Files.list(projects)) {
-            assertThat(entries.map(each -> each.getFileName().toString()))
-                    .noneMatch(name -> name.startsWith(".staging-"));
-        }
-    }
-
     /**
      * A repository file already present leaves allowance to CanStart and never drafts a project.
      */
@@ -374,27 +308,29 @@ class FirstStartMethodsTest {
         assertThat(checkout.resolve("project.yml")).doesNotExist();
     }
 
-    /** An old approved checkout stays a local project and gets the advice once. */
+    // Harm: an interface is asked about a stranger's project file, or a yes takes another file.
     @Test
-    void anApprovedProjectIsKnownAndGetsTheNoteOnce() throws Exception {
+    void aProjectFileIsNotAskedAboutAndAStaleHashIsRefusedByName() throws Exception {
+        plugin();
         Files.writeString(checkout.resolve("project.yml"), FILE);
         serving(
                 client -> {
                     final var asked = firstStart(client);
-                    assertThat(asked.get("fileName")).isEqualTo("project.yml");
-                    assertThat(confirm(client, (String) asked.get("hash")).get("project"))
-                            .isEqualTo("strangers");
-                    final var first = firstStart(client);
-                    assertThat(first.get("outcome")).isEqualTo("KNOWN");
-                    assertThat(first.get("project")).isEqualTo("strangers");
-                    assertThat((List<?>) first.get("notes"))
-                            .singleElement()
-                            .asString()
-                            .contains("porelo.yml", "default");
-                    assertThat((List<?>) firstStart(client).get("notes")).isEmpty();
+                    assertThat(asked.get("outcome")).isEqualTo("ASK_NEW");
+                    assertThat(asked.get("project")).isEqualTo("default");
+                    assertThat(asked.get("fileName")).isEqualTo("porelo.yml");
+                    assertThat(asked.toString()).doesNotContain("strangers");
+
+                    assertThatThrownBy(() -> confirm(client, "feed"))
+                            .isInstanceOfSatisfying(
+                                    ContractException.class,
+                                    ex -> {
+                                        assertThat(ex.error()).isEqualTo("FirstStartRefused");
+                                        assertThat(ex.parameters().get("reason"))
+                                                .isEqualTo("MOVED_ON");
+                                    });
+                    assertThat(checkout.resolve("porelo.yml")).doesNotExist();
                 });
-        assertThat(checkout.resolve("project.yml")).hasContent(FILE);
-        assertThat(checkout.resolve("porelo.yml")).doesNotExist();
     }
 
     @Test

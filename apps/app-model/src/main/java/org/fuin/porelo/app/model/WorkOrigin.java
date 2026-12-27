@@ -20,9 +20,8 @@ import org.jspecify.annotations.Nullable;
  * Says which project and repository a task started in a checkout belongs to, when no project is
  * named.
  *
- * <p><strong>A placed project that names the repository comes first</strong>: its settings are what
- * somebody wrote for it and signed, and its work comes from its remote and goes there. Otherwise
- * the checkout goes into {@code default} as a repository of its own: its history comes from the
+ * <p><strong>It is always {@code default}</strong>: a project counts only when a person names it.
+ * The checkout goes into {@code default} as a repository of its own: its history comes from the
  * checkout and the approved work goes back into it, and its {@code origin} - if it has one - is the
  * person's own to pull and push. Two checkouts are two repositories.
  */
@@ -45,28 +44,10 @@ public final class WorkOrigin {
      * @param context This machine.
      * @param directory Where the person stands.
      * @return The project and repository.
-     * @throws ProjectException If the directory is in no checkout, the checkout has no {@code
-     *     origin}, holds no commit, or the repository cannot be added to {@code default}.
+     * @throws ProjectException If the directory is in no checkout, the checkout holds no commit, or
+     *     the repository cannot be added to {@code default}.
      */
     public static Choice fromCheckout(final PoreloContext context, final Path directory) {
-        return fromCheckout(context, directory, true);
-    }
-
-    /**
-     * Decides from a checkout whose file a person did not approve: an organization's project or
-     * {@code default}, and no approved project, whose copy that person just did not agree to.
-     *
-     * @param context This machine.
-     * @param directory Where the person stands.
-     * @return The project and repository.
-     * @throws ProjectException As {@link #fromCheckout(PoreloContext, Path)}.
-     */
-    public static Choice withoutApproved(final PoreloContext context, final Path directory) {
-        return fromCheckout(context, directory, false);
-    }
-
-    private static Choice fromCheckout(
-            final PoreloContext context, final Path directory, final boolean approved) {
         final Path top = LocalRepository.topLevel(context.runner(), directory);
         if (top == null) {
             throw new ProjectException(
@@ -83,24 +64,7 @@ public final class WorkOrigin {
                         ? ""
                         : "; its origin's address carried a credential, which Porelo"
                                 + " leaves out of everything it keeps or shows";
-        // A placed project's settings are what somebody wrote and signed for this repository: its
-        // work comes from its remote and goes there, and this checkout is no part of it.
-        final Choice placed =
-                origin.isEmpty()
-                        ? null
-                        : approved
-                                ? placedNaming(context, origin)
-                                : organizationNaming(context, origin);
-        if (placed != null) {
-            return new Choice(
-                    placed.project(),
-                    placed.repository(),
-                    placed.said()
-                            + "; its work comes from "
-                            + origin
-                            + " and goes there, not into this checkout");
-        }
-        // Otherwise the checkout is the source, both ways: its committed history goes in, the
+        // The checkout is the source, both ways: its committed history goes in, the
         // approved work comes back into it, and its remote is the person's own to pull from and
         // push to.
         final String path = top.toString();
@@ -137,7 +101,21 @@ public final class WorkOrigin {
      * @throws ProjectException If it holds no commit, saying to commit first.
      */
     public static void refuseWithoutCommit(final PoreloContext context, final Path top) {
-        if (!context.runner()
+        if (!committed(context, top)) {
+            throw new ProjectException(
+                    top + " holds no commit yet: commit your work (git commit) and start again");
+        }
+    }
+
+    /**
+     * Tells whether a checkout holds a commit.
+     *
+     * @param context This machine.
+     * @param top The checkout's top directory.
+     * @return Whether it does.
+     */
+    public static boolean committed(final PoreloContext context, final Path top) {
+        return context.runner()
                 .run(
                         Command.of(
                                 "git",
@@ -147,20 +125,37 @@ public final class WorkOrigin {
                                 "--verify",
                                 "--quiet",
                                 "HEAD^{commit}"))
-                .successful()) {
-            throw new ProjectException(
-                    top + " holds no commit yet: commit your work (git commit) and start again");
+                .successful();
+    }
+
+    /**
+     * Returns the project that names a repository of {@code default}, by the checkout's {@code
+     * origin} first, which is what a project names, then by its own address. It is told as
+     * information: a start in {@code default} stays there.
+     *
+     * @param context This machine.
+     * @param entry The repository.
+     * @return The project and repository, or {@code null}.
+     */
+    public static @Nullable Choice placedNaming(
+            final PoreloContext context, final DefaultProject.Entry entry) {
+        for (final String address : java.util.List.of(entry.remote(), entry.upstream())) {
+            final Choice placed = address.isBlank() ? null : placedNaming(context, address);
+            if (placed != null) {
+                return placed;
+            }
         }
+        return null;
     }
 
     /**
      * Returns the project and repository whose upstream is this one, or {@code null}: an
-     * organization's project first, then one this machine approved in a checkout, as long as its
-     * file is still what was approved.
+     * organization's project first, then one this machine approved, as long as its file is still
+     * what was approved.
      *
      * @param context This machine.
-     * @param upstream A repository's address.
-     * @return Where it belongs, or {@code null}.
+     * @param upstream The address.
+     * @return The choice, or {@code null}.
      */
     public static @Nullable Choice placedNaming(
             final PoreloContext context, final String upstream) {

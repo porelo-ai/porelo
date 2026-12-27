@@ -272,7 +272,8 @@ class MachineFoldersTest {
                         Map.of(
                                 "path", app.toString(),
                                 "branch", "feature-x",
-                                "origin", "https://example.invalid/me/app.git"));
+                                "origin", "https://example.invalid/me/app.git",
+                                "central", "https://example.invalid/me/app.git"));
         assertThat(ran)
                 .as("no remote address is asked")
                 .noneMatch(
@@ -312,7 +313,8 @@ class MachineFoldersTest {
         git(app, "worktree", "add", "-q", "--detach", tree.toString());
 
         assertThat(call("Checkout", Map.of("path", tree.toString())))
-                .isEqualTo(Map.of("path", tree.toString(), "branch", "", "origin", ""));
+                .isEqualTo(
+                        Map.of("path", tree.toString(), "branch", "", "origin", "", "central", ""));
     }
 
     @Test

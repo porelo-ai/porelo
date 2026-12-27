@@ -47,6 +47,7 @@ class McpStartSignInTest {
                         "conversation",
                         "endWithAgent",
                         "given",
+                        "online",
                         "readOnly",
                         "stopOnExit",
                         "waitForSignIn");

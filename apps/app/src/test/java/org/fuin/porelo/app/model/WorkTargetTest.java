@@ -1,0 +1,129 @@
+package org.fuin.porelo.app.model;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.gate.GitGate;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Where approved work goes: settled once at the start, and kept with the waiting work. */
+class WorkTargetTest {
+
+    private static final String FORGE = "https://forge.example/you/app.git";
+
+    @TempDir Path dir;
+
+    private PoreloContext context;
+
+    private Path checkout;
+
+    private Path mirror;
+
+    @BeforeEach
+    void aCheckoutAndAnAddressInDefault() throws Exception {
+        context =
+                new PoreloContext(
+                        new ProcessCommandRunner(),
+                        new PoreloPaths(
+                                new XdgPaths(
+                                        dir.resolve("config"),
+                                        dir.resolve("data"),
+                                        dir.resolve("state"),
+                                        dir.resolve("run"),
+                                        dir.resolve("home")),
+                                dir.resolve("bin")),
+                        arguments -> 0);
+        checkout = Files.createDirectories(dir.resolve("app"));
+        final DefaultProject entries = new DefaultProject(context);
+        entries.add(checkout.toString(), "app", checkout.toString(), FORGE);
+        entries.add(FORGE, "remote", "");
+        entries.file();
+        mirror = GateSupport.mirror(context, project(), project().repository("app"));
+    }
+
+    private Project project() {
+        return GateSupport.byName(context, DefaultProject.NAME);
+    }
+
+    private WorkTarget waiting(final String push) {
+        return WorkTarget.ofWaiting(context, project(), project().repository("app"), push);
+    }
+
+    @Test
+    void aStartInACheckoutGoesBackIntoItAndOneOnAnAddressToItsForge() {
+        assertThat(
+                        WorkTarget.ofStart(
+                                context, project(), project().repository("app"), "porelo/t", false))
+                .as("the checkout, though its origin is a forge's")
+                .isEqualTo(
+                        new WorkTarget(WorkTarget.Kind.CHECKOUT, checkout.toString(), "porelo/t"));
+        assertThat(
+                        WorkTarget.ofStart(
+                                context,
+                                project(),
+                                project().repository("remote"),
+                                "porelo/t",
+                                false))
+                .isEqualTo(new WorkTarget(WorkTarget.Kind.FORGE, FORGE, "porelo/t"));
+        assertThat(
+                        WorkTarget.ofStart(
+                                        context, project(), project().repository("app"), "", true)
+                                .kind())
+                .as("the start that makes the checkout from its sources")
+                .isEqualTo(WorkTarget.Kind.SOURCES);
+    }
+
+    @Test
+    void theRecordHoldsWhateverTheEntrySaysLaterAndARescueHasItsTasks() {
+        final WorkTarget kept = new WorkTarget(WorkTarget.Kind.FORGE, FORGE, "feature/x");
+        kept.writeForGate(mirror, "writer");
+
+        assertThat(waiting("writer")).isEqualTo(kept);
+        assertThat(waiting("writer" + GitGate.RESCUED)).isEqualTo(kept);
+        assertThat(waiting("other"))
+                .as("work without a record")
+                .isEqualTo(new WorkTarget(WorkTarget.Kind.CHECKOUT, checkout.toString(), ""));
+    }
+
+    // Harm: a start that did not happen leaves its place to the next task of the name.
+    @Test
+    void whatARefusedStartKeptIsTakenBack() {
+        new WorkTarget(WorkTarget.Kind.FORGE, FORGE, "feature/x").writeForGate(mirror, "writer");
+
+        WorkTarget.takeBackForGate(mirror, "writer");
+
+        assertThat(WorkTarget.waiting(mirror, "writer")).isNull();
+    }
+
+    // Harm: work whose record is damaged goes to another place instead.
+    @Test
+    void aRecordThatDoesNotReadIsRefused() throws Exception {
+        new WorkTarget(WorkTarget.Kind.FORGE, FORGE, "").writeForGate(mirror, "writer");
+        final Path file;
+        try (var files = Files.walk(mirror.getParent())) {
+            file = files.filter(each -> each.endsWith(WorkTarget.FILE)).findFirst().orElseThrow();
+        }
+        for (final String broken :
+                new String[] {
+                    "", "{}", "{\"kind\":\"ELSEWHERE\",\"address\":\"a\",\"branch\":\"\"}"
+                }) {
+            Files.writeString(file, broken);
+
+            assertThatThrownBy(() -> waiting("writer"))
+                    .as(broken)
+                    .isInstanceOf(ProjectException.class)
+                    .hasMessageContaining("cannot be read");
+        }
+    }
+}

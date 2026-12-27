@@ -1,7 +1,6 @@
 package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -187,39 +186,6 @@ class FirstStartDetectionTest {
     }
 
     @Test
-    void takeOfARefusedAnswerThrowsItsRefusalWritesNothingAndKeepsTheLookup() throws Exception {
-        plugin();
-        final FirstStart asking = new FirstStart(context, counting(lookups));
-        final FirstStart.Answer asked = asking.look(checkout, Map.of());
-        asked.discard();
-        final FirstStart.Refused refusal =
-                new FirstStart.Refused(FirstStart.Reason.NAME_TAKEN, "marker");
-        final FirstStart.Answer refused =
-                new FirstStart.Answer(
-                        asked.outcome(),
-                        asked.found(),
-                        asked.hosts(),
-                        asked.marked(),
-                        asked.file(),
-                        asked.project(),
-                        asked.hash(),
-                        asked.repository(),
-                        asked.target(),
-                        refusal,
-                        asked.notes(),
-                        null,
-                        asked.upstream());
-
-        assertThatThrownBy(() -> asking.take(refused)).isSameAs(refusal);
-
-        assertThat(checkout.resolve(FirstStartDraft.REPOSITORY_FILE))
-                .as("no draft written")
-                .doesNotExist();
-        asking.look(checkout, Map.of()).discard();
-        assertThat(lookups).as("the question's lookup is still kept").hasValue(1);
-    }
-
-    @Test
     void oneFirstStartLimitsItsDetectorOnceAndItsYesMeetsItsOwnLookup() throws Exception {
         plugin();
         final AtomicInteger limited = new AtomicInteger();
@@ -257,7 +223,6 @@ class FirstStartDetectionTest {
 
         final FirstStart asking = new FirstStart(context, outer);
         final FirstStart.Answer asked = asking.look(checkout, Map.of());
-        asked.discard();
 
         assertThat(asking.confirm(checkout, asked.hash(), Map.of())).isEqualTo(DefaultProject.NAME);
         assertThat(lookups).as("the yes took the question's own lookup").hasValue(1);

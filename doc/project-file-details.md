@@ -660,9 +660,6 @@ checkout is allowed by the same yes, so the question shows each of its lines, an
 changed before the yes, it is refused as moved on. A checkout already holding `porelo.yml` needs no first-start
 draft; its settings still need the allowance described below.
 
-An approved first-start `project.yml` remains a local project. A start explains once per checkout
-that `porelo.yml` keeps a repository in `default`; it converts no existing project.
-
 ### Merge and removal rules
 
 Mappings merge key by key; a list takes the project's entries, then the file's; a single value the file sets

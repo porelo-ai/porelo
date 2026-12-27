@@ -1,0 +1,2 @@
+title: "A project counts only when it is named with `-p`: a start in a checkout is always one in `default`, though a project names the checkout's `origin` or the checkout holds a `project.yml`, which is no longer read or asked about at a first start"
+type: changed

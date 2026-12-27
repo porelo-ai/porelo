@@ -32,7 +32,7 @@ would change the answer.
 | A build's containers run beside the task, and Porelo makes each | in every class, only from images the project names; no engine, no nested container and no podman socket in a task, but a small server of Porelo's own; accepted: any program in the task can start them | [entry](#a-builds-containers-run-beside-the-task-and-porelo-makes-each) |
 | A devcontainer file's features are not fetched | its image or Dockerfile is used, each feature named as not installed; nothing runs at build that the project file does not name | [entry](#a-devcontainer-files-features-are-not-fetched) |
 | A repository's image comes from porelo.yml, taken whole, and its build keeps the host's network | superseded for what wins: a repository's file and the override now add to the project's image key by key, as porelo-project's decision "A repository of its own stays in Default and says what it needs" sets; `image` only, and the build's network, still hold | [entry](#a-repositorys-image-comes-from-poreloyml-taken-whole-and-its-build-keeps-the-hosts-network) |
-| A first start takes no project.yml without a yes | a person's yes to the text at a terminal; this machine's own copy of it is what starts; same upstream and same hash is the same project; no comparison to an adapter; only on the `default` path | [entry](#a-first-start-takes-no-projectyml-without-a-yes) |
+| A project counts only when it is named | without `-p` a start in a checkout is one in `default`, whatever project names its `origin` and whatever `project.yml` it holds; the first start looks for a `porelo.yml` alone | [entry](#a-project-counts-only-when-it-is-named) |
 | A project's own file is judged by its newest change alone | accepted: an admin's signature on the newest change to `project.yml` is what counts, an older one is refused, and a file it names needs none, so a snippet file gets around `egress` while the image is built | [entry](#a-projects-own-file-is-judged-by-its-newest-change-alone) |
 | Several attempts share one credential | not split or queued; a reached limit said per attempt; five attempts by default | [entry](#several-attempts-share-one-credential) |
 | A task reads only its own project's work | another project's work is never read; the place decides whether a task reads its own work or another task's | [entry](#a-task-reads-only-its-own-projects-work) |
@@ -81,7 +81,7 @@ would change the answer.
 | A new dependency with a finding waits for a person | the approve asks for each, bound to the reviewed commit, and without a terminal is refused; Maven Central and npm first | [entry](#a-new-dependency-with-a-finding-waits-for-a-person) |
 | An approve lands as a merge carrying provenance; a fast-forward is a project's choice | models, agent and provider from the broker, never the agent; a fast-forward gives up the provenance (not yet built) | [entry](#an-approve-lands-as-a-merge-carrying-provenance-a-fast-forward-is-a-projects-choice) |
 | The owner approves alone unless a project asks for a second person | on a host, review defaults to optional; an explicit required setting asks the forge for another approval | [entry](#the-owner-approves-alone-unless-a-project-asks-for-a-second-person) |
-| Work is reviewed on the machine, never on an upstream branch | in `guarded`, waiting work is read on the machine (`gate review`, `gate checkout`); `porelo approve` brings a checkout's task back to its checkout, `porelo gate approve` forwards approved work and opens a pull request on the host's forge; `online` sends work to the forge before review | [entry](#work-is-reviewed-on-the-machine-never-on-an-upstream-branch) |
+| Work is reviewed on the machine, never on an upstream branch | in `guarded`, waiting work is read on the machine (`gate review`, `gate checkout`); approved work of a start in a checkout comes back into it, any other goes to its repository's `upstream`, with a pull request on the host's forge; `online` sends work to the forge before review | [entry](#work-is-reviewed-on-the-machine-never-on-an-upstream-branch) |
 | In `default`, a checkout's `origin` is its central forge | used with no question and no `project default add`; the start chooses guarded or `--online` for that one task and the gate keeps it; a feature branch moves only by a fast-forward push; an online start without an ssh key is refused naming the line that adds one | [entry](#in-default-a-checkouts-origin-is-its-central-forge) |
 | No editor is attached to a task's container | no editor vendor's hosts declared, no editor server copied in; `gate checkout` is the way to look at the work | [entry](#no-editor-is-attached-to-a-tasks-container) |
 | The pre-push guard catches an accident, not the owner of the machine | four ways round it and a spoofable author are accepted; `--no-verify` is the named way past | [entry](#the-pre-push-guard-catches-an-accident-not-the-owner-of-the-machine) |
@@ -1556,35 +1556,23 @@ refresh updates the mirror's `HEAD` from the upstream's), the review ranks `pore
 and each key's source is printed at the start. **What would change the answer:** building the image within the
 project's egress and trusted package sources.
 
-## A first start takes no project.yml without a yes
+## A project counts only when it is named
 
-*2026-11-05, the operator's.* `porelo task start` in a checkout with no project asks the installed ecosystem adapters and shows what
-they found and each host it would open. A `project.yml` in a checkout this machine does not know gets the same question,
-with the whole file and each file it names shown: it is an approval of that text, with no comparison to what an adapter
-says.
+A start in a checkout with no `-p` is one in `default`, always. A project whose repository has the checkout's `origin` as
+its address does not take the start, and neither does a `project.yml` the checkout holds: such a file is not read and
+not asked about. With `-p` the start is one in that project, also when it is typed in a checkout: its history comes from
+the project's repository, its settings hold, and its approved work goes to the central forge.
 
-A checkout's files change under whoever reads them, so an approval of a path does not hold what was approved. The file
-and each file it names are read once onto this machine, and only that copy is parsed, shown and hashed. A yes moves it
-into the project's place, where every start reads it, by `-p` and through the daemon too. A checkout's files only decide
-whether to ask again. Nothing that was not read at the question can reach a start through it, and an edit behind a
-running question is simply not what was approved.
+Where work goes follows from what the person typed, so one checkout never sends its work to two places. A search by
+`origin` made it depend on what other people had written in a project's file, and a person who started in their own
+checkout found the approved work at a forge.
 
-Same file, same project: a checkout with the upstream the project was approved for and the same hash, a second clone or
-a git worktree, uses it with no question. A checkout with no usable `origin` has its own path as upstream, so a second
-one is not the same project. Another upstream takes over nothing: it is refused and goes on in `default`.
+The first start asks the installed ecosystem adapters about a checkout with no `porelo.yml` and shows what they found
+and each host it would open. A yes writes that file, adds the checkout to `default` and allows what the file asks; it is
+a yes to the text shown, with no comparison to what an adapter says. `--yes`, `--no-input`, `--dry-run` and no terminal
+write and open nothing. A host only the checkout names, in no curated set, is marked and the question defaults to no.
 
-The question covers `project.yml` and the files it names, and nothing else a repository holds. A repository's `porelo.yml`
-is not part of it. It is read as `ImageChoice` says and as the entry above states: in `default` from the person's
-checkout, also after a no; for an approved project from the mirror's default branch, also after a yes, where it comes
-behind a local override and ahead of the copy's own `image`.
-
-Same upstream means same host, port and path, by ssh or https alike, and a path on this machine is never a remote address.
-A person's own `git remote` setting (`insteadOf`, a differing push URL) is trusted, as `.git/config` is not committed, and
-the start still uses the stored copy.
-
-`--yes`, `--no-input`, `--dry-run` and no terminal write and open nothing. A host only the checkout names, in no curated
-set, is marked and the question defaults to no. An organization's project comes first, and a `project.yml` in its
-checkout decides nothing.
+A person's own `git remote` setting (`insteadOf`, a differing push URL) is trusted, as `.git/config` is not committed.
 
 ## A project's own file is judged by its newest change alone
 
@@ -2125,9 +2113,18 @@ reach, which would bring a relay without a terminal of its own to the operator a
 ## Work is reviewed on the machine, never on an upstream branch
 
 In a `guarded` project, waiting work is read with `gate review` and `gate checkout` on the machine. For a task started
-from a local checkout in `default`, approved work goes back to that checkout as `porelo/<task>` (`porelo approve`),
-while `porelo gate approve` pushes approved work of a repository to its `upstream` branch. On the host's own forge,
-the default is `porelo/<task>`, and approval opens or reuses a pull request to the default branch as the task's account.
+from a local checkout in `default`, approved work goes back to that checkout as `porelo/<task>`, whether it is approved
+with `porelo approve`, with `porelo gate approve` or in the window, and the person pushes it on. Any other approved work
+goes to its repository's `upstream`. On the host's own forge, the default is `porelo/<task>`, and approval opens or reuses
+a pull request to the default branch as the task's account.
+
+The start settles the place once and the gate keeps it with the work, so it holds after the task is removed. A checkout
+that has moved since is refused and the work waits; it never goes to another place instead. An address typed with
+`--upstream` at the approval still wins. A branch checked out in the checkout, or in a worktree of it, is refused, since
+git would move it under the person's files. The subtrees of a checkout get nothing at such an approval: their changes lie
+in the checkout with the rest. Only the start that makes a checkout from several addresses sends each directory to its
+own repository.
+
 The person reads the work at the gate before it leaves, then reviews and merges the pull request on the forge.
 No `guarded` setting sends unreviewed work to a branch on the upstream. A team that wants work to reach the forge
 before review uses [`online`](security.md#online),

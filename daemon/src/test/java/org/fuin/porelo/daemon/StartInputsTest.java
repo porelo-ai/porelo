@@ -103,6 +103,16 @@ class StartInputsTest {
         inputs.judge(CanStartRequest.read(members).orThrow());
     }
 
+    // Harm: a person asks for an online start and gets a guarded one, unsaid.
+    @Test
+    void anOnlineStartIsRefusedAtTheStartAndItsCheckNeverTakenAsGuarded() {
+        final StartInputs all = offering("Gate", "Vault", "Projects");
+
+        refuses("online", () -> start(all, Map.of("task", "t", "online", true)));
+        refuses("online", () -> canStart(all, Map.of("online", true)));
+        start(all, Map.of("task", "t", "online", false));
+    }
+
     private static void refuses(
             final String input, final org.assertj.core.api.ThrowableAssert.ThrowingCallable asked) {
         assertThatThrownBy(asked)

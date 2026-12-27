@@ -38,6 +38,50 @@ Feature: Work starts without a project, in the project every machine has
         And its output contains "is always there and is never removed"
         And its output contains "still listed: 0"
 
+    Scenario: a checkout whose origin a project names, and which holds a project.yml, starts in 'default' and gets its work back
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a project called "claimant" of class "guarded" with a file in it
+        When a script runs:
+            """
+            base=$(mktemp -d)
+            repo="own$(basename "$base" | tr 'A-Z' 'a-z' | tr -dc 'a-z0-9')"
+            trap 'porelo task remove porelo-default_ownwork --force > /dev/null 2>&1; porelo project default remove "$repo" > /dev/null 2>&1; rm -rf "$base"' EXIT
+            origin="file://$HOME/claimant/.git/upstream.git"
+            git init -q --bare -b main ~/claimant/.git/upstream.git
+            sed -i "/^project:/a\  upstream: \"$origin\"" ~/claimant/project.yml
+            git -C ~/claimant commit -qam "name the upstream"
+            git -C ~/claimant push -q "$origin" HEAD:main
+            git clone -q "$origin" "$base/$repo"
+            cd "$base/$repo"
+            git config user.name T && git config user.email t@example.org
+            printf 'project:\n  name: beside\n  security_class: guarded\nimage:\n  from: ubuntu:24.04\nrepositories:\n  beside:\n    upstream: "%s"\n' "$origin" > project.yml
+            timeout 300 porelo task start ownwork --agent stub --attach shell --detach --clearance deny --no-input > "$base/start" 2>&1
+            echo "start exit $?"
+            grep -c 'project.yml' "$base/start" | sed 's/^/lines about a project.yml: /'
+            porelo task list --json | python3 -c 'import json,sys; print(sum(1 for t in json.load(sys.stdin)["tasks"] if t["task"] == "ownwork" and t["project"] == "default"))' | sed 's/^/a task in default: /'
+            podman exec --user agent porelo-default_ownwork sh -c 'cd /workspace && echo "done by the agent" >> README.md && git add -A && git -c user.email=agent@localhost -c user.name=agent commit -qm "acceptance: work of a checkout" && timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF"'
+            reviewed=$(porelo gate review ownwork --project default --repository "$repo" | sed -n 's/^reviewed  //p')
+            test -n "$reviewed" || exit 1
+            git switch -q -c porelo/ownwork
+            porelo gate approve ownwork --project default --repository "$repo" --commit "$reviewed" > "$base/refused" 2>&1; echo "onto the branch checked out: exit $?"
+            grep -o "porelo/ownwork is checked out" "$base/refused"
+            git switch -q main && git branch -q -D porelo/ownwork
+            porelo gate approve ownwork --project default --repository "$repo" --commit "$reviewed"; echo "approve exit $?"
+            git log --format='%s' -1 porelo/ownwork | sed 's/^/in the checkout: /'
+            git --git-dir ~/claimant/.git/upstream.git for-each-ref --format='%(refname:short)' | sed 's/^/at the origin: /'
+            """
+        Then its output contains "start exit 0"
+        And its output contains "lines about a project.yml: 0"
+        And its output contains "a task in default: 1"
+        And its output contains "onto the branch checked out: exit 70"
+        And its output contains "porelo/ownwork is checked out"
+        And its output contains "approve exit 0"
+        And its output contains "in the checkout: acceptance: work of a checkout"
+        And its output contains "at the origin: main"
+        And its output does not contain "at the origin: porelo/ownwork"
+
     @first-start-answers
     Scenario: a repository removed from 'default' leaves no allowance behind for one added later under its name
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set

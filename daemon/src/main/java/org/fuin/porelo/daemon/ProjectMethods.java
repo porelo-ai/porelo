@@ -95,7 +95,6 @@ import org.fuin.porelo.contracts.daemon.projects.NamedDefaultRepositoriesRequest
 import org.fuin.porelo.contracts.daemon.projects.NamedDefaultRepository;
 import org.fuin.porelo.contracts.daemon.projects.NoSuchCheckout;
 import org.fuin.porelo.contracts.daemon.projects.NoSuchDefaultRepository;
-import org.fuin.porelo.contracts.daemon.projects.NotThatCheckout;
 import org.fuin.porelo.contracts.daemon.projects.Operation;
 import org.fuin.porelo.contracts.daemon.projects.ProjectFileKey;
 import org.fuin.porelo.contracts.daemon.projects.ProjectFileSchemaAnswer;
@@ -140,6 +139,7 @@ import org.fuin.porelo.contracts.daemon.projects.WatchProjectsRequest;
 import org.fuin.porelo.contracts.http.Allowed;
 import org.fuin.porelo.contracts.http.Answers;
 import org.fuin.porelo.contracts.http.Call;
+import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.ProjectKey;
@@ -493,7 +493,7 @@ final class ProjectMethods implements ProjectsServer {
 
     /** A repository of 'default' with the project that claims it. */
     private DefaultRepository repository(final DefaultProject.Entry entry) {
-        final WorkOrigin.Choice claimed = WorkOrigin.placedNaming(context, entry.upstream());
+        final WorkOrigin.Choice claimed = WorkOrigin.placedNaming(context, entry);
         return repository(entry, claimed == null ? "" : claimed.project());
     }
 
@@ -514,19 +514,30 @@ final class ProjectMethods implements ProjectsServer {
     public AddToDefaultAnswer addToDefault(final Call<AddToDefaultRequest> call)
             throws IOException {
         final AddToDefaultRequest request = call.request();
-        final String upstream = ProjectAsked.argument(request.upstream(), "upstream");
+        final String upstream = ProjectAsked.filled(request.upstream());
         final Path checkout = ProjectAsked.checkout(request.checkout());
+        if ((upstream == null) == (checkout == null)) {
+            // Exactly one says what is added; neither is guessed from the other.
+            throw new InvalidParameter(upstream == null ? "upstream" : "checkout");
+        }
+        final DefaultAddition addition = new DefaultAddition(DefaultAddition.Parts.of(context));
+        final String name = given(request.name());
         try {
             return new AddToDefaultAnswer(
                     repository(
-                            new DefaultAddition(DefaultAddition.Parts.of(context))
-                                    .add(upstream, given(request.name()), checkout)));
+                            checkout != null
+                                    ? addition.addCheckout(checkout, name)
+                                    : addition.add(
+                                            ProjectAsked.argument(
+                                                    java.util.Objects.requireNonNull(upstream),
+                                                    "upstream"),
+                                            name)));
         } catch (DefaultProject.Refused | SubtreeSources.Unusable ex) {
             throw ProjectRefusals.failed(ex);
         } catch (Subtrees.NoSuchCheckout ex) {
             throw new NoSuchCheckout(ex.checkout());
-        } catch (DefaultAddition.NotThatCheckout ex) {
-            throw new NotThatCheckout(ex.checkout(), ex.origin());
+        } catch (DefaultAddition.NoCommit ex) {
+            throw new InvalidParameter("checkout");
         }
     }
 
@@ -893,12 +904,7 @@ final class ProjectMethods implements ProjectsServer {
                     firstStart.look(
                             checkout(call.request().checkout()),
                             EcosystemLookup.proxies(call.request().proxy()));
-            // Discarded before the answer, so that a caller who has it finds nothing left.
-            try {
-                return FirstStartAnswer.read(answer.asMap()).orThrow();
-            } finally {
-                answer.discard();
-            }
+            return FirstStartAnswer.read(answer.asMap()).orThrow();
         } catch (FirstStart.Refused ex) {
             throw firstStartRefused(ex);
         }

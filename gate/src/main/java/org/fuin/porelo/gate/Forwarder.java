@@ -474,6 +474,11 @@ final class Forwarder {
         }
     }
 
+    /** Where an approval goes, or {@code null}. */
+    @Nullable String forwardsTo() {
+        return upstreamUrl;
+    }
+
     /** Returns why nothing can be forwarded from this gate at all, before any push is looked at. */
     @Nullable String forwardRefusal() {
         if (!mode.canForward()) {

@@ -253,7 +253,10 @@ class SignedMergeMethodsTest {
                                 new MergeRefused.Unreadable("NOT_FOUND", "d", "f"),
                                 "UpstreamUnreadable",
                                 Map.of("cause", "NOT_FOUND", "detail", "d", "fix", "f")),
-                        said(new MergeRefused.BranchMoved("w"), "BranchMoved", Map.of("now", "w")),
+                        said(
+                                new MergeRefused.BranchMoved("b", "w"),
+                                "BranchMoved",
+                                Map.of("branch", "b", "now", "w")),
                         said(
                                 new MergeRefused.NotSigned("d"),
                                 "SigningFailed",

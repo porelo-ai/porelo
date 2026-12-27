@@ -43,6 +43,7 @@ class DaemonWithoutAFunctionTest {
                     Map.entry("tokenHours", 4),
                     Map.entry("upstream", "https://forge.example/uc/shop.git"),
                     Map.entry("branch", "porelo/t1"),
+                    Map.entry("online", true),
                     Map.entry("from", "main"),
                     Map.entry("fromLanded", Map.of("task", "other")),
                     Map.entry("goesOnIn", "https://forge.example/uc/shop/pull/7"),

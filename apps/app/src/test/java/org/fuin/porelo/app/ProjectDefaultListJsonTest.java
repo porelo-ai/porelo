@@ -135,10 +135,8 @@ class ProjectDefaultListJsonTest {
         assertThat(run("list")).isZero();
         assertThat(out.toString())
                 .as("the printed form shows the same words in its parenthesis")
-                .contains(
-                        "  ("
-                                + tools.get("claimedBy")
-                                + "; its tasks start there - remove it here)");
+                .contains("  (" + tools.get("claimedBy") + ")\n")
+                .doesNotContain("start there");
     }
 
     @Test

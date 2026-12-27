@@ -10,6 +10,7 @@ import java.util.Map;
 import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.app.task.CertificateWaits;
 import org.fuin.porelo.app.task.KeptAnswers;
 import org.fuin.porelo.app.task.LaunchRequest;
@@ -17,6 +18,7 @@ import org.fuin.porelo.app.task.ProjectTaking;
 import org.fuin.porelo.app.task.StartAsks;
 import org.fuin.porelo.app.task.StartCheck;
 import org.fuin.porelo.app.task.StartCheckRequest;
+import org.fuin.porelo.app.task.StartTarget;
 import org.fuin.porelo.app.task.StartTold;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.vault.AgentSignInRuns;
@@ -49,36 +51,39 @@ final class TaskStartMethods {
             final CanStartRequest asked,
             final StartAsks asks,
             final @Nullable Path projectFile) {
+        return StartCheck.check(
+                context, choices(asked, asks, projectFile), RunPlaces.pullRequests(context));
+    }
+
+    private static StartCheckRequest choices(
+            final CanStartRequest asked, final StartAsks asks, final @Nullable Path projectFile) {
         final Map<String, String> credentials = asked.credentials();
         final Map<String, String> given = asked.given();
-        return StartCheck.check(
-                context,
-                StartCheckRequest.builder()
-                        .projectFile(projectFile)
-                        .taskName(orNull(asked.task()))
-                        .agentName(orNull(asked.agent()))
-                        .providerName(orNull(asked.provider()))
-                        .credentialType(orNull(asked.credentialType()))
-                        .repository(orNull(asked.repository()))
-                        .needsRepository(!on(asked.noGate()))
-                        .credentials(credentials == null ? Map.of() : credentials)
-                        .parameters(asks.values())
-                        .branch(asks.branchAsked())
-                        .shortName(asked.short_())
-                        .allRepositories(asks.everyRepository())
-                        .readOnly(on(asked.readOnly()))
-                        .given(given == null ? Map.of() : given)
-                        .effort(asked.effort())
-                        .from(orNull(asked.from()))
-                        .fromLanded(asks.fromLandedAsked())
-                        .goesOnIn(asks.goesOnInAsked())
-                        // As Start reads it: a leading dash is InvalidParameter here too.
-                        .upstream(orNull(StartAsks.address("upstream", asked.upstream())))
-                        .sources(asks.chosenSources())
-                        .checkout(asks.newCheckout())
-                        .kept(KEPT)
-                        .build(),
-                RunPlaces.pullRequests(context));
+        return StartCheckRequest.builder()
+                .projectFile(projectFile)
+                .taskName(orNull(asked.task()))
+                .agentName(orNull(asked.agent()))
+                .providerName(orNull(asked.provider()))
+                .credentialType(orNull(asked.credentialType()))
+                .repository(orNull(asked.repository()))
+                .needsRepository(!on(asked.noGate()))
+                .credentials(credentials == null ? Map.of() : credentials)
+                .parameters(asks.values())
+                .branch(asks.branchAsked())
+                .shortName(asked.short_())
+                .allRepositories(asks.everyRepository())
+                .readOnly(on(asked.readOnly()))
+                .given(given == null ? Map.of() : given)
+                .effort(asked.effort())
+                .from(orNull(asked.from()))
+                .fromLanded(asks.fromLandedAsked())
+                .goesOnIn(asks.goesOnInAsked())
+                // As Start reads it: a leading dash is InvalidParameter here too.
+                .upstream(orNull(StartAsks.address("upstream", asked.upstream())))
+                .sources(asks.chosenSources())
+                .checkout(asks.newCheckout())
+                .kept(KEPT)
+                .build();
     }
 
     /**
@@ -184,7 +189,8 @@ final class TaskStartMethods {
                                     : "no project '"
                                             + project
                                             + "' here. This machine has: "
-                                            + String.join(", ", ProjectSource.names(context))));
+                                            + String.join(", ", ProjectSource.names(context))),
+                    null);
         }
         // Landed work a launch cannot read is refused first, with a project or without one.
         asks.parts();
@@ -200,20 +206,24 @@ final class TaskStartMethods {
                                 ? StartCheck.pullRequestRefused(
                                         LaunchRequest.goesOnInBeside(
                                                 "place at another task's work"))
-                                : checked(context, request, asks, named));
+                                : checked(context, request, asks, named),
+                StartTarget.of(context, choices(request, asks, named)));
     }
 
     /** Writes what the check found. */
     private static CanStartAnswer answer(
-            final PoreloContext context, final StartCheck.Result checked) {
+            final PoreloContext context,
+            final StartCheck.Result checked,
+            final @Nullable WorkTarget target) {
         try (PublishedHostKeys.Asking asking = PublishedHostKeys.asking(context)) {
-            return answer(context, checked, asking);
+            return answer(context, checked, target, asking);
         }
     }
 
     private static CanStartAnswer answer(
             final PoreloContext context,
             final StartCheck.Result checked,
+            final @Nullable WorkTarget target,
             final PublishedHostKeys.Asking asking) {
         return CanStartAnswer.builder()
                 .ready(checked.ready())
@@ -245,6 +255,8 @@ final class TaskStartMethods {
                 .commit(checked.commit())
                 .sources(TaskAnswers.sourceChecks(context, asking, checked.sources()))
                 .checkoutReason(orNull(checked.checkoutReason()))
+                .target(WorkTargets.of(target))
+                .addKeyCommand(List.of())
                 .build();
     }
 

@@ -110,11 +110,12 @@ class SubtreeMethodsTest {
                 source.toString());
     }
 
-    // Harm: the addresses confirmed for one repository are used for another.
+    // Harm: a checkout is entered by its remote's address, and its approved work goes there.
     @Test
-    void addToDefaultTakesOverACheckoutsSourcesAndRefusesAnotherRepositorys() throws Exception {
-        final String upstream = "https://forge.example/you/app.git";
-        git(app, "remote", "add", "origin", "git@forge.example:you/app.git");
+    void addToDefaultWithACheckoutMakesTheEntryAStartInItMakesAndTakesOverItsSources()
+            throws Exception {
+        final String remote = "https://forge.example/you/app.git";
+        git(app, "remote", "add", "origin", remote);
         // What a commit or a remote names for 'two' is a suggestion, also in the record's own form.
         git(app, "remote", "add", "two", two.toString());
         final Path record = context.paths().projects().subtreeSources();
@@ -127,63 +128,52 @@ class SubtreeMethodsTest {
                             "ForgetSubtreeSource",
                             Map.of("checkout", app.toString(), "directory", "two"));
                     call(client, "KeepSubtreeSource", keeping(one));
+                    call(client, "AddToDefault", Map.of("checkout", app.resolve("one").toString()));
+                });
+
+        final DefaultProject.Entry entry = new DefaultProject(context).entries().getFirst();
+        assertThat(entry.checkout()).isEqualTo(app.toString());
+        assertThat(entry.upstream()).as("where its approved work goes").isEqualTo(app.toString());
+        assertThat(entry.remote()).as("what its origin is, as information").isEqualTo(remote);
+        assertThat(org.fuin.porelo.app.model.WorkOrigin.fromCheckout(context, app).repository())
+                .as("a start in it takes this entry")
+                .isEqualTo(entry.name());
+        assertThat(new DefaultProject(context).entries()).hasSize(1);
+        assertThat(new SubtreeSources(context).all(SubtreeSources.place(context, entry)))
+                .extracting(SubtreeSources.Kept::directory, SubtreeSources.Kept::address)
+                .as("what the account keeps, and nothing the checkout names")
+                .containsExactly(org.assertj.core.api.Assertions.tuple("one", one.toString()));
+    }
+
+    @Test
+    void addToDefaultTakesOneOfAnAddressAndACheckoutAndAddsNothingOtherwise() throws Exception {
+        final Path empty = Files.createDirectories(dir.resolve("empty"));
+        git(empty, "init", "-q");
+        serving(
+                client -> {
+                    final Map<String, Object> both =
+                            Map.of("upstream", app.toString(), "checkout", app.toString());
+                    refused(client, "AddToDefault", both, "InvalidParameter", "parameter");
+                    refused(client, "AddToDefault", Map.of(), "InvalidParameter", "parameter");
                     refused(
                             client,
                             "AddToDefault",
-                            Map.of("upstream", upstream, "checkout", dir.toString()),
+                            Map.of("checkout", dir.toString()),
                             "NoSuchCheckout",
                             "checkout");
-                    final Map<String, Object> another =
-                            Map.of(
-                                    "upstream",
-                                    "https://forge.example/you/other.git",
-                                    "checkout",
-                                    app.toString());
-                    final ContractException notThat =
-                            catchThrowableOfType(
-                                    ContractException.class,
-                                    () -> call(client, "AddToDefault", another));
-                    assertThat(notThat).isNotNull();
-                    assertThat(notThat.error()).isEqualTo("NotThatCheckout");
-                    assertThat(notThat.parameters())
-                            .isEqualTo(
-                                    Map.of(
-                                            "checkout",
-                                            app.toString(),
-                                            "origin",
-                                            "git@forge.example:you/app.git"));
+                    refused(
+                            client,
+                            "AddToDefault",
+                            Map.of("checkout", empty.toString()),
+                            "InvalidParameter",
+                            "parameter");
                     assertThat(
                                     (List<?>)
                                             call(client, "DefaultRepositories", Map.of())
                                                     .get("repositories"))
                             .as("nothing is added by a refused call")
                             .isEmpty();
-
-                    call(
-                            client,
-                            "AddToDefault",
-                            Map.of(
-                                    "upstream",
-                                    upstream,
-                                    "checkout",
-                                    app.resolve("one").toString()));
                 });
-
-        final DefaultProject.Entry entry = new DefaultProject(context).withUpstream(upstream);
-        assertThat(entry).isNotNull();
-        assertThat(new SubtreeSources(context).all(SubtreeSources.place(context, entry)))
-                .extracting(SubtreeSources.Kept::directory, SubtreeSources.Kept::address)
-                .as("what the account keeps, and nothing the checkout names")
-                .containsExactly(org.assertj.core.api.Assertions.tuple("one", one.toString()));
-
-        serving(
-                client ->
-                        assertThat(call(client, "RemoveFromDefault", Map.of("name", entry.name())))
-                                .containsEntry("removed", true));
-        assertThat(new SubtreeSources(context).all(SubtreeSources.place(context, entry)))
-                .as("gone with the entry")
-                .isEmpty();
-        assertThat(new SubtreeSources(context).kept(app, "one")).isNotNull();
     }
 
     // Harm: the repository is added without its addresses, and nobody is told.
@@ -197,7 +187,7 @@ class SubtreeMethodsTest {
                     refused(
                             client,
                             "AddToDefault",
-                            Map.of("upstream", app.toString(), "checkout", app.toString()),
+                            Map.of("checkout", app.toString()),
                             "Failed",
                             "message");
                     assertThat(
@@ -213,10 +203,7 @@ class SubtreeMethodsTest {
         serving(
                 client -> {
                     call(client, "KeepSubtreeSource", keeping(one));
-                    call(
-                            client,
-                            "AddToDefault",
-                            Map.of("upstream", app.toString(), "checkout", app.toString()));
+                    call(client, "AddToDefault", Map.of("checkout", app.toString()));
                 });
         assertThat(new SubtreeSources(context).all(app))
                 .extracting(SubtreeSources.Kept::directory)

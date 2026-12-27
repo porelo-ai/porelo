@@ -13,7 +13,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.app.account.EcosystemLookup;
 import org.fuin.porelo.app.account.ProjectProposal;
@@ -204,7 +203,6 @@ final class FirstStartDetection {
             return Answer.plain(
                     Outcome.NO_PLUGIN,
                     "",
-                    "",
                     List.of("the installed ecosystem adapters could not be listed"));
         }
         final List<InstalledEcosystems.Description> usable = new ArrayList<>();
@@ -218,7 +216,7 @@ final class FirstStartDetection {
         }
         notes.addAll(missing);
         if (usable.isEmpty()) {
-            return Answer.plain(Outcome.NO_PLUGIN, "", "", notes);
+            return Answer.plain(Outcome.NO_PLUGIN, "", notes);
         }
         final String upstream = CheckoutProject.upstream(origin, top);
         final String repository = draft.repositoryName(top);
@@ -229,7 +227,6 @@ final class FirstStartDetection {
         } catch (IllegalArgumentException ex) {
             return Answer.plain(
                     Outcome.NOTHING_RECOGNIZED,
-                    "",
                     "",
                     List.of(printable("'" + repository + "' can name no repository")));
         }
@@ -313,7 +310,7 @@ final class FirstStartDetection {
                                                     true,
                                                     "")));
             if (!proposal.applies() && found.isEmpty()) {
-                return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", "", notes)
+                return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", notes)
                         .without(new Unanswered(missing, answered, disagreements));
             }
             final List<String> hosts =
@@ -335,7 +332,7 @@ final class FirstStartDetection {
                                         + " in this checkout does not read: "
                                         + ex.getMessage()));
                 why.addAll(disagreements);
-                return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", "", why)
+                return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", why)
                         .without(new Unanswered(missing, answered, disagreements));
             }
             if (override != null) {
@@ -372,20 +369,17 @@ final class FirstStartDetection {
                     hosts,
                     FirstStart.outsideCuratedSets(context, onlyHere),
                     text,
-                    DefaultProject.NAME,
                     hash,
                     repository,
                     top.resolve(REPOSITORY_FILE),
-                    null,
                     List.copyOf(notes),
-                    null,
                     upstream,
                     new Unanswered(missing, answered, disagreements));
         } catch (ProjectException | IllegalArgumentException ex) {
             // Its words may repeat what it was told: a plugin's answer is a stranger's input.
             notes.add(
                     "an ecosystem adapter's answer makes no repository file, so none is proposed");
-            return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", "", notes)
+            return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", notes)
                     .without(new Unanswered(missing, answered, disagreements));
         }
     }

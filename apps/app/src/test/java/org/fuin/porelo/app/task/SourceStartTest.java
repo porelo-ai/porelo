@@ -107,7 +107,7 @@ class SourceStartTest {
                                 "lib", dir.resolve("lib").toString(), "main", false, null));
         final DefaultAddition adding = new DefaultAddition(DefaultAddition.Parts.of(context));
 
-        final DefaultProject.Entry entry = adding.add(upstream, null, null);
+        final DefaultProject.Entry entry = adding.add(upstream, null);
         final Path mirror = SubtreeSources.place(context, entry);
         Files.createDirectories(mirror.getParent());
         git(checkout, "clone", "-q", "--mirror", checkout.toString(), mirror.toString());
@@ -116,8 +116,11 @@ class SourceStartTest {
                 .doesNotContain(SourceChecks.Outcome.READY)
                 .hasSize(1);
 
-        adding.add(upstream, null, checkout);
-        assertThat(inDefault(entry)).containsExactly(SourceChecks.Outcome.READY);
+        final DefaultProject.Entry own = adding.addCheckout(checkout, null);
+        assertThat(own.name()).as("an entry of its own").isNotEqualTo(entry.name());
+        assertThat(inDefault(own))
+                .as("a start in a checkout asks none: its work comes back into the checkout")
+                .isEmpty();
     }
 
     private List<SourceChecks.Outcome> inDefault(final DefaultProject.Entry entry) {
@@ -164,7 +167,8 @@ class SourceStartTest {
                                         checkout,
                                         new TaskBase("main", "FROM"),
                                         "refs/heads/main",
-                                        "porelo/t")
+                                        "porelo/t",
+                                        false)
                                 .checks())
                 .extracting(SourceChecks.Check::outcome)
                 .hasSize(1)
@@ -259,7 +263,8 @@ class SourceStartTest {
                                             checkout,
                                             new TaskBase("main", "FROM"),
                                             "refs/heads/main",
-                                            "porelo/t")
+                                            "porelo/t",
+                                            false)
                                     .checks())
                     .hasSize(1);
             assertThat(lines).isEmpty();

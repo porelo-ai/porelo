@@ -290,6 +290,34 @@ public final class GateSupport {
     }
 
     /**
+     * Builds the gate a push waits at, forwarding where the push's start settled.
+     *
+     * @param context The machine.
+     * @param project The project.
+     * @param repository The repository.
+     * @param push The push's name.
+     * @param upstream The address a person typed, which wins, or {@code null}.
+     * @return The gate.
+     */
+    public static GitGate gateOf(
+            final PoreloContext context,
+            final Project project,
+            final Repository repository,
+            final String push,
+            final @Nullable String upstream) {
+        final WorkTarget target =
+                upstream == null ? WorkTarget.ofWaiting(context, project, repository, push) : null;
+        return gate(
+                context,
+                project,
+                target == null || target.kind() == WorkTarget.Kind.SOURCES
+                        ? repository
+                        : repository.reachedAt(target.address()),
+                upstream,
+                null);
+    }
+
+    /**
      * Returns what reaches one repository's upstream: the gate's own refresh and forward, and the
      * measurement of how far its mirror is behind, all lend the same.
      *

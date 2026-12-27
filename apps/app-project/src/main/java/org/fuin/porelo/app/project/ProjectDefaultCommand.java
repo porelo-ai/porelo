@@ -102,17 +102,12 @@ public class ProjectDefaultCommand implements Callable<Integer>, PoreloFactory.C
                                         + " take it out with 'porelo project default remove')");
                         continue;
                     }
-                    final WorkOrigin.Choice claimed =
-                            WorkOrigin.placedNaming(context, entry.upstream());
+                    final WorkOrigin.Choice claimed = WorkOrigin.placedNaming(context, entry);
                     out.printf(
                             "%-20s %s%s%n",
                             entry.name(),
                             entry.upstream(),
-                            claimed == null
-                                    ? ""
-                                    : "  ("
-                                            + claimed.said()
-                                            + "; its tasks start there - remove it here)");
+                            claimed == null ? "" : "  (" + claimed.said() + ")");
                 }
                 out.flush();
                 return 0;
@@ -232,8 +227,7 @@ public class ProjectDefaultCommand implements Callable<Integer>, PoreloFactory.C
         for (final DefaultProject.Entry entry : entries) {
             final boolean fits = usable.contains(entry);
             // As the printed list: an entry no task can use is claimed by nothing it names.
-            final WorkOrigin.Choice claimed =
-                    fits ? WorkOrigin.placedNaming(context, entry.upstream()) : null;
+            final WorkOrigin.Choice claimed = fits ? WorkOrigin.placedNaming(context, entry) : null;
             final Map<String, @Nullable Object> row = new LinkedHashMap<>();
             row.put("name", entry.name());
             row.put("upstream", DefaultProject.unclear(entry) ? null : entry.upstream());

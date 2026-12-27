@@ -278,11 +278,12 @@ no underscore and no `porelo-` prefix. It stays fixed with the project's short s
 
 #### Project selection
 
-`-p PROJECT`: without it, the project that names the checkout you stand in, else `default`.
+`-p PROJECT`: without it, always `default`, whatever project names the checkout's `origin` and whatever `project.yml` the
+checkout holds. A project counts only when it is named.
 
 #### Checkout discovery
 
-With no project named, at a terminal, a checkout with no project is asked about: what the adapters found, each host
+With no project named, at a terminal, a checkout with no `porelo.yml` is asked about: what the adapters found, each host
 it would open, and anything they could not read, such as a JDK a parent POM sets that is not there yet, which a yes
 leaves out. The answer defaults to yes, and to no when a host is named only by the checkout and is in no
 [egress set](#shield).
@@ -290,31 +291,6 @@ leaves out. The answer defaults to yes, and to no when a host is named only by t
 A No keeps nothing and asks again next time. `--yes`, `--no-input`, `--dry-run` or no terminal
 say what was found, write nothing and go on in `default`. `-p` and `--host` ask no adapter. No adapter, or nothing
 recognized, goes on in `default` and says so.
-
-#### Approval of a checkout’s project file
-
-A `project.yml` in the checkout that this machine has not approved gets the same yes or no, showing a summary and
-then the whole file and each file it names. It is a yes to that text, with no comparison to what an adapter says.
-
-#### Approved local project copy
-
-A yes keeps this machine's own copy of the file and what it names, under `$XDG_CONFIG_HOME/porelo/projects/NAME/`, and
-every start, `-p NAME` too, reads that copy, whatever the checkout now holds. A new file also goes into the checkout,
-for you to commit.
-
-#### Matching project files
-
-**Same file, same project:** a checkout with the same upstream and the same hash, the file and each file it names, uses
-that project with no question: a second clone, or a git worktree. A checkout with no usable `origin` has its own
-path as upstream, so a second such checkout is not the same project.
-
-A changed file from the same upstream asks
-again, and a yes replaces the copy; a no, `--yes` or no terminal go on in `default`. Another upstream, or a name that is
-`default` or another local project's, is refused and goes on in `default`, saying so, as does a link, a named file
-outside the checkout, a file over 1 MiB, a `project.name` that is no text, or one that does not read.
-
-In a repository of
-an organization's project such a file decides nothing.
 
 #### Default-repository tools proposal
 
@@ -336,14 +312,8 @@ nothing of it; so does the daemon's `Start`, which says nothing of it either.
 
 #### Repository image settings
 
-The question covers `project.yml` and the files it names. A repository's `porelo.yml` is not part of it and is read as
-[its decision](decisions.md#a-repositorys-image-comes-from-poreloyml-taken-whole-and-its-build-keeps-the-hosts-network)
-says, also after a no in `default` and after a yes.
-
-#### Upstream matching
-
-Same upstream means same host, port and path, by ssh or https alike; a path on this machine is never a remote address.
-A reapproval keeps what you put beside the copy, such as `projects/NAME/<repository>/.porelo.yml`.
+A repository's `porelo.yml` is read as [its decision](decisions.md#a-repositorys-image-comes-from-poreloyml-taken-whole-and-its-build-keeps-the-hosts-network)
+says.
 
 #### Repository selection
 
@@ -562,8 +532,9 @@ says the same, and a stopped start carries `givenRefused`.
 
 #### Sources of the checkout
 
-A repository whose branch holds directories added with `git subtree add --squash` has them asked before anything is
-made. Each gets a `source` line. If one cannot take part, the start exits 65, reason `sources_refused`, with one line
+A guarded start in a local checkout asks no source: its approved work comes back into the checkout, and the person
+pushes each directory on. For any other start, a repository whose branch holds directories added with
+`git subtree add --squash` has them asked before anything is made. Each gets a `source` line. If one cannot take part, the start exits 65, reason `sources_refused`, with one line
 for each that says why; an address nobody confirmed is confirmed with `porelo task subtree-source keep`. Over the
 daemon, `CanStart` answers every check as `sources`, and Start's refusal is `SourcesRefused`. `porelo task status --json`
 and `List` show each source's address, branch and last release as `sources`.
@@ -1476,7 +1447,7 @@ Afterward `porelo vault init` starts as on a new machine.
 
 `porelo approve [TASK] [--commit ID] [--yes]`, typed in the checkout a task was started from, brings that
 task's work back into it. Everything else is known there: the checkout is the repository's source, the
-work goes into it, and the branch is `porelo/TASK`.
+work goes into it, and the branch is `porelo/TASK`, or the one the start named with `--branch`.
 
 ### Reviewed revision
 
@@ -1509,13 +1480,14 @@ its push ended could not be kept for its task; 1 after no, or when there is no t
 ### Existing target branches
 
 **A `porelo/TASK` that exists moves only when the work fast-forwards it**; otherwise it says so before
-asking, and nothing moves. The branch checked out is never the target.
+asking, and nothing moves. A branch checked out in the checkout, or in a worktree of it, is refused before anything is
+written, by `porelo gate approve` and the window too.
 
 ### Remote sources
 
-**Nothing reaches a forge through it.** A repository whose source is a remote - a project of an organization,
-or one added to `default` by its address - sends its work there with `porelo gate approve`, and
-`approve` in a checkout of it says so and moves nothing.
+**Nothing reaches a forge through it.** It lists the work whose start was one in this checkout, whatever its `origin` is.
+Work of a task started with `-p`, or on a repository added to `default` by its address, goes to that repository with
+`porelo gate approve`, and is no work of this checkout.
 
 ### No waiting work
 
@@ -1574,7 +1546,7 @@ Without a task, each task whose journal cannot be read is named in one escaped l
 
 `porelo gate approve NAME [--branch=NAME] [--commit=ID] [--signed]`
 
-Forwards a push onto the task's branch, `porelo/<task>` unless its start named another, on every upstream - the host's own forge or a plain git remote; `--branch` wins, and `--branch main` reaches the starting branch. Work of a task that [goes on in a pull request](how-it-works-details.md#going-on-in-a-pull-request) goes to that pull request's branch, only while the pull request is open, and no other is opened. With a [`branch` block](project-file.md#branch), uses the task's recorded branch, and a named one must match the pattern. On the host's forge it opens or reuses a pull request to the default branch with the task's token and prints its URL. `--commit` names the reviewed revision and refuses if the push moved.
+Forwards a push onto the task's branch, `porelo/<task>` unless its start named another, at the place its start settled: the checkout the task was started in, as [`porelo approve`](#approve) does, with no pull request; for any other start the repository's upstream, the host's own forge or a plain git remote; `--branch` wins, and `--branch main` reaches the starting branch. Work of a task that [goes on in a pull request](how-it-works-details.md#going-on-in-a-pull-request) goes to that pull request's branch, only while the pull request is open, and no other is opened. With a [`branch` block](project-file.md#branch), uses the task's recorded branch, and a named one must match the pattern. On the host's forge it opens or reuses a pull request to the default branch with the task's token and prints its URL. `--commit` names the reviewed revision and refuses if the push moved.
 
 Without it nothing is forwarded, at a terminal or in a script, with `--signed` too: it names the waiting commit and the bound command with `--commit` to run after reviewing it, and exits 70. A mistyped NAME, an offline project or one without an upstream is refused before any command is offered. A push that arrives while a signed approval fetches the upstream is refused as moved, naming both commits. `--signed` merges it as a commit signed with your own git key.
 
@@ -2510,7 +2482,7 @@ project, so it never stops a running container.
 
 **`default`** is the project every machine has. It is `guarded`, reaches only
 the agent's provider, refuses blocked connections and has no conversation. `task start` without
-`-p`, in a checkout no project names, adds that checkout to it under its directory's name, spelled as a
+`-p` in a checkout adds that checkout to it under its directory's name, spelled as a
 repository name and the next free one (`work-2`) when another has it; a checkout already in it keeps its name.
 
 Its `origin` is kept to be shown, never with a user, password or token in it; the plain user of an ssh address
@@ -2526,20 +2498,15 @@ for itself through its `porelo.yml` and the checkout's `.porelo.yml`, each chang
 
 ### Leaving the default project
 
-A repository stays in `default` until you take it out, also once a project of the organization names it: a start
-from its checkout then goes into that project. A start in `default` on such a repository (`-p default -r NAME`, or
-from the window) says so once, with the project and the command that takes it out,
-`porelo project default remove NAME`, and goes on in `default`.
+A repository stays in `default` until you take it out, also once a project of the organization names it: a start in its
+checkout goes on in `default`, and one in that project is asked for with `-p`. `porelo project default list` names the
+project beside the repository.
 
-At a terminal it asks once whether to take it out
-(no by default, and `--yes` does not answer it); a yes takes it out once the start is through, unless a task of
-`default` is still on it, which the start then names.
-
-Unattended and through the daemon it only says so.
 `NamedDefaultRepositories()` lists such repositories for an interface, each with `project` and
 `projectRepository`, and `LeaveDefault(name)` takes one out on the person's word, refused as
 `DefaultRepositoryInUse` while a task of `default` works on it and `NoSuchDefaultRepository` for a name `default` does
-not have.
+not have. `AddToDefault` takes a checkout or an address, never both: a checkout is entered as a start in it enters it, so
+its approved work comes back into it.
 
 `porelo project default remove NAME` refuses the same way, naming the tasks of `default` on it, changes
 nothing and exits 70 while they work on it; for a name `default` does not have it exits 64, wrong use, and names

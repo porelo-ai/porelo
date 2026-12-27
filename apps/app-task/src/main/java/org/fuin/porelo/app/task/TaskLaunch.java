@@ -39,7 +39,6 @@ import org.fuin.porelo.app.messaging.TaskCertificateRecords;
 import org.fuin.porelo.app.messaging.TaskConversations;
 import org.fuin.porelo.app.messaging.TaskGuideText;
 import org.fuin.porelo.app.model.CredentialCheck;
-import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.GoesOnIn;
 import org.fuin.porelo.app.model.HostForgeAddress;
@@ -57,6 +56,7 @@ import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.model.UpstreamProbe;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.app.taskstate.StartSpec;
 import org.fuin.porelo.app.taskstate.TaskCertificates;
 import org.fuin.porelo.app.taskstate.TaskGiven;
@@ -334,12 +334,6 @@ public final class TaskLaunch {
 
     /** Whether this start goes on without a certificate, once the host and the person said. */
     private @Nullable Boolean uncertified;
-
-    /** The repository of {@code default} the person said to take out once this start is through. */
-    private @Nullable String leaveDefault;
-
-    /** Whether this launch said already that a project of the organization names its repository. */
-    private boolean namedInDefaultSaid;
 
     /** Asks the host to follow before a new task on a host; a test puts a stand-in here. */
     private CentralFreshness.@Nullable Follow follow;
@@ -1871,79 +1865,6 @@ public final class TaskLaunch {
         }
     }
 
-    /**
-     * Takes the repository out of {@code default} on the person's yes, once the start is through,
-     * through the same removal an interface makes: a task of {@code default} still on it, this
-     * start's own among them, keeps it there, and that is said with what to do.
-     */
-    private void leaveDefaultIfSaid(final PrintWriter out, final PrintWriter err) {
-        final PrintedNotices printed = new PrintedNotices(out, err);
-        leaveDefaultIfSaid(printed);
-        printed.flush();
-    }
-
-    /** Takes the repository out of {@code default} as above, saying what came of it as notices. */
-    private void leaveDefaultIfSaid(final StartNotices notices) {
-        final String repository = leaveDefault;
-        if (repository == null) {
-            return;
-        }
-        leaveDefault = null;
-        final DefaultNamed.Removal removal;
-        try {
-            removal = DefaultNamed.remove(context, new TaskInventory(context).tasks(), repository);
-        } catch (java.io.UncheckedIOException ex) {
-            // The repository is out of 'default'; only what its files were allowed is left behind.
-            notices.notice(Notice.warning(String.valueOf(ex.getMessage())));
-            return;
-        }
-        switch (removal) {
-            case DefaultNamed.Removal.Removed removed -> {
-                notices.notice(
-                        Notice.said(
-                                "removed        "
-                                        + repository
-                                        + " from '"
-                                        + DefaultProject.NAME
-                                        + "'; its mirror and anything waiting in it stay"));
-                removed.keys()
-                        .forEach(
-                                key ->
-                                        notices.notice(
-                                                Notice.said(
-                                                        "forgot         deploy key '"
-                                                                + key.title()
-                                                                + "' "
-                                                                + key.fingerprint()
-                                                                + " - remove it at the forge")));
-                notices.flush();
-            }
-            case DefaultNamed.Removal.InUse used ->
-                    warn(
-                            notices,
-                            StartLines.PREFIX
-                                    + "'"
-                                    + repository
-                                    + "' stays in '"
-                                    + DefaultProject.NAME
-                                    + "' while "
-                                    + String.join(", ", used.tasks())
-                                    + " works on it; remove that task, then 'porelo project default"
-                                    + " remove "
-                                    + repository
-                                    + "'");
-            case DefaultNamed.Removal.NotThere missing ->
-                    warn(
-                            notices,
-                            StartLines.PREFIX
-                                    + "'"
-                                    + DefaultProject.NAME
-                                    + "' has no repository called '"
-                                    + missing.repository()
-                                    + "' any more");
-        }
-    }
-
     private TaskCertification.@org.jspecify.annotations.Nullable Certifier remoteCertifier(
             final String project, final boolean onAHost, final java.util.List<String> certifiers) {
         if (options.certifyIn() != null) {
@@ -2541,13 +2462,6 @@ public final class TaskLaunch {
             if (result.exitCode() == 0) {
                 // A preview, which makes no task; every other start said so when its task was up.
                 steps.taskUp();
-            }
-            // The start went on in 'default' whatever was answered; only now does the repository
-            // go, and only when no task of 'default' is left on it.
-            if (result.exitCode() != RETRY) {
-                final NoticeWriter afterOut = NoticeWriter.of(notices, Notice.Stream.OUT);
-                final NoticeWriter afterErr = NoticeWriter.of(notices, Notice.Stream.ERR);
-                leaveDefaultIfSaid(afterOut, afterErr);
             }
             return result;
         } catch (TaskReservations.ContainerNameTaken ex) {
@@ -3295,36 +3209,6 @@ public final class TaskLaunch {
             public CentralFreshness.Follow follow() {
                 final CentralFreshness.Follow asked = follow;
                 return asked != null ? asked : () -> HostFollow.now(context);
-            }
-
-            /** {@inheritDoc} */
-            @Override
-            public DefaultNamed.@Nullable Named namedIn(final String repository) {
-                return DefaultNamed.of(context, repository);
-            }
-
-            /** {@inheritDoc} */
-            @Override
-            public Offer leaving() {
-                return options.leavingDefault();
-            }
-
-            /** {@inheritDoc} */
-            @Override
-            public void leaveDefault(final String repository) {
-                leaveDefault = repository;
-            }
-
-            /** {@inheritDoc} */
-            @Override
-            public boolean namedInDefaultSaid() {
-                return namedInDefaultSaid;
-            }
-
-            /** {@inheritDoc} */
-            @Override
-            public void namedInDefaultSaying() {
-                namedInDefaultSaid = true;
             }
 
             /** {@inheritDoc} */
@@ -4536,7 +4420,10 @@ public final class TaskLaunch {
                                                                         context,
                                                                         project,
                                                                         workspace.gate().mirror(),
-                                                                        base));
+                                                                        checkoutsBranch(
+                                                                                project,
+                                                                                at.repository(),
+                                                                                base)));
                                         if (startingBranch != null) {
                                             workspace.startingFrom(startingBranch);
                                         }
@@ -4580,7 +4467,8 @@ public final class TaskLaunch {
                                                         base.ref(request.task()),
                                                         java.util.Objects.requireNonNull(
                                                                 forgeBranch,
-                                                                "a gated task has a branch"));
+                                                                "a gated task has a branch"),
+                                                        request.checkout() != null);
                                         sources =
                                                 org.fuin.porelo.app.task.SourceChecks.ready(
                                                                 found.checks())
@@ -4838,6 +4726,7 @@ public final class TaskLaunch {
                                             settled.writeTo(state);
                                             settled.writeForGate(
                                                     workspace.gate().mirror(), request.task());
+                                            recordTarget(state, workspace.gate().mirror());
                                         }
                                     }
 
@@ -7040,6 +6929,44 @@ public final class TaskLaunch {
                 });
         baseBehind = gate.behind(kept.commit());
         return new TaskBase(kept.branch(), TaskBase.LANDED);
+    }
+
+    /**
+     * Returns the branch asked for, else for a start in a local checkout the one checked out there,
+     * so a start through the daemon begins where one typed in the checkout does.
+     */
+    private @Nullable TaskBase checkoutsBranch(
+            final Project project,
+            final org.fuin.porelo.core.project.Repository repository,
+            final @Nullable TaskBase asked) {
+        final String checkout = repository.upstream();
+        return asked != null
+                        || checkout == null
+                        || !WorkTarget.intoCheckout(context, project, repository)
+                ? asked
+                : TaskBase.requested(context, project, repository, Path.of(checkout), null);
+    }
+
+    /** Keeps with the task and its gate where the approved work goes. */
+    private void recordTarget(final Path state, final Path mirror) {
+        final WorkTarget target =
+                WorkTarget.ofStart(
+                        context,
+                        underway.project(),
+                        underway.repository(),
+                        java.util.Objects.requireNonNullElse(forgeBranch, ""),
+                        request.checkout() != null);
+        if (target == null) {
+            return;
+        }
+        target.writeTo(state);
+        target.writeForGate(mirror, request.task());
+        undo.add(
+                () -> {
+                    if (!taskMade || forgotten) {
+                        WorkTarget.takeBackForGate(mirror, request.task());
+                    }
+                });
     }
 
     private @Nullable String goesOnBranch() {

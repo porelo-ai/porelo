@@ -808,6 +808,8 @@ final class GateMethods implements GateServer {
         }
         final Instant now = Instant.now();
         final Set<String> upstreamHas = GateOpening.alreadyUpstream(address, context);
+        final Project project = GateOpening.project(request.project(), context);
+        final Repository repository = GateSupport.repository(project, address.repositoryName());
         final List<PendingPush> waiting =
                 gate.pendingDetail().stream()
                         .map(
@@ -835,7 +837,13 @@ final class GateMethods implements GateServer {
                                                                     context,
                                                                     request.project(),
                                                                     push.name(),
-                                                                    push.commit()));
+                                                                    push.commit()))
+                                                    .target(
+                                                            WorkTargets.ofWaiting(
+                                                                    context,
+                                                                    project,
+                                                                    repository,
+                                                                    push.name()));
                                     // Who made its head, for the reviewer to judge; only of the
                                     // commit this row names, as a push in between moves the ref.
                                     final GitGate.Made head = gate.madeHead(push.name());
@@ -962,9 +970,10 @@ final class GateMethods implements GateServer {
         // The single call that sends anything anywhere, and it makes the caller name
         // where.
         final GitGate gate =
-                GateOpening.gate(
+                GateOpening.gateOf(
                         new GateAddress(
                                 request.project(), request.upstream(), request.repository()),
+                        request.name(),
                         context);
         final String name = request.name();
         final String commit = request.commit() == null ? "" : request.commit().strip();
@@ -997,6 +1006,8 @@ final class GateMethods implements GateServer {
             // Typed, so an interface says it in its own words and offers the review
             // again.
             throw new MovedSinceReview(name, ex.reviewed(), ex.now());
+        } catch (GateException.BranchCheckedOut ex) {
+            throw GateRefusals.branchCheckedOut(ex);
         } catch (GateException.BranchExists ex) {
             // Typed, so an interface offers another branch in the same dialog instead
             // of showing git's text.

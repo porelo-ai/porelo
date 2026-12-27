@@ -57,6 +57,7 @@ public final class TaskState {
                     "task.json",
                     TaskBase.FILE,
                     TaskSources.FILE,
+                    WorkTarget.FILE,
                     TaskInventory.CREDENTIALS_FILE,
                     TaskInventory.PARAMETERS_FILE,
                     TaskInventory.CALLER_KEY_FILE,

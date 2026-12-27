@@ -10,6 +10,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.MadeCheckouts;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -29,7 +30,8 @@ class SourceApprovalTest {
     @TempDir Path dir;
 
     @Test
-    void workNoSourceIsKeptForIsRefusedInAMadeCheckoutAndGoesOnInAPersonsOwn() throws Exception {
+    void workOfTheStartThatMadeTheCheckoutGoesToItsSourcesAloneAndAnyOtherIntoIt()
+            throws Exception {
         final PoreloContext plain =
                 new PoreloContext(
                         new ProcessCommandRunner(),
@@ -55,7 +57,11 @@ class SourceApprovalTest {
 
         final GitGate gate = gate(context, "both");
         assertThat(SourceApproval.made(context, DefaultProject.NAME, gate)).isTrue();
-        for (final String name : new String[] {"probe", "rescue/probe"}) {
+        assertThat(release(context, gate, "later"))
+                .as("a later start in it is one in a checkout: nothing goes to a source")
+                .isEmpty();
+        new WorkTarget(WorkTarget.Kind.SOURCES, "", "").writeForGate(gate.mirror(), "probe");
+        for (final String name : new String[] {"probe", "probe" + GitGate.RESCUED}) {
             assertThatThrownBy(() -> release(context, gate, name))
                     .as(name)
                     .isInstanceOf(GateException.class)

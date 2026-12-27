@@ -29,6 +29,17 @@ public final class GateApproving {
     interface Parts {
 
         /**
+         * Refuses a push that cannot go into the place its gate forwards to.
+         *
+         * @param gate The gate.
+         * @param name The push.
+         * @param branch Where it goes.
+         * @param commit The commit the person reviewed.
+         * @throws GateException When it cannot; nothing was sent anywhere.
+         */
+        void placed(GitGate gate, String name, String branch, String commit);
+
+        /**
          * Forwards the push.
          *
          * @param gate The gate.
@@ -89,7 +100,7 @@ public final class GateApproving {
          * @param gate The gate.
          * @return Whether it does.
          */
-        boolean sourcesAlone(String project, GitGate gate);
+        boolean sourcesAlone(String project, GitGate gate, String name);
 
         /**
          * Names the changed files no repository gets, of work that goes to its sources alone.
@@ -209,12 +220,23 @@ public final class GateApproving {
         return new GateApproving(
                 new Parts() {
                     @Override
+                    public void placed(
+                            final GitGate gate,
+                            final String name,
+                            final String branch,
+                            final String commit) {
+                        CheckoutPlace.refuse(context, gate, name, branch, commit);
+                    }
+
+                    @Override
                     public @Nullable String forward(
                             final GitGate gate,
                             final String name,
                             final String branch,
                             final String commit,
                             final boolean signed) {
+                        // Again, right before it is written: a release takes a while.
+                        placed(gate, name, branch, commit);
                         return signed
                                 ? GateSupport.approveSigned(gate, name, branch, commit)
                                 : gate.approve(name, branch, commit);
@@ -256,8 +278,9 @@ public final class GateApproving {
                     }
 
                     @Override
-                    public boolean sourcesAlone(final String project, final GitGate gate) {
-                        return SourceApproval.made(context, project, gate);
+                    public boolean sourcesAlone(
+                            final String project, final GitGate gate, final String name) {
+                        return SourceApproval.alone(context, project, gate, name);
                     }
 
                     @Override
@@ -359,7 +382,7 @@ public final class GateApproving {
      * @throws org.fuin.porelo.gate.GateException If the gate refused it; nothing was recorded.
      */
     public Approved approve(final Request request) {
-        final boolean alone = parts.sourcesAlone(request.project(), request.gate());
+        final boolean alone = parts.sourcesAlone(request.project(), request.gate(), request.name());
         final List<String> outside =
                 alone
                         ? parts.outside(
@@ -381,6 +404,10 @@ public final class GateApproving {
             throw new org.fuin.porelo.gate.GateException(
                     "a checkout Porelo made goes nowhere itself, so there is no merge to sign:"
                             + " approve it unsigned");
+        }
+        if (!alone) {
+            // Before any source gets its part: a refusal has then written nothing.
+            parts.placed(request.gate(), request.name(), request.branch(), request.commit());
         }
         final List<SourceReleases.Push> sources =
                 complete(

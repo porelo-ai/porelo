@@ -13,6 +13,7 @@ import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.gate.GitGate;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Opens the gate a call names, in one order: the project it must name, then one this machine knows,
@@ -70,18 +71,43 @@ final class GateOpening {
     static GitGate opened(final GateNaming named, final PoreloContext context) {
         final Project project = project(named.project(), context);
         // Judged once the project is known: a call naming none is told that.
-        final String upstream;
-        try {
-            upstream = named.upstreamAddress();
-        } catch (final BadRequest ex) {
-            throw new InvalidParameter(ex.field());
-        }
+        final String upstream = upstream(named);
         return GateSupport.gate(
                 context,
                 project,
                 GateSupport.repository(project, named.repositoryName()),
                 upstream,
                 null);
+    }
+
+    /**
+     * Returns the gate a push waits at, forwarding where the push's start settled, unless the call
+     * names an upstream.
+     *
+     * @param named The project, repository and upstream the call names.
+     * @param push The push's name.
+     * @param context The machine.
+     * @return The gate.
+     */
+    static GitGate gateOf(final GateNaming named, final String push, final PoreloContext context) {
+        final Project project = project(named.project(), context);
+        final GitGate gate =
+                GateSupport.gateOf(
+                        context,
+                        project,
+                        GateSupport.repository(project, named.repositoryName()),
+                        push,
+                        upstream(named));
+        GateSupport.held(gate);
+        return gate;
+    }
+
+    private static @Nullable String upstream(final GateNaming named) {
+        try {
+            return named.upstreamAddress();
+        } catch (final BadRequest ex) {
+            throw new InvalidParameter(ex.field());
+        }
     }
 
     /**

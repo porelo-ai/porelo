@@ -11,6 +11,7 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.SourceBuilds;
 import org.fuin.porelo.app.model.SourceReleases;
 import org.fuin.porelo.app.model.TaskSources;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
@@ -53,7 +54,11 @@ final class SourceApproval {
             final String commit,
             final Caller by) {
         final Path mirror = gate.mirror();
-        final boolean made = made(context, project, gate);
+        final boolean made = alone(context, project, gate, name);
+        if (!made && target(context, project, gate, name) == WorkTarget.Kind.CHECKOUT) {
+            // Its subtrees' own repositories are the person's to push to.
+            return List.of();
+        }
         if (!sourced(gate, name)) {
             if (made) {
                 throw new GateException(NO_SOURCES);
@@ -159,6 +164,42 @@ final class SourceApproval {
     }
 
     /**
+     * Tells whether a push goes to its task's sources alone: its start made the checkout from them.
+     *
+     * @param context The machine.
+     * @param project The project's name.
+     * @param gate The gate that holds the work.
+     * @param name The push.
+     * @return Whether it does.
+     */
+    static boolean alone(
+            final PoreloContext context,
+            final String project,
+            final GitGate gate,
+            final String name) {
+        return target(context, project, gate, name) == WorkTarget.Kind.SOURCES;
+    }
+
+    private static WorkTarget.@Nullable Kind target(
+            final PoreloContext context,
+            final String project,
+            final GitGate gate,
+            final String name) {
+        final Project known = GateSupport.byName(context, project);
+        final Repository repository =
+                known.allRepositories().stream()
+                        .filter(
+                                each ->
+                                        GateSupport.mirror(context, known, each)
+                                                .equals(gate.mirror()))
+                        .findFirst()
+                        .orElse(null);
+        final WorkTarget target =
+                repository == null ? null : WorkTarget.ofWaiting(context, known, repository, name);
+        return target == null ? null : target.kind();
+    }
+
+    /**
      * Tells whether a push's task was started with sources. Work that names no task of its own, as
      * an agent's rescue, was not.
      *
@@ -187,7 +228,7 @@ final class SourceApproval {
             final GitGate gate,
             final String name,
             final String commit) {
-        if (!made(context, project, gate)) {
+        if (!alone(context, project, gate, name)) {
             return List.of();
         }
         final TaskSources sources =

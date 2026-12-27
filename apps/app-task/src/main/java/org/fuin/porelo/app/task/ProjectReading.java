@@ -136,7 +136,7 @@ final class ProjectReading implements LaunchStep<Requested, ProjectRead> {
         if (request.upstream() != null) {
             return "a task in '"
                     + DefaultProject.NAME
-                    + "' sends its approved work to its repository's origin and"
+                    + "' sends its approved work to where its history comes from and"
                     + " nowhere else"
                     + way;
         }

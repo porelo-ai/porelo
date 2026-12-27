@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Collection;
@@ -20,7 +19,6 @@ import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -35,9 +33,6 @@ import org.jspecify.annotations.Nullable;
  * <p>One file per project, as a registry two processes write is.
  */
 public final class ProjectApprovals {
-
-    /** The most one file may hold to be read at a start: a repository's size proves nothing. */
-    public static final int MOST_BYTES = 1024 * 1024;
 
     private final Path directory;
 
@@ -78,77 +73,6 @@ public final class ProjectApprovals {
             digest.update(bytes);
         }
         return HexFormat.of().formatHex(digest.digest());
-    }
-
-    /** A record written and not yet true: one rename makes it so, and nothing else is touched. */
-    public final class Prepared {
-
-        private final String project;
-
-        private final Path temporary;
-
-        private Prepared(final String project, final Path temporary) {
-            this.project = project;
-            this.temporary = temporary;
-        }
-
-        /**
-         * Makes the record true.
-         *
-         * @throws IOException When it cannot; the record there stays.
-         */
-        public void commit() throws IOException {
-            Files.move(
-                    temporary,
-                    directory.resolve(project),
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
-        }
-
-        /**
-         * Leaves the record as it was.
-         *
-         * @throws IOException When what was written cannot be removed.
-         */
-        public void abandon() throws IOException {
-            Files.deleteIfExists(temporary);
-        }
-    }
-
-    /**
-     * Writes that a person said yes to a project for a repository, without it counting yet, so
-     * whoever installs the copy can have both or neither.
-     *
-     * @param project The project.
-     * @param upstream The checkout's origin, or its own path when it has no usable one.
-     * @return What makes it true.
-     * @throws IOException When it cannot be written; nothing then changed.
-     */
-    public Prepared prepare(final String project, final String upstream) throws IOException {
-        Directories.create(directory);
-        final Path temporary = Files.createTempFile(directory, "." + project, ".new");
-        Files.writeString(
-                temporary,
-                Json.write(Map.of("project", project, "upstream", upstream)),
-                StandardCharsets.UTF_8);
-        return new Prepared(project, temporary);
-    }
-
-    /**
-     * Keeps that a person said yes to a project for a repository.
-     *
-     * @param project The project.
-     * @param upstream The checkout's origin, or its own path when it has no usable one.
-     * @throws IOException When it cannot be kept; the yes then did not happen.
-     */
-    public void approve(final String project, final String upstream) throws IOException {
-        final Prepared prepared = prepare(project, upstream);
-        try {
-            prepared.commit();
-        } catch (IOException ex) {
-            prepared.abandon();
-            throw ex;
-        }
     }
 
     /**

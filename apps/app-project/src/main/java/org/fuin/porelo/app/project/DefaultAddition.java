@@ -3,13 +3,14 @@ package org.fuin.porelo.app.project;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.LocalGit;
-import org.fuin.porelo.app.account.RepositoryAddress;
 import org.fuin.porelo.app.account.UnclearAddress;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.SubtreeSources;
+import org.fuin.porelo.app.model.WorkOrigin;
 import org.fuin.porelo.core.process.LocalRepository;
 import org.jspecify.annotations.Nullable;
 
@@ -17,8 +18,8 @@ import org.jspecify.annotations.Nullable;
  * Adds a repository to 'default' and takes over where its checkout's subtrees come from, so that a
  * person confirms an address once.
  *
- * <p>Only what this account keeps for the checkout is taken, and only for a checkout of the
- * repository added: an address its remotes suggest stays a suggestion.
+ * <p>Only what this account keeps for the checkout is taken: an address its remotes suggest stays a
+ * suggestion.
  */
 public final class DefaultAddition {
 
@@ -30,13 +31,15 @@ public final class DefaultAddition {
      * @param topLevel The top level of the checkout a path lies in, or {@code null}.
      * @param origin A checkout's own address, or "".
      * @param place Where an entry's sources are kept.
+     * @param committed Whether a checkout holds a commit.
      */
     public record Parts(
             DefaultProject project,
             SubtreeSources sources,
             UnaryOperator<@Nullable Path> topLevel,
             Function<Path, String> origin,
-            Function<DefaultProject.Entry, Path> place) {
+            Function<DefaultProject.Entry, Path> place,
+            Predicate<Path> committed) {
 
         /**
          * Returns the real ones.
@@ -53,41 +56,18 @@ public final class DefaultAddition {
                                     ? null
                                     : LocalRepository.topLevel(context.runner(), path),
                     checkout -> LocalGit.plain(LocalGit.origin(context.runner(), checkout)),
-                    entry -> SubtreeSources.place(context, entry));
+                    entry -> SubtreeSources.place(context, entry),
+                    checkout -> WorkOrigin.committed(context, checkout));
         }
     }
 
-    /** The checkout named is one of another repository. */
-    public static final class NotThatCheckout extends Exception {
+    /** A checkout without a commit has no history a task could start from. */
+    public static final class NoCommit extends Exception {
 
         private static final long serialVersionUID = 1L;
 
-        private final String checkout;
-
-        private final String origin;
-
-        NotThatCheckout(final Path checkout, final String origin) {
-            super(checkout + " is no checkout of the repository added");
-            this.checkout = checkout.toString();
-            this.origin = origin;
-        }
-
-        /**
-         * Returns the checkout.
-         *
-         * @return Its path.
-         */
-        public String checkout() {
-            return checkout;
-        }
-
-        /**
-         * Returns where the checkout is from.
-         *
-         * @return Its own address without a credential, or "".
-         */
-        public String origin() {
-            return origin;
+        NoCommit(final Path checkout) {
+            super(checkout + " holds no commit yet");
         }
     }
 
@@ -103,27 +83,37 @@ public final class DefaultAddition {
     }
 
     /**
-     * Adds the repository, or finds the entry already there, and takes over what is kept.
+     * Adds a repository by its address: its work comes from there and goes there.
      *
-     * @param upstream The repository's address, which git takes as an argument.
-     * @param name The name it gets in 'default', or {@code null} to name it after its address.
-     * @param named An absolute path in the checkout whose kept subtree addresses are taken over, or
-     *     {@code null}.
-     * @return The entry.
-     * @throws DefaultProject.Refused As {@link DefaultProject#add(String, String, String)} says.
-     * @throws Subtrees.NoSuchCheckout When the path is in no checkout; nothing is added then.
-     * @throws NotThatCheckout When it is a checkout of another repository; nothing is added then.
-     * @throws SubtreeSources.Unusable When the record of kept addresses cannot be read or written.
+     * @param upstream Its address.
+     * @param name What to call it, or {@code null} for a name of Porelo's choosing.
+     * @return The entry, or the one already there.
+     * @throws DefaultProject.Refused When it cannot be added.
      */
-    public DefaultProject.Entry add(
-            final String upstream, final @Nullable String name, final @Nullable Path named)
-            throws DefaultProject.Refused, Subtrees.NoSuchCheckout, NotThatCheckout {
-        if (named == null) {
-            return parts.project().add(upstream, name, "");
-        }
+    public DefaultProject.Entry add(final String upstream, final @Nullable String name)
+            throws DefaultProject.Refused {
+        return parts.project().add(upstream, name, "");
+    }
+
+    /**
+     * Adds a checkout, as a start in it does: its history comes from it and approved work goes back
+     * into it. What it keeps for its subtrees is taken over.
+     *
+     * @param named A folder of the checkout.
+     * @param name What to call it, or {@code null} for a name of Porelo's choosing.
+     * @return The entry, or the one already there.
+     * @throws DefaultProject.Refused When it cannot be added.
+     * @throws Subtrees.NoSuchCheckout When the folder is in no checkout.
+     * @throws NoCommit When it holds no commit yet.
+     */
+    public DefaultProject.Entry addCheckout(final Path named, final @Nullable String name)
+            throws DefaultProject.Refused, Subtrees.NoSuchCheckout, NoCommit {
         final Path checkout = parts.topLevel().apply(named);
         if (checkout == null) {
             throw new Subtrees.NoSuchCheckout(named, named + " is in no git checkout");
+        }
+        if (!parts.committed().test(checkout)) {
+            throw new NoCommit(checkout);
         }
         final String origin;
         try {
@@ -131,13 +121,10 @@ public final class DefaultAddition {
         } catch (final UnclearAddress ex) {
             throw new DefaultProject.Refused(String.valueOf(ex.getMessage()));
         }
-        if (!RepositoryAddress.same(checkout.toString(), upstream)
-                && !RepositoryAddress.same(origin, upstream)) {
-            throw new NotThatCheckout(checkout, origin);
-        }
         // Before the entry is made: a record that does not read stops the call with nothing added.
         parts.sources().all(checkout);
-        final DefaultProject.Entry entry = parts.project().add(upstream, name, "");
+        final DefaultProject.Entry entry =
+                parts.project().add(checkout.toString(), name, checkout.toString(), origin);
         parts.sources().takeOver(checkout, parts.place().apply(entry));
         return entry;
     }

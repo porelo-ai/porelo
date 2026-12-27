@@ -3,7 +3,6 @@ package org.fuin.porelo.app.model;
 import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.account.DefaultProject;
-import org.fuin.porelo.app.account.LocalGit;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.core.process.LocalRepository;
@@ -199,30 +198,13 @@ public final class TaskTarget {
         if (top == null) {
             return null;
         }
-        // In the start's order: a project placed for the origin, then the checkout's own approved
-        // project file, then 'default'. A checkout once recorded in 'default' and later given an
-        // approved file of its own is that project's, as its start takes it.
-        final String origin = LocalGit.knownOrigin(context.runner(), top);
-        WorkOrigin.Choice found =
-                origin.isEmpty() ? null : WorkOrigin.placedNaming(context, origin);
-        if (found == null) {
-            found = CheckoutProject.approved(context, directory, top, origin);
+        // As its start takes it: the checkout's own entry in 'default', and nothing found by its
+        // origin.
+        final DefaultProject.Entry own = new DefaultProject(context).withUpstream(top.toString());
+        if (own == null) {
+            return null;
         }
-        String project = found == null ? null : found.project();
-        String repository = found == null ? null : found.repository();
-        if (project == null) {
-            final DefaultProject entries = new DefaultProject(context);
-            DefaultProject.Entry own = entries.withUpstream(top.toString());
-            if (own == null && !origin.isEmpty()) {
-                own = entries.withUpstream(origin);
-            }
-            if (own == null) {
-                return null;
-            }
-            project = DefaultProject.NAME;
-            repository = own.name();
-        }
-        return new Checkout(project, repository);
+        return new Checkout(DefaultProject.NAME, own.name());
     }
 
     /**

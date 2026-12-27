@@ -1385,6 +1385,15 @@ public class GitGate {
     }
 
     /**
+     * Returns where an approval from this gate goes.
+     *
+     * @return The address, or {@code null} when it forwards nowhere.
+     */
+    public @Nullable String forwardsTo() {
+        return forwarder.forwardsTo();
+    }
+
+    /**
      * Captures the work a person may approve under a name: what waits there now, refused as an
      * approval would refuse it, before anybody is asked or shown a command to run.
      *

@@ -1,0 +1,277 @@
+package org.fuin.porelo.daemon;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.TaskBase;
+import org.fuin.porelo.app.model.WorkTarget;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.gate.GitGate;
+import org.fuin.porelo.testing.DaemonClient;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Work of a checkout entered through the daemon, with real git: where it goes is said, and an
+ * approval brings it back into the checkout.
+ */
+class CheckoutWorkMethodsTest {
+
+    private static final Map<String, String> ALONE =
+            Map.of("GIT_CONFIG_GLOBAL", "/dev/null", "GIT_CONFIG_NOSYSTEM", "1");
+
+    @TempDir Path dir;
+
+    private PoreloContext context;
+
+    private Path origin;
+
+    private Path library;
+
+    private Path checkout;
+
+    private String work;
+
+    /** A checkout of a bare repository that holds another one as a subtree, and a task's push. */
+    @BeforeEach
+    void aCheckoutInDefaultWithWorkWaiting() throws Exception {
+        context =
+                new PoreloContext(
+                                command ->
+                                        new ProcessCommandRunner()
+                                                .run(command.withEnvironment(ALONE)),
+                                new PoreloPaths(
+                                        new XdgPaths(
+                                                dir.resolve("config"),
+                                                dir.resolve("data"),
+                                                dir.resolve("state"),
+                                                dir.resolve("run"),
+                                                dir),
+                                        dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+        origin = bare("app.git");
+        library = bare("lib.git");
+        checkout = dir.resolve("app");
+        git(dir, "clone", "-q", origin.toString(), checkout.toString());
+        checkout = checkout.toRealPath();
+        identity(checkout);
+        git(
+                checkout,
+                "subtree",
+                "add",
+                "-q",
+                "--squash",
+                "--prefix=lib",
+                library.toString(),
+                "main");
+        serving(
+                client -> {
+                    client.call(
+                            "KeepSubtreeSource",
+                            Map.of(
+                                    "checkout",
+                                    checkout.toString(),
+                                    "directory",
+                                    "lib",
+                                    "address",
+                                    library.toString()));
+                    client.call("AddToDefault", Map.of("checkout", checkout.toString()));
+                });
+        final Project project = GateSupport.byName(context, DefaultProject.NAME);
+        final GitGate gate =
+                GateSupport.gate(context, project, project.repository("app"), null, null);
+        gate.initialize();
+        final Path task = dir.resolve("work");
+        git(dir, "clone", "-q", checkout.toString(), task.toString());
+        identity(task);
+        Files.writeString(task.resolve("lib/ADDED"), "in the subtree\n");
+        Files.writeString(task.resolve("ADDED"), "beside it\n");
+        git(task, "add", ".");
+        git(task, "commit", "-q", "-m", "the agent's change");
+        git(task, "push", "-q", gate.mirror().toString(), "HEAD:" + GitGate.INCOMING + "writer");
+        work = git(task, "rev-parse", "HEAD");
+    }
+
+    private interface Calls {
+        void with(DaemonClient client) throws Exception;
+    }
+
+    private void serving(final Calls calls) throws Exception {
+        try (DaemonSocket server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+            Thread.ofVirtual().start(server);
+            try (DaemonClient client = new DaemonClient(server.socket())) {
+                calls.with(client);
+            }
+        }
+    }
+
+    private Map<String, Object> approval() {
+        return Map.of("project", "default", "repository", "app", "name", "writer", "commit", work);
+    }
+
+    // Harm: guarded work of a checkout leaves for its origin, or for the repository of a subtree.
+    @Test
+    void anApprovalBringsTheWorkBackIntoTheCheckoutAndPushesNothingElsewhere() throws Exception {
+        serving(
+                client -> {
+                    final List<?> pending =
+                            (List<?>)
+                                    client.call(
+                                                    "Pending",
+                                                    Map.of(
+                                                            "project",
+                                                            "default",
+                                                            "repository",
+                                                            "app"))
+                                            .get("pending");
+                    assertThat(((Map<?, ?>) pending.getFirst()).get("target"))
+                            .as("where the waiting work goes")
+                            .isEqualTo(
+                                    Map.of(
+                                            "kind",
+                                            "CHECKOUT",
+                                            "address",
+                                            checkout.toString(),
+                                            "branch",
+                                            "porelo/writer"));
+
+                    client.call("Approve", approval());
+                });
+
+        assertThat(git(checkout, "rev-parse", "porelo/writer")).isEqualTo(work);
+        assertThat(git(checkout, "show", "porelo/writer:lib/ADDED")).isEqualTo("in the subtree");
+        for (final Path elsewhere : List.of(origin, library)) {
+            assertThat(git(elsewhere, "for-each-ref", "--format=%(refname)"))
+                    .as("%s gets no push", elsewhere.getFileName())
+                    .isEqualTo("refs/heads/main");
+        }
+    }
+
+    // Harm: git moves the branch under the person's files, which then show as changed.
+    @Test
+    void aBranchCheckedOutThereIsRefusedByNameAndNothingIsWritten() throws Exception {
+        git(checkout, "switch", "-q", "-c", "porelo/writer");
+        final String before = git(checkout, "rev-parse", "HEAD");
+        serving(
+                client -> {
+                    final ContractException refused =
+                            catchThrowableOfType(
+                                    ContractException.class,
+                                    () -> client.call("Approve", approval()));
+                    assertThat(refused).isNotNull();
+                    assertThat(refused.error()).isEqualTo("BranchCheckedOut");
+                    assertThat(refused.parameters())
+                            .containsEntry("branch", "porelo/writer")
+                            .containsEntry("checkout", checkout.toString());
+                });
+
+        assertThat(git(checkout, "rev-parse", "porelo/writer")).isEqualTo(before);
+        assertThat(git(checkout, "status", "--porcelain")).isEmpty();
+    }
+
+    // Harm: the person put another repository where the checkout was, and gets a stranger's branch.
+    @Test
+    void anotherRepositoryAtTheCheckoutsPlaceGetsNothingAndTheOwnOneStillDoes() throws Exception {
+        final Project project = GateSupport.byName(context, DefaultProject.NAME);
+        final Path mirror = GateSupport.mirror(context, project, project.repository("app"));
+        new WorkTarget(WorkTarget.Kind.CHECKOUT, checkout.toString(), "porelo/writer")
+                .writeForGate(mirror, "writer");
+        new TaskBase("main", "CHECKOUT").writeForGate(mirror, "writer");
+        final Path away = dir.resolve("away");
+        Files.move(checkout, away);
+        git(dir, "init", "-q", "-b", "main", checkout.toString());
+        identity(checkout);
+        git(checkout, "commit", "-q", "--allow-empty", "-m", "another project");
+
+        serving(
+                client ->
+                        assertThat(
+                                        catchThrowableOfType(
+                                                ContractException.class,
+                                                () -> client.call("Approve", approval())))
+                                .isNotNull()
+                                .extracting(refused -> String.valueOf(refused.parameters()))
+                                .asString()
+                                .contains("not the one this work was started from"));
+        assertThat(git(checkout, "for-each-ref", "--format=%(refname)"))
+                .isEqualTo("refs/heads/main");
+
+        Files.move(checkout, dir.resolve("other"));
+        Files.move(away, checkout);
+        git(checkout, "commit", "-q", "--amend", "--allow-empty", "-m", "rewritten meanwhile");
+        serving(client -> client.call("Approve", approval()));
+        assertThat(git(checkout, "rev-parse", "porelo/writer")).isEqualTo(work);
+    }
+
+    @Test
+    void theCheckBeforeAStartSaysWhereItsWorkGoesAlsoWhileSomethingIsMissing() throws Exception {
+        serving(
+                client -> {
+                    final Map<String, Object> answer =
+                            client.call(
+                                    "CanStart",
+                                    Map.of(
+                                            "project",
+                                            "default",
+                                            "repository",
+                                            "app",
+                                            "task",
+                                            "next"));
+
+                    assertThat(answer)
+                            .as("no agent is installed here")
+                            .containsEntry("ready", false);
+                    assertThat(answer.get("target"))
+                            .isEqualTo(
+                                    Map.of(
+                                            "kind",
+                                            "CHECKOUT",
+                                            "address",
+                                            checkout.toString(),
+                                            "branch",
+                                            "porelo/next"));
+                });
+    }
+
+    private Path bare(final String name) throws IOException {
+        final Path seed = dir.resolve("seed-" + name);
+        git(dir, "init", "-q", "-b", "main", seed.toString());
+        identity(seed);
+        Files.writeString(seed.resolve("FILE"), name + "\n");
+        git(seed, "add", "FILE");
+        git(seed, "commit", "-q", "-m", "first");
+        final Path made = dir.resolve(name);
+        git(dir, "clone", "-q", "--bare", seed.toString(), made.toString());
+        return made;
+    }
+
+    private static void identity(final Path repository) {
+        git(repository, "config", "user.name", "T");
+        git(repository, "config", "user.email", "t@example.org");
+    }
+
+    private static String git(final Path in, final String... arguments) {
+        final List<String> all = new ArrayList<>(List.of("git", "-C", in.toString()));
+        all.addAll(List.of(arguments));
+        return new ProcessCommandRunner()
+                .runOrFail(Command.of(all).withEnvironment(ALONE))
+                .standardOutput()
+                .strip();
+    }
+}

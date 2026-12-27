@@ -6,10 +6,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.account.AccountContext;
+import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.HostForgeSettings;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.wire.RootOwnedFile;
 import org.jspecify.annotations.Nullable;
 
@@ -134,6 +136,10 @@ public final class HostForgeAddress {
             // One made here stands in no forge: its sources are asked each by its own address.
             return null;
         }
+        if (upstream == null && ofCheckout(project, row)) {
+            // Its approved work comes back into the checkout and never passes the host's forge.
+            return null;
+        }
         final String uncarried = uncarried(project, repository);
         if (uncarried != null) {
             return uncarried;
@@ -151,6 +157,16 @@ public final class HostForgeAddress {
                     + ", and --upstream names another address";
         }
         return null;
+    }
+
+    /** A guarded repository of {@code default} that is a checkout on this machine. */
+    private static boolean ofCheckout(final Project project, final Repository row) {
+        final String source = row.upstream();
+        return DefaultProject.is(project.name())
+                && project.securityClass() == SecurityClass.GUARDED
+                && source != null
+                && source.startsWith("/")
+                && Files.exists(Path.of(source).resolve(".git"));
     }
 
     private boolean mayBeHost() {

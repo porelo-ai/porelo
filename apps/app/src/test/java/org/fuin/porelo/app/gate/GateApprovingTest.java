@@ -235,6 +235,18 @@ class GateApprovingTest {
         assertThat(parts.calls).containsExactly("forward t onto porelo/t at c0ffee signed=false");
     }
 
+    // Harm: the sources got their part, and only then the approval says that it moved nothing.
+    @Test
+    void aPlaceTheWorkCannotGoIntoIsRefusedBeforeAnySourceGetsItsPart() {
+        parts.misplaced = new GateException.BranchCheckedOut("porelo/t", "/srv/app");
+        parts.sources = List.of(source("lib", SubtreeRelease.State.PUSHED));
+
+        assertThatThrownBy(
+                        () -> new GateApproving(parts).approve(request(false, GateCaller.DAEMON)))
+                .isSameAs(parts.misplaced);
+        assertThat(parts.calls).isEmpty();
+    }
+
     @Test
     void theSourcesGetTheirPartBeforeTheCheckoutsOwnBranch() {
         parts.sources = List.of(source("lib", SubtreeRelease.State.PUSHED));
@@ -346,6 +358,7 @@ class GateApprovingTest {
         private @Nullable String pullRequest;
         private @Nullable IOException unkept;
         private @Nullable GateException refused;
+        private @Nullable GateException misplaced;
         private List<SourceReleases.Push> sources = List.of();
         private @Nullable List<SourceReleases.Push> left;
         private boolean alone;
@@ -360,7 +373,7 @@ class GateApprovingTest {
         }
 
         @Override
-        public boolean sourcesAlone(final String project, final GitGate gate) {
+        public boolean sourcesAlone(final String project, final GitGate gate, final String name) {
             return alone;
         }
 
@@ -398,6 +411,14 @@ class GateApprovingTest {
                 calls.add("sources " + name + " at " + commit);
             }
             return sources;
+        }
+
+        @Override
+        public void placed(
+                final GitGate gate, final String name, final String branch, final String commit) {
+            if (misplaced != null) {
+                throw misplaced;
+            }
         }
 
         @Override

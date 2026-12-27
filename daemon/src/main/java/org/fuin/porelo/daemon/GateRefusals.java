@@ -24,6 +24,7 @@ import org.fuin.porelo.contracts.daemon.common.UpstreamUnreadable;
 import org.fuin.porelo.contracts.daemon.gate.AlreadyDecided;
 import org.fuin.porelo.contracts.daemon.gate.AlreadyUpstream;
 import org.fuin.porelo.contracts.daemon.gate.AnchorOutsideBlob;
+import org.fuin.porelo.contracts.daemon.gate.BranchCheckedOut;
 import org.fuin.porelo.contracts.daemon.gate.BranchExists;
 import org.fuin.porelo.contracts.daemon.gate.BranchMoved;
 import org.fuin.porelo.contracts.daemon.gate.BranchRefused;
@@ -151,6 +152,16 @@ final class GateRefusals {
     }
 
     /**
+     * A branch the checkout, or a worktree of it, has checked out.
+     *
+     * @param ex The refusal.
+     * @return The error naming the branch and where it is checked out.
+     */
+    static BranchCheckedOut branchCheckedOut(final GateException.BranchCheckedOut ex) {
+        return new BranchCheckedOut(ex.branch(), ex.checkout());
+    }
+
+    /**
      * A branch the project's pattern does not accept.
      *
      * @param ex The refusal.
@@ -237,7 +248,7 @@ final class GateRefusals {
             case MergeRefused.NoKey ex -> new NoSigningKey(ex.detail());
             case MergeRefused.Unreadable ex ->
                     new UpstreamUnreadable(ex.why(), ex.detail(), ex.fix());
-            case MergeRefused.BranchMoved ex -> new BranchMoved(ex.now());
+            case MergeRefused.BranchMoved ex -> new BranchMoved(ex.branch(), ex.now());
             case MergeRefused.NotSigned ex -> new SigningFailed(ex.detail());
             case MergeRefused.Gone ex -> new PreparationGone();
             case MergeRefused.NotPushed ex -> new MergePushRefused(ex.detail());

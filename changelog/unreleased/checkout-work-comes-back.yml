@@ -1,0 +1,2 @@
+title: "The approved work of a guarded task started in a local checkout always comes back into that checkout, with `porelo gate approve` and in the window as with `porelo approve`, and never reaches its `origin` or the repository of a subtree. The start settles the place and the gate keeps it. On a host with its own forge such a start needs no central address. A branch checked out there is refused by all three"
+type: changed

@@ -1,7 +1,6 @@
 package org.fuin.porelo.app.task;
 
 import static org.fuin.porelo.app.task.FirstStartDraft.REPOSITORY_FILE;
-import static org.fuin.porelo.app.task.FirstStartProjectFile.FILE_NAME;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -20,7 +19,6 @@ import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.app.account.LocalGit;
 import org.fuin.porelo.app.account.UnclearAddress;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.model.ProjectApprovals;
 import org.fuin.porelo.app.model.WorkOrigin;
 import org.fuin.porelo.core.process.LocalRepository;
 import org.fuin.porelo.ecosystem.api.Detection;
@@ -50,12 +48,8 @@ public final class FirstStart {
     public enum Outcome {
         /** Nothing is configured and something was recognized. */
         ASK_NEW,
-        /** A {@code project.yml} this machine has not approved. */
-        ASK_UNKNOWN_FILE,
         /** Nothing to ask. */
         KNOWN,
-        /** A repository of an organization's project. */
-        NOT_DEFAULT,
         /** No usable plugin is installed. */
         NO_PLUGIN,
         /** The plugins recognized nothing. */
@@ -66,12 +60,6 @@ public final class FirstStart {
     public enum Reason {
         /** The directory is in no git checkout. */
         NOT_A_CHECKOUT,
-        /** The name is {@code default} or another local project's. */
-        NAME_TAKEN,
-        /** The repository or its file gives no name a project can have. */
-        NO_NAME,
-        /** The file does not read as a project, is a link, or is too large. */
-        FILE_UNREADABLE,
         /** The text is no longer what the hash named. */
         MOVED_ON,
         /** There is nothing here to say yes to. */
@@ -172,15 +160,11 @@ public final class FirstStart {
      * @param found What was found; printable.
      * @param hosts Each host it opens; printable.
      * @param marked The hosts only the checkout names, in no curated set.
-     * @param file The text that would be written; for a file already there, every line of it and of
-     *     each file it names, made printable.
-     * @param project The project's name, or "".
+     * @param file The text that would be written, or "".
      * @param hash What the answer names, or "".
-     * @param repository The repository in the project this checkout is, or "".
+     * @param repository The repository in {@code default} this checkout is, or "".
      * @param target The file's path, or {@code null} when there is none to approve.
-     * @param refusal Why a yes cannot be taken, or {@code null}.
      * @param notes What else a person should read, such as a plugin that failed; printable.
-     * @param staged This machine's copy of what is asked about, or {@code null}.
      * @param upstream The checkout's origin, or its own path when it has no usable one; or "".
      * @param unanswered The adapters that gave no answer, which {@code notes} name too; the wire
      *     has the notes alone.
@@ -191,13 +175,10 @@ public final class FirstStart {
             List<String> hosts,
             List<String> marked,
             String file,
-            String project,
             String hash,
             String repository,
             @Nullable Path target,
-            @Nullable Refused refusal,
             List<String> notes,
-            @Nullable StagedProject staged,
             String upstream,
             Unanswered unanswered) {
 
@@ -208,13 +189,10 @@ public final class FirstStart {
                 final List<String> hosts,
                 final List<String> marked,
                 final String file,
-                final String project,
                 final String hash,
                 final String repository,
                 final @Nullable Path target,
-                final @Nullable Refused refusal,
                 final List<String> notes,
-                final @Nullable StagedProject staged,
                 final String upstream) {
             this(
                     outcome,
@@ -222,13 +200,10 @@ public final class FirstStart {
                     hosts,
                     marked,
                     file,
-                    project,
                     hash,
                     repository,
                     target,
-                    refusal,
                     notes,
-                    staged,
                     upstream,
                     Unanswered.NONE);
         }
@@ -241,43 +216,27 @@ public final class FirstStart {
                     hosts,
                     marked,
                     file,
-                    project,
                     hash,
                     repository,
                     target,
-                    refusal,
                     notes,
-                    staged,
                     upstream,
                     missing);
         }
 
         static Answer plain(
-                final Outcome outcome,
-                final String project,
-                final String repository,
-                final List<String> notes) {
+                final Outcome outcome, final String repository, final List<String> notes) {
             return new Answer(
                     outcome,
                     List.of(),
                     List.of(),
                     List.of(),
                     "",
-                    project,
                     "",
                     repository,
                     null,
-                    null,
                     List.copyOf(notes),
-                    null,
                     "");
-        }
-
-        /** Ends the question; a yes has already moved the copy away. */
-        public void discard() {
-            if (staged != null) {
-                staged.discard();
-            }
         }
 
         /**
@@ -293,10 +252,9 @@ public final class FirstStart {
             map.put("marked", marked);
             map.put("file", file);
             map.put("fileName", target == null ? "" : target.getFileName().toString());
-            map.put("project", project);
+            map.put("project", DefaultProject.NAME);
             map.put("hash", hash);
             map.put("notes", notes);
-            map.put("refusal", refusal == null ? "" : printable(refusal.detail()));
             return map;
         }
     }
@@ -388,9 +346,6 @@ public final class FirstStart {
     /** A new repository's {@code porelo.yml}. */
     private final FirstStartDraft draft;
 
-    /** A checkout's existing {@code project.yml}. */
-    private final FirstStartProjectFile projectFile;
-
     /** The plugins, and the lookups this instance's questions made. */
     private final FirstStartDetection detection;
 
@@ -403,7 +358,6 @@ public final class FirstStart {
     public FirstStart(final PoreloContext context, final EcosystemDetector detector) {
         this.context = context;
         this.draft = new FirstStartDraft(context);
-        this.projectFile = new FirstStartProjectFile(context);
         // One detection per first start, made here once: the lookups it keeps answer the yes
         // this same instance is given, and the detector is limited once, here, and kept only
         // there.
@@ -452,31 +406,6 @@ public final class FirstStart {
         final Path here = real(directory);
         final Path top = topLevel(here);
         final String origin = origin(context, top);
-        if (!origin.isEmpty()) {
-            // Before any file in the checkout is read: a project.yml decides nothing for such a
-            // project.
-            final WorkOrigin.Choice placed = WorkOrigin.organizationNaming(context, origin);
-            if (placed != null) {
-                return Answer.plain(
-                        Outcome.NOT_DEFAULT, placed.project(), placed.repository(), List.of());
-            }
-        }
-        for (final Path place : List.of(here, top)) {
-            final Path file = place.resolve(FILE_NAME);
-            if (Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                return projectFile.ofFile(file, origin, top);
-            }
-        }
-        if (!origin.isEmpty()) {
-            final WorkOrigin.Choice recorded = new ProjectApprovals(context).naming(origin);
-            if (recorded != null) {
-                return Answer.plain(
-                        Outcome.KNOWN,
-                        recorded.project(),
-                        recorded.repository(),
-                        projectFile.localProjectNote(top));
-            }
-        }
         final Path own = top.resolve(REPOSITORY_FILE);
         if (Files.exists(own, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             return draft.knownRepository(own, top, origin);
@@ -526,7 +455,7 @@ public final class FirstStart {
      * @return Its entry in default.
      */
     WorkOrigin.Choice defaultChoice(final Path directory) {
-        return WorkOrigin.withoutApproved(context, directory);
+        return WorkOrigin.fromCheckout(context, directory);
     }
 
     /**
@@ -556,48 +485,33 @@ public final class FirstStart {
             final Path directory, final String hash, final @Nullable Map<String, String> proxies)
             throws Refused {
         final Answer answer = look(directory, proxies);
-        try {
-            if (answer.outcome() == Outcome.KNOWN && answer.target() != null) {
-                if (answer.hash().equals(hash)) {
-                    return answer.project();
-                }
-                throw new Refused(Reason.MOVED_ON, "the file is not what that hash named");
+        if (answer.outcome() == Outcome.KNOWN) {
+            if (answer.hash().equals(hash)) {
+                return DefaultProject.NAME;
             }
-            if (answer.outcome() != Outcome.ASK_NEW
-                    && answer.outcome() != Outcome.ASK_UNKNOWN_FILE) {
-                throw new Refused(Reason.NOTHING_ASKED, "there is nothing to say yes to here");
-            }
-            if (!answer.hash().equals(hash)) {
-                throw new Refused(Reason.MOVED_ON, "the file is not what that hash named");
-            }
-            return take(answer);
-        } finally {
-            answer.discard();
+            throw new Refused(Reason.MOVED_ON, "the file is not what that hash named");
         }
+        if (answer.outcome() != Outcome.ASK_NEW) {
+            throw new Refused(Reason.NOTHING_ASKED, "there is nothing to say yes to here");
+        }
+        if (!answer.hash().equals(hash)) {
+            throw new Refused(Reason.MOVED_ON, "the file is not what that hash named");
+        }
+        return take(answer);
     }
 
     /**
-     * Takes a yes to what a look answered: a new repository file is written and allowed in {@code
-     * default}; an existing project file's staged copy becomes the local project.
+     * Takes a yes: writes the draft and allows its settings.
      *
-     * @param answer What the person read.
-     * @return The project.
-     * @throws Refused When it cannot be taken: the name is checked again, as another yes may have
-     *     taken it while this question waited.
+     * @param answer The question.
+     * @return {@code default}, which a start in a checkout goes into.
+     * @throws Refused When it cannot be kept.
      */
     public String take(final Answer answer) throws Refused {
-        if (answer.refusal() != null) {
-            throw answer.refusal();
-        }
         final Path file = Objects.requireNonNull(answer.target(), "a question names its file");
-        if (answer.outcome() == Outcome.ASK_NEW) {
-            draft.takeRepository(answer, file);
-            detection.forgetLookup(file);
-            return DefaultProject.NAME;
-        }
-        projectFile.take(answer);
+        draft.takeRepository(answer, file);
         detection.forgetLookup(file);
-        return answer.project();
+        return DefaultProject.NAME;
     }
 
     /** Hashes named texts, name then text, with the same framing as a project approval. */

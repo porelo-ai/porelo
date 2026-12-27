@@ -574,24 +574,6 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     /** Asks whether to go into the task this checkout already has; a test answers it. */
     Offer.Asker taskAsker = TerminalQuestions.asker();
 
-    /**
-     * Asks whether to take the repository out of {@code default} once a project of the organization
-     * names it; a test answers it.
-     */
-    Offer.Asker leaveDefaultAsker = TerminalQuestions.asker();
-
-    /** The person's answer about leaving {@code default}, kept so a start tried again asks once. */
-    private @Nullable String leftDefault;
-
-    private Offer.Asker leaveDefaultAnswered() {
-        return question -> {
-            if (leftDefault == null) {
-                leftDefault = leaveDefaultAsker.ask(question);
-            }
-            return leftDefault;
-        };
-    }
-
     private PoreloContext context = PoreloContext.UNSET;
 
     /** The phantom-token environment, kept so the agent run gets the same one the container has. */
@@ -1731,9 +1713,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         final Path projectFile;
         try {
             if (projectName == null) {
-                // No project named: the checkout stood in says which. A followed project naming its
-                // origin comes first; otherwise it is 'default', which every machine has. A named
-                // project never depends on the directory.
+                // No project named: the checkout stood in goes into 'default', which every machine
+                // has. A named project never depends on the directory.
                 final ContainerSummary existing =
                         spec.commandLine().getParseResult().hasMatchedPositional(0)
                                 ? existingOutsideACheckout()
@@ -1750,8 +1731,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                             + " - that of the task "
                                             + existing.name());
                 } else {
-                    // Before anything is taken from a repository, a person says yes to it; an
-                    // organization's project and a start with nobody to ask go as they always did.
+                    // Before anything is taken from a repository, a person says yes to it; a start
+                    // with nobody to ask goes on without it.
                     final FirstStartAtTerminal looking =
                             new FirstStartAtTerminal(new FirstStart(context, detector), err)
                                     .withNotes(notes);
@@ -1763,7 +1744,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                     EcosystemLookup.proxies(context.environment()));
                     adaptersSpoken = looking.spokeOfAdapters();
                     final WorkOrigin.Choice choice =
-                            first != null ? first : WorkOrigin.withoutApproved(context, standing);
+                            first != null ? first : WorkOrigin.fromCheckout(context, standing);
                     projectName = choice.project();
                     // A task that reads them all takes the checkout's project, not its repository.
                     if (repository == null && !allRepositories) {
@@ -2103,11 +2084,6 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         // Its run at a pull request begins in the daemon, which keeps it.
                         .startingRuns(DaemonRunStarts.of(context))
                         .configuringWith(detector)
-                        // Asked at a terminal only; unattended the start only says it.
-                        .askingToLeaveDefault(
-                                noInput || dryRun || !terminal.getAsBoolean()
-                                        ? Offer.NOBODY
-                                        : new Offer(leaveDefaultAnswered(), false, yes, err))
                         .whenRunBegins(runBegins);
         if (minutesGiven == null) {
             // A task brought back from its inbox keeps the limit its own start recorded.

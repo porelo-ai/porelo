@@ -201,7 +201,7 @@ public final class DefaultNamed {
     public static DefaultProject.Proposal proposal(
             final PoreloContext context, final DefaultProject.Entry entry) {
         if (!RepositoryOwnSettings.ownFiles(context, entry).isEmpty()
-                || WorkOrigin.placedNaming(context, entry.upstream()) != null) {
+                || WorkOrigin.placedNaming(context, entry) != null) {
             return DefaultProject.Proposal.CONFIGURED;
         }
         return entry.proposal();

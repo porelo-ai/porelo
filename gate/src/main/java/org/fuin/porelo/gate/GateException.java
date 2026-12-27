@@ -290,6 +290,51 @@ public class GateException extends RuntimeException {
     }
 
     /**
+     * The branch an approve would write is checked out in the checkout it goes into, or in one of
+     * its worktrees. Nothing was written: git would leave the files there behind the branch.
+     */
+    public static final class BranchCheckedOut extends GateException {
+
+        private static final long serialVersionUID = 1L;
+
+        /** The branch. */
+        private final String branch;
+
+        /** Where it is checked out. */
+        private final String checkout;
+
+        /**
+         * Constructor.
+         *
+         * @param branch The branch.
+         * @param checkout The checkout or worktree it is checked out in.
+         */
+        public BranchCheckedOut(final String branch, final String checkout) {
+            super(
+                    branch
+                            + " is checked out in "
+                            + checkout
+                            + "; switch to another branch first, nothing moved");
+            this.branch = branch;
+            this.checkout = checkout;
+        }
+
+        /**
+         * @return The branch.
+         */
+        public String branch() {
+            return branch;
+        }
+
+        /**
+         * @return The checkout or worktree it is checked out in.
+         */
+        public String checkout() {
+            return checkout;
+        }
+    }
+
+    /**
      * The branch an approve would push to holds work the reviewed commit did not grow from -
      * earlier work of a task whose name came back. Nothing was pushed; another branch takes it,
      * never a force over the old one.

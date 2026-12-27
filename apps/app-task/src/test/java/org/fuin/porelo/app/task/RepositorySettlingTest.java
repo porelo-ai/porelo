@@ -8,9 +8,7 @@ import java.io.StringReader;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.OrganizationProjects;
-import org.fuin.porelo.app.model.DefaultNamed;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
@@ -136,27 +134,6 @@ class RepositorySettlingTest {
             public CentralFreshness.Follow follow() {
                 return () -> 0;
             }
-
-            @Override
-            public DefaultNamed.@Nullable Named namedIn(final String repository) {
-                return null;
-            }
-
-            @Override
-            public Offer leaving() {
-                return Offer.NOBODY;
-            }
-
-            @Override
-            public void leaveDefault(final String repository) {}
-
-            @Override
-            public boolean namedInDefaultSaid() {
-                return true;
-            }
-
-            @Override
-            public void namedInDefaultSaying() {}
 
             @Override
             public @Nullable StartRefusal credentialRefusal(
@@ -407,31 +384,6 @@ class RepositorySettlingTest {
         @Override
         public CentralFreshness.Follow follow() {
             return to.follow();
-        }
-
-        @Override
-        public DefaultNamed.@Nullable Named namedIn(final String repository) {
-            return to.namedIn(repository);
-        }
-
-        @Override
-        public Offer leaving() {
-            return to.leaving();
-        }
-
-        @Override
-        public void leaveDefault(final String repository) {
-            to.leaveDefault(repository);
-        }
-
-        @Override
-        public boolean namedInDefaultSaid() {
-            return to.namedInDefaultSaid();
-        }
-
-        @Override
-        public void namedInDefaultSaying() {
-            to.namedInDefaultSaying();
         }
 
         @Override

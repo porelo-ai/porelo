@@ -130,6 +130,7 @@ public final class MachineFolders {
                 .path(path.toString())
                 .branch(git.branch())
                 .origin(git.origin())
+                .central(git.origin())
                 .build();
     }
 
