@@ -18,6 +18,8 @@ Run `podman info` as your own user, without `sudo`; it must succeed.
 Use Linux with podman 5 or newer, **OpenSSH 8.9 or newer** and systemd 254 or newer.
 Supported distributions are Ubuntu 26.04, Debian 13, Fedora 43 and 44, and RHEL 10.
 On Windows, install Ubuntu 26.04 or Debian 13 in WSL with `wsl --install -d <distribution>` and follow these steps there.
+On a Mac with Apple silicon, start Ubuntu 26.04 in a VM with [Lima](https://lima-vm.io) and follow them in that VM.
+In detail: [macOS and Lima](getting-started-details.md#macos-and-lima).
 
 ## 1. Install
 

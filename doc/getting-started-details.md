@@ -15,6 +15,25 @@ Windows all of that would sit on the far side of a virtual machine.
 below). Everything on this page then happens in that distribution, and [the window](#the-window) runs on Windows
 and reaches Porelo there.
 
+### macOS and Lima
+
+**On a Mac with Apple silicon, Porelo runs in a Linux VM that [Lima](https://lima-vm.io) starts**, with a task's
+network block in place. Measured with Ubuntu 26.04 for arm64, which Lima ran on macOS' own virtualization (`vz`), with
+10 CPUs and 8 GB of memory. Everything on this page then happens inside that VM, as your ordinary user there.
+
+- **Memory.** A task may use up to 8 GB, as much as that whole VM has. In a VM of that size or smaller, set
+  [`limits.memory`](project-file.md#limits) in the project to less. An idle task with its helpers took about 320 MB, and
+  the VM gives memory back to macOS only when it stops.
+- **Images.** A task needs an arm64 image. Porelo refuses one made for another processor, also where an emulation could
+  run it, so Rosetta is not needed.
+- **gVisor** is not served on arm64.
+- **After you leave the VM's shell**, tasks and the daemon go on only with
+  [lingering](running-details.md#the-systemd-user-unit) turned on.
+
+`porelo doctor` in the VM names what it lacks. Once a task image is there, its line `network block` says whether the block
+held in a throwaway task; before that, the line says `UNKNOWN`. A start whose block does not hold is refused, and no
+container runs.
+
 **Rootless podman must work as your own user.** `podman info` must succeed without `sudo`.
 
 ### Podman version
