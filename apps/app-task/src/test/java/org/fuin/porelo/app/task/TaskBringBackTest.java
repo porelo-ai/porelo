@@ -52,9 +52,19 @@ class TaskBringBackTest {
 
     /** A runtime that answers its version and the listed task's container id. */
     private final FakeCommandRunner runner =
-            new FakeCommandRunner()
-                    .answering("podman version", "5.8.1")
-                    .answering("{{.Id}}", "c0ffeec0ffee");
+            new FakeCommandRunner() {
+                @Override
+                public org.fuin.porelo.core.process.CommandResult run(
+                        final org.fuin.porelo.core.process.Command command) {
+                    final var answer = super.run(command);
+                    if (command.describe().contains("podman stop")) {
+                        // From here on the runtime says of it what it says of a stopped one.
+                        answering("ps", STOPPED);
+                        answering("{{.State.Status}}", "exited\n");
+                    }
+                    return answer;
+                }
+            }.answering("podman version", "5.8.1").answering("{{.Id}}", "c0ffeec0ffee");
 
     private final Notices notices = new Notices();
 
@@ -708,6 +718,54 @@ class TaskBringBackTest {
         assertThat(notices.lines).isEmpty();
     }
 
+    // Harm: a review that is run again reads the pull request as it was, and what the person left
+    // undecided stays held without a word.
+    @Test
+    void aRunAtAPlaceThatEndedInAContainerStillUpIsBegunAnewFromAStop(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        final String place = "https://forge.example/acme/p/pull/7";
+        atPullRequest(context, place);
+        final var holds =
+                new org.fuin.porelo.gate.review.HoldJournal(context.paths().gate().reviewHolds());
+        holdAt(holds, CONTAINER, place, "a".repeat(40), 1);
+        final Ports ports = new Ports();
+        runner.answering("ps", UP);
+        runner.answering("{{.State.Status}}", "running\n");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        for (final Path own : List.of(context.paths().tasks().taskRecord(CONTAINER), state)) {
+            org.fuin.porelo.wire.Sidecar.recordId(
+                    Files.createDirectories(own), "c0ffee".repeat(10) + "abcd");
+            new org.fuin.porelo.wire.Sidecar(
+                            org.fuin.porelo.wire.Sidecar.VERSION,
+                            "p",
+                            "guarded",
+                            "ruleset.nft",
+                            "porelo",
+                            state.toString(),
+                            "work",
+                            null,
+                            null,
+                            org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                            org.fuin.porelo.wire.Sidecar.NETWORK)
+                    .writeTo(own.resolve("sidecar.json"));
+        }
+
+        final BringBackOutcome outcome =
+                bringWithRunEnded(context, request(dir).prompt("go on").build(), ports, true);
+
+        assertThat(outcome).isNotInstanceOf(BringBackOutcome.Rerun.class);
+        assertThat(runner.lines())
+                .as("answered %s, said %s", outcome, notices.lines)
+                .anyMatch(line -> line.contains("podman stop"));
+        assertThat(ports.reserved)
+                .as("answered %s, said %s", outcome, notices.lines)
+                .containsExactly(CONTAINER, CONTAINER);
+        assertThat(notices.lines.toString())
+                .as("its own reservation is no other task's")
+                .doesNotContain("task itself;");
+    }
+
     @Test
     void aRerunOfAnOpeningTextIsNotHeld(@TempDir final Path dir) throws Exception {
         final Ports ports = new Ports();
@@ -927,6 +985,21 @@ class TaskBringBackTest {
         bring(context, request(dir).build(), new Ports(), false);
 
         assertThat(notices.lines).noneMatch(line -> line.contains("lapse"));
+    }
+
+    private static void atPullRequest(final PoreloContext context, final String place)
+            throws java.io.IOException {
+        RunPlace.atPullRequest(
+                        new org.fuin.porelo.gate.review.TaskParts(
+                                org.fuin.porelo.gate.review.TaskParts.Workspace.OWN,
+                                List.of(),
+                                true,
+                                java.util.Set.of(org.fuin.porelo.gate.review.Right.PUSH),
+                                false),
+                        "work",
+                        place)
+                .writeTo(
+                        Files.createDirectories(context.paths().tasks().containerState(CONTAINER)));
     }
 
     private static void holdAt(
@@ -1176,6 +1249,9 @@ class TaskBringBackTest {
 
         int released;
 
+        /** Whether the name is reserved, as a claim on the machine holds it against every start. */
+        boolean nameHeld;
+
         /**
          * Where the launch's container is looked up, as the launch's own port lists the runtime's
          * tasks to name it, or {@code null} for a name given without asking.
@@ -1267,13 +1343,19 @@ class TaskBringBackTest {
             if (taken != null) {
                 throw taken;
             }
+            if (nameHeld) {
+                throw new TaskReservations.ContainerNameTaken(
+                        container, project.name(), "", project.name(), "itself");
+            }
+            nameHeld = true;
         }
 
         @Override
         public void startingBranch(final @org.jspecify.annotations.Nullable TaskBase base) {}
 
         @Override
-        public @org.jspecify.annotations.Nullable String broughtBackAt(final String container) {
+        public @org.jspecify.annotations.Nullable String broughtBackAt(
+                final String project, final String container) {
             return broughtBackAt;
         }
 
@@ -1358,6 +1440,7 @@ class TaskBringBackTest {
         @Override
         public void releaseReservation() {
             released++;
+            nameHeld = false;
         }
     }
 }

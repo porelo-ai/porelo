@@ -69,7 +69,7 @@ class CheckoutReviewTest {
 
     @Test
     void outsideACheckoutOnNoBranchAndAtNoAddressNothingIsStarted() {
-        assertThat(refused("shop#7", false)).hasMessageContaining("shop#7");
+        assertThat(refused("shop#7", false)).hasMessageContaining("https address");
         machine.branch = null;
         assertThat(refused(null, false)).hasMessageContaining("address");
         machine.top = null;
@@ -103,7 +103,7 @@ class CheckoutReviewTest {
         machine.places.put(
                 "porelo-default_own", RunPlace.atPullRequest(TaskParts.ownWork(), "own", SEVEN));
         machine.tasks.add(
-                new TaskTarget.CheckoutTask("default", "own", "porelo-default_own", false));
+                new TaskTarget.CheckoutTask("default", "shop", "own", "porelo-default_own", false));
 
         final ReviewerStarts.Review review = chosen(null, false);
 
@@ -111,15 +111,22 @@ class CheckoutReviewTest {
         assertThat(review.rights()).isNotNull();
     }
 
-    // Harm: a second agent reviews beside the first.
+    // Harm: a review that is done is taken for one that runs, since its container stays up, and no
+    // second one can be had. The start itself refuses a run still going.
     @Test
-    void aRunningReviewIsNotStartedASecondTime() {
+    void aReviewWhoseContainerIsUpIsRunAgainAsTheSameTask() {
         task("look", SEVEN, GUARDED, SecurityClass.GUARDED, true);
 
-        final CheckoutReview.Refused refused = refused(null, false);
+        assertThat(chosen(null, false).task()).isEqualTo("look");
+        assertThat(chosen(null, false).rights()).isNull();
+    }
 
-        assertThat(refused).hasMessageContaining("look is running");
-        assertThat(refused.exit()).isEqualTo(65);
+    // Harm: a token typed in the address stands on the terminal and in its log.
+    @Test
+    void anAddressThatIsRefusedIsNeverRepeated() {
+        assertThat(refused("https://me:s3cr3t@forge.example/uc/shop/pull/7?token=s3cr3t", false))
+                .hasMessageContaining("https address")
+                .hasMessageNotContaining("s3cr3t");
     }
 
     // Harm: --online is dropped without a word, or a task that may push goes online.
@@ -169,7 +176,7 @@ class CheckoutReviewTest {
             final @Nullable SecurityClass securityClass,
             final boolean running) {
         final String container = "porelo-default_" + name;
-        machine.tasks.add(new TaskTarget.CheckoutTask("default", name, container, running));
+        machine.tasks.add(new TaskTarget.CheckoutTask("default", "shop", name, container, running));
         machine.places.put(
                 container,
                 RunPlace.atPullRequest(TaskParts.anothersWork(rights), name, pullRequest));

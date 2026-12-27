@@ -89,13 +89,18 @@ public final class OnlineChoice {
      *
      * @param context The machine.
      * @param request The start; its repository is named.
+     * @param rights The rights the start names, or {@code null}.
      * @param notices Where the address is said.
      * @return The machine and repository to launch on, or {@code null} for a request the launch
      *     refuses by itself, before it makes anything.
-     * @throws org.fuin.porelo.core.project.ProjectException When it cannot be online.
+     * @throws org.fuin.porelo.core.project.ProjectException When it cannot be online, or as {@link
+     *     StartNeeds.Missing} when the person's key or credential is missing.
      */
     public static OnlineStart.@Nullable Made settled(
-            final PoreloContext context, final LaunchRequest request, final StartNotices notices) {
+            final PoreloContext context,
+            final LaunchRequest request,
+            final java.util.@Nullable Set<org.fuin.porelo.gate.review.Right> rights,
+            final StartNotices notices) {
         if (request.goesOnInRefusal() != null
                 || request.landedRefusal() != null
                 || request.resultRefusal() != null
@@ -112,7 +117,11 @@ public final class OnlineChoice {
         final String project = context.projectReader().read(request.projectFile()).name();
         final OnlineStart start = OnlineStart.of(context, project, request.repository());
         refuseExisting(context, project, request.task());
-        LaunchStep.say(notices, start.said());
+        StartNeeds.of(context).refuseOnline(start.address());
+        LaunchStep.say(
+                notices,
+                start.said(
+                        rights == null || rights.contains(org.fuin.porelo.gate.review.Right.PUSH)));
         return start.made();
     }
 }

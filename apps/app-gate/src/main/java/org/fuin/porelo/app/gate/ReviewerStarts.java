@@ -10,7 +10,6 @@ import org.jspecify.annotations.Nullable;
  * <p>Plugged in by the binary: a task is started by the task's area, which this one does not depend
  * on.
  */
-@FunctionalInterface
 public interface ReviewerStarts {
 
     /**
@@ -20,6 +19,24 @@ public interface ReviewerStarts {
      * @return The start's exit code.
      */
     int run(Review review);
+
+    /**
+     * Says why no review can start here, before its pull request is looked for.
+     *
+     * @param checkout Where the person stands.
+     * @param online Whether the person asks for an online review.
+     * @param looksUp Whether the pull request is found by the checkout's branch, at its forge.
+     * @return Why, or {@code null}.
+     */
+    @Nullable Refusal lacking(java.nio.file.Path checkout, boolean online, boolean looksUp);
+
+    /**
+     * Why no review starts.
+     *
+     * @param exit The exit code.
+     * @param said The words.
+     */
+    record Refusal(int exit, String said) {}
 
     /**
      * One review.

@@ -83,24 +83,27 @@ public class ReviewCommand implements Callable<Integer>, PoreloFactory.ContextAw
 
     @Override
     public Integer call() {
+        final Path here = Path.of(".").toAbsolutePath().normalize();
+        final ReviewerStarts starting =
+                Objects.requireNonNull(starts, "the binary plugs in what starts a review");
+        final ReviewerStarts.Refusal lacking = starting.lacking(here, online, url == null);
+        if (lacking != null) {
+            return refused(lacking.exit(), lacking.said());
+        }
         final ReviewerStarts.Review review;
         try {
             review =
                     new CheckoutReview(parts == null ? CheckoutReview.Parts.of(context) : parts)
-                            .chosen(
-                                    Path.of(".").toAbsolutePath().normalize(),
-                                    url,
-                                    online,
-                                    agent,
-                                    prompt);
+                            .chosen(here, url, online, agent, prompt);
         } catch (CheckoutReview.Refused ex) {
-            spec.commandLine()
-                    .getErr()
-                    .println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
-            spec.commandLine().getErr().flush();
-            return ex.exit();
+            return refused(ex.exit(), String.valueOf(ex.getMessage()));
         }
-        return Objects.requireNonNull(starts, "the binary plugs in what starts a review")
-                .run(review);
+        return starting.run(review);
+    }
+
+    private int refused(final int exit, final String said) {
+        spec.commandLine().getErr().println("porelo: " + TerminalText.line(said));
+        spec.commandLine().getErr().flush();
+        return exit;
     }
 }

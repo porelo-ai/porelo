@@ -130,6 +130,8 @@ What a task hands to its review waits by its place, its project's class (in `def
 
 A task's reply to a thread counts as an item here. An unsigned item the owner account releases, a reply among them, stays marked `unsigned` in the hold journal.
 
+An online start of `default` without an Ed25519 key in the person's SSH agent is refused before anything is made, so no online task's comment waits only because nobody could sign it. A guarded start needs no key.
+
 The owner account may change the text of a held comment or reply before it releases it, with [`porelo gate edit`](commands-details.md#gate-edit), and no task can. The new text passes the same rules as the agent's, only the text changes, and a decision that names the digest from before the change is refused. The item stays marked `edited` in the hold journal.
 
 An item that goes to the forge at once is never held for a decision: the hold journal keeps it in one entry that says the rule released it, so `porelo gate held` never shows it and the owner account never decides it. Before it is sent, its project's class is read again: once the project is `guarded` or `offline`, the item is not sent and is shown as not delivered, with the reason that the project's class no longer lets it go at once; a project file that cannot be read leaves it waiting to be sent, and the daemon's log names why. An item the owner account released is sent whatever the class says now. The journal says for every released item whether the rule or the owner account released it. An item written at once into a waiting push's threads gets no hold entry at all; the event log names it.

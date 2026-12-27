@@ -26,14 +26,14 @@ class NoAgentModelTest {
 
     @Test
     void noAgentStillRefusesAddedCredentials() {
-        assertThat(StartRules.broken(PARTS, true, "deny"))
+        assertThat(StartRules.broken(PARTS, true, "deny", false))
                 .contains(new TaskParts.Broken("foreignWorkLeadsOut", "credentials"));
     }
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"allow", "off"})
     void noAgentStillRefusesClearanceThatLetsConnectionsThrough(String clearance) {
-        assertThat(StartRules.broken(PARTS, false, clearance))
+        assertThat(StartRules.broken(PARTS, false, clearance, false))
                 .contains(new TaskParts.Broken("foreignWorkLeadsOut", "clearance " + clearance));
     }
 

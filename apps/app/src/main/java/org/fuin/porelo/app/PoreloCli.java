@@ -17,6 +17,7 @@ import org.fuin.porelo.app.gate.CommitCommand;
 import org.fuin.porelo.app.gate.ForgeCommand;
 import org.fuin.porelo.app.gate.GateCommand;
 import org.fuin.porelo.app.gate.ReviewCommand;
+import org.fuin.porelo.app.gate.ReviewerStarts;
 import org.fuin.porelo.app.gate.ScannerImportWorker;
 import org.fuin.porelo.app.gate.TaskReviewReplies;
 import org.fuin.porelo.app.identity.IdentityCommand;
@@ -53,6 +54,7 @@ import org.fuin.porelo.app.task.HostStartsCommands;
 import org.fuin.porelo.app.task.LiftCommand;
 import org.fuin.porelo.app.task.PanicCommand;
 import org.fuin.porelo.app.task.ReviewerTaskStart;
+import org.fuin.porelo.app.task.StartNeeds;
 import org.fuin.porelo.app.task.TaskCommand;
 import org.fuin.porelo.app.task.TaskRunCommand;
 import org.fuin.porelo.app.vault.CardCommand;
@@ -176,8 +178,10 @@ public class PoreloCli implements Callable<Integer> {
                                         "the review group is named above")
                                 .getCommand())
                 .startedBy(
-                        review ->
-                                ReviewerTaskStart.run(
+                        new ReviewerStarts() {
+                            @Override
+                            public int run(final Review review) {
+                                return ReviewerTaskStart.run(
                                         line,
                                         context,
                                         ReviewerTaskStart.arguments(
@@ -186,7 +190,25 @@ public class PoreloCli implements Callable<Integer> {
                                                 review.rights(),
                                                 review.online(),
                                                 review.agent(),
-                                                review.added())));
+                                                review.added()));
+                            }
+
+                            @Override
+                            public ReviewerStarts.@org.jspecify.annotations.Nullable Refusal
+                                    lacking(
+                                            final java.nio.file.Path checkout,
+                                            final boolean online,
+                                            final boolean looksUp) {
+                                final StartNeeds.Missing missing =
+                                        ReviewerTaskStart.lacking(
+                                                context, checkout, online, looksUp);
+                                return missing == null
+                                        ? null
+                                        : new Refusal(
+                                                missing.reason().exitCode(),
+                                                String.valueOf(missing.getMessage()));
+                            }
+                        });
         // A checkout's subtrees are read and pulled by the project's area, which the task's area
         // does not depend on.
         java.util.Objects.requireNonNull(

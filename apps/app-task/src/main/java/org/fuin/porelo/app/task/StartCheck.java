@@ -134,6 +134,7 @@ public final class StartCheck {
                         request.checkout() != null || !request.sources().isEmpty());
                 final OnlineStart start = OnlineStart.of(context, project, repository);
                 OnlineChoice.refuseExisting(context, project, request.taskName());
+                StartNeeds.of(context).refuseOnline(start.address());
                 return start.asked(
                         (viewed, name) ->
                                 rest.apply(
@@ -146,6 +147,8 @@ public final class StartCheck {
             if (DefaultProject.is(project) && repository != null) {
                 RepositoryOwnSettings.refuseClass(context, repository);
             }
+        } catch (final StartNeeds.Missing ex) {
+            return lacking(ex);
         } catch (final OnlineStart.Refused ex) {
             return onlineRefused(String.valueOf(ex.getMessage()));
         } catch (final org.fuin.porelo.core.project.ProjectException ex) {
@@ -155,6 +158,21 @@ public final class StartCheck {
             }
         }
         return rest.apply(context, request);
+    }
+
+    /**
+     * Answers a start that lacks the key that certifies it or a credential at its forge.
+     *
+     * @param missing What it lacks, in the words the start refuses with.
+     * @return The answer.
+     */
+    public static Result lacking(final StartNeeds.Missing missing) {
+        return refused(
+                        missing.need() == null
+                                ? Outcome.SIGNING_KEY_MISSING
+                                : Outcome.FORGE_CREDENTIAL_MISSING,
+                        String.valueOf(missing.getMessage()))
+                .needing(missing);
     }
 
     /**
@@ -1001,6 +1019,18 @@ public final class StartCheck {
          */
         ONLINE_REFUSED,
 
+        /**
+         * An online start whose task nobody could certify: the person's SSH agent holds no Ed25519
+         * key. {@code needs} holds the command that adds one.
+         */
+        SIGNING_KEY_MISSING,
+
+        /**
+         * No credential of the person's answers what the task will need at its forge. {@code needs}
+         * says which and the command that helps.
+         */
+        FORGE_CREDENTIAL_MISSING,
+
         /** The files a start would be given are refused. {@code detail} says why, as Start does. */
         GIVEN_REFUSED,
 
@@ -1103,7 +1133,74 @@ public final class StartCheck {
             java.util.List<MissingCredential> missing,
             java.util.List<String> loginCommand,
             java.util.List<org.fuin.porelo.app.task.SourceChecks.Check> sources,
-            String checkoutReason) {
+            String checkoutReason,
+            StartNeeds.@Nullable Missing needs) {
+
+        /** Creates an answer that lacks nothing of the person's own. */
+        public Result(
+                Outcome outcome,
+                String agent,
+                String provider,
+                String credential,
+                String detail,
+                String host,
+                String agentSource,
+                String agentFoundIn,
+                java.util.List<String> signedIn,
+                java.util.List<String> importCommand,
+                java.util.List<Map<String, Object>> settingsToAllow,
+                String settingsHash,
+                String file,
+                String commit,
+                java.util.List<MissingCredential> missing,
+                java.util.List<String> loginCommand,
+                java.util.List<org.fuin.porelo.app.task.SourceChecks.Check> sources,
+                String checkoutReason) {
+            this(
+                    outcome,
+                    agent,
+                    provider,
+                    credential,
+                    detail,
+                    host,
+                    agentSource,
+                    agentFoundIn,
+                    signedIn,
+                    importCommand,
+                    settingsToAllow,
+                    settingsHash,
+                    file,
+                    commit,
+                    missing,
+                    loginCommand,
+                    sources,
+                    checkoutReason,
+                    null);
+        }
+
+        /** Returns this answer with what the start lacks. */
+        Result needing(final StartNeeds.Missing lacking) {
+            return new Result(
+                    outcome,
+                    agent,
+                    provider,
+                    credential,
+                    detail,
+                    host,
+                    agentSource,
+                    agentFoundIn,
+                    signedIn,
+                    importCommand,
+                    settingsToAllow,
+                    settingsHash,
+                    file,
+                    commit,
+                    missing,
+                    loginCommand,
+                    sources,
+                    checkoutReason,
+                    lacking);
+        }
 
         /** Creates an answer before the sources of its checkout have been checked. */
         public Result(

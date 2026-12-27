@@ -196,11 +196,25 @@ final class TaskStartMethods {
         }
         // Landed work a launch cannot read is refused first, with a project or without one.
         asks.parts();
+        final @Nullable WorkTarget target = StartTarget.of(context, choices(request, asks, named));
+        if (named != null) {
+            try {
+                org.fuin.porelo.app.task.StartNeeds.refuseAt(
+                        context,
+                        named,
+                        on(request.online()),
+                        TaskRequestMapper.repositoryKey(context.projectReader(), named, asks),
+                        RunPlaces.pullRequestNamed(asks),
+                        TaskRequestMapper.taskName(asks, TaskRequestMapper.unnamed(asks, context)),
+                        asks.parts().rights());
+            } catch (final org.fuin.porelo.app.task.StartNeeds.Missing missing) {
+                return answer(context, StartCheck.lacking(missing), target);
+            }
+        }
         // Refused as Start refuses them, and before anything else is asked.
         final org.fuin.porelo.app.model.StartParts parts =
                 named == null ? null : canStartInClass(context, request, asks, named);
         final boolean readsAnothersWork = parts != null && parts.parts().readsAnothersWork();
-        final @Nullable WorkTarget target = StartTarget.of(context, choices(request, asks, named));
         return answer(
                 context,
                 readsAnothersWork && asks.fromLandedAsked() != null
@@ -281,6 +295,7 @@ final class TaskStartMethods {
             final StartCheck.Result checked,
             final @Nullable WorkTarget target,
             final PublishedHostKeys.Asking asking) {
+        final org.fuin.porelo.app.task.StartNeeds.Missing needs = checked.needs();
         return CanStartAnswer.builder()
                 .ready(checked.ready())
                 .missing(checked.missing().stream().map(TaskAnswers::missingCredential).toList())
@@ -312,7 +327,15 @@ final class TaskStartMethods {
                 .sources(TaskAnswers.sourceChecks(context, asking, checked.sources()))
                 .checkoutReason(orNull(checked.checkoutReason()))
                 .target(WorkTargets.of(target))
-                .addKeyCommand(List.of())
+                .addKeyCommand(needs == null || needs.need() != null ? List.of() : needs.command())
+                .missingForgeCredential(
+                        needs == null || needs.need() == null
+                                ? null
+                                : MissingForgeCredential.builder()
+                                        .need(needs.need().name())
+                                        .address(needs.address())
+                                        .command(needs.command())
+                                        .build())
                 .build();
     }
 

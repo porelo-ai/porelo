@@ -116,7 +116,7 @@ class OnlineStartTest {
         final String own = WorkOrigin.fromCheckout(context, checkout).repository();
         pushed(context, own, "held");
         final OnlineStart online = OnlineStart.ofCheckout(context, checkout);
-        assertThat(online.said()).contains(forge.toString());
+        assertThat(online.said(true)).contains(forge.toString());
         final OnlineStart.Made made = online.made();
         pushed(made.context(), made.repository(), "sent");
 
@@ -133,6 +133,17 @@ class OnlineStartTest {
         assertThat(held.mode()).as("the guarded task's gate").isEqualTo(GateMode.GATEKEEPING);
         assertThat(made.repository()).as("an entry of its own").isNotEqualTo(own);
         assertThat(sent.mirror()).isNotEqualTo(held.mirror());
+        final String work = git(checkout, "rev-parse", "HEAD");
+        assertThat(held.passOn("held", "porelo/held", work)).contains("waits for approval");
+        assertThat(sent.passOn("sent", "porelo/sent", work)).isNull();
+        assertThat(
+                        git(
+                                forge,
+                                "for-each-ref",
+                                "--format=%(refname) %(objectname)",
+                                "refs/heads/porelo"))
+                .as("what reached the forge")
+                .isEqualTo("refs/heads/porelo/sent " + work);
 
         assertThat(
                         GateSupport.gate(context, project, project.repository(own), null, null)
@@ -354,5 +365,16 @@ class OnlineStartTest {
                                         "-e",
                                         git(checkout, "rev-parse", "HEAD")));
         assertThat(own.successful()).as("nothing of the checkout is in the mirror").isFalse();
+    }
+
+    // Harm: a person starting an online review reads that it pushes, which it never does.
+    @Test
+    void theLineOfATaskThatMayNotPushSaysThatItsCommentsGoOutAndNoCodeChanges() {
+        final OnlineStart online = OnlineStart.ofCheckout(context, checkout);
+
+        assertThat(online.said(true)).contains("every push goes on to " + online.address());
+        assertThat(online.said(false))
+                .contains("comments go out at once", online.address(), "changes no code")
+                .doesNotContain("push");
     }
 }

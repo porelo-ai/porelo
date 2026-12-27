@@ -227,7 +227,8 @@ class OnlineLaunchTest {
                         .online(online)
                         .branch(branch)
                         .build();
-        final OnlineStart.Made made = online ? OnlineChoice.settled(context, asked, notices) : null;
+        final OnlineStart.Made made =
+                online ? OnlineChoice.settled(context, asked, null, notices) : null;
         return new TaskLaunch(
                         made == null ? context : made.context(),
                         made == null

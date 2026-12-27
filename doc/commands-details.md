@@ -552,6 +552,17 @@ and its review comments are sent as it writes them. That forge is the `central` 
 `CanStart` answers it as `target`. Without the option the task is `guarded`, whatever ran in that checkout before.
 `porelo task status` and `porelo task list` show the class each task was started with.
 
+The branch its work goes to:
+
+- **From a checkout on a feature branch:** that branch. The checkout must have pushed what it holds there.
+- **From a checkout on the repository's default branch, or on none:** `porelo/<task>` at the forge. The same holds
+  where the default branch cannot be told, as in a checkout made by `git init` and `git remote add`: run `git fetch`
+  there once, or name the branch with `--branch`.
+- **With `--branch`:** the branch named, the default branch included.
+
+A branch the forge holds already is gone on from, and the work only fast-forwards it. No pull request is opened. A
+guarded task from the same checkout comes back into it as `porelo/<task>`, whichever branch it is on.
+
 It is refused before anything is made (exit 64, reason `online_refused`; `CanStart` answers `ONLINE_REFUSED`):
 
 - in a project other than `default`, whose file says its class;
@@ -560,6 +571,19 @@ It is refused before anything is made (exit 64, reason `online_refused`; `CanSta
 - beside `--no-gate`, `--read-only`, `--all-repositories`, `--upstream` or `--source`;
 - for a task that is there already, which keeps its class;
 - on a host with a forge of its own, for a repository there.
+
+Two things of your own are asked for next, in this order, also before anything is made. Each refusal names the one
+command to run, after which the same start goes on:
+
+| What is missing | Exit and reason | `CanStart` answers |
+|---|---|---|
+| An Ed25519 key in your SSH agent. A key of another kind does not count, since only an Ed25519 key certifies the task's own. On a host your own computer certifies instead. | 65, `certification_refused` | `SIGNING_KEY_MISSING`, the command in `addKeyCommand` |
+| A stored credential that pushes to the forge, for an address over `https`. Over `ssh` the key in your agent pushes, and a repository in a folder of this machine needs neither. | 69, `credential_refused` | `FORGE_CREDENTIAL_MISSING`, need `PUSH`, in `missingForgeCredential` |
+
+A start at a pull request, guarded or online, is refused in the same way when no stored credential reads reviews at its
+forge (need `REVIEW`), or when the task may open, answer or resolve threads there and none allows that. A guarded start
+at no pull request asks for none. Only this machine's records are read, so a credential the forge no longer takes is
+said later, by the forge.
 
 Beside a pull request to go on in, `Start` answers `wrong_use` and `CanStart` `PULL_REQUEST_REFUSED`. A task cannot
 start another one online.
@@ -1812,7 +1836,7 @@ Starts a task of `default` at a pull request, typed in a checkout of its reposit
 - **What the agent is told:** a prompt that comes with Porelo, the same for every agent. `-P` adds to it.
 - **`--agent`:** as for `porelo task start`.
 
-The task is named `review-<number>`, or the next free name after it, such as `review-7-2`. A second `porelo review` at the same pull request from the same checkout runs that task again, with the class and the rights it has. It is recognized by its recorded place and rights, not by its name. While it runs, a second one is refused with exit code 65. `--online` at a guarded one is refused, since a task keeps its class, and so are several matching tasks, which are named.
+The task is named `review-<number>`, or the next free name after it, such as `review-7-2`. A second `porelo review` at the same pull request from the same checkout runs that task again, with the class and the rights it has. It is recognized by its recorded place and rights, not by its name. That holds while its container is still up after its run; only while its agent still works is a second one refused. `--online` at a guarded one is refused, since a task keeps its class, and so are several matching tasks, which are named.
 
 Exits with the start's code; 64 for a refused request, 69 when the pull request cannot be found or read.
 

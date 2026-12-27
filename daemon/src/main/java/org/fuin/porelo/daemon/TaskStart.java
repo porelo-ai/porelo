@@ -20,6 +20,7 @@ import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.Notice;
 import org.fuin.porelo.app.task.OnlineChoice;
 import org.fuin.porelo.app.task.StartAsked;
+import org.fuin.porelo.app.task.StartNeeds;
 import org.fuin.porelo.app.task.StartRefusal;
 import org.fuin.porelo.app.task.StartResult;
 import org.fuin.porelo.app.task.StartTold;
@@ -267,7 +268,7 @@ final class TaskStart {
         final @Nullable String callerKey = start.callerKeyGiven();
         // Chosen once: the name the task runs under and the note about it are one value.
         final org.fuin.porelo.app.task.TaskNames.Chosen unnamed = unnamed(start.asks(), context);
-        if (on(request.online()) && onlineRefused(unnamed)) {
+        if (lacksWhatItsPlaceNeeds(unnamed) || on(request.online()) && onlineRefused(unnamed)) {
             return;
         }
         final org.fuin.porelo.app.task.TaskStarting starting =
@@ -352,7 +353,13 @@ final class TaskStart {
         try {
             made =
                     OnlineChoice.settled(
-                            context, request(request, context, unnamed, caller, told), answer);
+                            context,
+                            request(request, context, unnamed, caller, told),
+                            start.asks().parts().rights(),
+                            answer);
+        } catch (final StartNeeds.Missing ex) {
+            nothingMade(ex);
+            return true;
         } catch (final ProjectException ex) {
             nothingMadeOnline(ex);
             return true;
@@ -363,6 +370,62 @@ final class TaskStart {
             start = StartAsked.of(request);
         }
         return false;
+    }
+
+    /**
+     * Refuses a start at a pull request that lacks the person's key or a credential, before its
+     * entry is made and its place is asked.
+     */
+    private boolean lacksWhatItsPlaceNeeds(
+            final org.fuin.porelo.app.task.TaskNames.@Nullable Chosen unnamed) throws IOException {
+        final String url = RunPlaces.pullRequestNamed(start.asks());
+        if (url == null) {
+            return false;
+        }
+        final LaunchRequest asked = request(request, context, unnamed, caller, told);
+        final java.nio.file.Path file = asked.projectFile();
+        if (file == null) {
+            return false;
+        }
+        try {
+            StartNeeds.refuseAt(
+                    context,
+                    file,
+                    on(request.online()),
+                    asked.repository(),
+                    url,
+                    asked.task(),
+                    start.asks().parts().rights());
+        } catch (final StartNeeds.Missing ex) {
+            nothingMade(ex);
+            return true;
+        }
+        if (on(request.online())) {
+            refuseItsPlace(file, asked);
+        }
+        return false;
+    }
+
+    /** Asks an online start's place before its entry is made, so a refusal leaves none behind. */
+    private void refuseItsPlace(final java.nio.file.Path file, final LaunchRequest asked) {
+        final OnlineStart online;
+        try {
+            online =
+                    OnlineStart.of(
+                            context, context.projectReader().read(file).name(), asked.repository());
+        } catch (final ProjectException ex) {
+            // Settling it refuses it in its own words.
+            return;
+        }
+        online.asked(
+                (viewed, name) -> RunPlaces.taken(viewed, start.asks(), file, asked.task(), name));
+    }
+
+    private void nothingMade(final StartNeeds.Missing missing) throws IOException {
+        final StartResult.Refused refused =
+                new StartResult.Refused(
+                        missing.reason(), List.of(String.valueOf(missing.getMessage())), true);
+        nothingMade(refused, refused.exitCode());
     }
 
     private void nothingMadeOnline(final ProjectException why) throws IOException {

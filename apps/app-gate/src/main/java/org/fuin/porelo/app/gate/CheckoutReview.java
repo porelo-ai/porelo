@@ -189,16 +189,6 @@ final class CheckoutReview {
                     added);
         }
         final TaskTarget.CheckoutTask task = before.getFirst();
-        if (task.running()) {
-            throw new Refused(
-                    65,
-                    task.task()
-                            + " is running at "
-                            + pullRequest
-                            + " already; 'porelo task attach "
-                            + task.task()
-                            + "' shows it");
-        }
         if (online && parts.securityClass(task.container()) != SecurityClass.ONLINE) {
             throw new Refused(
                     64,
@@ -233,7 +223,11 @@ final class CheckoutReview {
         try {
             return PullRequestRef.of(new URI(address)).url().normalize();
         } catch (URISyntaxException | IllegalArgumentException ex) {
-            throw new Refused(64, "a pull request's https address is needed, not " + address);
+            // Never repeated: what was typed may hold a token.
+            throw new Refused(
+                    64,
+                    "a pull request's https address is needed, without a user or a query, such as"
+                            + " https://forge.example.org/owner/repository/pull/7");
         }
     }
 

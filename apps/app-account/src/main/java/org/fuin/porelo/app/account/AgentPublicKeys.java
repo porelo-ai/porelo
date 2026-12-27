@@ -1,5 +1,6 @@
 package org.fuin.porelo.app.account;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
@@ -82,5 +83,15 @@ public final class AgentPublicKeys {
                         () ->
                                 new CredentialException(
                                         "The SSH agent has no key with that fingerprint; load the key into your agent and set SSH_AUTH_SOCK to its socket."));
+    }
+
+    /**
+     * Returns the line with which a person gives their agent a key.
+     *
+     * @param key The private key's file.
+     * @return The command.
+     */
+    public static List<String> adding(final Path key) {
+        return List.of("ssh-add", key.toString());
     }
 }

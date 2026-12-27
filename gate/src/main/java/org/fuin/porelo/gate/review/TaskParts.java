@@ -341,6 +341,18 @@ public record TaskParts(
     }
 
     /**
+     * Returns the rights a start counts with: those it names, else those an existing task recorded.
+     *
+     * @param named The rights the start names, or {@code null}.
+     * @param recorded What the task recorded, or {@code null} for a new one.
+     * @return The rights; none when neither says any.
+     */
+    public static Set<Right> counted(
+            final @Nullable Set<Right> named, final @Nullable TaskParts recorded) {
+        return named != null ? named : recorded == null ? Set.of() : recorded.rights;
+    }
+
+    /**
      * Whether the task holds a right.
      *
      * @param right The right.

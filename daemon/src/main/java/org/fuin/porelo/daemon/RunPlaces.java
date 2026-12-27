@@ -326,6 +326,12 @@ final class RunPlaces {
         return String.valueOf(refusal.fields().get(parameter));
     }
 
+    /** The pull request's address a start names as its place, or {@code null}. */
+    static @Nullable String pullRequestNamed(final StartAsks parameters) {
+        final Place given = parameters.placeAsked();
+        return given == null ? null : given.pullRequest();
+    }
+
     /** The place as given, with exactly one field set, or {@code null} when none was given. */
     private static RunPlaceCheck.@Nullable Place place(final StartAsks parameters) {
         final Place given = parameters.placeAsked();

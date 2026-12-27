@@ -1772,7 +1772,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     if (spec.commandLine().getParseResult().hasMatchedPositional(0)) {
                         OnlineChoice.refuseExisting(context, projectName, task);
                     }
-                    takeOnline(OnlineStart.here(context, standing));
+                    takeOnline(OnlineStart.here(context, standing), asked);
                     onlineSettled = true;
                 } else if (existing != null && existing.project() != null) {
                     // Outside a checkout, a name an existing task has is that task, by either of
@@ -1792,6 +1792,15 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     }
                     said().println("project        " + startedHere.said());
                 } else {
+                    final java.net.URI at = pullRequestNamed();
+                    if (at != null) {
+                        // Before the checkout is added to 'default', which this start would do.
+                        StartNeeds.of(context)
+                                .refusePullRequest(
+                                        at,
+                                        GateSupport.byName(context, DefaultProject.NAME).reviews(),
+                                        StartNeeds.rights(asked.rights(), null));
+                    }
                     // Before anything is taken from a repository, a person says yes to it; a start
                     // with nobody to ask goes on without it.
                     final FirstStartAtTerminal looking =
@@ -1909,7 +1918,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 if (spec.commandLine().getParseResult().hasMatchedPositional(0)) {
                     OnlineChoice.refuseExisting(context, projectName, task);
                 }
-                takeOnline(settled);
+                takeOnline(settled, asked);
             }
             if (!spec.commandLine().getParseResult().hasMatchedPositional(0)
                     && repository != null
@@ -1967,6 +1976,12 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     }
                 }
             }
+        } catch (final StartNeeds.Missing ex) {
+            // Before the entry of an online task is made.
+            return refused(err, ex.reason(), ex.getMessage());
+        } catch (final StartPlaces.Refused ex) {
+            // Before that entry is made too; the start itself asks again.
+            return placeRefused(err, ex);
         } catch (final OnlineStart.Refused ex) {
             // A class a file names, found before the checkout is added to 'default'.
             return refused(err, StartRefusal.ONLINE_REFUSED, ex.getMessage());
@@ -2050,6 +2065,18 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     StartRefusal.RECORD_UNREADABLE,
                     "PlaceUnreadable: Unreachable, " + notLooked.getMessage());
         }
+        final java.net.URI atPullRequest = online ? null : pullRequestNamed();
+        if (atPullRequest != null) {
+            try {
+                StartNeeds.of(context)
+                        .refusePullRequest(
+                                atPullRequest,
+                                read.reviews(),
+                                StartNeeds.rights(asked.rights(), recorded));
+            } catch (final StartNeeds.Missing ex) {
+                return refused(err, ex.reason(), ex.getMessage());
+            }
+        }
         final String placeRepository =
                 recorded != null
                                 && recorded.repository() != null
@@ -2087,11 +2114,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                                     : org.fuin.porelo.gate.review.TaskParts
                                                             .unrecorded());
         } catch (StartPlaces.Refused refused) {
-            // Its exit is 64 for what was typed and 69 for what is unavailable here; the reason
-            // names the same code, and a broken start rule says that nothing was made.
-            final boolean broken =
-                    String.valueOf(refused.getMessage()).startsWith("StartRuleBroken: ");
-            return refused(err, placesReason(refused.exit(), broken), refused.getMessage(), broken);
+            return placeRefused(err, refused);
         }
 
         // Starting the task is the domain's job; what this class adds is the terminal. The daemon
@@ -3160,9 +3183,63 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         }
     }
 
+    /** The pull request's address the start names as its place, or {@code null}. */
+    private java.net.@Nullable URI pullRequestNamed() {
+        if (place == null || !place.contains("://")) {
+            return null;
+        }
+        try {
+            return java.net.URI.create(place);
+        } catch (final IllegalArgumentException ex) {
+            // The place's check refuses it as typed.
+            return null;
+        }
+    }
+
+    /**
+     * Refuses a start for its place: its exit is 64 for what was typed and 69 for what is
+     * unavailable here; the reason names the same code, and a broken start rule says that nothing
+     * was made.
+     */
+    private int placeRefused(final java.io.PrintWriter err, final StartPlaces.Refused refused) {
+        final boolean broken = String.valueOf(refused.getMessage()).startsWith("StartRuleBroken: ");
+        return refused(err, placesReason(refused.exit(), broken), refused.getMessage(), broken);
+    }
+
     /** Says where an online task's work goes, and only then makes the entry it works on. */
-    private void takeOnline(final OnlineStart settled) {
-        said().println(settled.said());
+    private void takeOnline(
+            final OnlineStart settled, final org.fuin.porelo.gate.review.TaskParts.Asked asked) {
+        final StartNeeds needs = StartNeeds.of(context);
+        needs.refuseOnline(settled.address());
+        final java.net.URI at = pullRequestNamed();
+        if (at != null) {
+            needs.refusePullRequest(
+                    at,
+                    GateSupport.byName(context, DefaultProject.NAME).reviews(),
+                    StartNeeds.rights(asked.rights(), null));
+            final StartPlaces check = places;
+            if (check != null) {
+                // One no work may go to, such as a fork's, leaves no entry behind.
+                settled.asked(
+                        (viewed, name) ->
+                                check.taken(
+                                        viewed,
+                                        new DefaultProject(viewed).file(),
+                                        task == null ? name : task,
+                                        name,
+                                        asked,
+                                        !credentials.isEmpty(),
+                                        clearance,
+                                        place,
+                                        () -> null,
+                                        () -> null));
+            }
+        }
+        said().println(
+                        settled.said(
+                                asked.rights() == null
+                                        || asked.rights()
+                                                .contains(org.fuin.porelo.gate.review.Right.PUSH)));
         said().flush();
         final OnlineStart.Made made = settled.made();
         context = made.context();

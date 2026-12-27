@@ -269,9 +269,15 @@ public final class OnlineStart {
     /**
      * Returns the line a start says before anything is made.
      *
+     * @param pushes Whether the task may push; one that may not, such as a review's, only comments.
      * @return It.
      */
-    public String said() {
+    public String said(final boolean pushes) {
+        if (!pushes) {
+            return "online         comments go out at once, under your account at "
+                    + address()
+                    + ", with no approval; it changes no code";
+        }
         return "online         every push goes on to " + address() + " at once, with no approval";
     }
 

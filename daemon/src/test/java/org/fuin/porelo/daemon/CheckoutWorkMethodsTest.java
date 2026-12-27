@@ -39,6 +39,12 @@ class CheckoutWorkMethodsTest {
 
     @TempDir Path dir;
 
+    @org.junit.jupiter.api.extension.RegisterExtension
+    final org.fuin.porelo.app.testsupport.TestSshAgent agents =
+            new org.fuin.porelo.app.testsupport.TestSshAgent();
+
+    private Path key;
+
     private PoreloContext context;
 
     private Path origin;
@@ -66,7 +72,16 @@ class CheckoutWorkMethodsTest {
                                                 dir),
                                         dir.resolve("bin")),
                                 arguments -> 0)
-                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
+                        .withEnvironment(
+                                name ->
+                                        "SSH_AUTH_SOCK".equals(name)
+                                                ? dir.resolve("a.sock").toString()
+                                                : null);
+        agents.start(dir.resolve("a.sock"));
+        key = dir.resolve("person");
+        run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key.toString());
+        run("ssh-add", "-q", key.toString());
         origin = bare("app.git");
         library = bare("lib.git");
         checkout = dir.resolve("app");
@@ -296,6 +311,53 @@ class CheckoutWorkMethodsTest {
                             .containsEntry("outcome", "ONLINE_REFUSED");
                 });
         assertThat(entries()).as("nothing made").isEqualTo(before);
+    }
+
+    // Harm: the window offers a start whose comments nobody sends, or whose first push fails.
+    @Test
+    void anOnlineStartWithoutAKeyOrACredentialIsAnsweredWithTheLineThatHelps() throws Exception {
+        final List<String> before = entries();
+        run("ssh-add", "-q", "-D");
+        run("ssh-keygen", "-q", "-t", "rsa", "-N", "", "-f", dir.resolve("old").toString());
+        run("ssh-add", "-q", dir.resolve("old").toString());
+        serving(
+                client -> {
+                    final Map<String, Object> check =
+                            client.call("CanStart", online("task", "next"));
+                    assertThat(check).containsEntry("outcome", "SIGNING_KEY_MISSING");
+                    assertThat((List<?>) check.get("addKeyCommand"))
+                            .hasSize(2)
+                            .first()
+                            .isEqualTo("ssh-add");
+                    assertThat(String.valueOf(check.get("detail"))).contains("another kind");
+                    assertThat(client.call("Start", online("task", "next")))
+                            .containsEntry("reason", "certification_refused")
+                            .containsEntry("exitCode", 65L);
+                    final Map<String, Object> guarded = online("task", "next");
+                    guarded.remove("online");
+                    assertThat(client.call("CanStart", guarded))
+                            .as("a guarded start needs no key")
+                            .doesNotContainEntry("outcome", "SIGNING_KEY_MISSING");
+
+                    run("ssh-add", "-q", key.toString());
+                    git(checkout, "remote", "set-url", "origin", "https://forge.example/you/app");
+                    final Map<String, Object> pushes =
+                            client.call("CanStart", online("task", "next"));
+                    assertThat(pushes).containsEntry("outcome", "FORGE_CREDENTIAL_MISSING");
+                    assertThat((Map<?, ?>) pushes.get("missingForgeCredential"))
+                            .extracting("need", "address")
+                            .containsExactly("PUSH", "https://forge.example/");
+                    assertThat(client.call("Start", online("task", "next")))
+                            .containsEntry("reason", "credential_refused")
+                            .containsEntry("exitCode", 69L);
+                });
+        assertThat(entries()).as("nothing made").isEqualTo(before);
+    }
+
+    private void run(final String... command) throws Exception {
+        final ProcessBuilder made = new ProcessBuilder(command).inheritIO();
+        made.environment().put("SSH_AUTH_SOCK", dir.resolve("a.sock").toString());
+        assertThat(made.start().waitFor()).as("%s", List.of(command)).isZero();
     }
 
     // Harm: the start says no address, or takes the guarded entry of the checkout.

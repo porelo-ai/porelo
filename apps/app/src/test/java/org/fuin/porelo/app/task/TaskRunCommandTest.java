@@ -2117,6 +2117,8 @@ public class TaskRunCommandTest {
     private boolean firstStartDetected;
 
     /** The checkout's origin, or {@code null} for a checkout that has none. */
+    private @org.jspecify.annotations.Nullable StartPlaces firstStartPlaces;
+
     private @org.jspecify.annotations.Nullable String firstStartOrigin =
             "https://forge.example/acme/shop.git";
 
@@ -2394,6 +2396,9 @@ public class TaskRunCommandTest {
                         cmd.getSubcommands().get("task").getSubcommands().get("start").getCommand();
         start.terminal = () -> terminal;
         start.standing = checkout;
+        if (firstStartPlaces != null) {
+            start.placedBy(firstStartPlaces);
+        }
         start.firstStartAsker =
                 question -> {
                     firstStartAsked.add(question);
@@ -3326,13 +3331,76 @@ public class TaskRunCommandTest {
         return context;
     }
 
+    @org.junit.jupiter.api.extension.RegisterExtension
+    final TestSshAgent personsAgent = new TestSshAgent();
+
     // Harm: '--online' starts guarded, or work goes to an address nobody was told before.
     @Test
-    void onlineIsChosenForTheOneTaskAndItsAddressSaidFirst(@TempDir Path dir) throws IOException {
-        final PoreloContext context = context(dir, true);
+    void onlineIsChosenForTheOneTaskAndItsAddressSaidFirst(@TempDir Path dir) throws Exception {
+        final Path socket = dir.resolve("a.sock");
+        final PoreloContext context =
+                context(dir, true, name -> "SSH_AUTH_SOCK".equals(name) ? socket.toString() : null);
         final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
         final String address = "https://forge.example/you/shop.git";
         firstStartOrigin = address;
+
+        assertThat(firstStartAt(context, checkout, false, "", "chosen", "--online", "--no-input"))
+                .as("nobody could certify its task")
+                .isEqualTo(65);
+        assertThat(err.toString()).contains("ssh-add ").contains("id_ed25519");
+        final Path key = dir.resolve("person");
+        assertThat(
+                        new ProcessBuilder(
+                                        "ssh-keygen",
+                                        "-q",
+                                        "-t",
+                                        "ed25519",
+                                        "-N",
+                                        "",
+                                        "-f",
+                                        key.toString())
+                                .start()
+                                .waitFor())
+                .isZero();
+        personsAgent.start(socket);
+        final ProcessBuilder add = new ProcessBuilder("ssh-add", "-q", key.toString());
+        add.environment().put("SSH_AUTH_SOCK", socket.toString());
+        assertThat(add.start().waitFor()).isZero();
+
+        err.getBuffer().setLength(0);
+        assertThat(firstStartAt(context, checkout, false, "", "chosen", "--online", "--no-input"))
+                .as("no credential pushes there")
+                .isEqualTo(69);
+        assertThat(err.toString()).contains("porelo credentials ", "https://forge.example/");
+        assertThat(inDefault(context)).as("nothing made").isEmpty();
+        final Path registry = context.paths().vault().credentialRegistry();
+        Files.createDirectories(registry.getParent());
+        Files.writeString(
+                registry,
+                org.fuin.porelo.app.TestCredentials.yaml(
+                        "https://forge.example/", "token", "env", "PUSH_TOKEN"));
+        err.getBuffer().setLength(0);
+        firstStartPlaces =
+                (machine, file, task, repository, asked, added, clearance, place, branch, kept) -> {
+                    throw new StartPlaces.Refused(64, "StartRuleBroken: comes from a fork");
+                };
+        assertThat(
+                        firstStartAt(
+                                context,
+                                checkout,
+                                false,
+                                "",
+                                "chosen",
+                                "--online",
+                                "--no-input",
+                                "--place",
+                                "https://forge.example/you/shop/pull/7"))
+                .as("a pull request no work may go to: %s", err)
+                .isEqualTo(64);
+        assertThat(err.toString()).contains("comes from a fork");
+        assertThat(inDefault(context)).as("no entry stays behind").isEmpty();
+        firstStartPlaces = null;
+        out.getBuffer().setLength(0);
 
         firstStartAt(
                 context,

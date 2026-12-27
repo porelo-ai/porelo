@@ -469,6 +469,10 @@ final class TaskBringBack {
                         BringBackOutcome.RUNNING,
                         heldRerun);
             }
+            final RunPlace at = ports.opening() == null ? placeOf(container) : null;
+            if (at != null && at.beginsRun()) {
+                return begunAnew(reporter, goingIn, container, project);
+            }
             return new BringBackOutcome.Rerun(container, project.name());
         }
         if (goingIn) {
@@ -603,6 +607,46 @@ final class TaskBringBack {
         }
     }
 
+    /** The place a task recorded, or {@code null}. */
+    private @Nullable RunPlace placeOf(final String container) {
+        final RunPlace inState =
+                RunPlace.readFrom(context.paths().tasks().containerState(container));
+        return inState != null
+                ? inState
+                : RunPlace.readFrom(context.paths().tasks().taskRecord(container));
+    }
+
+    /**
+     * Stops a task whose run at its place ended with its container still up, and brings it back:
+     * its next run reads the place anew, and its gate shows what that run is pinned to.
+     */
+    private BringBackOutcome begunAnew(
+            final LaunchReporter reporter,
+            final boolean goingIn,
+            final String container,
+            final Project project)
+            throws java.io.IOException {
+        final String id = context.recordedId(container);
+        final TaskControl.Stopped stopped =
+                new TaskControl(context)
+                        .stop(container, context.containers().stateOf(id == null ? container : id));
+        if (stopped.outcome() != TaskControl.Outcome.STOPPED || !stopped.surviving().isEmpty()) {
+            return refused(
+                    reporter,
+                    container,
+                    project.name(),
+                    StartRefusal.TASK_RUNNING,
+                    BringBackOutcome.RUNNING,
+                    container
+                            + " could not be stopped for its next run; stop it with 'porelo task stop "
+                            + container
+                            + "' and start it again");
+        }
+        // Reserved anew below as every stopped task is; another start in between refuses this one.
+        ports.releaseReservation();
+        return broughtBack(reporter, goingIn, project, container);
+    }
+
     /** Puts a task back among its conversations and runs its resume. */
     private BringBackOutcome resumed(
             final LaunchReporter reporter,
@@ -680,12 +724,7 @@ final class TaskBringBack {
         // A task brought back at a pull request or at another task's waiting push starts its next
         // run there before its agent runs, always as the task recorded it: a start that names no
         // part carries the default ones, which are not the task's.
-        final RunPlace inState =
-                RunPlace.readFrom(context.paths().tasks().containerState(container));
-        final RunPlace resumedAt =
-                inState != null
-                        ? inState
-                        : RunPlace.readFrom(context.paths().tasks().taskRecord(container));
+        final RunPlace resumedAt = placeOf(container);
         if (resumedAt != null && resumedAt.beginsRun()) {
             sayLapsing(reporter, container, resumedAt.heldUnder(project.name()));
             ports.beginRun(container, resumedAt);

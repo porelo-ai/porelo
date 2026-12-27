@@ -397,6 +397,16 @@ public final class NeedCredentials {
     }
 
     /**
+     * Names Porelo's own git at an address's host, which stands for an address no adapter claims.
+     *
+     * @param url An address with a host.
+     * @return The instance.
+     */
+    public static Credential.Instance ownGit(final String url) {
+        return Credential.Instance.at("git", url);
+    }
+
+    /**
      * Finds the instance an address belongs to: the one whose adapter's git addresses cover it, and
      * for an address none covers Porelo's own git at the address's host. Several adapters that only
      * serve any host do not claim an address whose host none of them names: it is Porelo's own git
@@ -422,7 +432,7 @@ public final class NeedCredentials {
                                                 .toList()),
                                 url)
                         .ambiguous()) {
-            return Credential.Instance.at("git", url);
+            return ownGit(url);
         }
         if (found.ambiguous()) {
             throw new CredentialRefusal(
@@ -435,7 +445,7 @@ public final class NeedCredentials {
         if (found.found()) {
             return instance(found);
         }
-        return Credential.Instance.at("git", url);
+        return ownGit(url);
     }
 
     /** Describes every installed adapter once for this object, however many needs it answers. */

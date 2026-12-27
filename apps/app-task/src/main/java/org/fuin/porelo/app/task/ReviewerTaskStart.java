@@ -38,6 +38,35 @@ public final class ReviewerTaskStart {
     }
 
     /**
+     * Says what a review lacks before its pull request is looked for: the person's key for an
+     * online one, then what reads the forge it is looked for at.
+     *
+     * @param context The account.
+     * @param here Where the person stands.
+     * @param online Whether the review is online.
+     * @param looksUp Whether the pull request is found by the checkout's branch.
+     * @return What is missing, or {@code null}.
+     */
+    public static StartNeeds.@Nullable Missing lacking(
+            final PoreloContext context,
+            final java.nio.file.Path here,
+            final boolean online,
+            final boolean looksUp) {
+        final StartNeeds needs = StartNeeds.of(context);
+        try {
+            if (online) {
+                needs.refuseUncertified();
+            }
+            if (looksUp) {
+                needs.refuseLookUp(here, context.runner());
+            }
+            return null;
+        } catch (final StartNeeds.Missing missing) {
+            return missing;
+        }
+    }
+
+    /**
      * Returns the start's arguments.
      *
      * @param task The task's name.
