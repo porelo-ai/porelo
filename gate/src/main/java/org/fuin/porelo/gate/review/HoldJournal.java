@@ -558,6 +558,22 @@ public final class HoldJournal implements ReviewHolds {
     }
 
     /**
+     * Counts what the task's next run at a place lapses: the undecided items, both ways, of its
+     * runs there so far. Nothing is changed.
+     *
+     * @param task The task's name.
+     * @param place The place's name.
+     * @return How many.
+     */
+    public int lapsing(final String task, final String place) {
+        Objects.requireNonNull(place, "place");
+        return (int)
+                undecided(Objects.requireNonNull(task, "task")).stream()
+                        .filter(held -> held.place().equals(place))
+                        .count();
+    }
+
+    /**
      * Drops a task's hold whole, every item in every state, as when the task is removed. A task
      * started later under its name holds nothing of it.
      *

@@ -550,6 +550,39 @@ final class TaskBringBack {
         return null;
     }
 
+    /**
+     * Says how many undecided held items the task's next run at its place lapses, before it begins;
+     * nothing where there are none.
+     */
+    private void sayLapsing(
+            final LaunchReporter reporter, final String container, final String place) {
+        final int lapsing;
+        try {
+            lapsing =
+                    new org.fuin.porelo.gate.review.HoldJournal(
+                                    context.paths().gate().reviewHolds())
+                            .lapsing(container, place);
+        } catch (final java.io.UncheckedIOException
+                | IllegalStateException
+                | IllegalArgumentException ex) {
+            TaskLaunch.warn(
+                    reporter.notices(),
+                    StartLines.PREFIX
+                            + "cannot read which held items of the earlier run lapse: "
+                            + ex.getMessage());
+            return;
+        }
+        if (lapsing > 0) {
+            TaskLaunch.warn(
+                    reporter.notices(),
+                    StartLines.PREFIX
+                            + lapsing
+                            + (lapsing == 1
+                                    ? " held item of the earlier run lapses"
+                                    : " held items of the earlier run lapse"));
+        }
+    }
+
     /** Puts a task back among its conversations and runs its resume. */
     private BringBackOutcome resumed(
             final LaunchReporter reporter,
@@ -634,6 +667,7 @@ final class TaskBringBack {
                         ? inState
                         : RunPlace.readFrom(context.paths().tasks().taskRecord(container));
         if (resumedAt != null && resumedAt.beginsRun()) {
+            sayLapsing(reporter, container, resumedAt.heldUnder(project.name()));
             ports.beginRun(container, resumedAt);
         }
         // Its workspace, its branch and its uncommitted changes are all in that container. What has

@@ -199,6 +199,31 @@ public record RunPlace(
         return pullRequest != null || parts.readsAnothersWork();
     }
 
+    /**
+     * The name the held items of a run at this place are kept under.
+     *
+     * @param project The task's project.
+     * @return A pull request's address, or a waiting push's project, repository and name.
+     */
+    public String heldUnder(final String project) {
+        return pullRequest != null
+                ? PullRequestRef.of(java.net.URI.create(pullRequest)).url().toString()
+                : waitingPush(project, repository, name);
+    }
+
+    /**
+     * Names a push waiting at the gate as a place.
+     *
+     * @param project The project.
+     * @param repository Its repository, or {@code null} for the project's own.
+     * @param push The push's name.
+     * @return The name: never an https address.
+     */
+    public static String waitingPush(
+            final String project, final @Nullable String repository, final String push) {
+        return project + "/" + (repository == null ? project : repository) + "/" + push;
+    }
+
     /** The file in a task's state that holds its parts and its run's place. */
     public static final String FILE = "run-place";
 

@@ -727,6 +727,10 @@ once, signed or not, and at an `online` project's pull request a signed submissi
 whose hold journal cannot be read is listed without `held`, and the daemon's log and the `holds` line of `porelo
 doctor` name it; the other tasks are listed as before.
 
+A task that runs again at its place says before it starts how many held items of its earlier run nobody decided on,
+comments withheld from it included: `3 held items of the earlier run lapse`. A new task at the same place lapses
+nothing.
+
 ### Rejecting a waiting push
 
 A task that reads another task's waiting push and holds the right `reject` may discard that push, as `porelo gate

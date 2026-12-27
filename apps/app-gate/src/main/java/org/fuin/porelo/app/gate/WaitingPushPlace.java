@@ -122,7 +122,7 @@ public final class WaitingPushPlace implements ReviewPlace {
      */
     @Override
     public String name() {
-        return project + "/" + (repository == null ? project : repository) + "/" + push;
+        return org.fuin.porelo.app.model.RunPlace.waitingPush(project, repository, push);
     }
 
     /**

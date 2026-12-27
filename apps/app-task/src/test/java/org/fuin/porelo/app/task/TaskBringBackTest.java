@@ -889,6 +889,74 @@ class TaskBringBackTest {
     }
 
     @Test
+    void aTaskRunAgainAtItsPlaceSaysHowManyHeldItemsLapseBeforeItsRunBegins(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        final String place = "https://forge.example/acme/p/pull/7";
+        runner.answering("ps", STOPPED);
+        RunPlace.atPullRequest(
+                        org.fuin.porelo.gate.review.TaskParts.anothersWork(java.util.Set.of()),
+                        "work",
+                        place)
+                .writeTo(
+                        Files.createDirectories(context.paths().tasks().containerState(CONTAINER)));
+        final var holds =
+                new org.fuin.porelo.gate.review.HoldJournal(context.paths().gate().reviewHolds());
+        final String head = "a".repeat(40);
+        holdAt(holds, CONTAINER, place, head, 3);
+        holdAt(holds, "porelo-p-other", place, head, 1);
+        final List<String> saidBefore = new ArrayList<>();
+        final Ports ports = new Ports();
+        ports.onBegin =
+                () -> {
+                    saidBefore.addAll(notices.lines);
+                    holds.startRun(CONTAINER, place);
+                };
+
+        bring(context, request(dir).build(), ports, false);
+
+        assertThat(ports.begun).containsExactly(CONTAINER);
+        assertThat(saidBefore)
+                .filteredOn(line -> line.contains("lapse"))
+                .singleElement()
+                .asString()
+                .contains("3 held items of the earlier run lapse");
+        assertThat(holds.count("porelo-p-other")).as("the other task's item stays").isOne();
+
+        notices.lines.clear();
+        bring(context, request(dir).build(), new Ports(), false);
+
+        assertThat(notices.lines).noneMatch(line -> line.contains("lapse"));
+    }
+
+    private static void holdAt(
+            final org.fuin.porelo.gate.review.HoldJournal holds,
+            final String task,
+            final String place,
+            final String head,
+            final int items) {
+        final int number = holds.startRun(task, place);
+        final var run =
+                new org.fuin.porelo.gate.review.Run(
+                        place,
+                        new org.fuin.porelo.gate.review.Pinned(
+                                new org.fuin.porelo.gate.review.Push(
+                                        "p", "p", "work", head, null, "c0ffeec0ffee"),
+                                null),
+                        number);
+        for (int item = 0; item < items; item++) {
+            holds.hold(
+                    run,
+                    task,
+                    org.fuin.porelo.gate.review.Direction.OUTGOING,
+                    new org.fuin.porelo.gate.review.ForgeReply(
+                            "t-" + item, new org.fuin.porelo.gate.review.Body("see")),
+                    null,
+                    null);
+        }
+    }
+
+    @Test
     void aResumeThatNeedsTheVaultOrPredatesTheRestartAnswersItsOwnWord() {
         assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.NEEDS_VAULT))
                 .isEqualTo(
@@ -1123,6 +1191,9 @@ class TaskBringBackTest {
         /** The tasks whose run was begun at their place. */
         final List<String> begun = new ArrayList<>();
 
+        /** What happens when a run begins. */
+        Runnable onBegin = () -> {};
+
         int credentialsAsked;
 
         @Override
@@ -1255,6 +1326,7 @@ class TaskBringBackTest {
         @Override
         public void beginRun(final String container, final RunPlace place) {
             begun.add(container);
+            onBegin.run();
         }
 
         @Override

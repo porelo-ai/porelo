@@ -124,6 +124,25 @@ class HoldJournalTest {
     }
 
     @Test
+    void whatTheNextRunLapsesIsCountedByPlaceAndTaskAndChangesNothing() throws Exception {
+        final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        holds.hold(run, TASK, Direction.OUTGOING, comment("open"), null, null);
+        heldIncoming(holds, run, "c-1", reply("t-1", "see"), "alice");
+        final Held released = holds.hold(run, TASK, Direction.OUTGOING, comment("go"), null, null);
+        holds.decide(TASK, released.id(), released.digest(), Decision.RELEASE);
+
+        assertThat(holds.lapsing(TASK, PLACE)).as("both ways, no decided one").isEqualTo(2);
+        assertThat(holds.lapsing(TASK, OTHER_PLACE)).as("another place").isZero();
+        assertThat(holds.lapsing(OTHER_TASK, PLACE)).as("a new task there").isZero();
+        assertThat(holds.count(TASK)).as("undecided after the count").isEqualTo(2);
+
+        holds.startRun(TASK, PLACE);
+
+        assertThat(holds.lapsing(TASK, PLACE)).as("once they lapsed").isZero();
+    }
+
+    @Test
     void anItemHeldForARunAlreadyFollowedByAnotherLapsesAtOnce() throws Exception {
         final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
         final Run first = run(holds, PLACE, FIRST_HEAD);
