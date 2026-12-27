@@ -1,0 +1,2 @@
+title: PageUp scrolls a task's session back where the agent writes into its history, as Shift+PageUp does; an agent that draws its own screen still gets the key
+type: changed

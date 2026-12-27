@@ -1076,6 +1076,9 @@ class ContainerfileTest {
                         "set -asq terminal-features \"xterm*:RGB:clipboard:hyperlinks:focus:title:extkeys\"")
                 .contains("set -g set-titles on")
                 .contains("set -g mouse on")
+                // PageUp alone reached an agent that writes into the history and did nothing there.
+                .contains(
+                        "bind -n PPage if -F \"#{alternate_on}\" \"send-keys PPage\" \"copy-mode -eu\"")
                 .contains(
                         "bind -n S-PPage if -F \"#{alternate_on}\" \"send-keys S-PPage\" \"copy-mode -eu\"")
                 // Scrolled back with Shift+PageUp, Shift+PageDown did nothing: it was bound neither

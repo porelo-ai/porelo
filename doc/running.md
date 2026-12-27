@@ -190,7 +190,7 @@ You want to leave a task running and return later.
 1. Press Ctrl+b, then d. The terminal detaches; the task keeps running.
 2. Run `porelo task attach TASK` to return.
 
-To scroll back, use Shift+PageUp; use Shift+PageDown to return toward the bottom.
+To scroll back, use PageUp; use PageDown to return toward the bottom.
 Your task's status line shows its detach keys. Put your own terminal settings in
 `$XDG_CONFIG_HOME/porelo/tmux.conf` for tasks you start afterwards.
 

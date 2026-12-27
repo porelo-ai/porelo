@@ -22,8 +22,8 @@ Feature: The keys a person presses reach the program in a task
         And the terminal shows "READY-K1"
         And I press the key "Esc"
         Then within 5 seconds the terminal shows "1b.K1"
-        # PageUp: the program's, not tmux's history, since it is not Shift+PageUp.
-        When I run "stty raw -echo; printf 'READY-%s ' K2; head -c 4 | od -An -tx1 | tr -dc 0-9a-f; printf '.%s ' K2; stty sane"
+        # PageUp: the program's while it draws its own screen, as this one does until the key came; else tmux's history.
+        When I run "stty raw -echo; printf '\033[?1049hREADY-%s ' K2; k=$(head -c 4 | od -An -tx1 | tr -dc 0-9a-f); printf '\033[?1049l%s.%s ' $k K2; stty sane"
         And the terminal shows "READY-K2"
         And I press the key "PageUp"
         Then within 5 seconds the terminal shows "1b5b357e.K2"
