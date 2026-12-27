@@ -29,6 +29,7 @@ import org.fuin.porelo.organization.OrganizationWrites.Written;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.access.RepositoryState;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.fuin.porelo.vault.HostCard;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
@@ -618,12 +619,14 @@ class GitTreeWritesTest {
     @Test
     void aPushThatLandedThoughGitReportedFailureIsTheChangeMade() throws Exception {
         final CommandRunner lostAnswer =
-                command -> {
-                    final CommandResult result = runner.run(command);
-                    return command.arguments().contains("push")
-                            ? new CommandResult(command, 1, "", "the connection was lost")
-                            : result;
-                };
+                new OpeningRunner(
+                        runner,
+                        command -> {
+                            final CommandResult result = runner.run(command);
+                            return command.arguments().contains("push")
+                                    ? new CommandResult(command, 1, "", "the connection was lost")
+                                    : result;
+                        });
         final Map<String, Path> files = new HashMap<>();
         keys.keySet().forEach(each -> files.put(key(each), keyFiles.get(each)));
         final GitTreeWrites writes =
@@ -1708,27 +1711,29 @@ class GitTreeWritesTest {
         keys.keySet().forEach(each -> files.put(key(each), keyFiles.get(each)));
         final GitTreeWrites answeringLate =
                 new GitTreeWrites(
-                        command -> {
-                            final CommandResult real = runner.run(command);
-                            if (command.arguments().contains("push")) {
-                                try {
-                                    write("people/late.txt", "another writer's change");
-                                } catch (IOException ex) {
-                                    throw new java.io.UncheckedIOException(ex);
-                                }
-                                git("add", "-A");
-                                git(
-                                        "-c",
-                                        "user.signingkey=" + keyFiles.get("mia"),
-                                        "commit",
-                                        "-q",
-                                        "-S",
-                                        "-m",
-                                        "late");
-                                return new CommandResult(command, 1, "", "the line broke");
-                            }
-                            return real;
-                        },
+                        new OpeningRunner(
+                                runner,
+                                command -> {
+                                    final CommandResult real = runner.run(command);
+                                    if (command.arguments().contains("push")) {
+                                        try {
+                                            write("people/late.txt", "another writer's change");
+                                        } catch (IOException ex) {
+                                            throw new java.io.UncheckedIOException(ex);
+                                        }
+                                        git("add", "-A");
+                                        git(
+                                                "-c",
+                                                "user.signingkey=" + keyFiles.get("mia"),
+                                                "commit",
+                                                "-q",
+                                                "-S",
+                                                "-m",
+                                                "late");
+                                        return new CommandResult(command, 1, "", "the line broke");
+                                    }
+                                    return real;
+                                }),
                         repo.toString(),
                         "acme",
                         FetchAccess.NONE,

@@ -36,6 +36,7 @@ import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.gittree.GitTreeStore;
 import org.fuin.porelo.organization.gittree.GitTreeWrites;
 import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SigningKey;
 import org.jspecify.annotations.Nullable;
@@ -117,19 +118,22 @@ class ProjectCreateRepositoryCommandTest {
         private boolean stopAfterCommitting;
 
         private final CommandRunner runner =
-                command -> {
-                    final CommandResult result = processes.run(command);
-                    if (stopAfterCommitting
-                            && command.arguments().contains("push")
-                            && command.arguments().contains(PROJECT)
-                            && result.successful()) {
-                        stopAfterCommitting = false;
-                        // The push reached the forge, but the organization has not been written.
-                        throw new Refused(
-                                Refused.CANNOT_SAY, "stopped after the first commit", null);
-                    }
-                    return result;
-                };
+                new OpeningRunner(
+                        processes,
+                        command -> {
+                            final CommandResult result = processes.run(command);
+                            if (stopAfterCommitting
+                                    && command.arguments().contains("push")
+                                    && command.arguments().contains(PROJECT)
+                                    && result.successful()) {
+                                stopAfterCommitting = false;
+                                // The push reached the forge, but the organization has not been
+                                // written.
+                                throw new Refused(
+                                        Refused.CANNOT_SAY, "stopped after the first commit", null);
+                            }
+                            return result;
+                        });
 
         private final IdentitySource identities =
                 new IdentitySource() {

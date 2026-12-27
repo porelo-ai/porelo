@@ -22,6 +22,7 @@ import org.fuin.porelo.organization.OrganizationException;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.fuin.porelo.vault.HostCard;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
@@ -3871,16 +3872,20 @@ class GitTreeStoreTest {
     void anAnswerGitsOutputWasCutFromIsRefusedRatherThanRead() throws Exception {
         founded();
         final org.fuin.porelo.core.process.CommandRunner cutting =
-                command -> {
-                    final org.fuin.porelo.core.process.CommandResult result = runner.run(command);
-                    return command.arguments().contains("rev-list")
-                            ? new org.fuin.porelo.core.process.CommandResult(
-                                    command,
-                                    result.exitCode(),
-                                    "[1024 bytes cut before this]\n" + result.standardOutput(),
-                                    result.standardError())
-                            : result;
-                };
+                new OpeningRunner(
+                        runner,
+                        command -> {
+                            final org.fuin.porelo.core.process.CommandResult result =
+                                    runner.run(command);
+                            return command.arguments().contains("rev-list")
+                                    ? new org.fuin.porelo.core.process.CommandResult(
+                                            command,
+                                            result.exitCode(),
+                                            "[1024 bytes cut before this]\n"
+                                                    + result.standardOutput(),
+                                            result.standardError())
+                                    : result;
+                        });
 
         refusedAs(
                 "cannot-say",

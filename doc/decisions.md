@@ -1900,8 +1900,10 @@ A read keeps the state a walk of the organization ended with as a trust record i
 record is checked whole: every field as a walk writes it, each file it names read again from the blob it names and
 judged as the walk judges it, each change on the first-parent line, touching its path and signed by the signer named.
 A record that fails any check, or does not read, is discarded, said so in one warning naming why, and the organization is
-walked again from its founding commit; the fresh state replaces it. Slower, never weaker. A head that does not continue
-the record's commit still refuses the read, since then the history, not the record, is what is wrong.
+walked again from its founding commit; the fresh state replaces it. Slower, never weaker. The record does not keep who
+signed the commits that handed a key on, so every read checks those signatures again, with one git program for each; no
+other change before the record's commit costs a read a program of its own. A head that does not continue the record's
+commit still refuses the read, since then the history, not the record, is what is wrong.
 **The exposure:** the check is not a proof. What the walk knew at the time, such as which keys owned the organization
 when an owner replaced a card, or what the forge said, is not in the history, so a hand-edited record can still pass
 in ways a walk would not: one is the signer of an owners or access file, which the record check does not judge

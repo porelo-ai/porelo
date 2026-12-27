@@ -14,6 +14,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -115,15 +116,19 @@ class OrgCardProposalCommandsTest {
             new IdentityStore(machine.context()).keep(machine.card("alice", "alice"));
             final boolean[] mayPushMain = {false};
             org.fuin.porelo.core.process.CommandRunner runner =
-                    command -> {
-                        if (!mayPushMain[0]
-                                && command.arguments().contains("push")
-                                && command.arguments().getLast().endsWith(":refs/heads/main")) {
-                            return new org.fuin.porelo.core.process.CommandResult(
-                                    command, 1, "", "refused");
-                        }
-                        return machine.runner.run(command);
-                    };
+                    new OpeningRunner(
+                            machine.runner,
+                            command -> {
+                                if (!mayPushMain[0]
+                                        && command.arguments().contains("push")
+                                        && command.arguments()
+                                                .getLast()
+                                                .endsWith(":refs/heads/main")) {
+                                    return new org.fuin.porelo.core.process.CommandResult(
+                                            command, 1, "", "refused");
+                                }
+                                return machine.runner.run(command);
+                            });
             var forge =
                     new org.fuin.porelo.organization.access.Proposals.Forge() {
                         boolean open;

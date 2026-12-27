@@ -10,6 +10,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -506,10 +507,14 @@ public final class ProjectFile implements ProjectFiles {
     private static SnippetFiles inClone(final TreeRepository clone, final String tip) {
         return (path, origin) -> {
             final Path normal = Path.of(path).normalize();
-            if (normal.isAbsolute() || normal.startsWith("..")) {
+            // A root alone makes no path absolute on Windows, and its names would lose it.
+            if (normal.getRoot() != null || normal.startsWith("..")) {
                 throw new ProjectException(origin + ": a run file leaves the repository");
             }
-            final Optional<String> object = clone.object(tip, normal.toString());
+            // Git's paths have a slash on every system, Windows' own a backslash.
+            final List<String> names = new ArrayList<>();
+            normal.forEach(name -> names.add(name.toString()));
+            final Optional<String> object = clone.object(tip, String.join("/", names));
             if (object.isEmpty()) {
                 throw new ProjectException(origin + ": no such run file");
             }

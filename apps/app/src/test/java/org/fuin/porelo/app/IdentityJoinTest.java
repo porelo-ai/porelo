@@ -17,6 +17,7 @@ import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.gittree.GitTreeWrites;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.fuin.porelo.vault.PersonCard;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,13 +36,15 @@ class IdentityJoinTest {
             Map<String, Path> files = new HashMap<>();
             machine.keyFiles.forEach((login, path) -> files.put(machine.key(login), path));
             CommandRunner runner =
-                    command -> {
-                        if (command.arguments().contains("push")) {
-                            keptBeforePush = Files.isRegularFile(kept);
-                            return new CommandResult(command, 1, "", "refused");
-                        }
-                        return machine.runner.run(command);
-                    };
+                    new OpeningRunner(
+                            machine.runner,
+                            command -> {
+                                if (command.arguments().contains("push")) {
+                                    keptBeforePush = Files.isRegularFile(kept);
+                                    return new CommandResult(command, 1, "", "refused");
+                                }
+                                return machine.runner.run(command);
+                            });
             IdentityOrganization.Opened original =
                     organization
                             .opener()

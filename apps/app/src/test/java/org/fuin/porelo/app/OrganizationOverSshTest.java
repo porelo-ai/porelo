@@ -20,6 +20,7 @@ import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,12 +79,14 @@ class OrganizationOverSshTest {
     /** Runs everything for real, with the stand-in where git would run ssh. */
     private CommandRunner runner() {
         final CommandRunner real = new ProcessCommandRunner();
-        return command ->
-                real.run(
-                        command.environment().containsKey("GIT_SSH_COMMAND")
-                                ? command.withEnvironment(
-                                        Map.of("GIT_SSH_COMMAND", standIn.toString()))
-                                : command);
+        return new OpeningRunner(
+                real,
+                command ->
+                        real.run(
+                                command.environment().containsKey("GIT_SSH_COMMAND")
+                                        ? command.withEnvironment(
+                                                Map.of("GIT_SSH_COMMAND", standIn.toString()))
+                                        : command));
     }
 
     private PoreloContext machine(final @Nullable Path agent) {

@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.OfflineOrganization;
@@ -266,6 +267,24 @@ final class GitTreeFixture implements OrganizationFixture, OfflineFixture {
                 .read(forge);
     }
 
+    /** Reads with another runner, going on from the record of this name when one is kept. */
+    OrganizationQuestions readWith(final CommandRunner reading, final String record)
+            throws IOException {
+        return GitTreeStore.at(
+                        reading,
+                        repo.toString(),
+                        ORGANISATION,
+                        "forge.example",
+                        FetchAccess.NONE,
+                        dir.resolve(record))
+                .read(forge);
+    }
+
+    /** How many commits the organization has. */
+    int commits() {
+        return Integer.parseInt(git("rev-list", "--count", "HEAD"));
+    }
+
     @Override
     public String key(final String login) {
         return line(nameOf(login));
@@ -325,6 +344,23 @@ final class GitTreeFixture implements OrganizationFixture, OfflineFixture {
         members.get(project).put(login, role);
         writeMembers(project);
         commit(nameOf(admin));
+    }
+
+    /** Hands a login's key on to another, in a card signed by both. */
+    void handOn(final String login, final String to) throws IOException {
+        final String from = nameOf(login);
+        current.put(login, to);
+        write(
+                "people/" + login + ".card",
+                PersonCard.write(
+                        login,
+                        login,
+                        "",
+                        keyNamed(to),
+                        LocalDate.of(2026, 1, 1),
+                        LocalDate.of(2030, 1, 1),
+                        keyNamed(from)));
+        commit(to);
     }
 
     @Override

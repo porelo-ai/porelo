@@ -11,6 +11,7 @@ import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -65,21 +66,23 @@ class GitTreeRefreshTest {
         final CountDownLatch fetched = new CountDownLatch(1);
         final CountDownLatch resume = new CountDownLatch(1);
         final CommandRunner blocked =
-                command -> {
-                    final var result = runner.run(command);
-                    if (command.arguments().contains("fetch")) {
-                        fetched.countDown();
-                        try {
-                            assertThat(resume.await(15, TimeUnit.SECONDS))
-                                    .as("the old fetch is released")
-                                    .isTrue();
-                        } catch (InterruptedException ex) {
-                            Thread.currentThread().interrupt();
-                            throw new AssertionError(ex);
-                        }
-                    }
-                    return result;
-                };
+                new OpeningRunner(
+                        runner,
+                        command -> {
+                            final var result = runner.run(command);
+                            if (command.arguments().contains("fetch")) {
+                                fetched.countDown();
+                                try {
+                                    assertThat(resume.await(15, TimeUnit.SECONDS))
+                                            .as("the old fetch is released")
+                                            .isTrue();
+                                } catch (InterruptedException ex) {
+                                    Thread.currentThread().interrupt();
+                                    throw new AssertionError(ex);
+                                }
+                            }
+                            return result;
+                        });
         try (var threads = Executors.newFixedThreadPool(2)) {
             final var old =
                     threads.submit(

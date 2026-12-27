@@ -24,6 +24,7 @@ import org.fuin.porelo.organization.OrganizationWrites.Change;
 import org.fuin.porelo.organization.OrganizationWrites.Written;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
@@ -713,6 +714,22 @@ class ProjectFileTest {
         assertThat(git("rev-parse", "HEAD")).isEqualTo(tip);
     }
 
+    // Harm: on Windows a run file in a folder is reported absent, and the project cannot start.
+    @Test
+    void aRunFileInAFolderIsRead() throws Exception {
+        final Path folder = Files.createDirectories(repo.resolve("scripts/build"));
+        Files.writeString(folder.resolve("setup.txt"), "RUN true\n");
+        commit(
+                "project.yml",
+                TEXT.replace(
+                        "from: \"ubuntu:24.04\"",
+                        "from: \"ubuntu:24.04\"\n  run_file: \"scripts/./build/setup.txt\""),
+                "alice");
+
+        final ProjectFile.Read read = read();
+        assertThat(read.state()).as(String.valueOf(read.why())).isEqualTo(ProjectFile.READ);
+    }
+
     @Test
     void aLookNamesTheSignerAndTheFileAndChangesNothing() throws Exception {
         final String tip = git("rev-parse", "HEAD");
@@ -936,16 +953,18 @@ class ProjectFileTest {
         // A later date kept under an older key would hold the floor up past the way out.
         final String ssh = "git@forge.example:acme/demo.git";
         final CommandRunner rewriting =
-                command ->
-                        runner.run(
-                                command.withEnvironment(
-                                        Map.of(
-                                                "GIT_CONFIG_COUNT",
-                                                "1",
-                                                "GIT_CONFIG_KEY_0",
-                                                "url." + repo + ".insteadOf",
-                                                "GIT_CONFIG_VALUE_0",
-                                                ssh)));
+                new OpeningRunner(
+                        runner,
+                        command ->
+                                runner.run(
+                                        command.withEnvironment(
+                                                Map.of(
+                                                        "GIT_CONFIG_COUNT",
+                                                        "1",
+                                                        "GIT_CONFIG_KEY_0",
+                                                        "url." + repo + ".insteadOf",
+                                                        "GIT_CONFIG_VALUE_0",
+                                                        ssh))));
         final Map<String, Path> files = new HashMap<>();
         keys.keySet().forEach(each -> files.put(key(each), keyFiles.get(each)));
         final Path memory = dir.resolve("memory");
@@ -973,20 +992,21 @@ class ProjectFileTest {
         final java.util.concurrent.atomic.AtomicReference<Thread> slow =
                 new java.util.concurrent.atomic.AtomicReference<>();
         final CommandRunner holding =
-                command -> {
-                    if (Thread.currentThread() == slow.get()
-                            && command.arguments().contains("cat-file")
-                            && command.arguments().contains("-s")
-                            && held.getCount() > 0) {
-                        held.countDown();
-                        try {
-                            go.await();
-                        } catch (InterruptedException ex) {
-                            Thread.currentThread().interrupt();
-                        }
-                    }
-                    return runner.run(command);
-                };
+                new OpeningRunner(
+                        runner,
+                        runner,
+                        command -> {
+                            if (Thread.currentThread() == slow.get()
+                                    && command.arguments().contains("cat-file")
+                                    && held.getCount() > 0) {
+                                held.countDown();
+                                try {
+                                    go.await();
+                                } catch (InterruptedException ex) {
+                                    Thread.currentThread().interrupt();
+                                }
+                            }
+                        });
         final Map<String, Path> files = new HashMap<>();
         keys.keySet().forEach(each -> files.put(key(each), keyFiles.get(each)));
         final ProjectFile older =

@@ -117,6 +117,9 @@ final class TreeWalk {
     /** The commits that filed the list, from {@link #readChains}. */
     private final Set<String> lists = new HashSet<>();
 
+    /** What each commit of the whole line changed, from {@link #readChains}. */
+    private Map<String, List<String>> changes = Map.of();
+
     /** Why one path of one commit is refused. */
     private static final class Refused extends Exception {
         private static final long serialVersionUID = 1L;
@@ -189,7 +192,7 @@ final class TreeWalk {
                 past = entry.getKey().equals(reached);
                 continue;
             }
-            if (!commit(entry.getKey(), entry.getValue())) {
+            if (!commit(entry.getKey())) {
                 stopped = true;
                 break;
             }
@@ -282,8 +285,10 @@ final class TreeWalk {
      * back only from a key its holder handed on to.
      */
     void readChains() throws IOException {
-        for (final Map.Entry<String, String> entry : repository.line(null)) {
-            for (final String path : repository.changed(entry.getKey(), entry.getValue())) {
+        final List<Map.Entry<String, String>> line = repository.line(null);
+        changes = repository.changed(line, TreeWalk::judged);
+        for (final Map.Entry<String, String> entry : line) {
+            for (final String path : changed(entry.getKey())) {
                 if (ORGANIZATION_ADMINS.equals(path)
                         && repository.object(entry.getKey(), path).isPresent()) {
                     lists.add(entry.getKey());
@@ -294,6 +299,15 @@ final class TreeWalk {
                 }
             }
         }
+    }
+
+    /** The paths the rule judges that a commit of the line changed. */
+    private List<String> changed(final String commit) {
+        final List<String> paths = changes.get(commit);
+        if (paths == null) {
+            throw new IllegalStateException("the commit is not on the line first read: " + commit);
+        }
+        return paths;
     }
 
     private void readStep(final String commit, final String path, final String login)
@@ -320,12 +334,8 @@ final class TreeWalk {
         }
     }
 
-    private boolean commit(final String commit, final String parent) throws IOException {
-        final List<String> paths =
-                new ArrayList<>(
-                        repository.changed(commit, parent).stream()
-                                .filter(TreeWalk::judged)
-                                .toList());
+    private boolean commit(final String commit) throws IOException {
+        final List<String> paths = new ArrayList<>(changed(commit));
         // Last, as a founding commit's list is judged against the owners it files.
         if (paths.remove(ORGANIZATION_ADMINS)) {
             paths.add(ORGANIZATION_ADMINS);

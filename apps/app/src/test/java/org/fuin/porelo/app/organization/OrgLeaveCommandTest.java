@@ -14,6 +14,7 @@ import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.gittree.GitTreeStore;
 import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -107,19 +108,22 @@ class OrgLeaveCommandTest {
         machine.keyFiles.forEach((login, path) -> keys.put(machine.key(login), path));
         final var delegate =
                 new org.fuin.porelo.organization.gittree.GitTreeWrites(
-                        command -> {
-                            if (refusePushOnce && command.arguments().contains("push")) {
-                                refusePushOnce = false;
-                                return new org.fuin.porelo.core.process.CommandResult(
-                                        command, 1, "", "the remote hung up");
-                            }
-                            if (rewindAtPush != null && command.arguments().contains("push")) {
-                                final String revision = rewindAtPush;
-                                rewindAtPush = null;
-                                organization.servesAgain(revision);
-                            }
-                            return machine.runner.run(command);
-                        },
+                        new OpeningRunner(
+                                machine.runner,
+                                command -> {
+                                    if (refusePushOnce && command.arguments().contains("push")) {
+                                        refusePushOnce = false;
+                                        return new org.fuin.porelo.core.process.CommandResult(
+                                                command, 1, "", "the remote hung up");
+                                    }
+                                    if (rewindAtPush != null
+                                            && command.arguments().contains("push")) {
+                                        final String revision = rewindAtPush;
+                                        rewindAtPush = null;
+                                        organization.servesAgain(revision);
+                                    }
+                                    return machine.runner.run(command);
+                                }),
                         organization.repo.toString(),
                         "acme",
                         FetchAccess.NONE,

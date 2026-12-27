@@ -57,6 +57,38 @@ public class ProcessCommandRunner implements CommandRunner {
         return running(command, null, Handing.of(wanted, lines), null);
     }
 
+    @Override
+    public OpenProgram open(final Command command) {
+        if (command.input() != null || command.binaryInput() != null) {
+            throw new IllegalArgumentException("a program kept open is asked, not given an input");
+        }
+        final ProgramSpan span = ProgramSpan.of(command.arguments());
+        boolean opened = false;
+        try {
+            final OpenProgram program =
+                    new StartedProgram(
+                            command,
+                            start(builder(command, span)),
+                            limit(command),
+                            span,
+                            this::judged);
+            opened = true;
+            return program;
+        } catch (final IOException ex) {
+            throw new CommandException(command, ex);
+        } finally {
+            if (!opened) {
+                span.failed("NotRun");
+                span.close();
+            }
+        }
+    }
+
+    /** Refuses a result that shows the program met a bound of the runner's; none here. */
+    CommandResult judged(final CommandResult result) {
+        return result;
+    }
+
     private CommandResult running(
             final Command command,
             final @org.jspecify.annotations.Nullable Handing errors,
@@ -84,18 +116,7 @@ public class ProcessCommandRunner implements CommandRunner {
             final java.util.function.@org.jspecify.annotations.Nullable Consumer<String> output,
             final ProgramSpan span) {
 
-        final ProcessBuilder builder = new ProcessBuilder(given(command));
-        if (command.workingDirectory() != null) {
-            builder.directory(command.workingDirectory().toFile());
-        }
-        if (!command.inheritsEnvironment()) {
-            // A chosen environment: nothing of the caller's reaches it but what the command names.
-            builder.environment().clear();
-        }
-        builder.environment().putAll(command.environment());
-        if (command.environment().containsKey(ProgramSpan.SERVICE)) {
-            span.handTo(builder.environment());
-        }
+        final ProcessBuilder builder = builder(command, span);
 
         try {
 
@@ -137,13 +158,7 @@ public class ProcessCommandRunner implements CommandRunner {
             // reading it failed a command that had succeeded.
             final Thread inputThread = Thread.ofVirtual().start(() -> writeInput(process, command));
 
-            // The shorter of the runner's limit and the command's own, unless it stands in its
-            // place.
-            final Duration own = command.timeout();
-            final Duration limit =
-                    own != null && (command.limitInstead() || own.compareTo(timeout) < 0)
-                            ? own
-                            : timeout;
+            final Duration limit = limit(command);
             try {
                 if (!process.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
                     end(process);
@@ -190,6 +205,30 @@ public class ProcessCommandRunner implements CommandRunner {
      */
     static String quoteKept(final String argument) {
         return argument.replaceAll("(\\\\*)\"", "$1$1\\\\\"");
+    }
+
+    private static ProcessBuilder builder(final Command command, final ProgramSpan span) {
+        final ProcessBuilder builder = new ProcessBuilder(given(command));
+        if (command.workingDirectory() != null) {
+            builder.directory(command.workingDirectory().toFile());
+        }
+        if (!command.inheritsEnvironment()) {
+            // A chosen environment: nothing of the caller's reaches it but what the command names.
+            builder.environment().clear();
+        }
+        builder.environment().putAll(command.environment());
+        if (command.environment().containsKey(ProgramSpan.SERVICE)) {
+            span.handTo(builder.environment());
+        }
+        return builder;
+    }
+
+    /** The shorter of the runner's limit and the command's own, unless it stands in its place. */
+    private Duration limit(final Command command) {
+        final Duration own = command.timeout();
+        return own != null && (command.limitInstead() || own.compareTo(timeout) < 0)
+                ? own
+                : timeout;
     }
 
     /**
@@ -387,7 +426,7 @@ public class ProcessCommandRunner implements CommandRunner {
     private static final long OUTPUT_GRACE_MILLIS = 2000;
 
     /** Ends a program and everything it started that is still its own. */
-    private static void end(Process process) {
+    static void end(Process process) {
         process.descendants().forEach(ProcessHandle::destroyForcibly);
         process.destroyForcibly();
     }
@@ -619,7 +658,7 @@ public class ProcessCommandRunner implements CommandRunner {
     }
 
     /** Reads one stream to the end, keeping whatever it managed to read if the stream breaks. */
-    private static final class Drain implements Runnable {
+    static final class Drain implements Runnable {
 
         private final InputStream stream;
 
@@ -654,7 +693,7 @@ public class ProcessCommandRunner implements CommandRunner {
         /** Takes the stream instead of keeping it, or {@code null} when it is kept. */
         private final @org.jspecify.annotations.Nullable Streamed streamed;
 
-        private Drain(
+        Drain(
                 InputStream stream,
                 @org.jspecify.annotations.Nullable Handing lines,
                 @org.jspecify.annotations.Nullable Streamed streamed) {
@@ -739,7 +778,7 @@ public class ProcessCommandRunner implements CommandRunner {
          * What was read: all of it once the stream ended, what has arrived so far while something
          * still holds it.
          */
-        private String text() {
+        String text() {
             final String done = text;
             return done != null ? done : snapshot();
         }

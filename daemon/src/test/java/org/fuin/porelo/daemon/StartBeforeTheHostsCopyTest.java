@@ -23,6 +23,7 @@ import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
 import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -102,10 +103,13 @@ class StartBeforeTheHostsCopyTest {
         runtime.state().version = "5.8.1";
         final PoreloContext context =
                 new PoreloContext(
-                                command ->
-                                        List.of("git", "ssh-keygen").contains(command.program())
-                                                ? real.run(command)
-                                                : fake.run(command),
+                                new OpeningRunner(
+                                        real,
+                                        command ->
+                                                List.of("git", "ssh-keygen")
+                                                                .contains(command.program())
+                                                        ? real.run(command)
+                                                        : fake.run(command)),
                                 new PoreloPaths(xdg, dir.resolve("bin")),
                                 arguments -> 0)
                         .withRuntimes(settings -> runtime)

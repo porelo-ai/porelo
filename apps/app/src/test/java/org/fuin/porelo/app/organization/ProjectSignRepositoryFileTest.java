@@ -23,6 +23,7 @@ import org.fuin.porelo.organization.OrganizationWrites;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -169,12 +170,14 @@ class ProjectSignRepositoryFileTest {
         machine.err.getBuffer().setLength(0);
         final PoreloContext context =
                 new PoreloContext(
-                        command -> {
-                            if (command.arguments().contains("push")) {
-                                pushes.add(command);
-                            }
-                            return machine.runner.run(command);
-                        },
+                        new OpeningRunner(
+                                machine.runner,
+                                command -> {
+                                    if (command.arguments().contains("push")) {
+                                        pushes.add(command);
+                                    }
+                                    return machine.runner.run(command);
+                                }),
                         machine.paths,
                         arguments -> 0,
                         machine.environment());

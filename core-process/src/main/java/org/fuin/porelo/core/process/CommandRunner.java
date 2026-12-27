@@ -111,6 +111,20 @@ public interface CommandRunner {
     }
 
     /**
+     * Starts a program and keeps it open for questions, so that many of them cost one start.
+     *
+     * <p>A runner that only runs to completion cannot; the default implementation refuses.
+     *
+     * @param command Command to start, without input of its own; its limit, or the runner's, holds
+     *     for each answer.
+     * @return The program, ended by closing it.
+     * @throws CommandException If the program could not be started.
+     */
+    default OpenProgram open(final Command command) {
+        throw new UnsupportedOperationException("this runner keeps no program open");
+    }
+
+    /**
      * Runs a command and fails if it does.
      *
      * @param command Command to run.

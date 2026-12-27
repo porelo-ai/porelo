@@ -12,6 +12,7 @@ import java.util.function.Function;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.OpenProgram;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.wire.HostSystem;
@@ -64,6 +65,37 @@ class TreeRepositoryHistoryTest {
             }
             output.lines().forEach(lines);
             return new CommandResult(command, 0, "", "");
+        }
+
+        /** Keeps a git open that has none of the objects it is asked for. */
+        @Override
+        public OpenProgram open(final Command command) {
+            return new OpenProgram() {
+                @Override
+                public <T> T ask(final byte[] question, final Answer<T> answer) {
+                    final String id = new String(question, StandardCharsets.UTF_8).strip();
+                    final List<String> words = new java.util.ArrayList<>(command.arguments());
+                    words.add(id);
+                    asked.add(words);
+                    try {
+                        return answer.read(
+                                new java.io.ByteArrayInputStream(
+                                        (id + " missing\n").getBytes(StandardCharsets.UTF_8)));
+                    } catch (final java.io.IOException ex) {
+                        throw new java.io.UncheckedIOException(ex);
+                    }
+                }
+
+                @Override
+                public CommandResult finish() {
+                    throw new AssertionError("only objects are asked for here");
+                }
+
+                @Override
+                public void close() {
+                    // Nothing runs.
+                }
+            };
         }
 
         /** The end of an output, as the process runner keeps it. */

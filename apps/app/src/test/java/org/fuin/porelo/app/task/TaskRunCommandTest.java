@@ -1556,26 +1556,31 @@ public class TaskRunCommandTest {
         System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, workspacePodman.toString());
         final var git = new org.fuin.porelo.core.process.ProcessCommandRunner();
         made = paths;
+        // The mirror is a real repository, so the real git answers for it, named either way: a
+        // scripted one would have the signatures of its porelo.yml judged against nothing.
+        final String mirrors = paths.xdg().data().resolve("mirrors") + "/";
         return new PoreloContext(
-                        command ->
-                                org.fuin.porelo.testing.GitCalls.isGit(command)
-                                                && command.arguments().stream()
-                                                        .anyMatch(
-                                                                argument ->
-                                                                        argument.startsWith(
-                                                                                paths.xdg()
-                                                                                                .data()
-                                                                                                .resolve(
-                                                                                                        "mirrors")
-                                                                                        + "/"))
-                                        ? git.run(
-                                                command.withEnvironment(
-                                                        java.util.Map.of(
-                                                                "GIT_CONFIG_GLOBAL",
-                                                                "/dev/null",
-                                                                "GIT_CONFIG_NOSYSTEM",
-                                                                "1")))
-                                        : beforeEach(command),
+                        new org.fuin.porelo.testing.OpeningRunner(
+                                git,
+                                command ->
+                                        org.fuin.porelo.testing.GitCalls.isGit(command)
+                                                        && command.arguments().stream()
+                                                                .anyMatch(
+                                                                        argument ->
+                                                                                argument.startsWith(
+                                                                                                mirrors)
+                                                                                        || argument
+                                                                                                .startsWith(
+                                                                                                        "--git-dir="
+                                                                                                                + mirrors))
+                                                ? git.run(
+                                                        command.withEnvironment(
+                                                                java.util.Map.of(
+                                                                        "GIT_CONFIG_GLOBAL",
+                                                                        "/dev/null",
+                                                                        "GIT_CONFIG_NOSYSTEM",
+                                                                        "1")))
+                                                : beforeEach(command)),
                         paths,
                         arguments -> {
                             execCalls.add(arguments);
@@ -12985,7 +12990,10 @@ public class TaskRunCommandTest {
                                 "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key.toString())
                         .start();
         assertThat(generated.waitFor()).as("a signing key for this fixture only").isZero();
-        final String publicKey = Files.readString(key.resolveSibling("settings-key.pub")).strip();
+        final String[] named =
+                Files.readString(key.resolveSibling("settings-key.pub")).strip().split(" ");
+        // As a card holds it, which takes no comment.
+        final String publicKey = named[0] + " " + named[1];
         OrganizationProjects.of(context)
                 .write(
                         new OrganizationProjects.Placed(

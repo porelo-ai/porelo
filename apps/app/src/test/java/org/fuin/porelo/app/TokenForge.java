@@ -14,6 +14,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.organization.ForgeDirectory;
 import org.fuin.porelo.organization.IdentitySource;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.jspecify.annotations.Nullable;
 
 /** A forge that says who owns an organization only to a token, and the terminal it is typed at. */
@@ -66,25 +67,27 @@ public final class TokenForge implements GivenToken.Terminal {
     /** Runs what a machine runs, the organization's address standing for a folder. */
     public CommandRunner serving(
             final CommandRunner runner, final String address, final Path repository) {
-        return command -> {
-            commands.add(command);
-            return runner.run(
-                    new Command(
-                            command.arguments().stream()
-                                    .map(
-                                            each ->
-                                                    each.equals(address)
-                                                            ? repository.toString()
-                                                            : each)
-                                    .toList(),
-                            command.workingDirectory(),
-                            command.environment(),
-                            command.input(),
-                            command.inheritsEnvironment(),
-                            command.binaryInput(),
-                            command.timeout(),
-                            command.limitInstead()));
-        };
+        return new OpeningRunner(
+                runner,
+                command -> {
+                    commands.add(command);
+                    return runner.run(
+                            new Command(
+                                    command.arguments().stream()
+                                            .map(
+                                                    each ->
+                                                            each.equals(address)
+                                                                    ? repository.toString()
+                                                                    : each)
+                                            .toList(),
+                                    command.workingDirectory(),
+                                    command.environment(),
+                                    command.input(),
+                                    command.inheritsEnvironment(),
+                                    command.binaryInput(),
+                                    command.timeout(),
+                                    command.limitInstead()));
+                });
     }
 
     /** The files under a folder that hold the token. */

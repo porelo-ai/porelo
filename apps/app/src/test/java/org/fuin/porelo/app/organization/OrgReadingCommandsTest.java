@@ -39,6 +39,7 @@ import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.gittree.GitTreeStore;
 import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.fuin.porelo.vault.HostCard;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
@@ -1426,20 +1427,24 @@ class OrgReadingCommandsTest {
     private OrgAccess.Opened reached(final AccountContext machine, final OrganizationForge asked) {
         return new OrgAccess.Opened(
                 GitTreeStore.open(
-                        command ->
-                                runner.run(
-                                        new Command(
-                                                command.arguments().stream()
-                                                        .map(
-                                                                each ->
-                                                                        served.containsKey(each)
-                                                                                ? served.get(each)
-                                                                                        .toString()
-                                                                                : each)
-                                                        .toList(),
-                                                command.workingDirectory(),
-                                                command.environment(),
-                                                command.input())),
+                        new OpeningRunner(
+                                runner,
+                                command ->
+                                        runner.run(
+                                                new Command(
+                                                        command.arguments().stream()
+                                                                .map(
+                                                                        each ->
+                                                                                served.containsKey(
+                                                                                                each)
+                                                                                        ? served.get(
+                                                                                                        each)
+                                                                                                .toString()
+                                                                                        : each)
+                                                                .toList(),
+                                                        command.workingDirectory(),
+                                                        command.environment(),
+                                                        command.input()))),
                         asked.repository(),
                         FetchAccess.NONE,
                         machine.paths().xdg().state().resolve("organization")),

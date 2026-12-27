@@ -26,6 +26,7 @@ import org.fuin.porelo.organization.OrganizationWrites.Change;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.access.Proposals;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SigningKey;
@@ -59,21 +60,23 @@ class CardProposalsTest {
                 }
             };
     final CommandRunner runner =
-            command -> {
-                List<String> args = command.arguments();
-                if (args.contains("push")) {
-                    String ref = args.getLast();
-                    pushes.add(ref);
-                    if ((!mainAllowed && ref.endsWith(":refs/heads/main"))
-                            || (!branchAllowed
-                                    && args.contains(repo.toString())
-                                    && ref.contains("porelo-card-"))) {
-                        return new org.fuin.porelo.core.process.CommandResult(
-                                command, 1, "", "refused");
-                    }
-                }
-                return processes.run(command);
-            };
+            new OpeningRunner(
+                    processes,
+                    command -> {
+                        List<String> args = command.arguments();
+                        if (args.contains("push")) {
+                            String ref = args.getLast();
+                            pushes.add(ref);
+                            if ((!mainAllowed && ref.endsWith(":refs/heads/main"))
+                                    || (!branchAllowed
+                                            && args.contains(repo.toString())
+                                            && ref.contains("porelo-card-"))) {
+                                return new org.fuin.porelo.core.process.CommandResult(
+                                        command, 1, "", "refused");
+                            }
+                        }
+                        return processes.run(command);
+                    });
 
     @BeforeEach
     void found() throws Exception {
@@ -502,21 +505,25 @@ class CardProposalsTest {
         mainAllowed = true;
         final String[] moved = {""};
         CommandRunner racing =
-                command -> {
-                    if (command.arguments().contains("push")
-                            && command.arguments().getLast().endsWith(":refs/heads/main")) {
-                        assertThat(command.arguments())
-                                .as("accept leases precisely the tip judged")
-                                .contains("--force-with-lease=refs/heads/main:" + tip());
-                        try {
-                            writes().addCard(new Change(acting("bob"), tip(), "race"), card("bob"));
-                        } catch (Exception ex) {
-                            throw new AssertionError(ex);
-                        }
-                        moved[0] = tip();
-                    }
-                    return processes.run(command);
-                };
+                new OpeningRunner(
+                        processes,
+                        command -> {
+                            if (command.arguments().contains("push")
+                                    && command.arguments().getLast().endsWith(":refs/heads/main")) {
+                                assertThat(command.arguments())
+                                        .as("accept leases precisely the tip judged")
+                                        .contains("--force-with-lease=refs/heads/main:" + tip());
+                                try {
+                                    writes().addCard(
+                                                    new Change(acting("bob"), tip(), "race"),
+                                                    card("bob"));
+                                } catch (Exception ex) {
+                                    throw new AssertionError(ex);
+                                }
+                                moved[0] = tip();
+                            }
+                            return processes.run(command);
+                        });
         assertThatThrownBy(() -> service(racing).accept(acting("owner"), "alice"))
                 .as("movement between judgment and push refuses")
                 .isInstanceOf(Refused.class);

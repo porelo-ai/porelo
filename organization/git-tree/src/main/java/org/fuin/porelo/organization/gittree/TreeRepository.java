@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.core.process.Command;
@@ -88,6 +89,12 @@ final class TreeRepository implements AutoCloseable {
 
     private final CommandRunner runner;
 
+    /** The commits, folders and files read, through one git while this repository is open. */
+    private final TreeObjects objects;
+
+    /** The keys that verifiably signed the commits asked about; a commit never changes. */
+    private final Map<String, String> knownSigners = new java.util.HashMap<>();
+
     private String branch = BRANCH;
 
     /** The program Windows' git checks signatures with, once it is found. */
@@ -104,6 +111,7 @@ final class TreeRepository implements AutoCloseable {
         this.scratch = scratch;
         this.repository = repository;
         this.runner = runner;
+        this.objects = new TreeObjects(runner, () -> command(Map.of(), "cat-file", "--batch"));
     }
 
     /**
@@ -629,6 +637,40 @@ final class TreeRepository implements AutoCloseable {
     }
 
     /**
+     * Returns the paths each commit of a line changed against its first parent, asked of one git
+     * for the whole line.
+     *
+     * @param line The line, from {@link #line}.
+     * @param wanted Which paths are kept.
+     * @return Each commit's wanted paths.
+     * @throws Refused {@code cannot-say} when git's answer is not whole or not of this line.
+     */
+    Map<String, List<String>> changed(
+            final List<Map.Entry<String, String>> line, final Predicate<String> wanted) {
+        if (line.isEmpty()) {
+            return Map.of();
+        }
+        return TreeObjects.changed(
+                runner,
+                command(
+                        Map.of(),
+                        "log",
+                        "--first-parent",
+                        "--reverse",
+                        "--diff-merges=first-parent",
+                        "--root",
+                        "--no-renames",
+                        "--name-only",
+                        "-z",
+                        TreeObjects.FORMAT,
+                        "--end-of-options",
+                        line.getLast().getKey(),
+                        "--"),
+                line,
+                wanted);
+    }
+
+    /**
      * Returns a commit's date, as its signer wrote it.
      *
      * @param commit The commit.
@@ -688,14 +730,7 @@ final class TreeRepository implements AutoCloseable {
      * @throws CardException When the path holds anything but a regular file.
      */
     Optional<String> object(final String commit, final String path) {
-        final String entry = require("ls-tree", "-z", "--end-of-options", commit, "--", path);
-        if (entry.isEmpty()) {
-            return Optional.empty();
-        }
-        if (!entry.startsWith("100644 blob ") && !entry.startsWith("100755 blob ")) {
-            throw new CardException("expected a regular file");
-        }
-        return Optional.of(entry.substring(entry.indexOf("blob ") + 5, entry.indexOf('\t')));
+        return objects.at(commit, path);
     }
 
     /**
@@ -706,12 +741,11 @@ final class TreeRepository implements AutoCloseable {
      * @throws CardException When it is too large, or no UTF-8 text.
      */
     String text(final String object) {
-        final long size =
-                Long.parseLong(require("cat-file", "-s", "--end-of-options", object).strip());
-        if (size > LIMIT) {
-            throw new CardException("the file exceeds 1 MiB");
-        }
-        final String text = require("cat-file", "blob", "--end-of-options", object);
+        final String text =
+                new String(
+                        objects.file(object, LIMIT)
+                                .orElseThrow(() -> new CardException("the file exceeds 1 MiB")),
+                        StandardCharsets.UTF_8);
         if (text.indexOf('�') >= 0) {
             throw new CardException("the file is not UTF-8 text");
         }
@@ -727,7 +761,11 @@ final class TreeRepository implements AutoCloseable {
      * @throws IOException When the allowed-signers file cannot be written.
      */
     String signer(final String commit) throws IOException {
-        final String key = claimedKey(require("cat-file", "commit", "--end-of-options", commit));
+        final String known = knownSigners.get(commit);
+        if (known != null) {
+            return known;
+        }
+        final String key = claimedKey(new String(objects.commit(commit), StandardCharsets.UTF_8));
         final Path signers = scratch.resolve("allowed-signers");
         Files.writeString(
                 signers, "signer namespaces=\"git\" " + key + "\n", StandardCharsets.UTF_8);
@@ -744,6 +782,7 @@ final class TreeRepository implements AutoCloseable {
                     "the commit's signature does not verify against "
                             + PersonCard.fingerprint(key));
         }
+        knownSigners.put(commit, key);
         return key;
     }
 
@@ -1313,10 +1352,15 @@ final class TreeRepository implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
-        try (Stream<Path> paths = Files.walk(scratch)) {
-            for (final Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-                writable(path);
-                Files.deleteIfExists(path);
+        // First, since Windows deletes no folder a program still runs in.
+        try {
+            objects.close();
+        } finally {
+            try (Stream<Path> paths = Files.walk(scratch)) {
+                for (final Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                    writable(path);
+                    Files.deleteIfExists(path);
+                }
             }
         }
     }

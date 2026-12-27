@@ -20,6 +20,7 @@ import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -162,22 +163,25 @@ class IdentityProposeCommandTest {
         registry.err.getBuffer().setLength(0);
         final PoreloContext context =
                 new PoreloContext(
-                        command -> {
-                            commands.add(command);
-                            if (command.program().equals("git")
-                                    && command.arguments().contains("--get")) {
-                                final String value = config.get(command.arguments().getLast());
-                                return new CommandResult(
-                                        command,
-                                        value == null ? 1 : 0,
-                                        value == null ? "" : value,
-                                        "");
-                            }
-                            if (command.program().equals("ssh")) {
-                                return new CommandResult(command, sshExit, "", greeting);
-                            }
-                            return registry.runner.run(command);
-                        },
+                        new OpeningRunner(
+                                registry.runner,
+                                command -> {
+                                    commands.add(command);
+                                    if (command.program().equals("git")
+                                            && command.arguments().contains("--get")) {
+                                        final String value =
+                                                config.get(command.arguments().getLast());
+                                        return new CommandResult(
+                                                command,
+                                                value == null ? 1 : 0,
+                                                value == null ? "" : value,
+                                                "");
+                                    }
+                                    if (command.program().equals("ssh")) {
+                                        return new CommandResult(command, sshExit, "", greeting);
+                                    }
+                                    return registry.runner.run(command);
+                                }),
                         registry.paths,
                         args -> 0,
                         registry.environment());

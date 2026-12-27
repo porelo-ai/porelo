@@ -62,7 +62,8 @@ public class BoundedCommandRunner extends ProcessCommandRunner {
         return judged(super.followOutput(command, wanted, lines));
     }
 
-    private CommandResult judged(final CommandResult result) {
+    @Override
+    CommandResult judged(final CommandResult result) {
         return BoundedCommand.isBounded(result.command().arguments())
                 ? result
                 : BoundedPrograms.judged(result, git.getAsLong());

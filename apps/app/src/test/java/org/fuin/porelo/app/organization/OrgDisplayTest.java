@@ -31,6 +31,7 @@ import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.gittree.GitTreeOffline;
 import org.fuin.porelo.organization.gittree.GitTreeStore;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -84,24 +85,32 @@ class OrgDisplayTest {
         Files.writeString(card, organization.card("michael"));
         context =
                 new PoreloContext(
-                        command -> {
-                            if (command.arguments().contains("fetch")) {
-                                fetches.incrementAndGet();
-                                if (blockedFetch != null) return blockedFetch.run(command);
-                                if (unreachable)
-                                    return new CommandResult(command, 1, "", unreachableSays);
-                            }
-                            return machine.runner.run(
-                                    new Command(
-                                            command.arguments().stream()
-                                                    .map(arg -> repositories.getOrDefault(arg, arg))
-                                                    .toList(),
-                                            command.workingDirectory(),
-                                            command.environment(),
-                                            command.input(),
-                                            command.inheritsEnvironment(),
-                                            command.binaryInput()));
-                        },
+                        new OpeningRunner(
+                                machine.runner,
+                                command -> {
+                                    if (command.arguments().contains("fetch")) {
+                                        fetches.incrementAndGet();
+                                        if (blockedFetch != null) return blockedFetch.run(command);
+                                        if (unreachable)
+                                            return new CommandResult(
+                                                    command, 1, "", unreachableSays);
+                                    }
+                                    return machine.runner.run(
+                                            new Command(
+                                                    command.arguments().stream()
+                                                            .map(
+                                                                    arg ->
+                                                                            repositories
+                                                                                    .getOrDefault(
+                                                                                            arg,
+                                                                                            arg))
+                                                            .toList(),
+                                                    command.workingDirectory(),
+                                                    command.environment(),
+                                                    command.input(),
+                                                    command.inheritsEnvironment(),
+                                                    command.binaryInput()));
+                                }),
                         machine.paths,
                         args -> 0,
                         machine.environment());

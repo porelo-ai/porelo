@@ -35,6 +35,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -86,19 +87,23 @@ class ProjectTakingTest {
         organization = new TestOrganization(machine);
         context =
                 new PoreloContext(
-                        command ->
-                                isTheHostsHelper(command)
-                                        ? helperAnswers(command)
-                                        : machine.runner.run(
-                                                new Command(
-                                                        command.arguments().stream()
-                                                                .map(this::toTheTestsRepository)
-                                                                .toList(),
-                                                        command.workingDirectory(),
-                                                        command.environment(),
-                                                        command.input(),
-                                                        command.inheritsEnvironment(),
-                                                        command.binaryInput())),
+                        new OpeningRunner(
+                                machine.runner,
+                                command ->
+                                        isTheHostsHelper(command)
+                                                ? helperAnswers(command)
+                                                : machine.runner.run(
+                                                        new Command(
+                                                                command.arguments().stream()
+                                                                        .map(
+                                                                                this
+                                                                                        ::toTheTestsRepository)
+                                                                        .toList(),
+                                                                command.workingDirectory(),
+                                                                command.environment(),
+                                                                command.input(),
+                                                                command.inheritsEnvironment(),
+                                                                command.binaryInput()))),
                         machine.paths,
                         args -> 0,
                         machine.environment());
@@ -596,31 +601,34 @@ class ProjectTakingTest {
         final List<Thread> second = new ArrayList<>();
         final PoreloContext racing =
                 new PoreloContext(
-                        command -> {
-                            final CommandResult result = context.runner().run(command);
-                            if (second.isEmpty() && command.arguments().contains("fetch")) {
-                                // This start has read; another reads something newer and ends
-                                // first.
-                                final Thread other =
-                                        new Thread(
-                                                () -> {
-                                                    try {
-                                                        taking().taken("demo");
-                                                    } catch (final Exception ex) {
-                                                        throw new IllegalStateException(ex);
-                                                    }
-                                                });
-                                second.add(other);
-                                try {
-                                    newer.add(commit("michael", FILE + "# newer\n"));
-                                    other.start();
-                                    other.join(5000);
-                                } catch (final IOException | InterruptedException ex) {
-                                    throw new IllegalStateException(ex);
-                                }
-                            }
-                            return result;
-                        },
+                        new OpeningRunner(
+                                context.runner(),
+                                command -> {
+                                    final CommandResult result = context.runner().run(command);
+                                    if (second.isEmpty() && command.arguments().contains("fetch")) {
+                                        // This start has read; another reads something newer and
+                                        // ends
+                                        // first.
+                                        final Thread other =
+                                                new Thread(
+                                                        () -> {
+                                                            try {
+                                                                taking().taken("demo");
+                                                            } catch (final Exception ex) {
+                                                                throw new IllegalStateException(ex);
+                                                            }
+                                                        });
+                                        second.add(other);
+                                        try {
+                                            newer.add(commit("michael", FILE + "# newer\n"));
+                                            other.start();
+                                            other.join(5000);
+                                        } catch (final IOException | InterruptedException ex) {
+                                            throw new IllegalStateException(ex);
+                                        }
+                                    }
+                                    return result;
+                                }),
                         context.paths(),
                         args -> 0,
                         machine.environment());

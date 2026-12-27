@@ -14,6 +14,7 @@ import org.fuin.porelo.client.PoreloClient;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.gittree.GitTreeStore;
+import org.fuin.porelo.testing.OpeningRunner;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,24 +51,28 @@ class ClientAnswersTest {
         Files.writeString(card, organization.card("michael"));
         InstalledForges.install(machine.context(), dir, "forge-a", InstalledForges.ANY_HOST, true);
         GitTreeStore.at(
-                        command ->
-                                machine.runner.run(
-                                        new org.fuin.porelo.core.process.Command(
-                                                command.arguments().stream()
-                                                        .map(
-                                                                argument ->
-                                                                        TestOrganization.ADDRESS
-                                                                                        .equals(
-                                                                                                argument)
-                                                                                ? organization.repo
-                                                                                        .toString()
-                                                                                : argument)
-                                                        .toList(),
-                                                command.workingDirectory(),
-                                                command.environment(),
-                                                command.input(),
-                                                command.inheritsEnvironment(),
-                                                command.binaryInput())),
+                        new OpeningRunner(
+                                machine.runner,
+                                command ->
+                                        machine.runner.run(
+                                                new org.fuin.porelo.core.process.Command(
+                                                        command.arguments().stream()
+                                                                .map(
+                                                                        argument ->
+                                                                                TestOrganization
+                                                                                                .ADDRESS
+                                                                                                .equals(
+                                                                                                        argument)
+                                                                                        ? organization
+                                                                                                .repo
+                                                                                                .toString()
+                                                                                        : argument)
+                                                                .toList(),
+                                                        command.workingDirectory(),
+                                                        command.environment(),
+                                                        command.input(),
+                                                        command.inheritsEnvironment(),
+                                                        command.binaryInput()))),
                         TestOrganization.ADDRESS,
                         "acme",
                         "forge.example.org",
