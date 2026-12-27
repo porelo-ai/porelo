@@ -150,7 +150,7 @@ The runtime stays when Porelo's package is removed; run the script's `remove` ac
 The optional window shows tasks and machines. On Linux it comes from the same repositories as Porelo.
 
 On Windows it is a ZIP to unpack or an MSIX to install, for a Porelo in a WSL distribution. Both, and how to check
-them before running them, are in [the window's chapter](https://porelo-ai.github.io/frontend/#windows).
+them before running them, are in [the window's chapter](https://porelo-ai.github.io/frontend/windows/).
 
 **From a local build**, see [building](build.md). It produces Porelo and no agent; each agent is built in its own repository.
 

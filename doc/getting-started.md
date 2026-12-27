@@ -73,7 +73,7 @@ sudo dnf install porelo-frontend      # Fedora and RHEL 10
 ```
 
 The package installs the window.
-On Windows, choose the ZIP or MSIX in [the window's chapter](https://porelo-ai.github.io/frontend/#windows), which also explains how to check it.
+On Windows, choose the ZIP or MSIX in [the window's chapter](https://porelo-ai.github.io/frontend/windows/), which also explains how to check it.
 For a local build, see [building](build.md); build the agent separately from its own repository.
 
 ### Optional gVisor runtime

@@ -123,7 +123,7 @@ start, or from a `project.yml` you write: see [the project file](doc/project-fil
 **The window**, a graphical view of your tasks, is optional. On Linux it comes from the same repositories:
 `sudo apt install porelo-frontend` or `sudo dnf install porelo-frontend`. On Windows, Porelo runs in a WSL
 distribution (Ubuntu 26.04 or Debian 13; `wsl --install` alone gives Ubuntu 24.04, whose podman is too old), and the
-window runs on Windows, as a ZIP or an MSIX: see [the window's chapter](https://porelo-ai.github.io/frontend/#windows)
+window runs on Windows, as a ZIP or an MSIX: see [the window's chapter](https://porelo-ai.github.io/frontend/windows/)
 for both and how to check them. On a Mac with Apple silicon, Porelo runs in a Linux VM that Lima starts: see
 [macOS and Lima](doc/getting-started-details.md#macos-and-lima).
 
