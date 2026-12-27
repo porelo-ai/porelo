@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 
 /** Tests for {@link ProcessCommandRunner}. */
@@ -696,6 +697,51 @@ class ProcessCommandRunnerTest {
                 throw new AssertionError("line " + (index + 1) + " is " + lines.get(index));
             }
         }
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "it has no named pipe to read from")
+    void aStreamedOutputIsReadOnAThreadThatKeepsNoOtherReaderWaiting() {
+        final var virtual = new java.util.concurrent.atomic.AtomicReference<Boolean>();
+
+        runner.streamOutput(
+                Command.of("echo", "one"), line -> virtual.set(Thread.currentThread().isVirtual()));
+
+        assertThat(virtual.get())
+                .as("on a virtual thread two such reads kept a third from starting in 2 seconds")
+                .isFalse();
+    }
+
+    @Test
+    @EnabledOnOs(value = OS.MAC, disabledReason = "only macOS loses the end of a named pipe")
+    void noStreamedOutputIsRefusedWhereTheSystemDoesNotSayThatItEnded() throws Exception {
+        // About one of some thousand is met by it, so many are run, side by side as it needs.
+        final long until = System.nanoTime() + Duration.ofSeconds(40).toNanos();
+        final var refused = new java.util.concurrent.ConcurrentLinkedQueue<Throwable>();
+        final var read = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.List<Thread> readers = new java.util.ArrayList<>();
+        for (int index = 0; index < 3; index++) {
+            readers.add(
+                    Thread.ofPlatform()
+                            .start(
+                                    () -> {
+                                        while (refused.isEmpty() && System.nanoTime() < until) {
+                                            try {
+                                                runner.streamOutput(
+                                                        Command.of("echo", "one"), line -> {});
+                                                read.incrementAndGet();
+                                            } catch (final Throwable ex) {
+                                                refused.add(ex);
+                                            }
+                                        }
+                                    }));
+        }
+        for (final Thread reader : readers) {
+            reader.join();
+        }
+
+        assertThat(refused).as("the output of a program that ended").isEmpty();
+        assertThat(read.get()).as("read often enough to meet it").isGreaterThan(2000);
     }
 
     @Test

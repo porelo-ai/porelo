@@ -150,7 +150,10 @@ public class ProcessCommandRunner implements CommandRunner {
                 handing.begin();
             }
             final Drain err = new Drain(process.getErrorStream(), errors, null);
-            final Thread outThread = Thread.ofVirtual().start(out);
+            // Java makes up for a virtual thread that reads a program's own pipe, not for one that
+            // reads this one: a few such reads at once kept every other output from being read.
+            final Thread outThread =
+                    (fifo == null ? Thread.ofVirtual() : Thread.ofPlatform().daemon()).start(out);
             final Thread errThread = Thread.ofVirtual().start(err);
 
             // Written on a thread of its own, so the limit runs from the start: written first, a
@@ -162,10 +165,10 @@ public class ProcessCommandRunner implements CommandRunner {
             try {
                 if (!process.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
                     end(process);
-                    finish(process, outThread, errThread);
+                    finish(outThread, errThread, fifo);
                     throw CommandException.timedOut(command, limit, err.text());
                 }
-                finish(process, outThread, errThread);
+                finish(outThread, errThread, fifo);
                 if (streamed != null) {
                     return streamedResult(command, process, streamed, err.text());
                 }
@@ -184,6 +187,9 @@ public class ProcessCommandRunner implements CommandRunner {
                 }
                 if (streamed != null) {
                     streamed.close();
+                }
+                if (fifo != null) {
+                    fifo.remove();
                 }
             }
 
@@ -266,7 +272,7 @@ public class ProcessCommandRunner implements CommandRunner {
      * <p>Opening a named pipe blocks until the other end is open, so the runner holds both ends
      * itself while the program starts: it opens it for reading and writing, which does not block,
      * then for reading alone, and lets go of the writing end once the program holds its own. The
-     * names are removed then; what is open stays open.
+     * names are removed when the run ends; what is open stays open.
      */
     private static final class Fifo {
 
@@ -324,9 +330,25 @@ public class ProcessCommandRunner implements CommandRunner {
             return reader;
         }
 
-        /** The program holds the writing end: ours is let go, and the names go. */
+        /** The program holds the writing end: ours is let go. */
         private void started() {
             closeQuietly(hold);
+        }
+
+        /**
+         * Has the system say anew that the last writer is gone, which macOS now and then does not
+         * tell a reader that waits: the writing end is opened and closed once more. It says nothing
+         * while another program holds that end. Opened for reading too, it never blocks.
+         */
+        private void sayTheEndAgain() {
+            try {
+                new java.io.RandomAccessFile(path.toFile(), "rw").close();
+            } catch (IOException ex) {
+                // The reader waits on, and its output is refused as unended.
+            }
+        }
+
+        private void remove() {
             remove(path, directory);
         }
 
@@ -334,6 +356,7 @@ public class ProcessCommandRunner implements CommandRunner {
         private void abort() {
             closeQuietly(reader);
             started();
+            remove();
         }
 
         private static void closeQuietly(
@@ -425,6 +448,9 @@ public class ProcessCommandRunner implements CommandRunner {
      */
     private static final long OUTPUT_GRACE_MILLIS = 2000;
 
+    /** How long a reader still waiting after the program's end is left before it is told again. */
+    private static final long END_SAID_AGAIN_MILLIS = 50;
+
     /** Ends a program and everything it started that is still its own. */
     static void end(Process process) {
         process.descendants().forEach(ProcessHandle::destroyForcibly);
@@ -450,9 +476,20 @@ public class ProcessCommandRunner implements CommandRunner {
      * - a helper of git's against an upstream that feeds slowly - kept it open, and waiting for it
      * without a limit held the caller for ever. Its reader ends by itself once the grandchild does.
      */
-    private static void finish(Process process, Thread outThread, Thread errThread)
+    private static void finish(
+            final Thread outThread,
+            final Thread errThread,
+            final @org.jspecify.annotations.Nullable Fifo fifo)
             throws InterruptedException {
-        outThread.join(OUTPUT_GRACE_MILLIS);
+        final long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(OUTPUT_GRACE_MILLIS);
+        while (fifo != null
+                && !outThread.join(java.time.Duration.ofMillis(END_SAID_AGAIN_MILLIS))
+                && System.nanoTime() < until) {
+            fifo.sayTheEndAgain();
+        }
+        if (fifo == null) {
+            outThread.join(OUTPUT_GRACE_MILLIS);
+        }
         errThread.join(OUTPUT_GRACE_MILLIS);
     }
 
