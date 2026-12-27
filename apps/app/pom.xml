@@ -397,6 +397,29 @@
             </build>
         </profile>
 
+        <profile>
+            <id>native-test</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>native-test</id>
+                                <configuration>
+                                    <buildArgs combine.children="append">
+                                        <!-- The tests' ssh server registers this file system, and the image holds every
+                                             registered one from its build on. -->
+                                        <buildArg>--initialize-at-build-time=org.apache.sshd.common.file.root.RootedFileSystemProvider,org.slf4j.helpers.NOPLogger</buildArg>
+                                    </buildArgs>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
     </profiles>
 
 </project>
