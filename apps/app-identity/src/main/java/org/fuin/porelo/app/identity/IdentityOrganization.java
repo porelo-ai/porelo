@@ -22,6 +22,7 @@ import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.access.KeptStore;
 import org.fuin.porelo.organization.access.OrganizationKeeping;
+import org.fuin.porelo.organization.access.Refusals;
 import org.jspecify.annotations.Nullable;
 
 /** How the identity verbs reach the organization this machine's settings name. */
@@ -41,7 +42,7 @@ public final class IdentityOrganization {
                     Map.entry(OrganizationQuestions.Refused.NOT_FOUND, 66),
                     Map.entry(OrganizationQuestions.Refused.CANNOT_SAY, 69),
                     Map.entry(OrganizationQuestions.Refused.NO_KEY, 69),
-                    Map.entry(OrganizationQuestions.Refused.GIT_MISSING, 69),
+                    Map.entry(Refusals.GIT_MISSING, 69),
                     Map.entry(OrganizationQuestions.Refused.NO_ORGANIZATION, 78));
 
     /** A reason nobody expects: the change may have been made. */

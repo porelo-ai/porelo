@@ -21,6 +21,7 @@ import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.access.Refusals;
 import org.fuin.porelo.vault.RegistryText;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -119,7 +120,7 @@ public class OrgHostRefreshCommand implements Callable<Integer>, AccountContext.
                     switch (refused.reason()) {
                         case Refused.NOT_FOUND -> 66;
                         case Refused.NO_CARD -> 65;
-                        case Refused.NO_KEY, Refused.CANNOT_SAY, Refused.GIT_MISSING -> 69;
+                        case Refused.NO_KEY, Refused.CANNOT_SAY, Refusals.GIT_MISSING -> 69;
                         default -> 65;
                     };
             return report(exit, safe(String.valueOf(refused.getMessage()), token), null);

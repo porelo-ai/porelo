@@ -5,6 +5,9 @@ import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 /** The refusals of a write an area tells apart by what they say. */
 public final class Refusals {
 
+    /** This computer has no Git, or not the ssh-keygen Git checks signatures with. */
+    public static final String GIT_MISSING = "git-missing";
+
     /**
      * How the two refusals begin that a forge's silence about its people gives: the ones a person's
      * token decides, and a shut vault may be why it was not lent.

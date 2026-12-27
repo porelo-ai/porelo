@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.access.Refusals;
 import org.fuin.porelo.wire.HostSystem;
 import org.jspecify.annotations.Nullable;
 
@@ -121,6 +122,6 @@ final class GitPrograms {
     }
 
     private static Refused missing(final String words) {
-        return new Refused(Refused.GIT_MISSING, words, null);
+        return new Refused(Refusals.GIT_MISSING, words, null);
     }
 }

@@ -34,6 +34,7 @@ import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.access.KeptStore;
 import org.fuin.porelo.organization.access.OrganizationKeeping;
+import org.fuin.porelo.organization.access.Refusals;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
@@ -171,7 +172,7 @@ public final class OrgAccess {
                 throw refused;
             }
         } catch (Refused ex) {
-            if (Refused.GIT_MISSING.equals(ex.reason())) {
+            if (Refusals.GIT_MISSING.equals(ex.reason())) {
                 throw ex;
             }
             // Not there: said once the person puts it in the other's place.

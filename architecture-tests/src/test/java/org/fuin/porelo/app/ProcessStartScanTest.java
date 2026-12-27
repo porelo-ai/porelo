@@ -66,7 +66,7 @@ class ProcessStartScanTest {
             Pattern.compile("(?:^|[\\s;&|(`])" + FOLDERS + NAMES + "(?=[\\s;&|)`]|$)");
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 18;
+    private static final int FROZEN_BOUND = 17;
 
     /** Today's size of the named list, which it may only fall below. */
     private static final int NAMED_BOUND = 14;
@@ -244,7 +244,7 @@ class ProcessStartScanTest {
                                     "ForgeIdentity",
                                     "HostKeys",
                                     "LocalGit"),
-                            apps("certify", "AgentCertifier", "RemoteStart"),
+                            apps("certify", "AgentCertifier"),
                             apps(
                                     "model",
                                     "HostPullRequestReader",

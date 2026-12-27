@@ -99,9 +99,6 @@ public interface OrganizationQuestions {
          */
         public static final String FORGE_TOKEN_NEEDED = "forge-token-needed";
 
-        /** This computer has no Git, or not the ssh-keygen Git checks signatures with. */
-        public static final String GIT_MISSING = "git-missing";
-
         /** Several installed forge adapters fit the organization's forge, and none is named. */
         public static final String SEVERAL_FORGE_ADAPTERS = "several-forge-adapters";
 
