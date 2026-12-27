@@ -71,8 +71,14 @@ public final class NetworkServices {
     /** What the program ends with when it could not bind a port. */
     private static final int NOT_BOUND = 73;
 
-    /** How long the forwarder has to listen, before the machine's factor. */
+    /** How long the forwarder has to listen once it was started, before the machine's factor. */
     private static final Duration LISTENING = Duration.ofSeconds(10);
+
+    /**
+     * How long one call into the task may take, before the machine's factor. Each has it whole: on
+     * a slow machine one call takes seconds, and a time shared by all is gone before the last.
+     */
+    private static final Duration CALL = Duration.ofSeconds(20);
 
     private static final Duration LOOK = Duration.ofMillis(50);
 
@@ -628,12 +634,9 @@ public final class NetworkServices {
         final LimitFactors limits = parts.limits().get();
         final boolean proxied = proxied(securityClass);
         final TaskCommands commands = parts.commands().get();
-        final long deadline = HelperPid.deadline(limits.machines(LISTENING));
+        final Duration call = limits.machines(CALL);
         try {
-            if (commands.askAsRoot(
-                                    container,
-                                    clean("test", "-x", Containerfile.SOCAT),
-                                    left(deadline))
+            if (commands.askAsRoot(container, clean("test", "-x", Containerfile.SOCAT), call)
                             .exitCode()
                     != 0) {
                 throw new Down(
@@ -645,24 +648,25 @@ public final class NetworkServices {
             if (commands.asRootDetached(
                             container,
                             clean("/bin/sh", "-c", forwarder(ports, proxied, limits)),
-                            left(deadline))
+                            call)
                     != 0) {
                 throw new Down("the task's forwarder could not be started in " + container);
             }
+            final long deadline = HelperPid.deadline(limits.machines(LISTENING));
             final Duration look = limits.polling(LOOK);
             while (true) {
+                // Asked before the look: the last one begins only once the time is over.
+                final boolean last = System.nanoTime() - deadline >= 0;
                 final CommandResult sockets =
                         commands.askAsRoot(
-                                container,
-                                clean("cat", "/proc/net/tcp", "/proc/net/udp"),
-                                left(deadline));
+                                container, clean("cat", "/proc/net/tcp", "/proc/net/udp"), call);
                 final boolean read = sockets.exitCode() == 0;
                 final List<String> missing =
                         missing(sockets.standardOutput(), proxied, ports.containers() > 0);
                 if (read && missing.isEmpty()) {
                     return;
                 }
-                if (System.nanoTime() + look.toNanos() - deadline >= 0) {
+                if (last) {
                     throw new Down(
                             read
                                     ? "the task's forwarder does not listen on "
@@ -690,15 +694,6 @@ public final class NetworkServices {
                 new ArrayList<>(List.of("/usr/bin/env", "-i", "PATH=/usr/bin:/bin"));
         clean.addAll(List.of(command));
         return List.copyOf(clean);
-    }
-
-    /** What is left until the forwarder has to listen, which no single call outlasts. */
-    private static Duration left(final long deadline) {
-        final long nanos = deadline - System.nanoTime();
-        if (nanos <= 0) {
-            throw new Down("the task's forwarder did not come up in time");
-        }
-        return Duration.ofNanos(nanos);
     }
 
     /**

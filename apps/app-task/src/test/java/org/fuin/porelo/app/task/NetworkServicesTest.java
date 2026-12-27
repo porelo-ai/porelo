@@ -276,7 +276,7 @@ class NetworkServicesTest {
     }
 
     @Test
-    void noCallOfTheForwardersStartWaitsLongerThanIsLeftOfItsLimit() {
+    void everyCallOfTheForwardersStartHasALimitOfItsOwn() {
         // Harm: one exec that never returns holds the start of the task for good.
         container();
         final TaskCommands recording = runtime.commands();
@@ -306,9 +306,40 @@ class NetworkServicesTest {
                                                 Duration.class,
                                                 each ->
                                                         assertThat(each)
-                                                                .isPositive()
-                                                                .isLessThanOrEqualTo(
-                                                                        Duration.ofSeconds(10))));
+                                                                .isEqualTo(
+                                                                        Duration.ofSeconds(20))));
+    }
+
+    @Test
+    void aMachineWhereEveryCallIsSlowStillStartsTheForwarder() {
+        // Harm: on a slow machine the calls before the last use up its time, and a forwarder that
+        // listens fails the start.
+        container();
+        final TaskCommands recording = runtime.commands();
+        final TaskCommands slow =
+                (TaskCommands)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                getClass().getClassLoader(),
+                                new Class<?>[] {TaskCommands.class},
+                                (proxy, method, arguments) -> {
+                                    Thread.sleep(600);
+                                    return method.invoke(recording, arguments);
+                                });
+
+        // The forwarder has one second to listen, and three calls take 1.8 seconds.
+        services(
+                        "",
+                        new LimitFactors(
+                                BigDecimal.ONE,
+                                new BigDecimal("0.1"),
+                                BigDecimal.ONE,
+                                BigDecimal.ONE),
+                        () -> slow)
+                .forward(CONTAINER, FIRST, SecurityClass.GUARDED);
+
+        assertThat(task().runs)
+                .as("the look for the program, the start and one look at the sockets")
+                .hasSize(3);
     }
 
     @Test
