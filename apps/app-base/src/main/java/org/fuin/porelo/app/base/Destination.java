@@ -20,6 +20,7 @@ import org.fuin.porelo.agent.api.ProviderDirectory;
 import org.fuin.porelo.agent.api.RefusedDeclaration;
 import org.fuin.porelo.agent.api.UserInformation;
 import org.fuin.porelo.app.account.AccountPaths;
+import org.fuin.porelo.app.account.RecordLoan;
 import org.fuin.porelo.supervisor.UnixUpstream;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
@@ -49,6 +50,8 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * @param authQuery The URL parameter the key goes in instead, or {@code null} for the header.
  * @param mcp Whether it is an MCP server ({@code kind: mcp}), which the gateway reads and which may
  *     take no key: its header is then empty.
+ * @param loan What of a person's credential record is lent for it, for reading alone; {@code null}
+ *     for a declared one, whose key is a vault entry.
  */
 public record Destination(
         String name,
@@ -57,7 +60,8 @@ public record Destination(
         String authHeader,
         String authPrefix,
         @Nullable String authQuery,
-        boolean mcp) {
+        boolean mcp,
+        @Nullable RecordLoan loan) {
 
     /** What {@code kind} says of an MCP server, its only value. */
     private static final String MCP = "mcp";
@@ -95,6 +99,56 @@ public record Destination(
      * @param authPrefix Text before the key.
      * @param authQuery The URL parameter instead, or {@code null}.
      * @param mcp Whether it is an MCP server.
+     */
+    public Destination(
+            String name,
+            String label,
+            String upstream,
+            String authHeader,
+            String authPrefix,
+            @Nullable String authQuery,
+            boolean mcp) {
+        this(name, label, upstream, authHeader, authPrefix, authQuery, mcp, null);
+    }
+
+    /**
+     * Returns the destination of a loan of a person's credential record.
+     *
+     * @param loan The loan.
+     * @return Its destination, whose key is the record's token.
+     */
+    public static Destination lent(RecordLoan loan) {
+        return new Destination(
+                loan.adapter(),
+                loan.instance(),
+                loan.destination(),
+                "Authorization",
+                "Bearer ",
+                null,
+                false,
+                loan);
+    }
+
+    /**
+     * Returns what a run or a project names it by, for a record or a line a person reads.
+     *
+     * @return The instance of a loan, else the name.
+     */
+    public String named() {
+        return loan == null ? name : loan.instance();
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param name Short name.
+     * @param label Human-readable name.
+     * @param upstream Where requests go.
+     * @param authHeader The header the key goes in.
+     * @param authPrefix Text before the key.
+     * @param authQuery The URL parameter instead, or {@code null}.
+     * @param mcp Whether it is an MCP server.
+     * @param loan What of a credential record is lent for it, or {@code null}.
      * @throws AddressRefused If the upstream holds user information.
      */
     public Destination {

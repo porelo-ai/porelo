@@ -265,7 +265,7 @@ final class BrokerWiring implements LaunchStep<BrokerWiringAsked, BrokerWired> {
                     .forEach(
                             (name, destination) -> {
                                 if (destination.takesKey()) {
-                                    given.put(name, destination.name());
+                                    given.put(name, destination.named());
                                 }
                             });
             ports.writeCredentials(container, given, notices);

@@ -790,9 +790,43 @@ attached to a request for another. A tool whose address is compiled in and canno
   made, and so, for an unattended run, does a credential the vault does not hold.
 - A stopped task that starts again gets the same tokens back.
 
+### Lending a signed-in credential for reading
+
+`porelo task start --credential NAME=ADAPTER@ADDRESS` lends the task the credential you made by
+[signing in](#a-credential-made-by-signing-in) at that instance, such as `issues=github@https://github.com/`. Only a
+run can ask for it; a project file names destinations and providers alone.
+
+- **The record is found by what the task needs:** to read issues at that instance, with a token of yours. A record for
+  exactly that wins over one for the whole instance. When none answers, or two do equally, the start is refused before
+  anything is made, and the refusal names the sign-in to run or the two records. So is one whose secret is missing,
+  expired or no longer fits its record, in every mode, a shell too.
+- **Only where the adapter says so.** Its description has to offer `issues: read` and name the API host of the
+  instance's address. It does so for github.com. A forge at a server of its own is refused in words, and a token of its
+  own as a destination is the way left.
+- **The task can only read with it.** The sign-in itself may do more, such as comment, push and merge, so the proxy
+  sends `GET` and `HEAD` alone. It refuses every other method, and every request with an `X-HTTP-Method-Override`,
+  `X-HTTP-Method` or `X-Method-Override` header, with `403`, and the forge never sees them. This holds in every security
+  class.
+- **A lent sign-in reads whatever that sign-in may read at the forge, not one issue alone:** every repository it
+  reaches, private ones too. To give a task less, use a token made for it, as in
+  [Reading a GitHub issue](#reading-a-github-issue).
+- **The loan is checked before every request.** The proxy reads the record anew: it has to stand, answer the same need
+  at the same address with its port, be the record that was lent, of the same account, and hold the secret stored for
+  it. Otherwise the request is answered `503` with the
+  reason; no other record takes its place. So removing the credential, or locking the vault, ends the loan at once, also
+  for a running task. A token that is due is renewed on the host first.
+- **A stopped task that starts again gets the same loan under the same limit**, or stays stopped and says what to run.
+
 ### Reading a GitHub issue
 
 You want a task's agent to read a GitHub issue itself, with a token of yours that never enters the task.
+
+**With the sign-in you have:** run `porelo credentials sign-in --instance github@https://github.com/` once, start the
+task with `porelo task start --credential issues=github@https://github.com/`, and go on at step 5. The task can read
+everything your sign-in may read at GitHub, and write nothing; see
+[Lending a signed-in credential for reading](#lending-a-signed-in-credential-for-reading).
+
+**With a token for a few repositories only:**
 
 1. **Make the token at GitHub**: a fine-grained personal access token for only the repositories meant, with read access
    to *Issues* and no other permission. **What the token may do, the task can do through the proxy**: with write access

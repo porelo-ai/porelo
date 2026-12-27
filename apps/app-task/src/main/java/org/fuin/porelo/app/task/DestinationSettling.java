@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.agent.api.InstalledAgent;
+import org.fuin.porelo.app.account.RecordLoan;
 import org.fuin.porelo.app.base.Destination;
 import org.jspecify.annotations.Nullable;
 
@@ -69,6 +70,15 @@ final class DestinationSettling implements LaunchStep<DestinationsAsked, Destina
         @Nullable String refusal(String name);
 
         /**
+         * Finds the person's credential record a run asks to be lent, and has its token once.
+         *
+         * @param instance The instance the run names.
+         * @return The loan.
+         * @throws org.fuin.porelo.core.credential.CredentialRefusal When it cannot be used.
+         */
+        RecordLoan lent(String instance);
+
+        /**
          * Returns the file in which a destination is declared.
          *
          * @return The file.
@@ -126,6 +136,20 @@ final class DestinationSettling implements LaunchStep<DestinationsAsked, Destina
         all.putAll(input.mcpServers());
         for (final Map.Entry<String, String> named : all.entrySet()) {
             final boolean server = input.mcpServers().containsKey(named.getKey());
+            if (!server && RecordLoan.asked(named.getValue())) {
+                // Asked again here, right before its broker: the record may have changed since.
+                final TaskLoans.Refused unlent =
+                        TaskLoans.refused(
+                                named.getKey(),
+                                () ->
+                                        extras.put(
+                                                named.getKey(),
+                                                Destination.lent(ports.lent(named.getValue()))));
+                if (unlent != null) {
+                    return new StepOutcome.Refused<>(unlent.start());
+                }
+                continue;
+            }
             final Destination destination =
                     ports.resolve(named.getValue(), server ? null : ports.kindOf(named.getKey()));
             if (destination == null) {

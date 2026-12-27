@@ -757,6 +757,9 @@
           "name": "hours"
         },
         {
+          "name": "loanSpecs"
+        },
+        {
           "name": "mcpJournal"
         },
         {

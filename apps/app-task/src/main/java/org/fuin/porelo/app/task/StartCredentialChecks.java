@@ -3,6 +3,7 @@ package org.fuin.porelo.app.task;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -10,6 +11,8 @@ import java.util.function.Supplier;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.PoreloBinary;
+import org.fuin.porelo.app.account.RecordLending;
+import org.fuin.porelo.app.account.RecordLoan;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.model.TaskSecrets;
@@ -58,6 +61,7 @@ final class StartCredentialChecks {
     private final Supplier<CredentialWiring> wiring;
     private final Supplier<Offer> offer;
     private final Supplier<Optional<AgentSignInRuns>> signIns;
+    private final RecordLending lending;
     private final BooleanSupplier waitForSignIn;
     private final Function<Project, String> container;
     private final Function<@Nullable InstalledAgent, List<String>> signInCommand;
@@ -67,6 +71,7 @@ final class StartCredentialChecks {
      * Constructor.
      *
      * @param context Where the vault, the credentials and the paths come from.
+     * @param lending Lends the person's records the run asks for.
      * @param request The request of the start, read at each check.
      * @param credentials What the credentials of the start are chosen from.
      * @param wiring What the start's credential wiring says is unavailable.
@@ -79,6 +84,7 @@ final class StartCredentialChecks {
      */
     StartCredentialChecks(
             PoreloContext context,
+            RecordLending lending,
             Supplier<LaunchRequest> request,
             Supplier<CredentialChoice> credentials,
             Supplier<CredentialWiring> wiring,
@@ -89,6 +95,7 @@ final class StartCredentialChecks {
             Function<@Nullable InstalledAgent, List<String>> signInCommand,
             Function<@Nullable InstalledAgent, String> signIn) {
         this.context = context;
+        this.lending = lending;
         this.request = request;
         this.credentials = credentials;
         this.wiring = wiring;
@@ -98,6 +105,17 @@ final class StartCredentialChecks {
         this.container = container;
         this.signInCommand = signInCommand;
         this.signIn = signIn;
+    }
+
+    /**
+     * Finds the person's record a run asks to be lent, and has its token once.
+     *
+     * @param instance The instance as the run names it.
+     * @return The loan.
+     * @throws org.fuin.porelo.core.credential.CredentialRefusal When it cannot be used.
+     */
+    RecordLoan lent(final String instance) {
+        return TaskLoans.usable(lending, instance);
     }
 
     /**
@@ -182,6 +200,7 @@ final class StartCredentialChecks {
      * @return What the check found.
      */
     Verdict otherCredentialsRefusal(Project project, TaskMode mode) {
+        final Map<String, String> others = TaskLoans.withoutLoans(request.get().credentials());
         // A destination nobody declared refuses a start in every mode, before whether its
         // credential is there: the same words and the same rule the launch and CanStart answer
         // with, so the earlier check cannot say it otherwise.
@@ -200,12 +219,19 @@ final class StartCredentialChecks {
                             false),
                     null);
         }
+        // In every mode too: a person's record is lent because this run asked for it.
+        final TaskLoans.Refused unlent = TaskLoans.refusal(lending, request.get().credentials());
+        if (unlent != null) {
+            return new Verdict(
+                    unlent.start(),
+                    unlent.locked() ? new TaskLaunch.CredentialRefusal("", true, null) : null);
+        }
         if (mode != TaskMode.UNATTENDED) {
             return Verdict.NONE;
         }
         final java.util.Set<String> names =
                 new java.util.LinkedHashSet<>(project.credentials().keySet());
-        names.addAll(request.get().credentials().keySet());
+        names.addAll(others.keySet());
         names.addAll(StartCheck.keyedServers(context, project));
         for (final String name : names) {
             final StartCredentials.State state =
@@ -263,7 +289,7 @@ final class StartCredentialChecks {
     boolean otherCredentialsPresent(Project project) {
         final java.util.Set<String> names =
                 new java.util.LinkedHashSet<>(project.credentials().keySet());
-        names.addAll(request.get().credentials().keySet());
+        names.addAll(TaskLoans.withoutLoans(request.get().credentials()).keySet());
         names.addAll(StartCheck.keyedServers(context, project));
         return names.stream()
                 .allMatch(

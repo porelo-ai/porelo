@@ -1885,6 +1885,21 @@ public final class StartCheck {
             Result rest,
             @Nullable Path projectFile,
             Map<String, String> run) {
+        return withCredentials(
+                context,
+                rest,
+                projectFile,
+                run,
+                org.fuin.porelo.app.account.RecordLending.of(context));
+    }
+
+    /** As above, a person's records lent as given. */
+    static Result withCredentials(
+            PoreloContext context,
+            Result rest,
+            @Nullable Path projectFile,
+            Map<String, String> run,
+            org.fuin.porelo.app.account.RecordLending lending) {
         // Before the agent's own credential: an undeclared destination refuses a start in every
         // mode, where a missing credential does not stop a shell - an interface told only the
         // second would offer a start that Start then refuses (found on 2026-09-29).
@@ -1904,10 +1919,11 @@ public final class StartCheck {
                     credential,
                     refused.substring(refused.indexOf('\n') + 1));
         }
-        if (rest.outcome() != Outcome.READY) {
-            return rest;
+        final Result unlent = withLoans(rest, lending, run);
+        if (unlent.outcome() != Outcome.READY) {
+            return unlent;
         }
-        final String ungranted = ungranted(context, projectFile, run);
+        final String ungranted = ungranted(context, projectFile, TaskLoans.withoutLoans(run));
         if (ungranted != null) {
             return new Result(
                     Outcome.AUTHORIZATION_NEEDED,
@@ -1922,6 +1938,26 @@ public final class StartCheck {
                             + "'");
         }
         return rest;
+    }
+
+    /**
+     * Returns the answer with the person's records the run asks to be lent: one that cannot be used
+     * refuses a start in every mode, so it is said before the agent's own credential, in the words
+     * the start refuses with.
+     */
+    private static Result withLoans(
+            final Result rest,
+            final org.fuin.porelo.app.account.RecordLending lending,
+            final Map<String, String> run) {
+        final TaskLoans.Refused refused = TaskLoans.refusal(lending, run);
+        return refused == null
+                ? rest
+                : new Result(
+                        refused.locked() ? Outcome.VAULT_LOCKED : Outcome.CREDENTIAL_UNUSABLE,
+                        rest.agent(),
+                        rest.provider(),
+                        refused.name(),
+                        refused.why());
     }
 
     /**
@@ -2110,7 +2146,8 @@ public final class StartCheck {
         final org.fuin.porelo.agent.api.ProviderDirectory.Found providers =
                 context.declaredProviders();
         final java.util.Map<String, String> all = new java.util.LinkedHashMap<>(declared);
-        run.forEach(all::putIfAbsent);
+        // An instance is a person's record the run asks to be lent, not a destination of that name.
+        TaskLoans.withoutLoans(run).forEach(all::putIfAbsent);
         final String misplaced = destinations.misplaced(all, servers, providers);
         if (misplaced != null) {
             return misplaced;

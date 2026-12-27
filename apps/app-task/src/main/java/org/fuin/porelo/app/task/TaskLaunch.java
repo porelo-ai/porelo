@@ -796,6 +796,7 @@ public final class TaskLaunch {
         this.credentialChecks =
                 new StartCredentialChecks(
                         context,
+                        org.fuin.porelo.app.account.RecordLending.of(context),
                         () -> this.request,
                         this::credentials,
                         this::wiring,
@@ -4313,6 +4314,13 @@ public final class TaskLaunch {
                                     public @Nullable String refusal(final String name) {
                                         return Destination.found(context.paths().xdg().data())
                                                 .refusal(name, context.declaredProviders());
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public org.fuin.porelo.app.account.RecordLoan lent(
+                                            final String instance) {
+                                        return credentialChecks.lent(instance);
                                     }
 
                                     /** {@inheritDoc} */

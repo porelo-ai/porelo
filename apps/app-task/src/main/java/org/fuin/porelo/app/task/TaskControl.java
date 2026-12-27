@@ -120,6 +120,12 @@ public final class TaskControl {
          */
         GUARANTEE_MISSING,
 
+        /**
+         * Not started: a person's credential record the task was lent can no longer be lent as it
+         * was, each one named with what to run; the task is as it was.
+         */
+        LOAN_REFUSED,
+
         /** Resumed, but the task recorded no helpers for this version to start. */
         NO_HELPERS_RECORDED,
 

@@ -76,10 +76,17 @@ Feature: A task holds more than one credential
             # A destination nobody declared, named by the run: refused before anything exists, and said as the run's.
             porelo task start undeclared --project credentialed --repository credentialed --agent stub --prompt 'x' \
                 --clearance deny --credential extra=nowhere; echo "exit $?"
+            # A person's sign-in at a forge no adapter here serves: refused before anything exists too.
+            porelo task start unlent --project credentialed --repository credentialed --agent stub --prompt 'x' \
+                --clearance deny --credential reads=nowhere@https://forge.example/; echo "unlent exit $?"
+            podman ps -a --format '{{.Names}}' | grep -c 'porelo-credentialed_unlent' | sed 's/^/unlent containers: /'
             """
         Then its output contains '"credentials":{"search":"echo"}'
         And its output contains "the run names credential 'extra' for 'nowhere'"
         And its output contains "exit 69"
+        And its output contains "credential 'reads': no adapter nowhere is installed"
+        And its output contains "unlent exit 69"
+        And its output contains "unlent containers: 0"
         And a script runs "rm -f ${XDG_DATA_HOME:-$HOME/.local/share}/porelo/destinations/acceptance-echo.yaml; porelo task remove {task} --force" about the task
 
     Scenario: an unattended run whose credential's token cannot be bought is refused before anything is made

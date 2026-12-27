@@ -134,6 +134,17 @@ curl -H "X-Subscription-Token: $PORELO_TOKEN_SEARCH" "$PORELO_URL_SEARCH/res/v1/
 
 See [destinations and task tokens](credentials-details.md#more-than-one-credential-in-a-task).
 
+### Your forge sign-in, for reading
+
+You want a task's agent to read at your forge, such as a ticket, with the sign-in you already have.
+
+1. Sign in once: `porelo credentials sign-in --instance github@https://github.com/`.
+2. Start the task with `--credential forge=github@https://github.com/`.
+
+The task reads with `$PORELO_TOKEN_FORGE` at `$PORELO_URL_FORGE`; every request that would write is refused on the
+host. **The task can read whatever your sign-in may read at the forge, not one ticket alone.** See
+[what is lent](credentials-details.md#lending-a-signed-in-credential-for-reading).
+
 ### An MCP server outside of Porelo
 
 You want a task's agent to use a vendor's MCP server.

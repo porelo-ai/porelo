@@ -564,6 +564,15 @@ public final class NeedCredentials {
     }
 
     /**
+     * Names the command that opens the vault the secrets are in, for a refusal to say.
+     *
+     * @return The command, as a person types it.
+     */
+    String unlockCommand() {
+        return context.vault().unlockCommand();
+    }
+
+    /**
      * Reads a vault credential's secret, only as bound to the record's present fields. A token a
      * sign-in granted is renewed first when it is due, and the entry holds the token alone.
      *

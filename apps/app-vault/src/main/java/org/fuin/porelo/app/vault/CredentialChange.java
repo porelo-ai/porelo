@@ -382,10 +382,15 @@ public final class CredentialChange {
                 .filter(TaskInventory.Task::running)
                 .filter(
                         task ->
-                                task.credentials().containsKey(name)
+                                borrows(task.credentials().get(name))
                                         || name.equals(task.provider()))
                 .map(TaskInventory.Task::name)
                 .toList();
+    }
+
+    /** Whether what a task holds under a name is a vault entry, not a record lent under it. */
+    private static boolean borrows(final @Nullable String destination) {
+        return destination != null && !org.fuin.porelo.app.account.RecordLoan.asked(destination);
     }
 
     /**

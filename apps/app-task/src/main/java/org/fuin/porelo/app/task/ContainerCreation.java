@@ -300,7 +300,7 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
                                         container,
                                         entry
                                                 + " for "
-                                                + destination.name()
+                                                + destination.named()
                                                 + (request.credentials().containsKey(entry)
                                                         ? ", given with --credential"
                                                         : ", named by the project"));

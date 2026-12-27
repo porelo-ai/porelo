@@ -96,7 +96,13 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
 - **A passphrase is verified before it is cached**, and `vault init` asks twice; `KernelKeyring.available()` probes
   the keyring once with `request_key`, not only whether `libkeyutils` loads, because podman's default seccomp allows
   `keyctl` reads and refuses `request_key` and `add_key`.
-- **`vault lock` does not reach a running task**, whose broker holds its credential until it stops, and says so.
+- **A run's `--credential NAME=ADAPTER@ADDRESS` lends a person's credential record, for reading alone**: the broker's
+  `--loan` keeps the record's id and checksum, need, exact origin and destination apart from the name, on the first credential and on
+  a further one alike; that route takes `GET` and `HEAD` only, while a destination keeps every method. The record and
+  the binding of its secret are checked before every request, through `RecordLending`, so removing it or locking the
+  vault ends the loan at once, and a loan not recorded whole is never served.
+- **`vault lock` does not reach a running task**, whose broker holds its credential until it stops, and says so; only
+  what it was lent from a person's credential record is refused from its next request on, while the vault is locked.
 - **A sign-in is stored whole** - refresh token (hidden as `grant/<name>`), its end, token endpoint, client id - or
   it dies within hours; its token URL comes from the agent's extractor, never from the credentials file.
 - **Every OAuth endpoint is `https`, or plain `http` on a literal loopback address only** (`Grants.secure`), which is

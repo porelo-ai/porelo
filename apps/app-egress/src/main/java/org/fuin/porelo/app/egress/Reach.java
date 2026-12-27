@@ -326,6 +326,15 @@ public final class Reach {
                         Kind.CONTROL),
                 new Row(
                         Part.HOLD,
+                        "A signed-in forge credential lent to a task",
+                        "Asked for by a run with `--credential NAME=ADAPTER@ADDRESS`"
+                                + " alone. The task gets a token of its own; the broker sends only"
+                                + " `GET` and `HEAD`, and no request with a header that overrides"
+                                + " the method. It reads whatever the sign-in may read at the"
+                                + " forge, not one ticket alone",
+                        Kind.CONTROL),
+                new Row(
+                        Part.HOLD,
                         "Credential headers from the task",
                         and(
                                         VaultProxy.CREDENTIAL_HEADERS.stream()

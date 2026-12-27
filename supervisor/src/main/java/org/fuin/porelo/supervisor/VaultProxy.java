@@ -349,7 +349,11 @@ public class VaultProxy implements AutoCloseable, Runnable {
             /** An MCP server outside of Porelo, read by {@link McpExchange}. */
             MCP,
             /** The task's own MCP endpoint, which judges its calls itself. */
-            OWN_MCP
+            OWN_MCP,
+            /**
+             * A service the task may only read: {@link ReadingOnly} refuses every other request.
+             */
+            READING
         }
 
         /** Constructor for a route whose messages are not read. */
@@ -418,6 +422,27 @@ public class VaultProxy implements AutoCloseable, Runnable {
                     provider,
                     endpoint,
                     Kind.OWN_MCP,
+                    McpJudge.PASS);
+        }
+
+        /**
+         * Returns a route that lets reading requests alone through.
+         *
+         * @param upstream The destination.
+         * @param authHeader The header the key goes in.
+         * @param authPrefix Text before the key.
+         * @return The route.
+         */
+        public static Route reading(String upstream, String authHeader, String authPrefix) {
+            return new Route(
+                    upstream,
+                    authHeader,
+                    authPrefix,
+                    null,
+                    Map.of(),
+                    null,
+                    null,
+                    Kind.READING,
                     McpJudge.PASS);
         }
 

@@ -9,6 +9,8 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.ProjectSource;
+import org.fuin.porelo.app.account.RecordLending;
+import org.fuin.porelo.app.account.RecordLoan;
 import org.fuin.porelo.app.account.VaultNames;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
@@ -140,6 +142,16 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                     "A route's key read from the task's own vault entry, not from a credential a person"
                             + " stored: the key of a task's porelo-mcp. Repeatable.")
     private Map<String, String> taskKeys = new java.util.LinkedHashMap<>();
+
+    @Option(
+            names = "--loan",
+            paramLabel = "<credential>=<loan>",
+            description =
+                    "The --credential or --route of this name is lent from a person's credential record"
+                            + " for reading alone: the record's id and checksum, its adapter and origin, the service and"
+                            + " function it is lent for and where its token goes, separated by '|'. The record is"
+                            + " checked before every request. Repeatable.")
+    private Map<String, String> loanSpecs = new java.util.LinkedHashMap<>();
 
     @Option(
             names = "--mcp-server",
@@ -291,6 +303,17 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             }
             final org.fuin.porelo.agent.api.ProviderDefinition provider =
                     declared.providers().get(record.instance().adapter());
+            if (provider == null && providerName == null) {
+                // A person's sign-in at a forge can write there: without its loan nothing here says
+                // that the task may only read with it.
+                err.println(
+                        "porelo: credential '"
+                                + name
+                                + "' belongs to no model provider and nothing says what it is lent"
+                                + " for, so it is not lent; start a new task");
+                err.flush();
+                return null;
+            }
             if (provider != null && !ProviderViews.of(provider, record)) {
                 err.println(
                         "porelo: credential '"
@@ -378,8 +401,11 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
         final Map<String, String> headers = new java.util.LinkedHashMap<>();
         final Path runtime = context.paths().xdg().runtime();
         final Map<String, McpGrantJudge> judges;
+        final Map<String, RecordLoan> loans;
+        final VaultProxy.@Nullable Route lentPrimary;
         try {
             judges = judges();
+            loans = loans();
             if (org.fuin.porelo.agent.api.UserInformation.in(upstream)) {
                 throw new IllegalArgumentException("--upstream" + HOLDS_USER_INFORMATION);
             }
@@ -403,6 +429,11 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                             routes.put(name, destination);
                             return;
                         }
+                        final RecordLoan loan = loans.get(name);
+                        if (loan != null) {
+                            routes.put(name, reading(name, loan, destination));
+                            return;
+                        }
                         final String provider = providers.get(name);
                         final VaultProxy.Route routed =
                                 new VaultProxy.Route(
@@ -420,10 +451,27 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                             "an --mcp-server names neither the --credential nor a --route");
                 }
             }
+            for (final String name : loans.keySet()) {
+                if (!name.equals(credential) && !routes.containsKey(name)) {
+                    throw new IllegalArgumentException(
+                            "a --loan names neither the --credential nor a --route");
+                }
+            }
+            if (loans.containsKey(credential)) {
+                lentPrimary =
+                        reading(
+                                credential,
+                                java.util.Objects.requireNonNull(loans.get(credential)),
+                                new VaultProxy.Route(upstream, authHeader, authPrefix, authQuery));
+            } else {
+                lentPrimary = null;
+            }
             if (!mcpServers.isEmpty() && mcpJournal == null) {
                 throw new IllegalArgumentException("--mcp-server needs --mcp-journal");
             }
-        } catch (IllegalArgumentException | IllegalStateException ex) {
+        } catch (IllegalArgumentException
+                | IllegalStateException
+                | org.fuin.porelo.core.credential.CredentialException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
             return 2;
@@ -443,7 +491,8 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
         if (adopted == null) {
             return 2;
         }
-        // What the proxy routes: the --credential too where its messages are read.
+        // What the proxy routes: the --credential too where its messages are read, or where the
+        // task may only read with it.
         final Map<String, VaultProxy.Route> routed = new java.util.LinkedHashMap<>(routes);
         final McpGrantJudge judge = judges.get(credential);
         if (judge != null) {
@@ -456,6 +505,8 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                     credential,
                     new VaultProxy.Route(upstream, authHeader, authPrefix, authQuery)
                             .ownMcp(credential));
+        } else if (lentPrimary != null) {
+            routed.put(credential, lentPrimary);
         }
         final java.util.Set<String> keyless =
                 routed.entrySet().stream()
@@ -472,12 +523,21 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                     new java.util.LinkedHashMap<>(context.namedCredentials().orElseGet(Map::of));
             // An entry of the same name as a server without a key is another thing, never read.
             entries.keySet().removeAll(keyless);
+            // So is one named as the task names a loan: only the loan's own record is lent.
+            entries.keySet().removeAll(loans.keySet());
             entries.forEach((key, entry) -> credentials.put(key, entry.value()));
             // So the broker gives it a token; the exchange attaches nothing for it.
             keyless.forEach(name -> credentials.put(name, ""));
+            final RecordLending lending = RecordLending.of(context);
+            loans.forEach(
+                    (name, loan) -> {
+                        credentials.put(name, "");
+                        purchases.put(name, () -> lent(lending, loan));
+                    });
             // A provider's credential is named by its record: its secret is read only as bound to
             // the record's present fields, and is served under the record's name.
             if (!mcpServers.contains(credential)
+                    && !loans.containsKey(credential)
                     && context.declaredProviders().isProvider(credential)) {
                 err.println(
                         "porelo: '"
@@ -726,6 +786,52 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             return 70;
         }
         return 0;
+    }
+
+    /**
+     * Reads each {@code --loan}.
+     *
+     * @return The loans, by the credential's name.
+     * @throws org.fuin.porelo.core.credential.CredentialRefusal When one is not recorded whole.
+     */
+    private Map<String, RecordLoan> loans() {
+        final Map<String, RecordLoan> loans = new java.util.LinkedHashMap<>();
+        loanSpecs.forEach((name, written) -> loans.put(name, RecordLoan.read(written)));
+        return loans;
+    }
+
+    /**
+     * Returns the route of a loan, which lets reading requests alone through.
+     *
+     * @param name The credential's name.
+     * @param loan The loan.
+     * @param given Where the command sends its requests.
+     * @return The route.
+     * @throws IllegalArgumentException If that is not the loan's own destination.
+     */
+    static VaultProxy.Route reading(
+            final String name, final RecordLoan loan, final VaultProxy.Route given) {
+        final VaultProxy.Route lent =
+                VaultProxy.Route.reading(loan.destination(), "Authorization", "Bearer ");
+        if (!lent.upstream().equals(given.upstream())
+                || !lent.authHeader().equals(given.authHeader())
+                || !lent.authPrefix().equals(given.authPrefix())
+                || given.authQuery() != null) {
+            throw new IllegalArgumentException(
+                    "the credential '" + name + "' is lent for another destination");
+        }
+        return lent;
+    }
+
+    /** Asks for a loan's token before one request; what refuses it is said to the task. */
+    private static String lent(final RecordLending lending, final RecordLoan loan)
+            throws org.fuin.porelo.vault.oauth.TokenPurchase.Refused {
+        try {
+            return lending.token(loan);
+        } catch (final org.fuin.porelo.core.credential.CredentialException | VaultException ex) {
+            throw new org.fuin.porelo.vault.oauth.TokenPurchase.Refused(
+                    String.valueOf(ex.getMessage()), ex);
+        }
     }
 
     /** The check of who connects to the port, each refusal said in the broker's log. */

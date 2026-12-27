@@ -63,7 +63,7 @@ final class ResumeLines {
                 err.flush();
                 return 69;
             }
-            case GUARANTEE_MISSING -> {
+            case GUARANTEE_MISSING, LOAN_REFUSED -> {
                 err.println(
                         "porelo: "
                                 + container

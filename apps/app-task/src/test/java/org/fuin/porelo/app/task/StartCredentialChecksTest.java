@@ -100,6 +100,7 @@ class StartCredentialChecksTest {
                         .build();
         return new StartCredentialChecks(
                 context,
+                org.fuin.porelo.app.account.RecordLending.of(context),
                 () -> request,
                 () -> {
                     throw new AssertionError("the agent's credential is not asked here");

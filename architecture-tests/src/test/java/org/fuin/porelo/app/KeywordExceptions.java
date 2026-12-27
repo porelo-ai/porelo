@@ -395,6 +395,10 @@ final class KeywordExceptions {
                             "issues",
                             "board"),
                     sense(
+                            "apps/app-account/src/main/java/org/fuin/porelo/app/account/RecordLoan.java",
+                            "the name of the adapter contracts' service a credential record is lent to a task for",
+                            "issues"),
+                    sense(
                             "ecosystems/api/pom.xml",
                             "the japicmp plugin's Maven group id, com.github.siom79.japicmp",
                             "github"),

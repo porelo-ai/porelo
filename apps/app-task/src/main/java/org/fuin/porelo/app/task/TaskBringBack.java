@@ -836,6 +836,7 @@ final class TaskBringBack {
             case NOT_A_TASK -> StartRefusal.WRONG_USE;
             case NO_CONTAINER -> StartRefusal.CONTAINER_GONE;
             case RUNTIME_UNREACHABLE -> StartRefusal.RECORD_UNREADABLE;
+            case LOAN_REFUSED -> StartRefusal.CREDENTIAL_REFUSED;
             case RESTART_UNSUPPORTED, GUARANTEE_MISSING -> StartRefusal.MACHINE_UNSUPPORTED;
             case BLOCK_OPEN -> StartRefusal.NETWORK_BLOCK_OPEN;
             case BLOCK_UNREADABLE, BLOCK_UNREADABLE_KEPT -> StartRefusal.NETWORK_BLOCK_UNREADABLE;

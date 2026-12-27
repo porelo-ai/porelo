@@ -651,7 +651,9 @@ public final class CredentialWiring {
         final java.util.Map<String, Destination> served = new java.util.LinkedHashMap<>();
         extras.forEach(
                 (name, destination) -> {
-                    if (!destination.takesKey()) {
+                    if (!destination.takesKey() || destination.loan() != null) {
+                        // A loan's record is checked before the start and at every request; an
+                        // entry of the same name is another thing.
                         served.put(name, destination);
                         return;
                     }
@@ -737,14 +739,12 @@ public final class CredentialWiring {
                         "--usage-file", context.paths().tasks().usageRecord(container).toString()));
         if (agent != null) command.addAll(java.util.List.of("--agent", agent.name()));
         final String primaryProvider =
-                own != null
-                        ? own.provider()
-                        : context.providers().containsKey(primary.name()) ? primary.name() : null;
+                own != null ? own.provider() : isProvider(primary) ? primary.name() : null;
         if (primaryProvider != null)
             command.addAll(java.util.List.of("--provider-name", primaryProvider));
         routes.forEach(
                 (name, destination) -> {
-                    if (context.providers().containsKey(destination.name())) {
+                    if (isProvider(destination)) {
                         command.addAll(
                                 java.util.List.of("--provider", name + "=" + destination.name()));
                     }
@@ -771,6 +771,12 @@ public final class CredentialWiring {
                 (name, destination) -> {
                     if (destination.mcp()) {
                         command.addAll(java.util.List.of(MCP_SERVER, name));
+                    }
+                    if (destination.loan() != null) {
+                        command.addAll(
+                                java.util.List.of(
+                                        TaskLoans.OPTION,
+                                        name + "=" + destination.loan().written()));
                     }
                 });
         if (command.contains(MCP_SERVER)) {
@@ -903,6 +909,11 @@ public final class CredentialWiring {
                 own != null ? own.route().upstreamHost() : where(primary),
                 environment,
                 java.util.List.copyOf(servers));
+    }
+
+    /** Whether a destination is a declared provider, as no loan's is. */
+    private boolean isProvider(final Destination destination) {
+        return destination.loan() == null && context.providers().containsKey(destination.name());
     }
 
     /**

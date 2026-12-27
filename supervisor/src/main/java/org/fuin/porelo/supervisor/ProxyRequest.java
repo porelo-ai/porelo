@@ -511,6 +511,16 @@ final class ProxyRequest {
         if (route.kind() == Route.Kind.MCP) {
             return mcp(head, in, out, granted, route);
         }
+        final String writes = route.kind() == Route.Kind.READING ? ReadingOnly.refusal(head) : null;
+        if (writes != null) {
+            // Refused whole, never sent on without its header: the task asked for a write.
+            log.accept(head.method() + " " + Query.redacted(head.target()) + " -> 403 " + writes);
+            out.write(
+                    HttpHead.response(
+                            403, "Forbidden", error("permission_error", "porelo: " + writes)));
+            out.flush();
+            return null;
+        }
         final McpSpans.Calls calls =
                 route.kind() == Route.Kind.OWN_MCP ? spans.calls(route, head, tool -> false) : null;
         if (real == null) {

@@ -604,6 +604,24 @@ final class TaskResumer {
                     logs,
                     List.of(NO_PROCESS_START));
         }
+        // Before anything is put back or started too: what the task was lent stands, or it stays
+        // stopped, whatever it is started for.
+        final TaskLoans.Refused unlent =
+                TaskLoans.recordedRefusal(
+                        context,
+                        known,
+                        Files.isDirectory(state)
+                                ? state
+                                : context.paths().tasks().taskRecord(container));
+        if (unlent != null) {
+            return new Resumed(
+                    unlent.locked() ? Outcome.NEEDS_VAULT : Outcome.LOAN_REFUSED,
+                    0,
+                    known.helpers().size(),
+                    null,
+                    logs,
+                    List.of(unlent.why()));
+        }
         boolean restored = false;
         if (!Files.isDirectory(state)) {
             // The whole directory is gone, which happens when the machine restarts. A task whose

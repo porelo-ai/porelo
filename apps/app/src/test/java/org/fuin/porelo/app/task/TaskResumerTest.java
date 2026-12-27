@@ -813,6 +813,57 @@ class TaskResumerTest {
                 List.of(new TaskHelpers.Helper(name, command, Map.of(), TaskHelpers.AFTER)));
     }
 
+    // Harm: a stopped task comes back and reads on with a sign-in the person took back, or with
+    // all that sign-in may do.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void aStoppedTaskWhoseLentCredentialIsGoneOrNotRecordedWholeIsNotStarted(final boolean whole)
+            throws Exception {
+        final PoreloContext context = brokered(task("Exited (0)"));
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        bothTokens(state);
+        final List<TaskHelpers.Helper> helpers =
+                new java.util.ArrayList<>(TaskHelpers.readFrom(state).helpers());
+        final TaskHelpers.Helper broker = helpers.removeLast();
+        final List<String> command = new java.util.ArrayList<>(broker.command());
+        command.addAll(
+                List.of(
+                        "--loan",
+                        "a-service=robin-forge"
+                                + (whole
+                                        ? "|"
+                                                + "0".repeat(64)
+                                                + "|forge-a|https://forge.example/|"
+                                                + org.fuin.porelo.app.account.RecordLoan.SERVICE
+                                                + "|read|https://api.forge.example"
+                                        : "")));
+        helpers.add(
+                new TaskHelpers.Helper(
+                        broker.name(), command, broker.environment(), broker.phase()));
+        new TaskHelpers(helpers).writeTo(state);
+        final java.io.StringWriter err = new java.io.StringWriter();
+
+        final int code =
+                TaskResumeCommand.resume(
+                        context,
+                        CONTAINER,
+                        new java.io.PrintWriter(new java.io.StringWriter()),
+                        new java.io.PrintWriter(err, true),
+                        null);
+
+        assertThat(new TaskResumer(context).resume(CONTAINER).outcome())
+                .isEqualTo(TaskControl.Outcome.LOAN_REFUSED);
+        assertThat(code).isEqualTo(69);
+        assertThat(TaskBringBack.resumeRefusal(TaskControl.Outcome.LOAN_REFUSED))
+                .isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
+        assertThat(err.toString())
+                .contains(
+                        "credential 'a-service'",
+                        whole ? "porelo credentials sign-in --instance" : "start a new task",
+                        "the task is as it was");
+        nothingStarted();
+    }
+
     @Test
     void aTaskThatIsUpIsNotWeighed() throws Exception {
         final PoreloContext context = task("Up 4 minutes");

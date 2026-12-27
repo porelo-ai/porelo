@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
+import org.fuin.porelo.app.account.RecordLoan;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.wire.TaskMode;
 import org.jspecify.annotations.Nullable;
@@ -32,6 +33,11 @@ class DestinationSettlingTest {
 
     private final Map<String, String> mcpServers = new LinkedHashMap<>();
 
+    private java.util.function.Function<String, RecordLoan> lent =
+            instance -> {
+                throw new AssertionError("no credential record is asked for");
+            };
+
     private boolean noAgent;
 
     private boolean unavailable;
@@ -48,6 +54,11 @@ class DestinationSettlingTest {
         return new DestinationSettling(
                         AgentSideFixture.selection(installed, request, noAgent),
                         new DestinationSettling.Ports() {
+                            @Override
+                            public RecordLoan lent(final String instance) {
+                                return lent.apply(instance);
+                            }
+
                             @Override
                             public void atCredentials() {
                                 seen.add("credentials");
@@ -122,6 +133,49 @@ class DestinationSettlingTest {
             run(installed, Map.of());
         }
         assertThat(seen).startsWith("credentials", "open true");
+    }
+
+    @Test
+    void anInstanceIsSettledAsALoanAndNeverLookedForAmongTheDestinations() {
+        final RecordLoan loan =
+                new RecordLoan(
+                        "robin-forge",
+                        "0".repeat(64),
+                        "forge-a",
+                        "https://forge.example/",
+                        RecordLoan.SERVICE,
+                        "read",
+                        "https://api.forge.example");
+        lent = instance -> loan;
+        try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
+            assertThat(run(installed, Map.of("reads", "forge-a@https://forge.example/")))
+                    .isEqualTo(
+                            new StepOutcome.GoOn<>(
+                                    new DestinationsSettled(
+                                            Map.of("reads", Destination.lent(loan)))));
+        }
+        assertThat(seen).containsExactly("credentials", "open true", "refusal");
+    }
+
+    @Test
+    void aLoanThatCannotBeUsedRefusesTheStart() {
+        lent =
+                instance -> {
+                    throw new org.fuin.porelo.core.credential.CredentialRefusal(
+                            "NO_CREDENTIAL", "sign in with 'porelo credentials sign-in'");
+                };
+        try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
+            assertThat(run(installed, Map.of("reads", "forge-a@https://forge.example/")))
+                    .isEqualTo(
+                            new StepOutcome.Refused<>(
+                                    new StartResult.Refused(
+                                            StartRefusal.CREDENTIAL_REFUSED,
+                                            List.of(
+                                                    "credential 'reads': sign in with 'porelo"
+                                                            + " credentials sign-in'",
+                                                    "nothing was created"),
+                                            false)));
+        }
     }
 
     @Test

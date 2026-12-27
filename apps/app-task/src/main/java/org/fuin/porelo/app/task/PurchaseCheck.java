@@ -77,7 +77,7 @@ final class PurchaseCheck implements LaunchStep<PurchasesAsked, NotRefused> {
                 .extras()
                 .forEach(
                         (name, destination) -> {
-                            if (destination.takesKey()) {
+                            if (destination.takesKey() && destination.loan() == null) {
                                 held.add(name);
                             }
                         });
