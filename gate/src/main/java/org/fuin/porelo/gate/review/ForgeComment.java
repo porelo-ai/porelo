@@ -13,11 +13,39 @@ import org.jspecify.annotations.Nullable;
  * @param author The account that wrote it, stamped from the adapter's answer.
  * @param item What it says: a {@link ReviewComment} that opens a thread or a {@link ForgeReply}.
  * @param at When the forge says it was written, in whole seconds, or null when it said none.
+ * @param originalCommit The full id of the commit its thread was written against, when the place
+ *     calls the thread outdated: its lines are then that time's, not the head's; null otherwise.
  */
 public record ForgeComment(
-        String id, String thread, ForgeAccount author, ReviewItem item, @Nullable Instant at) {
+        String id,
+        String thread,
+        ForgeAccount author,
+        ReviewItem item,
+        @Nullable Instant at,
+        @Nullable String originalCommit) {
 
-    /** Refuses a blank id, a reply of Porelo's own threads, and a reply naming another thread. */
+    /**
+     * Constructor for a comment of a thread that is not outdated.
+     *
+     * @param id The forge's native id of this comment.
+     * @param thread The forge's native id of its thread.
+     * @param author The account that wrote it.
+     * @param item What it says.
+     * @param at When the forge says it was written.
+     */
+    public ForgeComment(
+            final String id,
+            final String thread,
+            final ForgeAccount author,
+            final ReviewItem item,
+            final @Nullable Instant at) {
+        this(id, thread, author, item, at, null);
+    }
+
+    /**
+     * Refuses a blank id, a reply of Porelo's own threads, a reply naming another thread and an
+     * original commit {@link Kept} refuses.
+     */
     public ForgeComment {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(thread, "thread");
@@ -41,6 +69,7 @@ public record ForgeComment(
             case ThreadResolve _ ->
                     throw new IllegalArgumentException("a forge's page carries no resolve");
         }
+        Kept.requireOriginal(item, originalCommit);
     }
 
     /**
@@ -49,6 +78,6 @@ public record ForgeComment(
      * @return It, its id as the guid and its author as the producer.
      */
     public Kept kept() {
-        return new Kept(id, thread, Origin.of(author), item, at);
+        return new Kept(id, thread, Origin.of(author), item, at, originalCommit);
     }
 }

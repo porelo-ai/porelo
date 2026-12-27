@@ -114,22 +114,23 @@ import org.jspecify.annotations.Nullable;
  * is that same account, as {@code id} and {@code login}. Every {@code forge-account} result carries
  * {@code porelo/createdAt}: the one its page in the answers gives, else {@link #FIRST_CREATED_AT}
  * one second later per result before it in the conversation. A reply names a thread the
- * conversation holds or is refused; a new comment opens a thread of its own. Each {@code Resolve}
- * of a thread the conversation holds is written as one line to the same file - its address, the
- * thread under {@code resolve} and the account - and every page afterwards shows that thread
- * resolved. {@code OpenPullRequest} answers the one {@code openPullRequests} names for the branch
- * as found, else the one {@code opens} names as opened, else refuses as {@code NoSuchPullRequest};
- * its number is left out when {@code leaveOut} lists {@code number}. A key of {@code
- * openPullRequests} and {@code opens} is the branch for one of upstream's own branches, and {@code
- * <owner>:<branch>} for a branch of that owner's fork: a call names both, and one never matches the
- * other. {@code PullRequests} answers the rows {@code pullRequests} lists for the upstream, in the
- * state asked - in every state where {@code everyState} is true, as a broken adapter would - and,
- * when one is named, by that author, on one page, or {@code pageSize} rows to a page with the next
- * page's offset as the cursor ({@code loopCursor} answers the same cursor on every page, as a
- * broken adapter would); each row is {@code url}, {@code number}, {@code title}, {@code head},
- * {@code state} and the opening fields the answers give. {@code Fork} answers {@code
- * https://<upstream's host>/<account>/<name>}, the account the one the token stands for, or the
- * address {@code forks} names for the upstream, forked the first time for that upstream and
+ * conversation holds or is refused, and in a thread the answers mark {@code porelo/outdated} its
+ * result carries that mark and the thread's {@code porelo/originalRevisionId} too; a new comment
+ * opens a thread of its own. Each {@code Resolve} of a thread the conversation holds is written as
+ * one line to the same file - its address, the thread under {@code resolve} and the account - and
+ * every page afterwards shows that thread resolved. {@code OpenPullRequest} answers the one {@code
+ * openPullRequests} names for the branch as found, else the one {@code opens} names as opened, else
+ * refuses as {@code NoSuchPullRequest}; its number is left out when {@code leaveOut} lists {@code
+ * number}. A key of {@code openPullRequests} and {@code opens} is the branch for one of upstream's
+ * own branches, and {@code <owner>:<branch>} for a branch of that owner's fork: a call names both,
+ * and one never matches the other. {@code PullRequests} answers the rows {@code pullRequests} lists
+ * for the upstream, in the state asked - in every state where {@code everyState} is true, as a
+ * broken adapter would - and, when one is named, by that author, on one page, or {@code pageSize}
+ * rows to a page with the next page's offset as the cursor ({@code loopCursor} answers the same
+ * cursor on every page, as a broken adapter would); each row is {@code url}, {@code number}, {@code
+ * title}, {@code head}, {@code state} and the opening fields the answers give. {@code Fork} answers
+ * {@code https://<upstream's host>/<account>/<name>}, the account the one the token stands for, or
+ * the address {@code forks} names for the upstream, forked the first time for that upstream and
  * account. {@code Close} of an open pull request posts its comment, then closes it: its facts
  * answer closed from then on. One already closed or merged is done with no comment; a comment the
  * account already posted there with the same text is not posted again, but on a pull request {@code
@@ -1137,6 +1138,7 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
                 final String thread = text(post.get("thread"));
                 properties.put("porelo/threadId", thread);
                 properties.put("porelo/threadState", stateOf(pages, thread));
+                properties.putAll(outdated(pages, thread));
                 properties.putAll(postedAs);
                 if (post.get("account") instanceof String name
                         && post.get("accountId") instanceof String id) {
@@ -1356,6 +1358,26 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
             }
         }
         return "open";
+    }
+
+    /** An outdated thread's mark as its earliest marked result carries it; empty for any other. */
+    private static Map<String, Object> outdated(
+            final List<Map<String, Object>> pages, final String thread) {
+        for (final Map<String, Object> page : pages) {
+            for (final Object each : results(page)) {
+                if (each instanceof Map<?, ?> result
+                        && result.get("properties") instanceof Map<?, ?> properties
+                        && thread.equals(text(properties.get("porelo/threadId")))
+                        && Boolean.TRUE.equals(properties.get("porelo/outdated"))) {
+                    return Map.of(
+                            "porelo/outdated",
+                            true,
+                            "porelo/originalRevisionId",
+                            text(properties.get("porelo/originalRevisionId")));
+                }
+            }
+        }
+        return Map.of();
     }
 
     private static Map<String, Object> copy(final Map<?, ?> map) {

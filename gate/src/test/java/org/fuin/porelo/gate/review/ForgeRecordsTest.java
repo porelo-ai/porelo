@@ -123,6 +123,26 @@ class ForgeRecordsTest {
     }
 
     @Test
+    void anOutdatedCommentNamesAFullCommitAndCarriesNoSuggestion() {
+        final ForgeAccount octocat = new ForgeAccount("forge.example", "583231", "octocat");
+        final LineAnchor gone = new LineAnchor("src/Gone.java", Side.NEW, 88, 88);
+        final ReviewComment plain = new ReviewComment(gone, new Body("Why?"), null);
+        final ReviewComment suggesting =
+                new ReviewComment(gone, new Body("Why?"), new Suggestion("x;\n"));
+        final String original = "d".repeat(40);
+        assertThat(new ForgeComment("1", "1", octocat, plain, null, original).kept())
+                .as("an outdated comment as an item of the conversation")
+                .extracting(Kept::originalCommit)
+                .isEqualTo(original);
+        assertThatThrownBy(() -> new ForgeComment("1", "1", octocat, plain, null, "d".repeat(39)))
+                .as("a commit not written in full")
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ForgeComment("1", "1", octocat, suggesting, null, original))
+                .as("a suggestion for lines that are gone")
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void theGatesProfileOneWriterAndJournalNeverTakeAForgeItem() {
         // Profile 1 and a push's journal are Porelo's threads; a forge's item there would carry
         // a forge's words under no channel Porelo stamps at the gate.

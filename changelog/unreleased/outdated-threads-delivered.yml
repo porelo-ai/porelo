@@ -1,0 +1,2 @@
+title: "A task that works at a pull request gets its outdated threads too, each marked porelo/outdated with the commit and the lines it was written on, and answers one like any other thread; a comment that is not outdated is still checked against the pull request's head"
+type: added

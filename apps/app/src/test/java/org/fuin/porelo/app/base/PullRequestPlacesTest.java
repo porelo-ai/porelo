@@ -462,6 +462,38 @@ class PullRequestPlacesTest {
     }
 
     @Test
+    void aReplyToAnOutdatedThreadIsWrittenAtTheThreadsOriginalLines() throws Exception {
+        known(CommentReading.EXTENDED);
+        forge.pages.add("page-1".getBytes(StandardCharsets.UTF_8));
+        readPages.put(
+                "page-1",
+                new ProfileRead(
+                        List.of(
+                                new ProfileItem(
+                                        "9100000007",
+                                        "9100000007",
+                                        new ForgeAccount("review.stub.invalid", "7", "octocat"),
+                                        new ReviewComment(
+                                                new LineAnchor("src/Gone.java", Side.NEW, 88, 90),
+                                                new Body("Why?"),
+                                                null),
+                                        null,
+                                        "d".repeat(40))),
+                        Set.of(),
+                        Completeness.COMPLETE));
+
+        final WriteOutcome outcome =
+                places.place(REF, "uc")
+                        .write(releasedReply("9100000007"), new ForgeCredential(COMMENT, "w"));
+
+        assertThat(outcome).as("written").isEqualTo(new WriteOutcome.Delivered("9100000001"));
+        assertThat(forge.asked)
+                .as("one post against the held commit, at the thread's original lines")
+                .last()
+                .isEqualTo("post " + COMMENT + " submission " + HEAD + " src/Gone.java:88");
+    }
+
+    @Test
     void aHeldResolveReachesTheForgeOnlyAfterItsReleaseOnceAndAsTheLentAccount(
             @TempDir final java.nio.file.Path dir) throws Exception {
         // The forge stand-in records the resolve call: none before the owner account releases it,

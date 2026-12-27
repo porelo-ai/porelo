@@ -2,6 +2,7 @@ package org.fuin.porelo.gate.review;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -87,6 +88,22 @@ class ProfileTranslatorTest {
                                         new Body(
                                                 "Yes: the cookie is set by the gateway now, see docs/session.md.")),
                                 Instant.parse("2026-11-21T08:45:17Z")));
+    }
+
+    @Test
+    void eachItemOfAnOutdatedThreadKeepsTheCommitItWasWrittenAgainstAndNoOtherDoes()
+            throws Exception {
+        assertThat(
+                        translator
+                                .read(fixture("fixtures/forge-page-outdated.sarif.json"), ADAPTER)
+                                .items())
+                .as("each item's thread and original commit")
+                .extracting(ProfileItem::thread, ProfileItem::originalCommit)
+                .containsExactly(
+                        tuple("1834527690", "7c6b5a49382716f5e4d3c2b1a09f8e7d6c5b4a39"),
+                        tuple("1834527690", "7c6b5a49382716f5e4d3c2b1a09f8e7d6c5b4a39"),
+                        tuple("1834530112", null),
+                        tuple("1834530112", null));
     }
 
     @Test

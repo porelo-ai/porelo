@@ -194,9 +194,17 @@ public final class ConversationRead {
         return checked(pinned, comment);
     }
 
-    /** The check's refusal of a comment, as its rule. */
+    /**
+     * The check's refusal of a comment, as its rule. An outdated thread stands at the lines of the
+     * commit it was written against, which the pinned head often no longer holds, so its items are
+     * checked in their fields alone, never against the head.
+     */
     private Optional<String> checked(final Pinned pinned, final ForgeComment comment) {
-        return check.check(pinned.push(), comment.item()).map(ConversationRead::rule);
+        final Optional<ReviewRefusal> refusal =
+                comment.originalCommit() == null
+                        ? check.check(pinned.push(), comment.item())
+                        : CommentFields.check(comment.item());
+        return refusal.map(ConversationRead::rule);
     }
 
     /**
@@ -244,9 +252,11 @@ public final class ConversationRead {
             return null;
         }
         try {
-            return new ForgeComment(id, thread, author, item.item(), item.at());
+            return new ForgeComment(
+                    id, thread, author, item.item(), item.at(), item.originalCommit());
         } catch (final IllegalArgumentException notAForgeComment) {
-            // A blank id, a task's reply or a reply naming another thread.
+            // A blank id, a task's reply, a reply naming another thread or a refused original
+            // commit.
             return null;
         }
     }

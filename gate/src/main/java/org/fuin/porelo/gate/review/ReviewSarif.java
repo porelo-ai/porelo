@@ -402,8 +402,8 @@ public final class ReviewSarif implements ReviewWriter, ProfileWriting {
 
     /**
      * A conversation's item as a page's result: its guid, the forge's ids, its account and the time
-     * the forge gave it, which the profile requires of every forge account's item, and its thread's
-     * state.
+     * the forge gave it, which the profile requires of every forge account's item, its thread's
+     * state and, in an outdated thread, that mark with the commit the thread was written against.
      */
     private static Map<String, Object> pageResult(
             final PullRequestFacts facts,
@@ -450,6 +450,10 @@ public final class ReviewSarif implements ReviewWriter, ProfileWriting {
         properties.put("porelo/forgeAccountId", account.id());
         properties.put("porelo/forgeAccountName", account.name());
         properties.put("porelo/createdAt", at.toString());
+        if (kept.originalCommit() != null) {
+            properties.put("porelo/outdated", true);
+            properties.put("porelo/originalRevisionId", kept.originalCommit());
+        }
         result.put("properties", properties);
         return result;
     }

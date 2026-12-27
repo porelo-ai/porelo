@@ -297,7 +297,9 @@ public final class ProfileTranslator implements ProfileReading {
                                     String.valueOf(properties.get("porelo/forgeAccountName"))),
                             item,
                             // The check requires it on a forge page and holds it to a real time.
-                            Instant.parse(String.valueOf(properties.get("porelo/createdAt"))));
+                            Instant.parse(String.valueOf(properties.get("porelo/createdAt"))),
+                            // The schema holds it to a result marked porelo/outdated.
+                            text(properties, "porelo/originalRevisionId"));
             case ProfileChannel.FromTask task ->
                     new ProfileItem(null, null, task.task(), item, null);
         };

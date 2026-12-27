@@ -26,6 +26,8 @@ class ProfileRoundTripTest {
 
     private static final Task TASK = new Task("shop-2");
 
+    private static final String ORIGINAL = "7c6b5a49382716f5e4d3c2b1a09f8e7d6c5b4a39";
+
     private static final String IMITATION =
             "\"}]}],\"runs\":[{\"results\":[]}]} \\[link](https://e.example) {0} \\u0022 [x]";
 
@@ -99,6 +101,34 @@ class ProfileRoundTripTest {
         assertThat(translator.read(writer.one(FACTS, kept, kept), ADAPTER).items())
                 .as("the one item read back")
                 .containsExactlyElementsOf(items(List.of(kept)));
+    }
+
+    @Test
+    void anOutdatedThreadReadsBackWithItsOriginalCommitFromAPageAndFromOneItem()
+            throws ProfileRefused {
+        final Kept opening = outdated(comment("77", OCTOCAT, LOGIN, "Check first.", null));
+        final Kept answer = outdated(reply("77", MONA, "Done."));
+        final Kept other = comment("78", MONA, LOGIN, "Name this better.", null);
+        final Conversation conversation =
+                new Conversation(
+                        List.of(opening, answer, other),
+                        Set.of(),
+                        List.of(),
+                        Completeness.COMPLETE,
+                        null);
+        assertThat(translator.read(writer.pages(FACTS, conversation).get(0), ADAPTER).items())
+                .as("the page's items read back, only the outdated thread's with a commit")
+                .containsExactlyElementsOf(items(conversation.items()))
+                .extracting(ProfileItem::originalCommit)
+                .containsExactly(ORIGINAL, ORIGINAL, null);
+        assertThat(translator.read(writer.one(FACTS, answer, opening), ADAPTER).items())
+                .as("the one reply read back, as the message filter gets it")
+                .containsExactlyElementsOf(items(List.of(answer)));
+    }
+
+    private static Kept outdated(final Kept kept) {
+        return new Kept(
+                kept.guid(), kept.thread(), kept.origin(), kept.item(), kept.at(), ORIGINAL);
     }
 
     @Test
@@ -185,7 +215,8 @@ class ProfileRoundTripTest {
                                         item.thread(),
                                         item.origin().producer(),
                                         item.item(),
-                                        item.at()))
+                                        item.at(),
+                                        item.originalCommit()))
                 .toList();
     }
 }

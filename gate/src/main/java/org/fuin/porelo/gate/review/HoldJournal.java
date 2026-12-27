@@ -991,6 +991,10 @@ public final class HoldJournal implements ReviewHolds {
                 Map.of("forge", account.forge(), "id", account.id(), "name", account.name()));
         final Instant at = received.at();
         written.put("at", at == null ? null : at.toString());
+        // Only an outdated thread's item has it.
+        if (received.originalCommit() != null) {
+            written.put("originalCommit", received.originalCommit());
+        }
         return written;
     }
 
@@ -1138,7 +1142,10 @@ public final class HoldJournal implements ReviewHolds {
                                 ReviewComments.text(producer, "id"),
                                 ReviewComments.text(producer, "name"))),
                 item,
-                at == null ? null : time(at));
+                at == null ? null : time(at),
+                received.containsKey("originalCommit")
+                        ? ReviewComments.text(received, "originalCommit")
+                        : null);
     }
 
     private static Instant time(final String text) {

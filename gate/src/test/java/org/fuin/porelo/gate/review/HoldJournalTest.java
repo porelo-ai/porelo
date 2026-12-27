@@ -938,6 +938,29 @@ class HoldJournalTest {
     }
 
     @Test
+    void anIncomingHoldOfAnOutdatedThreadKeepsTheCommitItWasWrittenAgainst() throws Exception {
+        final Path root = dir.resolve("holds");
+        final HoldJournal holds = new HoldJournal(root, ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final ReviewComment item = comment("from the forge");
+        final Kept plain = received("c-7", item, "erin");
+        final Kept outdated =
+                new Kept(
+                        plain.guid(),
+                        plain.thread(),
+                        plain.origin(),
+                        item,
+                        plain.at(),
+                        "7c6b5a49382716f5e4d3c2b1a09f8e7d6c5b4a39");
+
+        final Held held = holds.hold(run, TASK, Direction.INCOMING, item, outdated, RULE);
+
+        assertThat(new HoldJournal(root).find(TASK, held.id()).orElseThrow().received())
+                .as("what its place gave, read by another instance")
+                .isEqualTo(outdated);
+    }
+
+    @Test
     void anIncomingHoldWithoutWhatItsPlaceGaveOrAnOutgoingOneWithItIsRefused() throws Exception {
         final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
         final Run run = run(holds, PLACE, FIRST_HEAD);

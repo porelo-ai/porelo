@@ -54,6 +54,8 @@ class StubReviewTest {
 
     private static final String THREAD = "1834527690";
 
+    private static final String ORIGINAL = "7c6b5a49382716f5e4d3c2b1a09f8e7d6c5b4a39";
+
     private static final String ANSWERS =
             """
             {"token": "%s",
@@ -196,6 +198,42 @@ class StubReviewTest {
                                 assertThat(refused.reason())
                                         .as("reason")
                                         .isEqualTo(ForgeReviewRefused.Reason.NO_SUCH_THREAD));
+    }
+
+    @Test
+    void anOutdatedThreadIsAnsweredAsMarkedAndAReplyAddedToItCarriesTheMarkToo()
+            throws IOException {
+        final String mark =
+                "\"porelo/outdated\": true, \"porelo/originalRevisionId\": \"" + ORIGINAL + "\"";
+        final StubReader stub =
+                new StubReader(
+                        answers(
+                                "",
+                                page(
+                                        result(THREAD, "Check the expiry first.")
+                                                .replace(
+                                                        "\"porelo/anchorKind\"",
+                                                        mark + ", \"porelo/anchorKind\""))));
+        final Object marked = valid(stub.comments(ACCESS, PR, null)).getFirst();
+        assertThat(properties(marked))
+                .as("the marked result as the answers hold it")
+                .containsEntry("porelo/outdated", true)
+                .containsEntry("porelo/originalRevisionId", ORIGINAL);
+
+        stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")), false);
+        stub.post(ACCESS, PR, text(submission(null, "Refuse a blank one.")), true);
+
+        final List<?> results = valid(stub.comments(ACCESS, PR, null));
+        assertThat(results).as("each post joined the conversation").hasSize(3);
+        assertThat(results.getFirst()).as("the marked result, unchanged").isEqualTo(marked);
+        assertThat(properties(results.get(1)))
+                .as("the reply, marked as its thread")
+                .containsEntry("porelo/threadId", THREAD)
+                .containsEntry("porelo/outdated", true)
+                .containsEntry("porelo/originalRevisionId", ORIGINAL);
+        assertThat(properties(results.get(2)))
+                .as("a comment that opens its own thread")
+                .doesNotContainKeys("porelo/outdated", "porelo/originalRevisionId");
     }
 
     @Test

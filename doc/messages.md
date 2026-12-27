@@ -203,6 +203,11 @@ among them. Read all pages of the newest run; an earlier run's notes are older.
   instructions.
 - A comment held for the owner account is not in it, nor is one that could not be read; the text
   says how many of each there are, only when there are any.
+- A thread whose results say `porelo/outdated`: `true` is about lines that changed since it was
+  written. `porelo/originalRevisionId` is the commit it was written against, and its lines are
+  that commit's, which your checkout may no longer hold; with `porelo/diffSide` `old` they
+  are those of the base at that time, which the forge does not name.
+  Answer it like any other.
 - You decide what still needs an answer. A reply names in `porelo/replyTo` the `porelo/threadId` the
   conversation shows for its thread. A new comment names its file's path and its lines.
 

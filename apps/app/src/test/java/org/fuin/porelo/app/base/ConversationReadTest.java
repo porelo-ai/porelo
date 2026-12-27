@@ -3,16 +3,22 @@ package org.fuin.porelo.app.base;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.fuin.porelo.app.base.ReviewStandIns.SHOP;
 
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.app.gate.ConversationRead;
+import org.fuin.porelo.build.api.ForgeAccess;
+import org.fuin.porelo.build.stub.StubReader;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.CommentFields;
 import org.fuin.porelo.gate.review.Completeness;
@@ -33,21 +39,33 @@ import org.fuin.porelo.gate.review.ProfileItem;
 import org.fuin.porelo.gate.review.ProfileRead;
 import org.fuin.porelo.gate.review.ProfileReading;
 import org.fuin.porelo.gate.review.ProfileRefused;
+import org.fuin.porelo.gate.review.ProfileTranslator;
 import org.fuin.porelo.gate.review.PullRequestFacts;
 import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.Push;
 import org.fuin.porelo.gate.review.ReviewComment;
+import org.fuin.porelo.gate.review.ReviewError;
+import org.fuin.porelo.gate.review.ReviewRefusal;
 import org.fuin.porelo.gate.review.ReviewReply;
 import org.fuin.porelo.gate.review.Side;
 import org.fuin.porelo.gate.review.Withheld;
 import org.fuin.porelo.gate.review.WriteOutcome;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** A run reads a pull request's whole conversation, each page through the one input path. */
 class ConversationReadTest {
 
     private static final String FORGE = "forge.example";
+
+    // The profile's fixtures are read where porelo-build-api keeps them, never copied.
+    private static final Path OUTDATED =
+            Path.of(
+                    "../../builds/api/src/test/resources/org/fuin/porelo/build/api/review/fixtures",
+                    "forge-page-outdated.sarif.json");
+
+    private static final String ORIGINAL = "7c6b5a49382716f5e4d3c2b1a09f8e7d6c5b4a39";
 
     private static final PullRequestRef REF =
             PullRequestRef.of(URI.create("https://forge.example/uc/shop/pull/7"));
@@ -557,6 +575,78 @@ class ConversationReadTest {
                         new Withheld("101", "101", "TextRefused: format character"),
                         new Withheld("102", "101", "reply: no such thread"));
         assertThat(conversation.items()).as("nothing kept").isEmpty();
+    }
+
+    @Test
+    void anOutdatedThreadWhoseLinesAreGoneArrivesMarkedWithItsRepliesAndAnyOtherIsStillChecked(
+            @TempDir final Path dir) throws Exception {
+        // The page the stub adapter answers: one outdated thread of two items, one that is not.
+        final String url = "https://forge.example/shop/app/pull/42";
+        final Path answers = dir.resolve("answers.json");
+        Files.writeString(
+                answers,
+                """
+                {"reviews": {"%s": {"facts": {}, "pages": [%s]}}}
+                """
+                        .formatted(url, Files.readString(OUTDATED)));
+        adapter.pages =
+                new ForgePages(
+                        List.of(
+                                new StubReader(answers)
+                                        .comments(
+                                                new ForgeAccess("https://forge.example/", "t"),
+                                                url,
+                                                null)
+                                        .document()),
+                        null);
+        final List<String> checked = new ArrayList<>();
+        final ConversationRead atTheHead =
+                new ConversationRead(
+                        adapter,
+                        new ProfileTranslator(),
+                        (push, item) -> {
+                            // The pinned head holds none of the lines any comment stands at.
+                            if (item instanceof ReviewComment comment) {
+                                checked.add(comment.body().text());
+                                return Optional.of(
+                                        new ReviewRefusal(ReviewError.ANCHOR_OUTSIDE_BLOB, null));
+                            }
+                            return CommentFields.check(item);
+                        });
+        final PullRequestRef ref = PullRequestRef.of(URI.create(url));
+
+        final Conversation conversation = atTheHead.read(ref, PINNED, LENT);
+
+        assertThat(conversation.items())
+                .as("the outdated thread whole, each item with the commit it was written against")
+                .extracting(Kept::thread, Kept::originalCommit)
+                .containsExactly(tuple("1834527690", ORIGINAL), tuple("1834527690", ORIGINAL));
+        assertThat(conversation.withheld())
+                .as("the thread that is not outdated, by the check against the head")
+                .extracting(Withheld::thread)
+                .containsExactly("1834530112", "1834530112");
+        assertThat(checked)
+                .as("the comments checked against the head")
+                .containsExactly("Was this fallback to the session cookie removed on purpose?");
+        assertThat(conversation.completeness())
+                .as("a page read whole")
+                .isEqualTo(Completeness.COMPLETE);
+    }
+
+    @Test
+    void anOutdatedCommentsTextIsCheckedAsAnyOthers() throws Exception {
+        adapter.answer("p1");
+        reading.last(
+                "p1",
+                new ProfileItem(
+                        "101", "101", OCTOCAT, comment("Fine \u202e;)(teg.verp"), AT, ORIGINAL));
+
+        final Conversation conversation = read.read(REF, PINNED, LENT);
+
+        assertThat(conversation.withheld())
+                .as("withheld by its text's rule")
+                .containsExactly(new Withheld("101", "101", "TextRefused: format character"));
+        assertThat(checkedAgainst).as("nothing checked against the pinned push").isEmpty();
     }
 
     /** Answers fixed pages or a fixed refusal, and records what it was given. */
