@@ -52,6 +52,7 @@ import org.fuin.porelo.app.task.BuildCommand;
 import org.fuin.porelo.app.task.HostStartsCommands;
 import org.fuin.porelo.app.task.LiftCommand;
 import org.fuin.porelo.app.task.PanicCommand;
+import org.fuin.porelo.app.task.ReviewerTaskStart;
 import org.fuin.porelo.app.task.TaskCommand;
 import org.fuin.porelo.app.task.TaskRunCommand;
 import org.fuin.porelo.app.vault.CardCommand;
@@ -167,6 +168,25 @@ public class PoreloCli implements Callable<Integer> {
                                 .getCommand())
                 .placedBy(new TaskStartPlaces())
                 .pullingBy(new TaskMovedSources());
+        // A review is settled by the gate's area and started by the task's, which it does not
+        // depend on.
+        ((ReviewCommand)
+                        java.util.Objects.requireNonNull(
+                                        line.getSubcommands().get("review"),
+                                        "the review group is named above")
+                                .getCommand())
+                .startedBy(
+                        review ->
+                                ReviewerTaskStart.run(
+                                        line,
+                                        context,
+                                        ReviewerTaskStart.arguments(
+                                                review.task(),
+                                                review.pullRequest(),
+                                                review.rights(),
+                                                review.online(),
+                                                review.agent(),
+                                                review.added())));
         // A checkout's subtrees are read and pulled by the project's area, which the task's area
         // does not depend on.
         java.util.Objects.requireNonNull(

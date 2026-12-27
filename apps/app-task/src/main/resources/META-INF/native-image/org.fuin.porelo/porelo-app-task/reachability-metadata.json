@@ -1,4 +1,9 @@
 {
+  "resources": [
+    {
+      "glob": "org/fuin/porelo/app/task/review-prompt.md"
+    }
+  ],
   "reflection": [
     {
       "type": "org.fuin.porelo.app.task.BuildCommand",

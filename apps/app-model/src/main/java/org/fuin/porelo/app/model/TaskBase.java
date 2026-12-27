@@ -12,6 +12,7 @@ import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.taskstate.TaskHistory;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.LocalRepository;
 import org.fuin.porelo.core.project.BranchScheme;
 import org.fuin.porelo.core.project.Project;
@@ -194,25 +195,35 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
      * @throws ProjectException When its head is on no branch.
      */
     public static @Nullable TaskBase checkedOut(final PoreloContext context, final Path top) {
-        final var symbolic =
-                context.runner()
-                        .run(
-                                Command.of(
-                                        "git",
-                                        "-C",
-                                        top.toString(),
-                                        "symbolic-ref",
-                                        "--quiet",
-                                        "--short",
-                                        "HEAD"));
-        if (!symbolic.successful()) {
+        final String name = branchOf(context.runner(), top);
+        if (name == null) {
             throw new ProjectException(
                     "your checkout is detached; name a starting branch with --from");
         }
-        final String name = symbolic.standardOutput().strip();
         // A git that names no branch says nothing to choose by; the project and mirror decide.
         // The checkout's place, in memory only: the start brings the mirror up to it.
         return name.isEmpty() ? null : new TaskBase(name, "CHECKOUT", top);
+    }
+
+    /**
+     * Returns the branch a checkout stands on.
+     *
+     * @param runner Runs git.
+     * @param top The checkout's top folder.
+     * @return The branch, or {@code null} when it stands on none.
+     */
+    public static @Nullable String branchOf(final CommandRunner runner, final Path top) {
+        final var symbolic =
+                runner.run(
+                        Command.of(
+                                "git",
+                                "-C",
+                                top.toString(),
+                                "symbolic-ref",
+                                "--quiet",
+                                "--short",
+                                "HEAD"));
+        return symbolic.successful() ? symbolic.standardOutput().strip() : null;
     }
 
     /**

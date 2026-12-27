@@ -1796,7 +1796,25 @@ See [git and review instances](project-file-details.md#git-and-review-instances)
 
 ## review
 
-What is open in a review, and how it was decided, for whoever sends the work back or starts the next run.
+Has an agent review a pull request, and says what is open in a review and how it was decided.
+
+### review
+
+| Command |
+|---|
+| `porelo review [URL] [-P TEXT] [--online] [--agent NAME]` |
+
+Starts a task of `default` at a pull request, typed in a checkout of its repository, and waits for the agent's end as `porelo task start` does.
+
+- **Which pull request:** the one `URL` names, else the one open from the checkout's current branch at its central repository. A checkout on no branch, a branch without an open pull request and a place outside a checkout are refused in words.
+- **What the agent may do:** answer threads and open new ones, and change code. Its comments wait for your release and its commits for your approval.
+- **`--online`:** comments signed with the task's certified key go out at once; an unsigned one still waits. The agent may change no code then.
+- **What the agent is told:** a prompt that comes with Porelo, the same for every agent. `-P` adds to it.
+- **`--agent`:** as for `porelo task start`.
+
+The task is named `review-<number>`, or the next free name after it, such as `review-7-2`. A second `porelo review` at the same pull request from the same checkout runs that task again, with the class and the rights it has. It is recognized by its recorded place and rights, not by its name. While it runs, a second one is refused with exit code 65. `--online` at a guarded one is refused, since a task keeps its class, and so are several matching tasks, which are named.
+
+Exits with the start's code; 64 for a refused request, 69 when the pull request cannot be found or read.
 
 ### review open -p
 

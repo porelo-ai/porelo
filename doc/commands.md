@@ -362,12 +362,21 @@ A forge is the service that hosts a repository and its pull requests.
 
 ## review
 
+You want an agent to review a pull request.
+
+1. Go to your checkout of the repository, on the pull request's branch.
+2. Run `porelo review`.
+3. Read the comments the agent wrote, and release or reject each one.
+
+Name the pull request's address when you stand on another branch: `porelo review URL`.
+
 You want to see which review points still need an answer.
 Run `porelo review open -p PROJECT --gate-push NAME`.
 The result shows open points and the review’s decision.
 
 | Command | What you get |
 |---|---|
+| `porelo review [URL] [-P TEXT] [--online] [--agent NAME]` | Has an agent review a pull request of the checkout you stand in. |
 | `porelo review open -p PROJECT (--gate-push NAME [--repository REPO] \| --pull-request URL \| --own-pull-request) [--task TASK] [--json]` | Shows open review points and the review’s decision. |
 
 [Options and behavior](commands-details.md#review).

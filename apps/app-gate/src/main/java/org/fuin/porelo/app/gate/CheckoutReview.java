@@ -1,0 +1,271 @@
+package org.fuin.porelo.app.gate;
+
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.OnlineStart;
+import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.app.model.TaskBase;
+import org.fuin.porelo.app.model.TaskTarget;
+import org.fuin.porelo.app.model.WorkTarget;
+import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.core.process.LocalRepository;
+import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.gate.review.PullRequestRef;
+import org.fuin.porelo.gate.review.Right;
+import org.fuin.porelo.gate.review.TaskParts;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Settles what {@code porelo review} starts from the checkout it is typed in: the pull request, and
+ * whether a task that reviewed it before is run again.
+ */
+final class CheckoutReview {
+
+    /** What a review may do where its changes of code wait for approval. */
+    static final List<Right> GUARDED = List.of(Right.REPLY, Right.OPEN_THREADS, Right.PUSH);
+
+    /** What a review may do whose comments go out at once: no change of code does. */
+    static final List<Right> ONLINE = List.of(Right.REPLY, Right.OPEN_THREADS);
+
+    private final Parts parts;
+
+    CheckoutReview(final Parts parts) {
+        this.parts = Objects.requireNonNull(parts, "parts");
+    }
+
+    /** What the choice reads of the machine. */
+    interface Parts {
+
+        /** The checkout's top folder, or {@code null} outside one. */
+        @Nullable Path top(Path here);
+
+        /** The branch the checkout stands on, or {@code null} when it stands on none. */
+        @Nullable String branch(Path top);
+
+        /**
+         * The address of the pull request open from a branch at the checkout's central repository.
+         *
+         * @throws RunPlaceCheck.Refused When none is open or it cannot be read.
+         */
+        URI openFrom(Path top, String branch);
+
+        /** The tasks started from the checkout. */
+        List<TaskTarget.CheckoutTask> tasks(Path top);
+
+        /** A task's recorded place, or {@code null} when it has none that reads. */
+        @Nullable RunPlace place(String container);
+
+        /** A task's recorded class, or {@code null} when none reads. */
+        @Nullable SecurityClass securityClass(String container);
+
+        /** Whether a task of {@code default} has a name already. */
+        boolean taken(String task);
+
+        static Parts of(final PoreloContext context) {
+            return new Parts() {
+
+                @Override
+                public @Nullable Path top(final Path here) {
+                    return LocalRepository.topLevel(context.runner(), here);
+                }
+
+                @Override
+                public @Nullable String branch(final Path top) {
+                    return TaskBase.branchOf(context.runner(), top);
+                }
+
+                @Override
+                public URI openFrom(final Path top, final String branch) {
+                    return RunPlaceCheck.of(context)
+                            .openFrom(OnlineStart.central(context.runner(), top), branch, null)
+                            .url();
+                }
+
+                @Override
+                public List<TaskTarget.CheckoutTask> tasks(final Path top) {
+                    final List<TaskTarget.CheckoutTask> started =
+                            TaskTarget.tasksOfCheckout(context, top);
+                    return started == null ? List.of() : started;
+                }
+
+                @Override
+                public @Nullable RunPlace place(final String container) {
+                    try {
+                        return RunPlace.recordedPlace(context, container);
+                    } catch (RuntimeException ex) {
+                        // Such a task is never run again as a review.
+                        return null;
+                    }
+                }
+
+                @Override
+                public @Nullable SecurityClass securityClass(final String container) {
+                    try {
+                        final WorkTarget target = WorkTarget.recorded(context, container);
+                        return target == null ? null : target.securityClass();
+                    } catch (RuntimeException ex) {
+                        // As a place that does not read.
+                        return null;
+                    }
+                }
+
+                @Override
+                public boolean taken(final String task) {
+                    return !(new TaskIdentities(context).lookup(task, DefaultProject.NAME)
+                                    instanceof TaskIdentities.Refused refused
+                            && refused.reason() == TaskIdentities.Reason.MISSING);
+                }
+            };
+        }
+    }
+
+    /** A review that is not started. */
+    static final class Refused extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final int exit;
+
+        Refused(final int exit, final String said) {
+            super(said, null, false, false);
+            this.exit = exit;
+        }
+
+        int exit() {
+            return exit;
+        }
+    }
+
+    /**
+     * Returns what is started.
+     *
+     * @param here Where the person stands.
+     * @param address The pull request's address, or {@code null} for the one open from the
+     *     checkout's branch.
+     * @param online Whether the person asks for an online review.
+     * @param agent The agent named, or {@code null}.
+     * @param added What the person adds to the prompt, or {@code null}.
+     * @return The review.
+     * @throws Refused When nothing can be started.
+     */
+    ReviewerStarts.Review chosen(
+            final Path here,
+            final @Nullable String address,
+            final boolean online,
+            final @Nullable String agent,
+            final @Nullable String added) {
+        final Path top = parts.top(here);
+        if (top == null) {
+            throw new Refused(
+                    64, "run it in a checkout of the repository the pull request belongs to");
+        }
+        final URI pullRequest = address == null ? open(top) : named(address);
+        final List<TaskTarget.CheckoutTask> before =
+                parts.tasks(top).stream().filter(each -> reviews(each, pullRequest)).toList();
+        if (before.size() > 1) {
+            throw new Refused(
+                    64,
+                    "several tasks of this checkout review "
+                            + pullRequest
+                            + ": "
+                            + String.join(
+                                    ", ",
+                                    before.stream().map(TaskTarget.CheckoutTask::task).toList())
+                            + "; remove all but one with 'porelo task remove'");
+        }
+        if (before.isEmpty()) {
+            return new ReviewerStarts.Review(
+                    free(pullRequest),
+                    pullRequest.toString(),
+                    online ? ONLINE : GUARDED,
+                    online,
+                    agent,
+                    added);
+        }
+        final TaskTarget.CheckoutTask task = before.getFirst();
+        if (task.running()) {
+            throw new Refused(
+                    65,
+                    task.task()
+                            + " is running at "
+                            + pullRequest
+                            + " already; 'porelo task attach "
+                            + task.task()
+                            + "' shows it");
+        }
+        if (online && parts.securityClass(task.container()) != SecurityClass.ONLINE) {
+            throw new Refused(
+                    64,
+                    task.task()
+                            + " reviews "
+                            + pullRequest
+                            + " as a guarded task, and a task keeps its class; leave --online out,"
+                            + " or remove it with 'porelo task remove "
+                            + task.task()
+                            + "' first");
+        }
+        return new ReviewerStarts.Review(
+                task.task(), pullRequest.toString(), null, false, agent, added);
+    }
+
+    private URI open(final Path top) {
+        final String branch = parts.branch(top);
+        if (branch == null || branch.isEmpty()) {
+            throw new Refused(
+                    64, "your checkout stands on no branch; name the pull request's address");
+        }
+        try {
+            return parts.openFrom(top, branch).normalize();
+        } catch (RunPlaceCheck.Refused ex) {
+            throw new Refused(
+                    ex.refusal().typed() ? 64 : 69,
+                    ex.refusal().error() + ": " + ex.refusal().said());
+        }
+    }
+
+    private static URI named(final String address) {
+        try {
+            return PullRequestRef.of(new URI(address)).url().normalize();
+        } catch (URISyntaxException | IllegalArgumentException ex) {
+            throw new Refused(64, "a pull request's https address is needed, not " + address);
+        }
+    }
+
+    /**
+     * Whether a task is one a review started at this pull request: another's work it reads, with
+     * the rights of its class and nothing beside them.
+     */
+    private boolean reviews(final TaskTarget.CheckoutTask task, final URI pullRequest) {
+        final RunPlace place = parts.place(task.container());
+        if (place == null
+                || place.pullRequest() == null
+                || !URI.create(place.pullRequest()).normalize().equals(pullRequest)) {
+            return false;
+        }
+        final SecurityClass recorded = parts.securityClass(task.container());
+        if (recorded == null) {
+            return false;
+        }
+        return place.parts()
+                .equals(
+                        TaskParts.anothersWork(
+                                Set.copyOf(recorded == SecurityClass.ONLINE ? ONLINE : GUARDED)));
+    }
+
+    /** The name of a new review: by the pull request's number, the next one that is free. */
+    private String free(final URI pullRequest) {
+        final String path = pullRequest.getPath();
+        final String wanted = "review-" + path.substring(path.lastIndexOf('/') + 1);
+        String name = wanted;
+        for (int next = 2; parts.taken(name); next++) {
+            name = wanted + "-" + next;
+        }
+        return name;
+    }
+}

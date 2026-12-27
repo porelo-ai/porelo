@@ -246,9 +246,9 @@ class DefaultPullRequestTest {
             return Optional.of(
                     new ForgeInstance(
                             "forge.example",
-                            "stub",
+                            "forge-a",
                             CommentReading.EXTENDED,
-                            new ServiceInstance("stub", "https://forge.example/", null)));
+                            new ServiceInstance("forge-a", "https://forge.example/", null)));
         }
 
         @Override

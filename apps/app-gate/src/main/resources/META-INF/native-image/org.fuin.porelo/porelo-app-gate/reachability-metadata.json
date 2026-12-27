@@ -598,6 +598,23 @@
     },
     {
       "type": "org.fuin.porelo.app.gate.ReviewCommand",
+      "fields": [
+        {
+          "name": "agent"
+        },
+        {
+          "name": "online"
+        },
+        {
+          "name": "prompt"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "url"
+        }
+      ],
       "methods": [
         {
           "name": "<init>",
