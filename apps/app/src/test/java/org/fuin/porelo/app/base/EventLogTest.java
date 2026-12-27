@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.base;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -13,11 +14,14 @@ import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests for the account's event log: a line changed or removed afterwards is named, by its chain
@@ -26,6 +30,19 @@ import org.junit.jupiter.params.provider.CsvSource;
 class EventLogTest {
 
     @TempDir Path dir;
+
+    /** Where a writer ends. */
+    private enum Step {
+        BEFORE_ALL,
+        BEFORE_THE_LINE,
+        AFTER_THE_LINE
+    }
+
+    /** Ends a writer as a kill does: nothing of the log catches it. */
+    private static final class Ended extends Error {
+
+        private static final long serialVersionUID = 1L;
+    }
 
     /** A journal that keeps what was sent, as the user's journal does. */
     private static final class Kept implements EventLog.Anchor {
@@ -41,14 +58,37 @@ class EventLogTest {
 
         private @Nullable Path lock;
 
+        /** Where the writer ends, or null for one that goes on. */
+        private @Nullable Step ending;
+
         @Override
-        public boolean send(final String hash, final String kind) {
+        public @Nullable String begin(final String hash, final String previous, final String kind) {
             noteLock();
+            end(Step.BEFORE_ALL);
             if (refusing) {
-                return false;
+                return "refused";
+            }
+            hashes.add(new EventLog.Anchored(hash, java.time.Instant.now(), previous));
+            end(Step.BEFORE_THE_LINE);
+            return null;
+        }
+
+        @Override
+        public @Nullable String send(final String hash, final String kind) {
+            noteLock();
+            end(Step.AFTER_THE_LINE);
+            if (refusing) {
+                return "refused";
             }
             hashes.add(new EventLog.Anchored(hash, java.time.Instant.now()));
-            return true;
+            return null;
+        }
+
+        private void end(final Step step) {
+            if (ending == step) {
+                ending = null;
+                throw new Ended();
+            }
         }
 
         @Override
@@ -282,14 +322,14 @@ class EventLogTest {
     @Test
     void theJournalIsWrittenWithTheHashAsAFieldAndReadBackByIt() throws Exception {
         final FakeCommandRunner runner = new FakeCommandRunner();
-        final EventLog.Journal journal = new EventLog.Journal(runner, dir.resolve("events.jsonl"));
+        final EventLog.Journal journal = journal(runner);
         runner.answering(
                 "journalctl",
                 "{\"PORELO_EVENT_HASH\":\"aa11\",\"__REALTIME_TIMESTAMP\":\"1793156300896974\"}\n"
                         + "{\"MESSAGE\":\"other\"}\n"
                         + "{\"PORELO_EVENT_HASH\":\"bb22\",\"__REALTIME_TIMESTAMP\":\"1793156300996974\"}\n");
 
-        assertThat(journal.send("cc33", EventLog.APPROVED)).isTrue();
+        assertThat(journal.send("cc33", EventLog.APPROVED)).isNull();
         final Command sent = runner.only("logger");
         assertThat(sent.arguments()).containsExactly("logger", "--journald");
         assertThat(sent.input())
@@ -352,7 +392,7 @@ class EventLogTest {
 
         log.verify();
 
-        assertThat(journal.underLock).hasSize(4).containsOnly(true);
+        assertThat(journal.underLock).hasSize(7).containsOnly(true);
     }
 
     @Test
@@ -648,6 +688,455 @@ class EventLogTest {
 
         assertThat(log.verify().holds()).isTrue();
         assertThat(log.entries(null).getLast()).containsEntry("number", 5L);
+    }
+
+    private EventLog.Journal journal(final FakeCommandRunner runner) {
+        return new EventLog.Journal(
+                runner, dir.resolve("events.jsonl"), () -> LimitFactors.parse("machines=2"));
+    }
+
+    /** Appends an event whose writer ends at a step. */
+    private static void killed(final EventLog log, final Kept journal, final Step step) {
+        journal.ending = step;
+        assertThatThrownBy(() -> log.append(EventLog.REJECTED, "uc", "fix", "killed at " + step))
+                .isInstanceOf(Ended.class);
+    }
+
+    private List<String> logged() throws Exception {
+        return Files.readAllLines(dir.resolve("events.jsonl"));
+    }
+
+    private void write(final List<String> lines) throws Exception {
+        Files.write(dir.resolve("events.jsonl"), lines, StandardCharsets.UTF_8);
+    }
+
+    private static EventLog.Verification holding(final EventLog log) throws Exception {
+        final EventLog.Verification verified = log.verify();
+        assertThat(verified.holds()).as(verified.toString()).isTrue();
+        return verified;
+    }
+
+    /** Harm: one killed command, and the log says for good that somebody changed it. */
+    @ParameterizedTest
+    @EnumSource(Step.class)
+    void aKilledWriterNeverMakesTheLogFailNorDoesTheNextLine(final Step step) throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+
+        killed(log, journal, step);
+
+        final EventLog.Verification verified = holding(log);
+        assertThat(verified.lines()).isEqualTo(step == Step.AFTER_THE_LINE ? 4 : 3);
+        assertThat(verified.unfinished())
+                .extracting(EventLog.Unfinished::line)
+                .as("the hand-overs said to be unfinished, by their line")
+                .isEqualTo(
+                        switch (step) {
+                            case BEFORE_ALL -> List.of();
+                            case BEFORE_THE_LINE -> List.of(0);
+                            case AFTER_THE_LINE -> List.of(4);
+                        });
+
+        ended(log);
+        killed(log, journal, step);
+        ended(log);
+
+        assertThat(holding(log).unfinished()).hasSize(step == Step.BEFORE_ALL ? 0 : 2);
+    }
+
+    /** Harm: whoever adds a line has it pass for one whose writer was killed. */
+    @Test
+    void anAddedLineIsNamedBesideOneWhoseWriterWasKilled() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        killed(log, journal, Step.AFTER_THE_LINE);
+        killed(log, journal, Step.BEFORE_THE_LINE);
+        holding(log);
+
+        new EventLog(dir.resolve("events.jsonl"), new Kept())
+                .append(EventLog.APPROVED, "uc", "fix", "added by hand");
+
+        final EventLog.Verification verified = log.verify();
+        assertThat(verified.firstBroken()).as("its chain is right").isZero();
+        assertThat(verified.notAnchored()).containsExactly(5);
+        assertThat(verified.unfinished())
+                .extracting(EventLog.Unfinished::line)
+                .containsExactly(4, 0);
+        assertThat(verified.holds()).isFalse();
+    }
+
+    @Test
+    void aLineWhoseWriterWasKilledIsNamedWhenItIsChanged() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        killed(log, journal, Step.AFTER_THE_LINE);
+
+        replaceInLog("killed at", "done at");
+
+        assertThat(log.verify().firstBroken()).isEqualTo(4);
+        assertThat(log.verify().holds()).isFalse();
+    }
+
+    @Test
+    void aRemovedLineIsNamedInTheMiddleAndAtTheEnd() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        final List<String> all = logged();
+
+        write(List.of(all.get(0), all.get(2)));
+        assertThat(log.verify().missing()).containsExactly((String) hashIn(all.get(1)));
+        assertThat(log.verify().firstBroken()).isEqualTo(2);
+
+        write(all.subList(0, 2));
+        assertThat(log.verify().missing()).containsExactly((String) hashIn(all.get(2)));
+        assertThat(log.verify().unfinished()).isEmpty();
+        assertThat(log.verify().holds()).isFalse();
+    }
+
+    private static Object hashIn(final String line) {
+        return ((Map<?, ?>) Json.parse(line)).get("hash");
+    }
+
+    /** Harm: two lines whose writers were killed vanish together and only a note is left. */
+    @Test
+    void aRemovedLineIsNamedWhereALaterWriteWentOnFromItThoughBothWritersWereKilled()
+            throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        killed(log, journal, Step.AFTER_THE_LINE);
+        killed(log, journal, Step.AFTER_THE_LINE);
+        holding(log);
+        final List<String> all = logged();
+
+        write(all.subList(0, 3));
+
+        final EventLog.Verification verified = log.verify();
+        assertThat(verified.missing()).containsExactly((String) hashIn(all.get(3)));
+        assertThat(verified.unfinished())
+                .extracting(EventLog.Unfinished::hash)
+                .containsExactly((String) hashIn(all.get(4)));
+        assertThat(verified.holds()).isFalse();
+    }
+
+    @Test
+    void aLogWhoseHashesWereOnlyTakenAfterTheirLinesHoldsAndGoesOn() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        journal.hashes.removeIf(each -> each.previous() != null);
+        assertThat(journal.hashes).hasSize(3);
+
+        assertThat(holding(log).unfinished()).isEmpty();
+        ended(log);
+        assertThat(holding(log).unfinished()).isEmpty();
+    }
+
+    /** Cuts bytes off the log's end, as a write that a kill broke off leaves it. */
+    private void torn(final int bytes) throws Exception {
+        final Path file = dir.resolve("events.jsonl");
+        final byte[] all = Files.readAllBytes(file);
+        Files.write(file, java.util.Arrays.copyOf(all, all.length - bytes));
+    }
+
+    /** Harm: a line broken off within a character stops the check, the listing and the export. */
+    @Test
+    void aLineThatBrokeOffWithinACharacterHoldsIsCutOffAndSaid() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        journal.ending = Step.AFTER_THE_LINE;
+        assertThatThrownBy(() -> log.append(EventLog.REJECTED, "uc", "fix", "caf\u00e9"))
+                .isInstanceOf(Ended.class);
+        final byte[] all = Files.readAllBytes(dir.resolve("events.jsonl"));
+        int within = all.length - 1;
+        while (all[within] != (byte) 0xa9) {
+            within--;
+        }
+        torn(all.length - within);
+
+        final EventLog.Verification verified = holding(log);
+        assertThat(verified.lines()).isEqualTo(3);
+        assertThat(verified.unfinished()).extracting(EventLog.Unfinished::line).containsExactly(0);
+        assertThat(log.after(0)).as("what is exported").hasSize(3);
+        assertThat(log.entries(null).getLast()).containsEntry("kind", EventLog.UNREADABLE);
+
+        final String said = said(() -> ended(log));
+
+        assertThat(said).contains("the event log ended in").contains("cut off");
+        assertThat(log.after(3))
+                .extracting(entry -> entry.get("kind"))
+                .containsExactly(EventLog.RUN_ENDED);
+        assertThat(holding(log).lines()).isEqualTo(4);
+    }
+
+    @Test
+    void aWholeLineWithoutItsEndGetsItFromTheNextWrite() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        killed(log, journal, Step.AFTER_THE_LINE);
+        torn(1);
+        assertThat(holding(log).lines()).isEqualTo(4);
+
+        final String said = said(() -> ended(log));
+
+        assertThat(said).isEmpty();
+        assertThat(log.after(3))
+                .extracting(entry -> entry.get("kind"))
+                .containsExactly(EventLog.REJECTED, EventLog.RUN_ENDED);
+        assertThat(holding(log).lines()).isEqualTo(5);
+    }
+
+    /** Harm: what is added without a line end passes for a write that broke off, or vanishes. */
+    @Test
+    void anAddedWholeLineWithoutItsEndStaysAFaultAfterTheNextWrite() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        final Path file = dir.resolve("events.jsonl");
+        new EventLog(file, new Kept()).append(EventLog.APPROVED, "uc", "fix", "added by hand");
+        torn(1);
+        assertThat(log.verify().notAnchored()).containsExactly(4);
+
+        assertThat(said(() -> ended(log))).isEmpty();
+
+        assertThat(Files.readString(file)).contains("added by hand");
+        assertThat(log.verify().notAnchored()).containsExactly(4);
+        assertThat(log.verify().holds()).isFalse();
+    }
+
+    /** Harm: a fragment nobody began to write is cut off, and the check then finds nothing. */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void anAddedFragmentStaysAFaultAfterTheNextWriteEvenWithinACharacter(final int cut)
+            throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        Files.writeString(
+                dir.resolve("events.jsonl"),
+                "{\"at\":\"caf\u00e9",
+                java.nio.file.StandardOpenOption.APPEND);
+        torn(cut);
+        assertThat(log.verify().firstBroken()).isEqualTo(4);
+
+        assertThat(said(() -> ended(log))).contains("the event log ended in").contains("stay");
+        ended(log);
+
+        assertThat(log.verify().firstBroken()).isEqualTo(4);
+        assertThat(log.verify().holds()).isFalse();
+        assertThat(log.after(0))
+                .extracting(entry -> entry.get("kind"))
+                .containsExactly(
+                        EventLog.APPROVED,
+                        EventLog.CLEARANCE,
+                        EventLog.HAND_IN,
+                        EventLog.UNREADABLE,
+                        EventLog.RUN_ENDED,
+                        EventLog.RUN_ENDED);
+    }
+
+    /** Leaves a line that broke off behind the three events, its hash begun in the journal. */
+    private EventLog brokenOff(final Kept journal) throws Exception {
+        final EventLog log = threeEvents(journal);
+        killed(log, journal, Step.AFTER_THE_LINE);
+        torn(20);
+        return log;
+    }
+
+    @Test
+    void aBrokenOffLineStaysWhereTheJournalCannotBeRead() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = brokenOff(journal);
+        journal.unreadable = true;
+
+        assertThat(said(() -> ended(log))).contains("stay");
+
+        journal.unreadable = false;
+        assertThat(log.verify().firstBroken()).isEqualTo(4);
+    }
+
+    /** Harm: the end of another file is cut off where the log is a link to it. */
+    @Test
+    void nothingIsCutWhereTheLogIsALink() throws Exception {
+        final Path other = Files.writeString(dir.resolve("other.txt"), "a note without an end");
+        Files.createSymbolicLink(dir.resolve("events.jsonl"), other);
+        final Kept journal = new Kept();
+        final EventLog log = new EventLog(dir.resolve("events.jsonl"), journal);
+        journal.hashes.add(new EventLog.Anchored("aa11", java.time.Instant.now(), ""));
+
+        ended(log);
+
+        assertThat(Files.readAllLines(other)).hasSize(2).first().isEqualTo("a note without an end");
+        assertThat(log.after(0)).last().asString().contains(EventLog.RUN_ENDED);
+    }
+
+    /** Harm: the whole log is deleted once the journal dropped its lines' own hashes. */
+    @Test
+    void aDeletedLogIsNamedByTheHashABegunWriteWentOnFrom() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        killed(log, journal, Step.BEFORE_THE_LINE);
+        final String last = String.valueOf(lineOf(3).get("hash"));
+        journal.hashes.subList(0, journal.hashes.size() - 1).clear();
+        assertThat(log.verify().missing()).as("while the log stands").isEmpty();
+
+        Files.delete(dir.resolve("events.jsonl"));
+
+        assertThat(log.verify().missing()).containsExactly(last);
+        assertThat(log.verify().holds()).isFalse();
+        ended(log);
+        assertThat(log.verify().missing()).as("after the next write").containsExactly(last);
+        assertThat(log.verify().holds()).isFalse();
+    }
+
+    /** Harm: a stop of every task waits minutes for a journal that is read slowly. */
+    @Test
+    void aRepairWaitsNoLongerForTheJournalThanAHandOver() throws Exception {
+        brokenOff(new Kept());
+        final FakeCommandRunner runner = new FakeCommandRunner().timingOut("journalctl");
+        final EventLog log = new EventLog(dir.resolve("events.jsonl"), journal(runner));
+
+        said(() -> ended(log));
+
+        assertThat(runner.only("journalctl").timeout())
+                .as("five seconds, times the factor for this machine")
+                .isEqualTo(java.time.Duration.ofSeconds(10));
+        assertThat(log.after(0)).last().asString().contains(EventLog.RUN_ENDED);
+    }
+
+    @Test
+    void aWholeLineGetsItsEndWithoutTheJournal() throws Exception {
+        threeEvents(new Kept());
+        torn(1);
+        final FakeCommandRunner runner = new FakeCommandRunner();
+
+        ended(new EventLog(dir.resolve("events.jsonl"), journal(runner)));
+
+        assertThat(runner.lines()).isNotEmpty().noneMatch(line -> line.contains("journalctl"));
+        assertThat(logged()).hasSize(4);
+    }
+
+    /** Harm: one kill, and a log too large for the memory takes no event any more. */
+    @Test
+    void aBrokenOffLineIsCutFromALogLargerThanWhatCanBeReadAtOnce() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = brokenOff(journal);
+        final Path file = dir.resolve("events.jsonl");
+        final byte[] end = Files.readAllBytes(file);
+        final long hole = 3L * 1024 * 1024 * 1024;
+        try (java.nio.channels.FileChannel channel =
+                java.nio.channels.FileChannel.open(
+                        file,
+                        java.nio.file.StandardOpenOption.WRITE,
+                        java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                        java.nio.file.StandardOpenOption.SPARSE)) {
+            channel.write(java.nio.ByteBuffer.wrap(new byte[] {'\n'}), hole - 1);
+            channel.write(java.nio.ByteBuffer.wrap(end), hole);
+        }
+
+        assertThat(said(() -> ended(log))).contains("cut off");
+
+        try (java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(file)) {
+            final java.nio.ByteBuffer read =
+                    java.nio.ByteBuffer.allocate((int) (channel.size() - hole));
+            channel.read(read, hole);
+            assertThat(new String(read.array(), StandardCharsets.UTF_8).lines())
+                    .hasSize(4)
+                    .last()
+                    .asString()
+                    .contains("\"number\":4")
+                    .contains(EventLog.RUN_ENDED);
+        }
+    }
+
+    /** Harm: the journal and the disk both fail, and only the disk is said. */
+    @Test
+    void aFirstHandOverThatFailsIsSaidThoughTheLineCannotBeWritten() throws Exception {
+        final Kept journal = new Kept();
+        journal.refusing = true;
+        final EventLog log =
+                new EventLog(Files.createDirectory(dir.resolve("events.jsonl")), journal);
+
+        final String said =
+                said(
+                        () ->
+                                assertThatThrownBy(() -> ended(log))
+                                        .isInstanceOf(java.io.IOException.class));
+
+        assertThat(said.lines()).singleElement().asString().contains("before").contains("refused");
+    }
+
+    /** Runs something and returns what it said on standard error. */
+    private static String said(final org.assertj.core.api.ThrowableAssert.ThrowingCallable run)
+            throws Exception {
+        final java.io.PrintStream before = System.err;
+        final java.io.ByteArrayOutputStream said = new java.io.ByteArrayOutputStream();
+        System.setErr(new java.io.PrintStream(said, true, StandardCharsets.UTF_8));
+        try {
+            run.call();
+        } catch (Throwable ex) {
+            throw new AssertionError(ex);
+        } finally {
+            System.setErr(before);
+        }
+        return said.toString(StandardCharsets.UTF_8);
+    }
+
+    /** Harm: nobody learns that the journal does not take what the check needs. */
+    @Test
+    void aHandOverThatFailsIsSaidOnceWithTheLoggersWordsAndTheEventIsWritten() throws Exception {
+        final FakeCommandRunner runner = new FakeCommandRunner();
+        runner.failing("logger", 1, "logger: no journal here\n");
+        final EventLog log = new EventLog(dir.resolve("events.jsonl"), journal(runner));
+
+        final String said = said(() -> log.append(EventLog.APPROVED, "uc", "fix", "onto main"));
+
+        assertThat(said.lines())
+                .singleElement()
+                .asString()
+                .contains("'approved'")
+                .contains("logger ended with 1: logger: no journal here");
+        assertThat(logged()).hasSize(1);
+    }
+
+    /** Harm: a stop of every task waits minutes for a journal that hangs. */
+    @Test
+    void aHandOverThatHangsIsEndedSoonAndSaid() throws Exception {
+        final FakeCommandRunner runner = new FakeCommandRunner().timingOut("logger");
+        final EventLog log = new EventLog(dir.resolve("events.jsonl"), journal(runner));
+
+        final String said = said(() -> log.append(EventLog.APPROVED, "uc", "fix", "onto main"));
+
+        assertThat(said.lines()).singleElement().asString().contains("Timed out after 10 s");
+        assertThat(runner.invocations())
+                .hasSize(2)
+                .extracting(Command::timeout)
+                .as("five seconds, times the factor for this machine")
+                .containsOnly(java.time.Duration.ofSeconds(10));
+        assertThat(logged()).hasSize(1);
+    }
+
+    @Test
+    void theJournalTakesABegunHashWithTheOneBeforeItAndReadsItBack() throws Exception {
+        final FakeCommandRunner runner = new FakeCommandRunner();
+        final EventLog.Journal journal = journal(runner);
+        runner.answering(
+                "journalctl",
+                "{\"PORELO_EVENT_BEGUN\":\"aa11\",\"PORELO_EVENT_PREVIOUS\":\"\","
+                        + "\"__REALTIME_TIMESTAMP\":\"1793156300896974\"}\n"
+                        + "{\"PORELO_EVENT_HASH\":\"aa11\","
+                        + "\"__REALTIME_TIMESTAMP\":\"1793156300996974\"}\n");
+
+        assertThat(journal.begin("bb22", "aa11", EventLog.APPROVED)).isNull();
+
+        assertThat(runner.only("logger").input())
+                .contains("PORELO_EVENT_BEGUN=bb22\nPORELO_EVENT_PREVIOUS=aa11\n")
+                .contains("PORELO_EVENT_LOG=")
+                .as("an earlier Porelo reads it as no line written")
+                .doesNotContain("PORELO_EVENT_HASH");
+        assertThat(journal.anchored())
+                .extracting(EventLog.Anchored::hash, EventLog.Anchored::previous)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("aa11", ""),
+                        org.assertj.core.groups.Tuple.tuple("aa11", null));
+        assertThat(runner.only("journalctl").arguments())
+                .contains("PORELO_EVENT_HASH,PORELO_EVENT_BEGUN,PORELO_EVENT_PREVIOUS");
     }
 
     /** Harm: two processes that take one number, or one hash, make a log that says it changed. */

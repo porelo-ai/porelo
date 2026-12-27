@@ -1161,8 +1161,17 @@ class ClearingTest {
         final EventLog.Anchor journal =
                 new EventLog.Anchor() {
                     @Override
-                    public boolean send(final String hash, final String kind) {
-                        return anchored.add(new EventLog.Anchored(hash, java.time.Instant.now()));
+                    public String begin(
+                            final String hash, final String previous, final String kind) {
+                        anchored.add(
+                                new EventLog.Anchored(hash, java.time.Instant.now(), previous));
+                        return null;
+                    }
+
+                    @Override
+                    public String send(final String hash, final String kind) {
+                        anchored.add(new EventLog.Anchored(hash, java.time.Instant.now()));
+                        return null;
                     }
 
                     @Override

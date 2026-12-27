@@ -65,8 +65,14 @@ class ExportSenderTest {
                         dir.resolve("events.jsonl"),
                         new EventLog.Anchor() {
                             @Override
-                            public boolean send(final String hash, final String kind) {
-                                return true;
+                            public String begin(
+                                    final String hash, final String previous, final String kind) {
+                                return null;
+                            }
+
+                            @Override
+                            public String send(final String hash, final String kind) {
+                                return null;
                             }
 
                             @Override

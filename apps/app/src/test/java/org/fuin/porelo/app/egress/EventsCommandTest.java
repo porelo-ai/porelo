@@ -131,6 +131,34 @@ class EventsCommandTest {
                 by);
     }
 
+    /** Harm: a write that ended early is known to the check, and nobody is told. */
+    @Test
+    void anUnfinishedHandOverIsSaidWithItsTimeAndTheLogHolds() throws Exception {
+        final PoreloContext context = context();
+        EventLog.record(context, EventLog.APPROVED, "uc", "fix", "onto main");
+        final Object hash =
+                ((java.util.Map<?, ?>)
+                                org.fuin.porelo.contracts.base.Json.parse(
+                                        Files.readString(context.paths().eventLog())))
+                        .get("hash");
+        final String entry =
+                "{\"PORELO_EVENT_BEGUN\":\"%s\",\"PORELO_EVENT_PREVIOUS\":\"%s\","
+                        + "\"__REALTIME_TIMESTAMP\":\"1793156300000000\"}\n";
+        runner.answering("journalctl", entry.formatted(hash, "") + entry.formatted("ff00", hash));
+
+        assertThat(execute(context, "events", "--verify")).as(out.toString()).isZero();
+
+        final String at = java.time.Instant.ofEpochSecond(1793156300L).toString();
+        assertThat(out.toString().lines().filter(line -> line.startsWith("unfinished")))
+                .containsExactly(
+                        "unfinished line 1: the hand-over of its hash to the journal, begun at "
+                                + at
+                                + ", was not finished",
+                        "unfinished the hand-over of ff00 to the journal, begun at "
+                                + at
+                                + ", was not finished, and no line has it");
+    }
+
     @Test
     void eventsAreShownAndAChangedLineMakesVerifyFail() throws Exception {
         final PoreloContext context = context();

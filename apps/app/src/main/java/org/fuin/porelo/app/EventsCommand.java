@@ -79,6 +79,7 @@ public class EventsCommand implements Callable<Integer>, PoreloFactory.ContextAw
                                                         + hash
                                                         + ", which no line has: one was changed or"
                                                         + " removed"));
+                found.unfinished().forEach(each -> out.println(unfinished(each)));
                 if (found.beforeAnchor() > 0) {
                     out.println(
                             "older     "
@@ -119,5 +120,19 @@ public class EventsCommand implements Callable<Integer>, PoreloFactory.ContextAw
         }
         out.flush();
         return 0;
+    }
+
+    private static String unfinished(final EventLog.Unfinished each) {
+        return each.line() > 0
+                ? "unfinished line "
+                        + each.line()
+                        + ": the hand-over of its hash to the journal, begun at "
+                        + each.at()
+                        + ", was not finished"
+                : "unfinished the hand-over of "
+                        + each.hash()
+                        + " to the journal, begun at "
+                        + each.at()
+                        + ", was not finished, and no line has it";
     }
 }

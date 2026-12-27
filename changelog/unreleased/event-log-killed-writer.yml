@@ -1,0 +1,2 @@
+title: "A porelo that is killed while it writes to the event log no longer makes `porelo events --verify` fail for good: the check names the hand-over to the journal that was not finished, and still finds a changed, a removed and an added line; a journal that does not take a hash is now said"
+type: fixed

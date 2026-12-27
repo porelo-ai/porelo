@@ -799,15 +799,41 @@ The account records each security-relevant event in `$XDG_STATE_HOME/porelo/even
   hash still leaves the original hashes in the journal: `porelo events --verify` names each hash the journal holds
   that the log has lost, each line the journal does not hold, and the first line whose chain breaks.
 
-  Only a line
-  ahead of the first one the journal holds, and older than the oldest hash it still holds of the log, may lack its
-  own, since the journal drops its oldest entries first; a line added after an anchored one is named whatever date it
-  claims, and a log with lines and nothing in the journal does not hold.
+  Only a line ahead of the first one the journal holds, and older than the oldest hash it still holds of the log, may
+  lack its own, since the journal drops its oldest entries first; a line added after an anchored one is named whatever
+  date it claims, and a log with lines and nothing in the journal does not hold.
+
+- **The hash goes to the journal twice**, before its line is written, with the hash of the line before it, and after it.
+  A `porelo` that is killed in between leaves a hash that was only begun, and the log still holds:
+
+  | In the log | In the journal | What `porelo events --verify` says |
+  |---|---|---|
+  | the line | begun and written, or written alone | nothing: it holds |
+  | the line | begun alone | it holds; the hand-over was not finished, with its time |
+  | the line | nothing | a fault: the line was added or changed |
+  | no line | written | a fault: the line was removed or changed |
+  | no line | begun, and a later one names it as the line before | a fault: the line was removed |
+  | no line | begun alone | it holds; the hand-over was not finished, with its time |
+
+  In the last case a line removed right after its writer was killed looks like one never written: it is named, not
+  counted as a fault. A line named as the one before is missed even when the journal has dropped its own entry, so a
+  deleted log does not hold. A line that broke off at the log's end is judged as one never written.
+
+- **The next write ends a last line that has no line end.** A whole one gets it, and
+  the check still names it when the journal does not know it. One that broke off is cut off where the journal knows of
+  a write begun there; where it knows of none, or cannot be read, the line gets its line end too and stays, a fault for
+  the check. Either way a line that broke off is said. Where the log is a link to another file nothing is cut.
+
+- **A journal that does not take a hash is said** on standard error, or in porelod's log, and the event is written all
+  the same. Each hand-over ends after five seconds, times `limits.machines`, and so does the question about a line that
+  broke off. Where the first one failed and the writer is then killed, the line has no hash in the journal and the check
+  names it.
 
 - **What it does not prove:** that an event happened when nothing wrote it - a person with the account's rights can
   act without Porelo. Lines older than the journal keeps are vouched for by the chain alone. The account can add
-  hashes of its own to the journal, never take one out: an entry it adds makes the log fail to verify, never pass. A whole copy sent off the machine, which would
-  survive the machine itself, is not built yet; only [task records](#task-records-sent-off-the-machine) can be sent.
+  hashes of its own to the journal, never take one out, so whoever adds a line and hands its hash to the journal too is
+  not found by the check. A whole copy sent off the machine, which would survive the machine itself, is not built yet;
+  only [task records](#task-records-sent-off-the-machine) can be sent.
 
 - **It outlives `porelo clear`** of the account: it is the account's history, not a project's, and the clearing
   says so.

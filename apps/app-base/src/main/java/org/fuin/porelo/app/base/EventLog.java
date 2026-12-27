@@ -3,10 +3,13 @@ package org.fuin.porelo.app.base;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -15,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.account.HashChain;
 import org.fuin.porelo.contracts.base.Json;
@@ -24,6 +28,7 @@ import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -35,6 +40,10 @@ import org.jspecify.annotations.Nullable;
  * the account: it can rewrite the file and recompute every hash. The journal it can append to but
  * not rewrite. So a line changed or removed afterwards leaves a hash in the journal that the file
  * no longer holds, whatever the file's chain says.
+ *
+ * <p><strong>A hash goes there twice</strong>, before its line is written and after it. A writer
+ * can end between any two of these steps, so a line whose hash was only begun is one Porelo wrote,
+ * and a line whose hash is not there at all is one it did not.
  *
  * <p>Each line has a number, one more than the line before it, so a reader goes on behind the last
  * it read. A line written before lines had numbers counts as one more than the line before it.
@@ -118,21 +127,48 @@ public final class EventLog {
      *
      * @param hash The hash.
      * @param at When the anchor took it.
+     * @param previous The hash of the line before it for one taken before its line was written,
+     *     {@code null} for one taken after.
      */
-    public record Anchored(String hash, Instant at) {}
+    public record Anchored(String hash, Instant at, @Nullable String previous) {
+
+        /**
+         * One taken after its line was written.
+         *
+         * @param hash The hash.
+         * @param at When the anchor took it.
+         */
+        public Anchored(final String hash, final Instant at) {
+            this(hash, at, null);
+        }
+
+        private boolean begun() {
+            return previous != null;
+        }
+    }
 
     /** What anchors a line's hash where the account cannot rewrite it. */
     public interface Anchor {
 
         /**
-         * Anchors a hash. Never fails the event: an anchor that cannot be written leaves a line the
-         * verification names as not anchored.
+         * Anchors a hash before its line is written. Never fails the event.
+         *
+         * @param hash The line's hash.
+         * @param previous The hash of the line before it, or "" for the first.
+         * @param kind The line's kind, for a person reading the journal.
+         * @return Why it was not anchored, or {@code null} when it was.
+         */
+        @Nullable String begin(String hash, String previous, String kind);
+
+        /**
+         * Anchors a hash whose line is written. Never fails the event: a line neither this nor
+         * {@link #begin} anchored is one the verification names.
          *
          * @param hash The line's hash.
          * @param kind The line's kind, for a person reading the journal.
-         * @return Whether it was anchored.
+         * @return Why it was not anchored, or {@code null} when it was.
          */
-        boolean send(String hash, String kind);
+        @Nullable String send(String hash, String kind);
 
         /**
          * Returns every hash anchored so far, oldest first, with when each was anchored.
@@ -140,7 +176,25 @@ public final class EventLog {
          * @return The hashes, or {@code null} when the anchor cannot be read.
          */
         @Nullable List<Anchored> anchored();
+
+        /**
+         * Returns the same for an append, which waits no longer for it than for a hand-over.
+         *
+         * @return The hashes, or {@code null} when the anchor cannot be read that soon.
+         */
+        default @Nullable List<Anchored> anchoredSoon() {
+            return anchored();
+        }
     }
+
+    /**
+     * A hash that was anchored before its line and not after it.
+     *
+     * @param hash The hash.
+     * @param at When it was anchored.
+     * @param line The number of its line, or zero when no line has it.
+     */
+    public record Unfinished(String hash, Instant at, int line) {}
 
     /**
      * What a verification found.
@@ -155,6 +209,8 @@ public final class EventLog {
      *     oldest hash the anchor still holds of this log, and not held: rotated out of the journal;
      *     the chain alone vouches for them. A log the anchor holds nothing of has none: every line
      *     of it counts as not anchored.
+     * @param unfinished The hashes whose hand-over to the anchor was begun and not finished; none
+     *     of them keeps the log from holding.
      */
     public record Verification(
             int lines,
@@ -162,7 +218,8 @@ public final class EventLog {
             List<Integer> notAnchored,
             List<String> missing,
             boolean anchorRead,
-            int beforeAnchor) {
+            int beforeAnchor,
+            List<Unfinished> unfinished) {
 
         /**
          * Says whether nothing was changed: the chain holds and the anchor agrees line for line.
@@ -191,6 +248,14 @@ public final class EventLog {
      */
     private record Line(Map<String, Object> fields, long number) {}
 
+    /**
+     * The log as it is read.
+     *
+     * @param lines Its lines.
+     * @param open Whether the last of them has no line end.
+     */
+    private record Read(List<Line> lines, boolean open) {}
+
     private final Path file;
 
     private final Anchor anchor;
@@ -215,7 +280,16 @@ public final class EventLog {
     public static EventLog of(final PoreloContext context) {
         return new EventLog(
                 context.paths().eventLog(),
-                new Journal(context.runner(), context.paths().eventLog()));
+                new Journal(context.runner(), context.paths().eventLog(), () -> limits(context)));
+    }
+
+    /** The account's limit factors; an event is recorded as by default where they do not read. */
+    private static LimitFactors limits(final PoreloContext context) {
+        try {
+            return context.limits();
+        } catch (RuntimeException ex) {
+            return LimitFactors.DEFAULT;
+        }
     }
 
     /**
@@ -445,7 +519,7 @@ public final class EventLog {
         FileLocks.holding(
                 lock(),
                 () -> {
-                    anchor.send(appendHeld(kind, project, task, detail, by, run, values), kind);
+                    appendHeld(kind, project, task, detail, by, run, values);
                     return Boolean.TRUE;
                 });
     }
@@ -454,7 +528,7 @@ public final class EventLog {
         return file.resolveSibling(".events.lock");
     }
 
-    private String appendHeld(
+    private void appendHeld(
             final String kind,
             final String project,
             final String task,
@@ -463,7 +537,8 @@ public final class EventLog {
             final String run,
             final Map<String, Object> values)
             throws IOException {
-        final Line last = last();
+        endLastLine();
+        final Line last = Files.isRegularFile(file) ? last() : null;
         final String previous = last == null ? "" : text(last.fields(), "hash");
         final Map<String, Object> line = new LinkedHashMap<>();
         line.put("at", Instant.now().toString());
@@ -485,13 +560,133 @@ public final class EventLog {
         line.put("previous", previous);
         line.put("hash", hash);
         Directories.create(file.getParent());
+        final String before = anchor.begin(hash, previous, kind);
+        if (before != null) {
+            notTaken(kind, "before", before);
+        }
         Files.writeString(
                 file,
                 Json.write(line) + "\n",
                 StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE,
                 StandardOpenOption.APPEND);
-        return hash;
+        final String after = anchor.send(hash, kind);
+        if (before == null && after != null) {
+            notTaken(kind, "after", after);
+        }
+    }
+
+    private static void notTaken(final String kind, final String when, final String why) {
+        ProgramLog.line(
+                "porelo: the user's journal did not take the hash of the event '"
+                        + kind
+                        + "' "
+                        + when
+                        + " its line was written: "
+                        + why,
+                "the user's journal did not take the hash of an event");
+    }
+
+    /**
+     * Ends a last line whose writer did not, so the next line never goes on in the same one. Only a
+     * line that broke off where the anchor knows of a write begun there is cut off; anything else
+     * gets a line end and stays for the verification to judge.
+     */
+    private void endLastLine() throws IOException {
+        if (!Files.isRegularFile(file)) {
+            return;
+        }
+        // Another file a link leads to is read and appended to, never cut.
+        final boolean link = Files.isSymbolicLink(file);
+        try (FileChannel channel =
+                link
+                        ? FileChannel.open(file, StandardOpenOption.READ)
+                        : FileChannel.open(
+                                file,
+                                StandardOpenOption.READ,
+                                StandardOpenOption.WRITE,
+                                LinkOption.NOFOLLOW_LINKS)) {
+            final long size = channel.size();
+            final long from = lineStart(channel, size);
+            if (from == size) {
+                return;
+            }
+            if (link) {
+                Files.writeString(file, "\n", StandardOpenOption.APPEND);
+                return;
+            }
+            // It can break off within a character, so it is not decoded strictly.
+            final String rest =
+                    StandardCharsets.UTF_8.decode(bytes(channel, from, size)).toString();
+            final boolean broken = !rest.isBlank() && parsed(rest).isEmpty();
+            final boolean begun = broken && begunBehind(last(channel, from));
+            if (begun) {
+                channel.truncate(from);
+            } else {
+                channel.write(ByteBuffer.wrap(new byte[] {'\n'}), size);
+            }
+            if (broken) {
+                ProgramLog.line(
+                        "porelo: the event log ended in "
+                                + (size - from)
+                                + " bytes that are no whole line; "
+                                + (begun
+                                        ? "the user's journal knows of a write begun there, so"
+                                                + " they are cut off"
+                                        : "the user's journal shows no write begun there, so they"
+                                                + " stay"),
+                        "the event log ended in a line that was not whole");
+            }
+        }
+    }
+
+    /** Whether the anchor knows of an unfinished write behind a line, or at the log's beginning. */
+    private boolean begunBehind(final @Nullable Line last) {
+        final String previous = last == null ? "" : hashOf(last.fields());
+        if (last != null && previous.isEmpty()) {
+            return false;
+        }
+        final List<Anchored> anchored = anchor.anchoredSoon();
+        return anchored != null
+                && unfinished(anchored).values().stream()
+                        .anyMatch(each -> previous.equals(each.previous()));
+    }
+
+    /** Where the line that ends at a place begins, read backward no further than that. */
+    private static long lineStart(final FileChannel channel, final long end) throws IOException {
+        for (long to = end; to > 0; to = Math.max(0, to - TAIL)) {
+            final long from = Math.max(0, to - TAIL);
+            final ByteBuffer read = bytes(channel, from, to);
+            for (int index = read.limit() - 1; index >= 0; index--) {
+                if (read.get(index) == '\n') {
+                    return from + index + 1;
+                }
+            }
+        }
+        return 0;
+    }
+
+    private static ByteBuffer bytes(final FileChannel channel, final long from, final long to)
+            throws IOException {
+        final ByteBuffer read = ByteBuffer.allocate(Math.toIntExact(to - from));
+        while (read.hasRemaining() && channel.read(read, from + read.position()) >= 0) {
+            // Reads on until the end.
+        }
+        return read.flip();
+    }
+
+    /** How many bytes from the beginning are lines with their line end. */
+    private static int wholeLines(final byte[] bytes) {
+        int end = bytes.length;
+        while (end > 0 && bytes[end - 1] != '\n') {
+            end--;
+        }
+        return end;
+    }
+
+    /** What stands behind the last line end, which can break off within a character. */
+    private static String rest(final byte[] bytes, final int from) {
+        return new String(bytes, from, bytes.length - from, StandardCharsets.UTF_8);
     }
 
     /**
@@ -503,7 +698,7 @@ public final class EventLog {
      */
     public List<Map<String, Object>> entries(final @Nullable Instant since) throws IOException {
         final List<Map<String, Object>> found = new ArrayList<>();
-        for (final Line read : lines()) {
+        for (final Line read : read().lines()) {
             final Map<String, Object> line = shown(read);
             final Instant at = instant(text(line, "at"));
             if (since == null || at == null || !at.isBefore(since)) {
@@ -526,11 +721,7 @@ public final class EventLog {
             return List.of();
         }
         final byte[] read = Files.readAllBytes(file);
-        int end = read.length;
-        while (end > 0 && read[end - 1] != '\n') {
-            end--;
-        }
-        return lines(decoded(ByteBuffer.wrap(read, 0, end))).stream()
+        return lines(decoded(ByteBuffer.wrap(read, 0, wholeLines(read)))).stream()
                 .filter(line -> line.number() > number)
                 .map(EventLog::shown)
                 .toList();
@@ -548,7 +739,8 @@ public final class EventLog {
     }
 
     private Verification verifyHeld() throws IOException {
-        final List<Map<String, Object>> lines = lines().stream().map(Line::fields).toList();
+        final List<Anchored> anchored = anchor.anchored();
+        final List<Map<String, Object>> lines = verified(anchored == null ? List.of() : anchored);
         String previous = "";
         int broken = 0;
         final Set<String> held = new LinkedHashSet<>();
@@ -563,9 +755,9 @@ public final class EventLog {
             held.add(text(line, "hash"));
             previous = text(line, "hash");
         }
-        final List<Anchored> anchored = anchor.anchored();
         if (anchored == null) {
-            return new Verification(lines.size(), broken, List.of(), List.of(), false, 0);
+            return new Verification(
+                    lines.size(), broken, List.of(), List.of(), false, 0, List.of());
         }
         final Set<String> inAnchor = new LinkedHashSet<>();
         Instant oldest = null;
@@ -601,13 +793,81 @@ public final class EventLog {
                 notAnchored.add(number);
             }
         }
+        final List<String> hashes = lines.stream().map(EventLog::hashOf).toList();
+        final Set<String> followed = followed(lines, anchored);
+        final Map<String, Anchored> open = unfinished(anchored);
         final List<String> missing = new ArrayList<>();
-        for (final String hash : inAnchor) {
-            if (!held.contains(hash)) {
-                missing.add(hash);
+        final List<Unfinished> unfinished = new ArrayList<>();
+        for (final Anchored each : anchored) {
+            final String before = each.previous();
+            // It stood in the log when the write behind it began, though its own entry may be gone.
+            if (before != null
+                    && !before.isEmpty()
+                    && !inAnchor.contains(before)
+                    && !held.contains(before)
+                    && !missing.contains(before)) {
+                missing.add(before);
             }
         }
-        return new Verification(lines.size(), broken, notAnchored, missing, true, beforeAnchor);
+        for (final String hash : inAnchor) {
+            final Anchored begun = open.get(hash);
+            if (!held.contains(hash) && (begun == null || followed.contains(hash))) {
+                missing.add(hash);
+            } else if (begun != null) {
+                unfinished.add(new Unfinished(hash, begun.at(), hashes.indexOf(hash) + 1));
+            }
+        }
+        return new Verification(
+                lines.size(), broken, notAnchored, missing, true, beforeAnchor, unfinished);
+    }
+
+    /**
+     * The log's lines, without a last one that broke off where the anchor knows of a write that was
+     * begun right behind the line before it.
+     */
+    private List<Map<String, Object>> verified(final List<Anchored> anchored) throws IOException {
+        final Read read = read();
+        final List<Map<String, Object>> lines = read.lines().stream().map(Line::fields).toList();
+        if (!read.open() || !lines.getLast().isEmpty()) {
+            return lines;
+        }
+        final List<Map<String, Object>> whole = lines.subList(0, lines.size() - 1);
+        final String last = whole.isEmpty() ? "" : hashOf(whole.getLast());
+        final Set<String> held = new LinkedHashSet<>(whole.stream().map(EventLog::hashOf).toList());
+        final boolean begun =
+                unfinished(anchored).values().stream()
+                        .anyMatch(
+                                each ->
+                                        !held.contains(each.hash())
+                                                && last.equals(each.previous()));
+        return begun ? whole : lines;
+    }
+
+    /** The hashes anchored before their line alone, each as it was first. */
+    private static Map<String, Anchored> unfinished(final List<Anchored> anchored) {
+        final Map<String, Anchored> open = new LinkedHashMap<>();
+        anchored.stream()
+                .filter(Anchored::begun)
+                .forEach(each -> open.putIfAbsent(each.hash(), each));
+        anchored.stream().filter(each -> !each.begun()).forEach(each -> open.remove(each.hash()));
+        return open;
+    }
+
+    /** The hashes something went on from: each of them stood in the log. */
+    private static Set<String> followed(
+            final List<Map<String, Object>> lines, final List<Anchored> anchored) {
+        final Set<String> followed = new LinkedHashSet<>();
+        lines.forEach(line -> followed.add(text(line, "previous")));
+        for (final Anchored each : anchored) {
+            if (each.previous() != null) {
+                followed.add(each.previous());
+            }
+        }
+        return followed;
+    }
+
+    private static String hashOf(final Map<String, Object> line) {
+        return text(line, "hash");
     }
 
     private static String hash(final String previous, final Map<String, Object> line) {
@@ -674,10 +934,14 @@ public final class EventLog {
         return shown;
     }
 
-    private List<Line> lines() throws IOException {
-        return Files.isRegularFile(file)
-                ? lines(Files.readString(file, StandardCharsets.UTF_8))
-                : List.of();
+    private Read read() throws IOException {
+        if (!Files.isRegularFile(file)) {
+            return new Read(List.of(), false);
+        }
+        final byte[] bytes = Files.readAllBytes(file);
+        final int whole = wholeLines(bytes);
+        final String rest = rest(bytes, whole);
+        return new Read(lines(decoded(ByteBuffer.wrap(bytes, 0, whole)) + rest), !rest.isBlank());
     }
 
     private static List<Line> lines(final String text) {
@@ -708,53 +972,53 @@ public final class EventLog {
         return fields.get(NUMBER) instanceof Long number && number > 0 ? number : null;
     }
 
-    /**
-     * Returns the log's last line, reading from its end no more than that line needs; the whole log
-     * only where the line has no number of its own, whose place then counts.
-     */
+    /** Returns the log's last line. */
     private @Nullable Line last() throws IOException {
-        if (!Files.isRegularFile(file)) {
-            return null;
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
+            return last(channel, channel.size());
         }
-        final String line = lastText();
-        if (line == null) {
-            return null;
-        }
-        final Map<String, Object> fields = parsed(line);
-        final Long number = number(fields);
-        return number == null ? lines().getLast() : new Line(fields, number);
     }
 
-    private @Nullable String lastText() throws IOException {
-        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
-            final long size = channel.size();
-            for (long length = TAIL; ; length *= 2) {
-                final long start = Math.max(0, size - length);
-                final ByteBuffer tail = ByteBuffer.allocate(Math.toIntExact(size - start));
-                while (tail.hasRemaining() && channel.read(tail, start + tail.position()) >= 0) {
-                    // Reads on until the end.
-                }
-                tail.flip();
-                // What stands before the first line end is the rest of a line that began earlier.
-                while (start > 0 && tail.hasRemaining() && tail.get() != '\n') {
-                    // Skipped.
-                }
-                final String last =
-                        decoded(tail)
-                                .lines()
-                                .filter(each -> !each.isBlank())
-                                .reduce((first, second) -> second)
-                                .orElse(null);
-                if (last != null || start == 0) {
-                    return last;
-                }
+    /**
+     * Returns the last line ahead of a place, reading backward from there no further than to a line
+     * that has a number, from which the ones behind it count.
+     */
+    private static @Nullable Line last(final FileChannel channel, final long end)
+            throws IOException {
+        for (long length = TAIL; ; length *= 2) {
+            final long start = Math.max(0, end - length);
+            final ByteBuffer tail = bytes(channel, start, end);
+            // What stands before the first line end is the rest of a line that began earlier.
+            while (start > 0 && tail.hasRemaining() && tail.get() != '\n') {
+                // Skipped.
+            }
+            final List<Line> lines = lines(decoded(tail));
+            if (start == 0 || lines.stream().anyMatch(line -> number(line.fields()) != null)) {
+                return lines.isEmpty() ? null : lines.getLast();
             }
         }
     }
 
-    /** Refuses what is no UTF-8, as reading the whole log does. */
-    private static String decoded(final ByteBuffer bytes) throws IOException {
-        return StandardCharsets.UTF_8.newDecoder().decode(bytes).toString();
+    /** Decodes lines; one that is no UTF-8 becomes one that cannot be read. */
+    private static String decoded(final ByteBuffer bytes) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder().decode(bytes.duplicate()).toString();
+        } catch (CharacterCodingException ex) {
+            final StringBuilder lines = new StringBuilder();
+            final ByteBuffer line = bytes.duplicate();
+            for (int index = bytes.position(); index < bytes.limit(); index++) {
+                if (bytes.get(index) == '\n' || index == bytes.limit() - 1) {
+                    line.limit(index + 1);
+                    try {
+                        lines.append(StandardCharsets.UTF_8.newDecoder().decode(line.slice()));
+                    } catch (CharacterCodingException unreadable) {
+                        lines.append("\uFFFD\n");
+                    }
+                    line.position(index + 1);
+                }
+            }
+            return lines.toString();
+        }
     }
 
     private static boolean word(final @Nullable Object value) {
@@ -773,8 +1037,14 @@ public final class EventLog {
      */
     static final class Journal implements Anchor {
 
-        /** The journal field that holds a line's hash. */
+        /** The journal field that holds the hash of a line that is written. */
         static final String FIELD = "PORELO_EVENT_HASH";
+
+        /** The journal field that holds the hash of a line that is written next. */
+        static final String BEGUN_FIELD = "PORELO_EVENT_BEGUN";
+
+        /** The journal field that holds the hash before such a one, empty for the first. */
+        static final String PREVIOUS_FIELD = "PORELO_EVENT_PREVIOUS";
 
         /**
          * The journal field that names the log a hash belongs to: a log elsewhere - a test's, a
@@ -785,58 +1055,88 @@ public final class EventLog {
         /** How Porelo's event lines are named in the journal. */
         static final String IDENTIFIER = "porelo-events";
 
+        /** How long an event waits for the journal at once; a stop of everything waits too. */
+        private static final Duration HAND_OVER = Duration.ofSeconds(5);
+
         private final CommandRunner runner;
+
+        private final Supplier<LimitFactors> limits;
 
         private final String log;
 
-        Journal(final CommandRunner runner, final Path log) {
+        Journal(final CommandRunner runner, final Path log, final Supplier<LimitFactors> limits) {
             this.runner = runner;
+            this.limits = limits;
             this.log = log.toAbsolutePath().normalize().toString();
         }
 
         @Override
-        public boolean send(final String hash, final String kind) {
-            try {
-                return runner.run(
-                                Command.of("logger", "--journald")
-                                        .withInput(
-                                                "MESSAGE=porelo event "
-                                                        + kind
-                                                        + " "
-                                                        + hash
-                                                        + "\nSYSLOG_IDENTIFIER="
-                                                        + IDENTIFIER
-                                                        + "\n"
-                                                        + FIELD
-                                                        + "="
-                                                        + hash
-                                                        + "\n"
-                                                        + LOG_FIELD
-                                                        + "="
-                                                        + log
-                                                        + "\n"))
-                        .successful();
-            } catch (RuntimeException ex) {
-                return false;
-            }
+        public @Nullable String begin(final String hash, final String previous, final String kind) {
+            return handedOver(
+                    kind + " begun " + hash,
+                    BEGUN_FIELD + "=" + hash + "\n" + PREVIOUS_FIELD + "=" + previous);
         }
 
         @Override
-        public @Nullable List<Anchored> anchored() {
+        public @Nullable String send(final String hash, final String kind) {
+            return handedOver(kind + " " + hash, FIELD + "=" + hash);
+        }
+
+        private @Nullable String handedOver(final String message, final String fields) {
             final CommandResult result;
             try {
                 result =
                         runner.run(
-                                Command.of(
-                                        "journalctl",
-                                        "--user",
-                                        "--no-pager",
-                                        "--output",
-                                        "json",
-                                        "--output-fields",
-                                        FIELD,
-                                        "SYSLOG_IDENTIFIER=" + IDENTIFIER,
-                                        LOG_FIELD + "=" + log));
+                                Command.of("logger", "--journald")
+                                        .withInput(
+                                                "MESSAGE=porelo event "
+                                                        + message
+                                                        + "\nSYSLOG_IDENTIFIER="
+                                                        + IDENTIFIER
+                                                        + "\n"
+                                                        + fields
+                                                        + "\n"
+                                                        + LOG_FIELD
+                                                        + "="
+                                                        + log
+                                                        + "\n")
+                                        .withTimeout(limits.get().machines(HAND_OVER)));
+            } catch (RuntimeException ex) {
+                return String.valueOf(ex.getMessage());
+            }
+            return result.successful()
+                    ? null
+                    : "logger ended with "
+                            + result.exitCode()
+                            + ": "
+                            + result.standardError().strip().replace('\n', ' ');
+        }
+
+        @Override
+        public @Nullable List<Anchored> anchored() {
+            return read(null);
+        }
+
+        @Override
+        public @Nullable List<Anchored> anchoredSoon() {
+            return read(limits.get().machines(HAND_OVER));
+        }
+
+        private @Nullable List<Anchored> read(final @Nullable Duration limit) {
+            final Command journalctl =
+                    Command.of(
+                            "journalctl",
+                            "--user",
+                            "--no-pager",
+                            "--output",
+                            "json",
+                            "--output-fields",
+                            String.join(",", FIELD, BEGUN_FIELD, PREVIOUS_FIELD),
+                            "SYSLOG_IDENTIFIER=" + IDENTIFIER,
+                            LOG_FIELD + "=" + log);
+            final CommandResult result;
+            try {
+                result = runner.run(limit == null ? journalctl : journalctl.withTimeout(limit));
             } catch (RuntimeException ex) {
                 return null;
             }
@@ -847,15 +1147,17 @@ public final class EventLog {
             for (final String line : result.standardOutput().lines().toList()) {
                 try {
                     if (Json.parse(line) instanceof Map<?, ?> entry
-                            && entry.get(FIELD) instanceof String hash
                             && entry.get("__REALTIME_TIMESTAMP") instanceof String micros) {
                         final long value = Long.parseLong(micros);
-                        hashes.add(
-                                new Anchored(
-                                        hash,
-                                        Instant.ofEpochSecond(
-                                                value / 1_000_000L,
-                                                (value % 1_000_000L) * 1_000L)));
+                        final Instant at =
+                                Instant.ofEpochSecond(
+                                        value / 1_000_000L, (value % 1_000_000L) * 1_000L);
+                        if (entry.get(FIELD) instanceof String hash) {
+                            hashes.add(new Anchored(hash, at));
+                        } else if (entry.get(BEGUN_FIELD) instanceof String hash
+                                && entry.get(PREVIOUS_FIELD) instanceof String previous) {
+                            hashes.add(new Anchored(hash, at, previous));
+                        }
                     }
                 } catch (RuntimeException ex) {
                     // A line journalctl printed that is not one entry carries no hash.
