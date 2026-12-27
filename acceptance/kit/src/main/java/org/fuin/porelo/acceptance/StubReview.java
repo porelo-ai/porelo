@@ -78,8 +78,36 @@ public final class StubReview {
         final String fixture = "submitted-comment.sarif.json";
         final Map<String, Object> document = at(ForgeStub.fixture(fixture), url, base);
         final Map<String, Object> run = first(document);
-        final Map<String, Object> comment =
-                map(list(run.get("results"), "results").getFirst(), "the comment");
+        run.put(
+                "results",
+                List.of(onOneLine(list(run.get("results"), "results").getFirst(), text, 0)));
+        document.put("runs", List.of(run));
+        return "submit " + fixture + "\n" + Json.write(document) + "\n";
+    }
+
+    /**
+     * Makes the file that has the stub submit two comments in one submission, each of {@code
+     * submitted-comment.sarif.json} on a line of its own, with no suggestion.
+     *
+     * @param url The pull request.
+     * @param base The pull request's base commit.
+     * @param first What the first comment says.
+     * @param second What the second one says, ten lines further down.
+     * @return The file's text.
+     */
+    public static String comments(String url, String base, String first, String second) {
+        final String fixture = "submitted-comment.sarif.json";
+        final Map<String, Object> document = at(ForgeStub.fixture(fixture), url, base);
+        final Map<String, Object> run = first(document);
+        final Object comment = list(run.get("results"), "results").getFirst();
+        run.put("results", List.of(onOneLine(comment, first, 0), onOneLine(comment, second, 10)));
+        document.put("runs", List.of(run));
+        return "submit " + fixture + "\n" + Json.write(document) + "\n";
+    }
+
+    /** A comment on its first line, moved down, saying a text and suggesting nothing. */
+    private static Map<String, Object> onOneLine(Object result, String text, int further) {
+        final Map<String, Object> comment = map(result, "the comment");
         comment.remove("fixes");
         comment.put("message", Map.of("text", text));
         final Map<String, Object> location =
@@ -87,13 +115,24 @@ public final class StubReview {
         final Map<String, Object> physical =
                 map(location.get("physicalLocation"), "its physical location");
         final Map<String, Object> region = map(physical.get("region"), "its region");
-        region.put("endLine", region.get("startLine"));
+        if (!(region.get("startLine") instanceof Number line)) {
+            throw new AssertionError("the comment stands on no line");
+        }
+        region.put("startLine", line.longValue() + further);
+        region.put("endLine", line.longValue() + further);
         physical.put("region", region);
         location.put("physicalLocation", physical);
         comment.put("locations", List.of(location));
-        run.put("results", List.of(comment));
-        document.put("runs", List.of(run));
-        return "submit " + fixture + "\n" + Json.write(document) + "\n";
+        return comment;
+    }
+
+    /**
+     * Makes the file that has the stub send nothing to the review.
+     *
+     * @return The file's text.
+     */
+    static String nothing() {
+        return "nothing\n";
     }
 
     /**

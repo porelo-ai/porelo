@@ -172,6 +172,28 @@ final class ForgeStub {
     }
 
     /**
+     * Appends a forge account's new thread on lines that changed since, as the forge gives it once
+     * it is outdated.
+     *
+     * @param url The pull request.
+     * @param account The forge account that wrote it.
+     * @param text What it says.
+     * @param written The full id of the commit it was written against.
+     * @return The new thread's native id.
+     * @throws IOException If the machine cannot be reached.
+     */
+    String outdated(String url, String account, String text, String written) throws IOException {
+        final String thread = String.valueOf(FIRST_THREAD + threads.size());
+        page(
+                url,
+                outdated(
+                        forgeItem(fixture(FORGE_PAGE), url, account, thread, false, text),
+                        written));
+        threads.add(thread);
+        return thread;
+    }
+
+    /**
      * Appends a forge account's answer to a thread, as a profile 2 page of one result.
      *
      * @param url The pull request.
@@ -363,6 +385,27 @@ final class ForgeStub {
                                 UUID.nameUUIDFromBytes(
                                         (thread + answers + text).getBytes(StandardCharsets.UTF_8)))
                         .toString());
+        run.put("results", List.of(item));
+        document.put("runs", List.of(run));
+        return Json.write(document);
+    }
+
+    /**
+     * Marks a page's one item as standing on lines that changed since.
+     *
+     * @param page The page.
+     * @param written The full id of the commit the item was written against.
+     * @return The page.
+     */
+    static String outdated(String page, String written) {
+        final Map<String, Object> document = map(Json.parseNumberTypes(page), "the page");
+        final Map<String, Object> run = map(list(document.get("runs"), "runs").get(0), "the run");
+        final Map<String, Object> item =
+                map(list(run.get("results"), "results").get(0), "the result");
+        final Map<String, Object> properties = map(item.get("properties"), "the item's properties");
+        properties.put("porelo/outdated", true);
+        properties.put("porelo/originalRevisionId", written);
+        item.put("properties", properties);
         run.put("results", List.of(item));
         document.put("runs", List.of(run));
         return Json.write(document);

@@ -43,6 +43,18 @@ class ReviewStepGuardsTest {
                 .contains("\"sourceOwner\":\"shop\"");
     }
 
+    // Harm: the scenario that releases one of two comments was given one, or two on one line.
+    @Test
+    void twoCommentsStandOnTwoLinesWithTheirOwnWordsAndNoSuggestion() {
+        final String file = StubReview.comments(URL, "b", "The first.", "The second.");
+
+        assertThat(file).startsWith("submit submitted-comment.sarif.json\n");
+        assertThat(file)
+                .contains("The first.", "The second.")
+                .contains("\"startLine\":27", "\"startLine\":37")
+                .doesNotContain("fixes");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"x;echo marker", "a b", "it's"})
     void aNameFromAStepThatIsMoreThanANameIsRefusedBeforeAnyCommandIsBuilt(final String name) {

@@ -82,6 +82,14 @@ public final class PullRequestReviewSteps {
     /** Where those repositories lie in the account's home. */
     private static final String REPOSITORIES = "pr-review-forge";
 
+    /** The checkout a person reviews from, for the shell. */
+    private static final String CHECKOUT = "\"$HOME/pr-review-checkout\"";
+
+    private boolean checkoutMade;
+
+    /** The tasks started from that checkout, by container. */
+    private final java.util.Set<String> reviewers = new java.util.LinkedHashSet<>();
+
     private final TaskPartsSteps starts;
 
     private @Nullable String pullRequest;
@@ -525,6 +533,25 @@ public final class PullRequestReviewSteps {
     @When("the forge account {string} comments on {string}: {string}")
     public void aForgeAccountComments(String account, String url, String text) throws IOException {
         forge.comment(url(url), account, text);
+    }
+
+    /**
+     * Appends a forge account's new thread on lines that changed since, written against the pull
+     * request's base.
+     *
+     * @param account The forge account.
+     * @param url The pull request, which the scenario gave the stub forge.
+     * @param text What it says.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When("the forge account {string} commented on lines of {string} that changed since: {string}")
+    public void aForgeAccountCommentedOnLinesThatChanged(String account, String url, String text)
+            throws IOException {
+        forge.outdated(
+                url(url),
+                account,
+                text,
+                Objects.requireNonNull(base, "the stub forge has no pull request yet"));
     }
 
     /**
@@ -1002,6 +1029,104 @@ public final class PullRequestReviewSteps {
     public void theStubSubmitsAField(String field) throws IOException {
         commitReviewFile(
                 StubReview.submit("submitted-comment.sarif.json", pullRequest(), base(), field));
+    }
+
+    /**
+     * Has the stub agent submit two comments in its next run, each on a line of its own.
+     *
+     * @param first What the first one says.
+     * @param second What the second one says.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("in its next run the stub agent submits the comments {string} and {string}")
+    public void theStubSubmitsTwo(String first, String second) throws IOException {
+        commitReviewFile(StubReview.comments(pullRequest(), base(), first, second));
+    }
+
+    /**
+     * Has the stub agent send nothing to the review in its next run.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("in its next run the stub agent says nothing about the pull request")
+    public void theStubSaysNothing() throws IOException {
+        commitReviewFile(StubReview.nothing());
+    }
+
+    /**
+     * Makes the checkout a person reviews from: a clone on the pull request's branch, whose origin
+     * is the repository's address at the stub forge.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("the person stands in a checkout of the pull request's branch")
+    public void aCheckoutOfItsBranch() throws IOException {
+        final String repository =
+                Objects.requireNonNull(headRepository, "no pull request with a repository yet");
+        final Ssh.Output made =
+                world.run(
+                        "set -e; c="
+                                + CHECKOUT
+                                + "; [ ! -e \"$c\" ] || { echo \"$c is there already\" >&2; exit 1; };"
+                                + " git clone -q --branch "
+                                + HEAD_BRANCH
+                                + " "
+                                + repository
+                                + " \"$c\"; git -C \"$c\" remote set-url origin "
+                                + quote(StubReview.repositoryOf(pullRequest()))
+                                + "; git -C \"$c\" config user.name Person;"
+                                + " git -C \"$c\" config user.email person@example.org");
+        assertThat(made.status()).as("the checkout was not made:%n%s", made.all()).isZero();
+        checkoutMade = true;
+    }
+
+    /**
+     * Has the person review the pull request open from the checkout's branch, naming no address.
+     *
+     * @param options What they type behind {@code porelo review --agent stub}.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When("the person reviews the pull request of the checkout's branch with {string}")
+    public void thePersonReviews(String options) throws IOException {
+        reviewFromTheCheckout(options);
+    }
+
+    /**
+     * Has the person review the pull request open from the checkout's branch, with words of their
+     * own added to the prompt.
+     *
+     * @param added The words.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When("the person reviews the pull request of the checkout's branch, adding to the prompt:")
+    public void thePersonReviewsAdding(String added) throws IOException {
+        reviewFromTheCheckout("-P " + quote(added));
+    }
+
+    private void reviewFromTheCheckout(String options) throws IOException {
+        final Ssh.Output output = world.run(reviewCommand(options));
+        world.output(output);
+        final Matcher container = CONTAINER.matcher(output.all());
+        if (container.find()) {
+            world.task(new World.Task(container.group(1), null, output.all()));
+            reviewers.add(container.group(1));
+        }
+    }
+
+    /**
+     * Builds the command a person reviews with, in the checkout and with a key in their agent.
+     *
+     * @param options What stands behind the agent.
+     * @return The command.
+     */
+    static String reviewCommand(String options) {
+        return certified(
+                "cd "
+                        + CHECKOUT
+                        + " && timeout "
+                        + RUN_SECONDS
+                        + " porelo review --agent stub "
+                        + options);
     }
 
     private String base() {
@@ -1485,6 +1610,35 @@ public final class PullRequestReviewSteps {
         final Ssh.Output removed = world.run("rm -rf -- \"$HOME/" + REPOSITORIES + "\"");
         assertThat(removed.status())
                 .as("the pull requests' repositories could not be removed:%n%s", removed.all())
+                .isZero();
+    }
+
+    /**
+     * Removes the checkout a person reviewed from, the default project's entry of it and the tasks
+     * started there, passed or failed.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @After(value = "@pr-review", order = 10_500)
+    public void removeTheCheckout() throws IOException {
+        if (!checkoutMade) {
+            return;
+        }
+        final Ssh.Output removed =
+                world.run(
+                        "c="
+                                + CHECKOUT
+                                + "; r=$(porelo project default list --json | python3 -c"
+                                + " 'import json,sys; print(*[e[\"name\"] for e in"
+                                + " json.load(sys.stdin) if e[\"checkout\"] == sys.argv[1]])'"
+                                + " \"$c\"); for t in "
+                                + String.join(
+                                        " ", reviewers.stream().map(one -> quote(one)).toList())
+                                + "; do podman container exists \"$t\" || continue; porelo task"
+                                + " remove \"$t\" --force || exit 1; done; for e in $r; do porelo project"
+                                + " default remove \"$e\" || exit 1; done; rm -rf -- \"$c\"");
+        assertThat(removed.status())
+                .as("the checkout was not taken back:%n%s", world.redact(removed.all()))
                 .isZero();
     }
 
