@@ -97,7 +97,18 @@ public class CredentialStoring {
 
     /** Checks presence without giving out a value. */
     public boolean holdsValue(Credential record) {
-        return readiness.holdsValue(record);
+        return holdsValue(record, context.vaultReading());
+    }
+
+    /**
+     * Checks presence without giving out a value, for one of several records of one answer.
+     *
+     * @param record The record.
+     * @param reading What the vault holds, read once for all of them.
+     * @return Whether its value is there.
+     */
+    public boolean holdsValue(Credential record, VaultReading reading) {
+        return readiness.holdsValue(record, reading);
     }
 
     /** What storing or previewing answered; nothing holds a secret. */

@@ -315,13 +315,16 @@ public final class CredentialReadiness {
         };
     }
 
-    /** Checks presence without giving out a value. */
-    public boolean holdsValue(Credential record) {
+    /**
+     * Checks presence without giving out a value.
+     *
+     * @param record The record.
+     * @param reading What the vault holds, read once for every record of one answer.
+     * @return Whether its value is there.
+     */
+    public boolean holdsValue(Credential record, VaultReading reading) {
         return switch (record.source()) {
-            case VAULT ->
-                    context.opener()
-                            .map(open -> context.vault().read(open).containsKey(record.vaultName()))
-                            .orElse(false);
+            case VAULT -> reading.holds(record.vaultName());
             case FILE -> Files.isReadable(Path.of(Objects.requireNonNull(record.location())));
             case ENVIRONMENT -> context.environment().apply(record.location()) != null;
             case AGENT -> checkAgent(record).outcome() == Outcome.READY;

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.TreeMap;
 import org.fuin.porelo.app.account.ForgeFactsView;
+import org.fuin.porelo.app.account.VaultReading;
 import org.fuin.porelo.app.account.VaultShare;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.CredentialDeclarations;
@@ -112,6 +113,12 @@ final class VaultRows {
 
     /** A credential's record and whether its value is there, never the value. */
     static CredentialRecord record(final PoreloContext context, final Credential record) {
+        return record(context, record, context.vaultReading());
+    }
+
+    /** As {@link #record(PoreloContext, Credential)}, for one of several records of one answer. */
+    static CredentialRecord record(
+            final PoreloContext context, final Credential record, final VaultReading reading) {
         final Credential.Scope exception = record.exception();
         final Credential.Account account = record.account();
         return CredentialRecord.builder()
@@ -143,7 +150,7 @@ final class VaultRows {
                 .source(record.source().name())
                 .location(record.location())
                 .protected_(record.protectedHere())
-                .present(new CredentialDeclarations(context).holdsValue(record))
+                .present(new CredentialDeclarations(context).holdsValue(record, reading))
                 .expires(record.expires())
                 .confirmed(record.confirmed())
                 .build();

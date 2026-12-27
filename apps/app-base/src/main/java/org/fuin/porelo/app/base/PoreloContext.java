@@ -14,7 +14,6 @@ import org.fuin.porelo.app.account.StandardInput;
 import org.fuin.porelo.app.account.TerminalPrograms;
 import org.fuin.porelo.app.account.VaultCache;
 import org.fuin.porelo.app.account.VaultEntries;
-import org.fuin.porelo.app.account.VaultNames;
 import org.fuin.porelo.app.account.VaultPrompt;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.process.AdapterCalls;
@@ -1069,30 +1068,7 @@ public record PoreloContext(
      */
     public java.util.Optional<java.util.Map<String, org.fuin.porelo.vault.VaultEntry>>
             readableGrants() {
-        final org.fuin.porelo.vault.VaultFile vault = vault();
-        if (!vault.exists()) {
-            return java.util.Optional.of(java.util.Map.of());
-        }
-        final java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opener = opener();
-        if (opener.isEmpty()) {
-            return java.util.Optional.empty();
-        }
-        try {
-            final java.util.Map<String, org.fuin.porelo.vault.VaultEntry> grants =
-                    new java.util.LinkedHashMap<>();
-            vault.read(opener.get())
-                    .forEach(
-                            (name, entry) -> {
-                                if (name.startsWith(VaultNames.GRANT_PREFIX)) {
-                                    grants.put(
-                                            name.substring(VaultNames.GRANT_PREFIX.length()),
-                                            entry);
-                                }
-                            });
-            return java.util.Optional.of(grants);
-        } catch (org.fuin.porelo.vault.VaultException ex) {
-            return java.util.Optional.empty();
-        }
+        return vaultReading().grants();
     }
 
     /**

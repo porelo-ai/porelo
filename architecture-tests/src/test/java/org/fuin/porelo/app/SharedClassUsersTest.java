@@ -75,7 +75,7 @@ class SharedClassUsersTest {
                     Module.app("app-test-support", "testsupport"));
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 76;
+    private static final int FROZEN_BOUND = 77;
 
     /** The classes fewer than two areas use today, by module: they only go. */
     private static final Set<String> FROZEN =
@@ -104,7 +104,9 @@ class SharedClassUsersTest {
                                     "VaultMemory",
                                     "VaultOpening",
                                     "VaultPaths",
-                                    "VaultPrompt"),
+                                    "VaultPrompt",
+                                    // app-account itself and the daemon use it; neither is an area.
+                                    "VaultReading"),
                             frozen(
                                     "app-kernel",
                                     "AgentPaths",

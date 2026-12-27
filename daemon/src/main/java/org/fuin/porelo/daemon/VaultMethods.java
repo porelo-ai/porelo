@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import org.fuin.porelo.app.account.CredentialWords;
+import org.fuin.porelo.app.account.VaultReading;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.CredentialLifetime;
@@ -464,12 +465,18 @@ final class VaultMethods implements VaultServer {
 
     @Override
     public CredentialsAnswer credentials(final Call<CredentialsRequest> call) {
+        return listed(context);
+    }
+
+    /** Answers what the vault holds and what this machine connects with, never a value. */
+    static CredentialsAnswer listed(final PoreloContext context) {
         // Names, types and lengths - never a value. The vault is read only if the
         // passphrase is already in the kernel keyring: a daemon has no terminal to ask
         // at, and a call that blocked on a prompt nobody can see would hang the
         // interface.
-        final var readable = context.readableCredentials();
-        final Map<String, VaultEntry> grants = context.readableGrants().orElseGet(Map::of);
+        final VaultReading reading = context.vaultReading();
+        final var readable = reading.credentials();
+        final Map<String, VaultEntry> grants = reading.grants().orElseGet(Map::of);
         return CredentialsAnswer.builder()
                 .vault(context.vault().path().toString())
                 .exists(context.vault().exists())
@@ -488,7 +495,7 @@ final class VaultMethods implements VaultServer {
                 // here" look the same.
                 .records(
                         context.credentialRegistry().all().stream()
-                                .map(record -> VaultRows.record(context, record))
+                                .map(record -> VaultRows.record(context, record, reading))
                                 .toList())
                 // Empty because it is locked and empty because it holds nothing are different
                 // things an interface has to show apart. Asked of the vault rather than

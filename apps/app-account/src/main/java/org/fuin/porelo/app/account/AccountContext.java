@@ -10,7 +10,6 @@ import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.vault.VaultEntry;
-import org.fuin.porelo.vault.VaultException;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.LimitFactors;
 
@@ -123,22 +122,17 @@ public interface AccountContext {
      * @return The entries, possibly empty, or empty when the vault is locked or unreadable.
      */
     default Optional<Map<String, VaultEntry>> readableCredentials() {
-        final VaultFile vault = vault();
-        if (!vault.exists()) {
-            return Optional.of(Map.of());
-        }
-        final Optional<VaultFile.Opener> opener = opener();
-        if (opener.isEmpty()) {
-            return Optional.empty();
-        }
-        try {
-            // A task's own tokens are not credentials: no listing and no choice may see them.
-            return Optional.of(CredentialSecrets.readable(vault.read(opener.get())));
-        } catch (VaultException ex) {
-            // A wrong passphrase or a damaged file. Unreadable rather than empty: the operator has
-            // something to fix either way, and reporting it as empty hides it.
-            return Optional.empty();
-        }
+        return vaultReading().credentials();
+    }
+
+    /**
+     * Returns what the vault holds for one answer that asks it more than once: it is opened at the
+     * first question and not again.
+     *
+     * @return A new reading, not yet opened.
+     */
+    default VaultReading vaultReading() {
+        return new VaultReading(vault(), this::opener);
     }
 
     /** A command that is handed the context before it runs. */
