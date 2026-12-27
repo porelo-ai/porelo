@@ -1,5 +1,6 @@
 package org.fuin.porelo.organization.gittree;
 
+import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.access.FetchAccess;
@@ -55,6 +56,42 @@ final class GitFailures {
     }
 
     private static final int SAID = 400;
+
+    /** Where Java names the folder a program could not be started in, a scratch folder here. */
+    private static final java.util.regex.Pattern IN_FOLDER =
+            java.util.regex.Pattern.compile(" \\(in directory \".*?\"\\)");
+
+    /**
+     * Creates one from a git that gave no answer: only one ended at its limit did not answer in
+     * time, and any other says what failed.
+     *
+     * @param failed The run, with every lent value taken out of what git wrote.
+     * @return It.
+     */
+    static OrganizationUnreachable ofRun(final CommandException failed) {
+        if (failed.timedOut()) {
+            return new OrganizationUnreachable(
+                    "the organization's repository did not answer in time",
+                    OrganizationUnreachable.Cause.TIMEOUT,
+                    null);
+        }
+        final Throwable cause = failed.getCause();
+        final String why =
+                failed.outOfMemory()
+                        ? "it reached its limit of memory"
+                        : cause == null
+                                ? ""
+                                : org.fuin.porelo.vault.RegistryText.printable(
+                                        IN_FOLDER
+                                                .matcher(String.valueOf(cause.getMessage()))
+                                                .replaceFirst(""));
+        return fromGit(
+                "git failed while the organization's repository was read"
+                        + (why.isEmpty()
+                                ? ""
+                                : ": " + (why.length() > SAID ? why.substring(0, SAID) : why)),
+                failed.standardError());
+    }
 
     /**
      * Joins git's lines with the lent values taken out of the whole text, so that a value git

@@ -342,11 +342,8 @@ public final class GitTreeStore implements KeptStore {
             }
             return answers(walked, warnings, whole);
         } catch (CommandException ex) {
-            // Git did not end in time: a forge that hangs says nothing of the state.
-            throw new OrganizationUnreachable(
-                    "the organization's repository did not answer in time",
-                    OrganizationUnreachable.Cause.TIMEOUT,
-                    null);
+            // A git that hangs or fails says nothing of the state.
+            throw GitFailures.ofRun(ex);
         } catch (CardException ex) {
             throw new OrganizationException(ex.getMessage(), ex);
         }
@@ -423,11 +420,8 @@ public final class GitTreeStore implements KeptStore {
             }
             return answers(walked, warnings);
         } catch (CommandException ex) {
-            // Git did not end in time: a forge that hangs says nothing of the state.
-            throw new OrganizationUnreachable(
-                    "the organization's repository did not answer in time",
-                    OrganizationUnreachable.Cause.TIMEOUT,
-                    null);
+            // A git that hangs or fails says nothing of the state.
+            throw GitFailures.ofRun(ex);
         } catch (CardException ex) {
             throw new OrganizationException(ex.getMessage(), ex);
         }

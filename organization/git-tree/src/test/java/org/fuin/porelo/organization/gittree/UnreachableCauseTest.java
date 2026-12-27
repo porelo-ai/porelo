@@ -1,7 +1,14 @@
 package org.fuin.porelo.organization.gittree;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationUnreachable.Cause;
 import org.junit.jupiter.api.Test;
@@ -136,5 +143,28 @@ class UnreachableCauseTest {
         final String said = GitFailures.fromGit(LEAD, "fatal: " + "x".repeat(2000)).said();
         assertThat(said).as("a display is not flooded").isNotNull();
         assertThat(said.length()).as("cut").isLessThanOrEqualTo(400);
+    }
+
+    @Test
+    void aGitThatDidNotStartIsNamedWithoutItsFolderAndInBounds() throws Exception {
+        final Path folder = Files.createTempDirectory("scratch");
+        final Command command = Command.of("no-such-git").in(folder);
+
+        final CommandException failed =
+                catchThrowableOfType(
+                        CommandException.class, () -> new ProcessCommandRunner().run(command));
+
+        assertThat(GitFailures.ofRun(failed).getMessage())
+                .as("why, and no folder of this machine")
+                .contains("no-such-git")
+                .doesNotContain(folder.toString());
+        assertThat(
+                        GitFailures.ofRun(
+                                        new CommandException(
+                                                command, new IOException("x".repeat(9000)), ""))
+                                .getMessage())
+                .as("a display is not flooded")
+                .hasSizeLessThan(500);
+        Files.delete(folder);
     }
 }

@@ -4023,8 +4023,8 @@ class GitTreeStoreTest {
         final org.fuin.porelo.core.process.CommandRunner hanging =
                 command -> {
                     if (command.arguments().contains("fetch")) {
-                        throw new org.fuin.porelo.core.process.CommandException(
-                                command, new IOException("Timed out after 60 s"), "");
+                        throw org.fuin.porelo.core.process.CommandException.timedOut(
+                                command, java.time.Duration.ofSeconds(60), "");
                     }
                     return runner.run(command);
                 };
@@ -4047,7 +4047,54 @@ class GitTreeStoreTest {
                                                 taken))
                 .as("a host's admin must not be shown a slow forge as something to judge")
                 .isInstanceOf(OrganizationUnreachable.class);
-        assertThatThrownBy(() -> store.read(forge)).isInstanceOf(OrganizationUnreachable.class);
+        assertThatThrownBy(() -> store.read(forge))
+                .isInstanceOfSatisfying(
+                        OrganizationUnreachable.class,
+                        unreached ->
+                                assertThat(unreached.cause())
+                                        .isEqualTo(OrganizationUnreachable.Cause.TIMEOUT));
+    }
+
+    @Test
+    void aGitThatFailsWithoutReachingItsLimitIsNamedAndNotCalledSlow() throws Exception {
+        final String taken = carryingHost();
+        final org.fuin.porelo.core.process.CommandRunner failing =
+                command -> {
+                    if (command.arguments().contains("fetch")) {
+                        throw new org.fuin.porelo.core.process.CommandException(
+                                command, new IOException("its output did not end"), "");
+                    }
+                    return runner.run(command);
+                };
+        final GitTreeStore store =
+                GitTreeStore.at(
+                        failing,
+                        repo.toString(),
+                        "acme",
+                        "forge.example",
+                        FetchAccess.NONE,
+                        dir.resolve("state-failing"));
+        final java.util.function.Consumer<OrganizationUnreachable> named =
+                unreached -> {
+                    assertThat(unreached.cause())
+                            .isEqualTo(OrganizationUnreachable.Cause.UNREACHABLE);
+                    assertThat(unreached)
+                            .hasMessage(
+                                    "git failed while the organization's repository was read: its"
+                                            + " output did not end");
+                };
+
+        assertThatThrownBy(() -> store.read(forge))
+                .isInstanceOfSatisfying(OrganizationUnreachable.class, named);
+        assertThatThrownBy(
+                        () ->
+                                new GitTreeOffline(store, forge)
+                                        .check(
+                                                "build",
+                                                java.util.Set.of(
+                                                        PersonCard.fingerprint(key("alice"))),
+                                                taken))
+                .isInstanceOfSatisfying(OrganizationUnreachable.class, named);
     }
 
     @org.junit.jupiter.api.Test
