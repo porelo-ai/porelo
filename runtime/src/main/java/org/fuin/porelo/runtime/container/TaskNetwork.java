@@ -12,6 +12,12 @@ import java.util.List;
 public interface TaskNetwork {
 
     /**
+     * How long the whole probe may run, before the machine's factor: on a slow machine starting it
+     * in the task alone takes several seconds.
+     */
+    Duration DEADLINE = Duration.ofSeconds(30);
+
+    /**
      * Names a probe asks inside a task, in this order: the first this host resolves and the task
      * may not resolve. Each is a name that exists for exactly such use.
      */
@@ -87,6 +93,6 @@ public interface TaskNetwork {
      * @return The deadline.
      */
     default Duration deadline() {
-        return Duration.ofSeconds(6);
+        return DEADLINE;
     }
 }

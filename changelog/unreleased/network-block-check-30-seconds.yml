@@ -1,0 +1,2 @@
+title: "The check that a task's network block holds may take 30 seconds, times `limits.machines`, where it was 6, so a task starts on a slow machine too; a check that shows nothing still refuses the start"
+type: changed

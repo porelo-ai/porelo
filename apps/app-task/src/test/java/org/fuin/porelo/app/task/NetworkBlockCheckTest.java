@@ -112,7 +112,7 @@ class NetworkBlockCheckTest {
                 check(
                         (container, target, listening) ->
                                 new ProbeResult.Unreadable(
-                                        "the probe did not end within 6 seconds"));
+                                        "the probe did not end within 30 seconds"));
 
         assertThat(checked)
                 .isInstanceOfSatisfying(
@@ -120,7 +120,7 @@ class NetworkBlockCheckTest {
                         refused -> {
                             assertThat(refused.reason())
                                     .isEqualTo(StartRefusal.NETWORK_BLOCK_UNREADABLE);
-                            assertThat(refused.line()).contains("did not end within 6 seconds");
+                            assertThat(refused.line()).contains("did not end within 30 seconds");
                         });
     }
 
@@ -312,7 +312,7 @@ class NetworkBlockCheckTest {
                     return new ProbeResult.Holds();
                 });
 
-        assertThat(until.get()).isEqualTo(NOW.plusSeconds(6 + 2));
+        assertThat(until.get()).isEqualTo(NOW.plusSeconds(30 + 2));
     }
 
     @Test

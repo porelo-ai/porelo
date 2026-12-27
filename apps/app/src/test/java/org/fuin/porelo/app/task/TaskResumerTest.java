@@ -1391,7 +1391,7 @@ class TaskResumerTest {
                         "Exited (0)",
                         (container, target, listening) ->
                                 new org.fuin.porelo.runtime.container.ProbeResult.Unreadable(
-                                        "the probe did not end within 6 seconds"));
+                                        "the probe did not end within 30 seconds"));
         comesUp();
         final int asked = runner.lines().size();
 
@@ -1479,7 +1479,7 @@ class TaskResumerTest {
     private static final org.fuin.porelo.runtime.container.TaskNetwork UNREADABLE =
             (container, target, listening) ->
                     new org.fuin.porelo.runtime.container.ProbeResult.Unreadable(
-                            "the probe did not end within 6 seconds");
+                            "the probe did not end within 30 seconds");
 
     /** A probe that records each task it probes, and shows the block holding. */
     private static org.fuin.porelo.runtime.container.TaskNetwork recording(

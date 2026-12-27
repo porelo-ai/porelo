@@ -5890,7 +5890,7 @@ public class TaskRunCommandTest {
                                         (container, target, listening) ->
                                                 new org.fuin.porelo.runtime.container.ProbeResult
                                                         .Unreadable(
-                                                        "the probe did not end within 6 seconds")));
+                                                        "the probe did not end within 30 seconds")));
 
         final int started =
                 execute(
@@ -5905,7 +5905,7 @@ public class TaskRunCommandTest {
 
         assertThat(started).as("refused: %s", err).isEqualTo(69);
         assertThat(err.toString())
-                .contains("could not be shown to hold: the probe did not end within 6 seconds");
+                .contains("could not be shown to hold: the probe did not end within 30 seconds");
     }
 
     @Test

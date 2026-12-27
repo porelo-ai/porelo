@@ -55,7 +55,7 @@ public final class RecordingEnforcement implements EgressEnforcement {
     public @Nullable String unverifiable;
 
     /** How long a probe may run. */
-    public Duration deadline = Duration.ofSeconds(6);
+    public Duration deadline = TaskNetwork.DEADLINE;
 
     private final Path states;
 

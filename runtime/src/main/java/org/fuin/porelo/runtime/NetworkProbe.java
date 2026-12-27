@@ -194,9 +194,6 @@ final class NetworkProbe implements TaskNetwork {
      */
     private static final Set<Integer> CLOSED = Set.of(35, 52, 56);
 
-    /** How long the whole command may run, before the machine's factor. */
-    static final Duration DEADLINE = Duration.ofSeconds(6);
-
     /** How long the listener has to show it is up. */
     static final Duration PATIENCE = Duration.ofSeconds(2);
 
@@ -337,7 +334,7 @@ final class NetworkProbe implements TaskNetwork {
         return new NetworkProbe(
                 through(new PodmanCommands(settings)),
                 NetworkProbe::resolvesOnHost,
-                settings.limits().get().machines(DEADLINE),
+                settings.limits().get().machines(TaskNetwork.DEADLINE),
                 ProbeListener::open,
                 NetworkProbe::globalV6);
     }

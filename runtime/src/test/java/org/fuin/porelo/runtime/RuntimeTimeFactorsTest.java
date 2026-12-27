@@ -98,4 +98,20 @@ class RuntimeTimeFactorsTest {
                 .anySatisfy(line -> assertThat(line).contains("stop --time 10 porelo-uc-shell-1"))
                 .anySatisfy(line -> assertThat(line).contains("stop --time 5 porelo-uc-shell-2"));
     }
+
+    @Test
+    void theNetworkBlocksCheckHasThirtySecondsTimesTheMachinesFactor() {
+        final FakeCommandRunner runner = new FakeCommandRunner();
+
+        assertThat(new Podman(runner).network().deadline())
+                .as("the check's limit without a factor")
+                .isEqualTo(Duration.ofSeconds(30));
+        assertThat(
+                        new Podman(runner)
+                                .limitedBy(LimitFactors.parse("machines=2"))
+                                .network()
+                                .deadline())
+                .as("the check's limit on a machine set as twice as slow")
+                .isEqualTo(Duration.ofSeconds(60));
+    }
 }

@@ -377,7 +377,8 @@ environment and tools named by their full paths, under a deadline the host enfor
 What it reached refuses with exit 69 and a line naming it; a probe that shows nothing readable
 refuses the same way and says why, a host that resolves none of the names the probe tries
 (`example.com`, `example.net`, `example.org`, `iana.org`, less those the task may reach) among
-them, as an offline host does. A new task is removed; one brought back is stopped with its helpers
+them, as an offline host does. A probe that does not end within 30 seconds, times `limits.machines`,
+showed nothing readable. A new task is removed; one brought back is stopped with its helpers
 and keeps its workspace and records. A task that was running already, where a session may be at
 work, is stopped only when something was reached: a probe that showed nothing readable refuses
 the new session alone. The probe's own refused connections raise no clearance question while it
