@@ -11,9 +11,15 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.WindowsSsh;
+import org.fuin.porelo.vault.RegistryText;
 import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.HostSystem;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.OwnerOnlyFolder;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -106,7 +112,7 @@ public final class HostKeys {
                 host = said;
                 port = null;
             }
-            // Handed to ssh-keyscan as an argument: a leading dash would be read as an option.
+            // Handed to a program as an argument: a leading dash would be read as an option.
             if (host.isEmpty()
                     || host.startsWith("-")
                     || host.chars().anyMatch(Character::isWhitespace)) {
@@ -220,26 +226,240 @@ public final class HostKeys {
     }
 
     /**
+     * What asking a host for its keys brought.
+     *
+     * @param offered The keys, empty when none was read.
+     * @param unread Why none was read, in the words of the program that asked, or {@code null} when
+     *     one was.
+     */
+    public record Scan(List<Offered> offered, @Nullable String unread) {}
+
+    /**
+     * What came of a key a person confirmed.
+     *
+     * @param recorded What was recorded, or {@code null} when the host offers no such key now.
+     * @param unread Why no key of the host was read at all, or {@code null} when one was.
+     */
+    public record Confirmed(@Nullable Offered recorded, @Nullable String unread) {}
+
+    /** The kinds of key asked for, each as {@code HostKeyAlgorithms} names it. */
+    private static final Map<String, String> KINDS = kinds();
+
+    private static Map<String, String> kinds() {
+        final Map<String, String> kinds = new LinkedHashMap<>();
+        kinds.put("ed25519", "ssh-ed25519");
+        kinds.put("ecdsa", "ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521");
+        kinds.put("rsa", "rsa-sha2-512,rsa-sha2-256,ssh-rsa");
+        return java.util.Collections.unmodifiableMap(kinds);
+    }
+
+    /** How long ssh may take for one kind of key, the connection and all that follows. */
+    private static final java.time.Duration ONE_KIND = java.time.Duration.ofSeconds(15);
+
+    /** What Windows' ssh puts before the reason why it reached no host, naming none. */
+    private static final String NEVER_CONNECTED =
+            "banner exchange: Connection to UNKNOWN port -1: ";
+
+    /** How many different lines of a program's words a reason holds. */
+    private static final int MOST_LINES = 3;
+
+    /**
      * Returns the keys a host offers right now.
      *
-     * @param runner Runs ssh-keyscan.
+     * @param machine Runs the program that asks, and names the limits it runs under.
      * @param host The host as {@link Address#of} reads it, on its port.
-     * @return What it offered, empty when it could not be reached.
+     * @return What it offered, empty when none was read.
      * @throws IllegalArgumentException For a host that is no host.
      */
-    public static List<Offered> offeredBy(final CommandRunner runner, final String host) {
+    public static List<Offered> offeredBy(final AccountContext machine, final String host) {
+        return scan(machine, host).offered();
+    }
+
+    /**
+     * Asks a host for the keys it offers right now: with {@code ssh-keyscan}, and on Windows, whose
+     * own cannot agree on a key exchange with a current server, with {@code ssh}.
+     *
+     * @param machine Runs the program that asks, and names the limits it runs under.
+     * @param host The host as {@link Address#of} reads it, on its port.
+     * @return What it offered, or why none was read.
+     * @throws IllegalArgumentException For a host that is no host.
+     */
+    public static Scan scan(final AccountContext machine, final String host) {
+        return scan(machine.runner(), machine::limits, host, HostSystem.current());
+    }
+
+    /** Takes the system, for a test. */
+    static Scan scan(
+            final CommandRunner runner,
+            final java.util.function.Supplier<LimitFactors> limits,
+            final String host,
+            final HostSystem system) {
         final Address address = Address.of(host);
+        if (system != HostSystem.WINDOWS) {
+            return scannedByKeyscan(runner, address);
+        }
+        try {
+            return scannedBySsh(runner, limits.get().services(ONE_KIND), address);
+        } catch (final IOException ex) {
+            return new Scan(List.of(), "the folder of the scan failed: " + ex.getMessage());
+        }
+    }
+
+    private static Scan scannedByKeyscan(final CommandRunner runner, final Address address) {
         final List<String> scan = new ArrayList<>(List.of("ssh-keyscan", "-T", "10"));
         if (address.port() != Address.SSH) {
             scan.addAll(List.of("-p", String.valueOf(address.port())));
         }
         scan.add(address.host());
         final CommandResult scanned = runner.run(Command.of(scan));
-        if (!scanned.successful() && scanned.standardOutput().isBlank()) {
-            return List.of();
-        }
+        return scan(
+                offered(address, scanned.standardOutput()), "ssh-keyscan", scanned.standardError());
+    }
+
+    /** Lets ssh write each kind of key into a file of its own; its exit code says nothing. */
+    private static Scan scannedBySsh(
+            final CommandRunner runner, final java.time.Duration limit, final Address address)
+            throws IOException {
         final List<Offered> offered = new ArrayList<>();
-        for (final String line : scanned.standardOutput().split("\n")) {
+        final StringBuilder said = new StringBuilder();
+        boolean ended = false;
+        try (ScanFolder folder = new ScanFolder(OwnerOnlyFolder.create("porelo-host-keys-"))) {
+            for (final Map.Entry<String, String> kind : KINDS.entrySet()) {
+                final Path file = folder.path().resolve(kind.getKey());
+                final Command asking =
+                        Command.of(asking(address, kind.getValue(), file))
+                                .withChosenEnvironment(environment(System::getenv))
+                                .withTimeout(limit);
+                String words;
+                try {
+                    words = runner.run(asking).standardError();
+                    ended = false;
+                } catch (final CommandException ex) {
+                    if (!ex.timedOut()) {
+                        throw ex;
+                    }
+                    words = ex.standardError();
+                    ended = true;
+                }
+                final List<Offered> read =
+                        Files.isRegularFile(file)
+                                ? offered(address, Files.readString(file, StandardCharsets.UTF_8))
+                                : List.of();
+                offered.addAll(read);
+                said.append(words).append('\n');
+                if (unreachable(words) || ended && read.isEmpty()) {
+                    break;
+                }
+            }
+        }
+        final Scan scan = scan(offered, "ssh", said.toString());
+        return scan.unread() == null || !ended
+                ? scan
+                : new Scan(
+                        List.of(),
+                        scan.unread() + " (ended after " + limit.toSeconds() + " seconds)");
+    }
+
+    /**
+     * ssh as nobody, with no way to log in, no file and no agent of the person's; a server that
+     * lets nobody in all the same is asked for no session, and ssh stays until its limit.
+     */
+    private static List<String> asking(
+            final Address address, final String algorithms, final Path file) {
+        return List.of(
+                WindowsSsh.program("ssh"),
+                "-F",
+                "none",
+                "-T",
+                "-N",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=10",
+                "-o",
+                "StrictHostKeyChecking=accept-new",
+                "-o",
+                knownHosts(file),
+                "-o",
+                "GlobalKnownHostsFile=none",
+                "-o",
+                "HashKnownHosts=no",
+                "-o",
+                "UpdateHostKeys=no",
+                "-o",
+                "HostKeyAlgorithms=" + algorithms,
+                "-o",
+                "IdentityAgent=none",
+                "-o",
+                "IdentityFile=none",
+                "-o",
+                "IdentitiesOnly=yes",
+                "-o",
+                "PreferredAuthentications=none",
+                "-o",
+                "PubkeyAuthentication=no",
+                "-o",
+                "PasswordAuthentication=no",
+                "-o",
+                "KbdInteractiveAuthentication=no",
+                "-o",
+                "GSSAPIAuthentication=no",
+                "-o",
+                "ForwardAgent=no",
+                "-o",
+                "ClearAllForwardings=yes",
+                "-o",
+                "ProxyCommand=none",
+                "-o",
+                "ProxyJump=none",
+                "-l",
+                "nobody",
+                "-p",
+                String.valueOf(address.port()),
+                "--",
+                address.host());
+    }
+
+    /** The option that names a file, in which ssh reads a percent sign as the start of a token. */
+    static String knownHosts(final Path file) {
+        return "UserKnownHostsFile=\"" + PinnedHostSsh.path(file).replace("%", "%%") + "\"";
+    }
+
+    /** What ssh is given of the caller's environment: never the person's agent. */
+    static Map<String, String> environment(final java.util.function.UnaryOperator<String> source) {
+        return PinnedHostSsh.environment(
+                name -> "SSH_AUTH_SOCK".equals(name) ? "" : source.apply(name));
+    }
+
+    /** Whether ssh never reached the host, so that no other kind of key would do either. */
+    private static boolean unreachable(final String said) {
+        return said.contains("connect to host ")
+                || said.contains("Could not resolve hostname ")
+                || said.contains(NEVER_CONNECTED);
+    }
+
+    private static Scan scan(final List<Offered> offered, final String program, final String said) {
+        if (!offered.isEmpty()) {
+            return new Scan(List.copyOf(offered), null);
+        }
+        // ssh-keyscan names the server it reached in a comment.
+        final String reason =
+                said.lines()
+                        .map(line -> line.strip().replace(NEVER_CONNECTED, ""))
+                        .map(RegistryText::printable)
+                        .filter(line -> !line.isEmpty() && !line.startsWith("#"))
+                        .distinct()
+                        .limit(MOST_LINES)
+                        .collect(java.util.stream.Collectors.joining("; "));
+        return new Scan(
+                List.of(),
+                reason.isEmpty() ? program + " named no reason" : program + " said: " + reason);
+    }
+
+    /** Reads the keys from lines as {@code known_hosts} has them. */
+    private static List<Offered> offered(final Address address, final String lines) {
+        final List<Offered> offered = new ArrayList<>();
+        for (final String line : lines.split("\n")) {
             final String stripped = line.strip();
             if (stripped.isEmpty() || stripped.startsWith("#")) {
                 continue;
@@ -259,7 +479,22 @@ public final class HostKeys {
                                 address.entry() + " " + fields[1] + " " + fields[2]));
             }
         }
-        return List.copyOf(offered);
+        return offered;
+    }
+
+    /** The folder of one scan, gone with all it holds however the scan ends. */
+    private record ScanFolder(Path path) implements AutoCloseable {
+        @Override
+        public void close() throws IOException {
+            final List<Path> held;
+            try (java.util.stream.Stream<Path> files = Files.list(path)) {
+                held = files.toList();
+            }
+            for (final Path file : held) {
+                Files.deleteIfExists(file);
+            }
+            Files.deleteIfExists(path);
+        }
     }
 
     /**
@@ -270,21 +505,22 @@ public final class HostKeys {
      * the host again here is not a second opinion - it is what stops a key that arrived between
      * being shown and being confirmed from being the one that is written.
      *
-     * @param runner Runs ssh-keyscan.
+     * @param machine Runs the program that asks, and names the limits it runs under.
      * @param xdg The account's directories.
      * @param host The host as {@link Address#of} reads it, on its port.
      * @param fingerprint What the person confirmed, {@code SHA256:...}.
-     * @return What was recorded, or {@code null} when the host offers no such key now.
+     * @return What was recorded, or why nothing was.
      * @throws IOException If the file cannot be written.
      */
-    public static @Nullable Offered trust(
-            final CommandRunner runner,
+    public static Confirmed trust(
+            final AccountContext machine,
             final XdgPaths xdg,
             final String host,
             final String fingerprint)
             throws IOException {
         final String wanted = fingerprint.strip();
-        for (final Offered candidate : offeredBy(runner, host)) {
+        final Scan scan = scan(machine, host);
+        for (final Offered candidate : scan.offered()) {
             if (candidate.fingerprint().equals(wanted)) {
                 final Path file = knownHostsFile(xdg);
                 Directories.create(file.getParent());
@@ -299,10 +535,10 @@ public final class HostKeys {
                                     + "\n",
                             StandardCharsets.UTF_8);
                 }
-                return candidate;
+                return new Confirmed(candidate, null);
             }
         }
-        return null;
+        return new Confirmed(null, scan.unread());
     }
 
     /**

@@ -16,6 +16,7 @@ process='OwnerOnlyPathsOnWindowsTest,XdgPathsTest,WindowsSshTest,WindowsFoldersT
 process+=',AccountEnvironmentTest,HiddenLineTest,OfferedPipeTest'
 vault='SshAgentClientTest,PrivateDirectoryTest'
 account='AccountConfigPlaceTest,FileLocksTest,KeePassXcPlaceTest,RemoteStartConnectionTest#thePinsFileIsClosedToEveryOtherAccount'
+account+=',HostKeysOfAServerTest'
 tree='TreeOverSshTest,TreeRepositoryHistoryTest,RepositoryFileJudgeTest,CardProposalsTest'
 if [ "$system" = Windows ]; then
     # A process costs far more there, so of the longest class the ones that judge signatures and the trust record.

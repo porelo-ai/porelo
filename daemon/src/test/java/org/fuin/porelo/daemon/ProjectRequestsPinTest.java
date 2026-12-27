@@ -353,6 +353,27 @@ class ProjectRequestsPinTest {
                 .noneSatisfy(command -> assertThat(command.describe()).contains("marker"));
     }
 
+    @Test
+    void trustHostKeySaysWhyNoKeyOfTheHostWasRead() throws Exception {
+        runner.failing("ssh-keyscan", 1, "choose_kex: unsupported KEX method mlkem\n");
+        serving(
+                client ->
+                        assertThat(
+                                        call(
+                                                        client,
+                                                        "TrustHostKey",
+                                                        Map.of(
+                                                                "host",
+                                                                "forge.example",
+                                                                "fingerprint",
+                                                                "SHA256:AAAA"))
+                                                .get("detail"))
+                                .isEqualTo(
+                                        "Nothing was recorded, since no key of forge.example was"
+                                                + " read: ssh-keyscan said: choose_kex: unsupported"
+                                                + " KEX method mlkem"));
+    }
+
     // Harm: a key the person did not confirm is written down, or one read as an option runs.
     @Test
     void trustHostKeyRecordsOnlyTheOfferedKeyAndRefusesAHostThatIsNoHost() throws Exception {

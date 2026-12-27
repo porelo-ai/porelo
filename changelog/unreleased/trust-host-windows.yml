@@ -1,0 +1,2 @@
+title: "`porelo credentials trust-host` reads the keys of a host on Windows, where the system's own `ssh-keyscan` fails with a current OpenSSH server, and where no key is read it names the reason instead of calling the host unreachable"
+type: fixed

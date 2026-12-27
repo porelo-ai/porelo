@@ -1967,16 +1967,19 @@ public final class TaskLaunch {
      *
      * @param host The host.
      * @param notices Where what it offers and a refusal go.
-     * @return Whether the host is known now.
+     * @return Whether the host is known now, and why no key of it was read.
      */
-    boolean trustUnmet(final String host, final StartNotices notices) {
+    HostCheck.Trusted trustUnmet(final String host, final StartNotices notices) {
         if (options.offer() == Offer.NOBODY) {
-            return false;
+            return new HostCheck.Trusted(false, null);
         }
-        final java.util.List<HostKeys.Offered> offered = HostKeys.offeredBy(context.runner(), host);
+        final HostKeys.Scan scan = HostKeys.scan(context, host);
+        final java.util.List<HostKeys.Offered> offered = scan.offered();
         if (offered.isEmpty()) {
-            return false;
+            return new HostCheck.Trusted(false, scan.unread());
         }
+        final java.util.concurrent.atomic.AtomicReference<HostKeys.@Nullable Confirmed> confirmed =
+                new java.util.concurrent.atomic.AtomicReference<>();
         final HostKeys.Offered key =
                 offered.stream()
                         .filter(one -> one.type().equals("ssh-ed25519"))
@@ -2009,12 +2012,14 @@ public final class TaskLaunch {
                                         true,
                                         () -> {
                                             try {
-                                                return HostKeys.trust(
-                                                                context.runner(),
+                                                final HostKeys.Confirmed answer =
+                                                        HostKeys.trust(
+                                                                context,
                                                                 context.paths().xdg(),
                                                                 host,
-                                                                key.fingerprint())
-                                                        != null;
+                                                                key.fingerprint());
+                                                confirmed.set(answer);
+                                                return answer.recorded() != null;
                                             } catch (final java.io.IOException ex) {
                                                 warn(
                                                         notices,
@@ -2026,7 +2031,8 @@ public final class TaskLaunch {
                                         },
                                         () -> HostKeys.known(context.paths().xdg(), host)),
                                 err);
-        return known;
+        final HostKeys.Confirmed answer = confirmed.get();
+        return new HostCheck.Trusted(known, known || answer == null ? null : answer.unread());
     }
 
     /**
@@ -4183,7 +4189,7 @@ public final class TaskLaunch {
 
                                     /** {@inheritDoc} */
                                     @Override
-                                    public boolean trustUnmet(
+                                    public HostCheck.Trusted trustUnmet(
                                             final String host, final StartNotices notices) {
                                         return TaskLaunch.this.trustUnmet(host, notices);
                                     }

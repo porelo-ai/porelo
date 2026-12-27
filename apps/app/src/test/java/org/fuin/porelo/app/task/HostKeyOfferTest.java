@@ -30,6 +30,8 @@ class HostKeyOfferTest {
 
     private final StringWriter err = new StringWriter();
 
+    private boolean answers = true;
+
     private static final String ED25519 =
             "forge.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
 
@@ -45,7 +47,9 @@ class HostKeyOfferTest {
                                     default -> null;
                                 },
                         dir);
-        runner.answering("ssh-keyscan", ED25519 + "\n");
+        if (answers) {
+            runner.answering("ssh-keyscan", ED25519 + "\n");
+        }
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
         final LaunchRequest launchRequest =
@@ -88,7 +92,8 @@ class HostKeyOfferTest {
                                         "forge.example",
                                         new PrintedNotices(
                                                 new PrintWriter(java.io.Writer.nullWriter()),
-                                                new PrintWriter(err, true))))
+                                                new PrintWriter(err, true)))
+                                .known())
                 .isTrue();
         assertThat(err.toString()).contains("ssh-ed25519").contains("SHA256:");
         assertThat(asked)
@@ -107,8 +112,45 @@ class HostKeyOfferTest {
                                         "forge.example",
                                         new PrintedNotices(
                                                 new PrintWriter(java.io.Writer.nullWriter()),
-                                                new PrintWriter(err, true))))
+                                                new PrintWriter(err, true)))
+                                .known())
                 .isFalse();
         assertThat(err.toString()).contains("porelo credentials trust-host forge.example");
+    }
+
+    private HostCheck.Trusted trusted(final Offer.Asker asker) {
+        return launch(asker, false)
+                .trustUnmet(
+                        "forge.example",
+                        new PrintedNotices(
+                                new PrintWriter(java.io.Writer.nullWriter()),
+                                new PrintWriter(err, true)));
+    }
+
+    private void unreadable() {
+        runner.failing("ssh-keyscan", 1, "choose_kex: unsupported KEX method mlkem\n");
+    }
+
+    // Harm: the start stops and nobody learns that the host was reached and why no key was read.
+    @Test
+    void theReasonNoKeyWasReadIsKeptAtTheFirstScanAndAtTheConfirmingOne() {
+        final HostCheck.Trusted expected =
+                new HostCheck.Trusted(
+                        false, "ssh-keyscan said: choose_kex: unsupported KEX method mlkem");
+
+        assertThat(
+                        trusted(
+                                question -> {
+                                    unreadable();
+                                    return "y";
+                                }))
+                .as("read once, and not again when it was confirmed")
+                .isEqualTo(expected);
+        assertThat(asked).hasSize(1);
+
+        answers = false;
+        unreadable();
+        assertThat(trusted(question -> "y")).as("never read").isEqualTo(expected);
+        assertThat(asked).as("nobody is asked about no key").hasSize(1);
     }
 }

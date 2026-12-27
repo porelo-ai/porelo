@@ -95,6 +95,7 @@ class UnboundedStartTest {
             Map.ofEntries(
                     Map.entry(file("apps/app-agents", "app/agents/AgentStaging"), STAGED),
                     Map.entry(file("apps/app-account", "app/account/ForgeIdentity"), GIT),
+                    Map.entry(file("apps/app-account", "app/account/HostKeys"), GIT),
                     Map.entry(file("apps/app-account", "app/account/KeePassXcPrograms"), TERMINAL),
                     Map.entry(file("apps/app-account", "app/account/TerminalPrograms"), TERMINAL),
                     Map.entry(file("apps/app-base", "app/base/EventLog"), SYSTEM),

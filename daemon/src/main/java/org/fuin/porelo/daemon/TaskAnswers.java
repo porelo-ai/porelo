@@ -107,7 +107,7 @@ final class TaskAnswers {
     static List<HostKey> hostKeys(
             final PoreloContext context, final PublishedHostKeys.Asking asking, final String host) {
         final boolean met = HostKeys.known(context.paths().xdg(), host);
-        return HostKeys.offeredBy(context.runner(), host).stream()
+        return HostKeys.offeredBy(context, host).stream()
                 .map(
                         key ->
                                 HostKey.builder()

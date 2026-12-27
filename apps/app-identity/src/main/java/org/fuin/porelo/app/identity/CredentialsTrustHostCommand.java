@@ -77,16 +77,11 @@ public class CredentialsTrustHostCommand implements Callable<Integer>, AccountCo
         }
 
         if (fingerprint == null) {
-            final List<HostKeys.Offered> offered = HostKeys.offeredBy(machine.runner(), host);
-            if (offered.isEmpty()) {
-                err.println(
-                        "porelo: "
-                                + host
-                                + " offered nothing - it may be unreachable from"
-                                + " here, or not be an ssh host at all.");
-                err.flush();
-                return 70;
+            final HostKeys.Scan scan = HostKeys.scan(machine, host);
+            if (scan.unread() != null) {
+                return unread(err, scan.unread());
             }
+            final List<HostKeys.Offered> offered = scan.offered();
             if (json) {
                 final List<Map<String, String>> keys = new ArrayList<>();
                 for (final HostKeys.Offered key : offered) {
@@ -123,14 +118,18 @@ public class CredentialsTrustHostCommand implements Callable<Integer>, AccountCo
             return 0;
         }
 
-        final HostKeys.Offered recorded;
+        final HostKeys.Confirmed confirmed;
         try {
-            recorded = HostKeys.trust(machine.runner(), machine.paths().xdg(), host, fingerprint);
+            confirmed = HostKeys.trust(machine, machine.paths().xdg(), host, fingerprint);
         } catch (final java.io.IOException ex) {
             err.println("porelo: cannot write what this machine remembers: " + ex.getMessage());
             err.flush();
             return 70;
         }
+        if (confirmed.unread() != null) {
+            return unread(err, confirmed.unread());
+        }
+        final HostKeys.Offered recorded = confirmed.recorded();
         if (recorded == null) {
             err.println("porelo: " + host + " offers no key with that fingerprint right now.");
             err.println(
@@ -155,5 +154,11 @@ public class CredentialsTrustHostCommand implements Callable<Integer>, AccountCo
         out.println("          " + host + " is known to this machine from now on");
         out.flush();
         return 0;
+    }
+
+    private int unread(final PrintWriter err, final String reason) {
+        err.println("porelo: no key of " + host + " was read: " + reason);
+        err.flush();
+        return 70;
     }
 }

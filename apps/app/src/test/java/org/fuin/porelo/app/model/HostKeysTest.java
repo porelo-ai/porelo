@@ -66,7 +66,7 @@ class HostKeysTest {
 
         hostOffers(ED25519);
 
-        final var offered = HostKeys.offeredBy(context(dir).runner(), "forge.example");
+        final var offered = HostKeys.offeredBy(context(dir), "forge.example");
 
         assertThat(offered)
                 .singleElement()
@@ -86,11 +86,11 @@ class HostKeysTest {
 
         final PoreloContext context = context(dir);
         hostOffers(ED25519, RSA_LIKE);
-        final var offered = HostKeys.offeredBy(context.runner(), "forge.example");
+        final var offered = HostKeys.offeredBy(context, "forge.example");
         final String chosen = offered.get(0).fingerprint();
 
         final var recorded =
-                HostKeys.trust(context.runner(), context.paths().xdg(), "forge.example", chosen);
+                HostKeys.trust(context, context.paths().xdg(), "forge.example", chosen).recorded();
 
         assertThat(recorded).isNotNull();
         assertThat(recorded.fingerprint()).isEqualTo(chosen);
@@ -113,11 +113,12 @@ class HostKeysTest {
 
         assertThat(
                         HostKeys.trust(
-                                context.runner(),
+                                context,
                                 context.paths().xdg(),
                                 "forge.example",
                                 "SHA256:somethingelse"))
-                .isNull();
+                .as("nothing recorded, though a key was read")
+                .isEqualTo(new HostKeys.Confirmed(null, null));
         assertThat(HostKeys.knownHostsFile(context.paths().xdg())).doesNotExist();
         assertThat(HostKeys.known(context.paths().xdg(), "forge.example")).isFalse();
     }
@@ -163,9 +164,9 @@ class HostKeysTest {
                 "ssh-keyscan",
                 "[forge.example.org]:7999" + ED25519.substring("forge.example".length()) + "\n");
         final String chosen =
-                HostKeys.offeredBy(context.runner(), "forge.example.org:7999").get(0).fingerprint();
+                HostKeys.offeredBy(context, "forge.example.org:7999").get(0).fingerprint();
 
-        HostKeys.trust(context.runner(), context.paths().xdg(), "forge.example.org:7999", chosen);
+        HostKeys.trust(context, context.paths().xdg(), "forge.example.org:7999", chosen);
 
         assertThat(runner.invocations())
                 .allSatisfy(
@@ -194,10 +195,10 @@ class HostKeysTest {
         hostOffers(ED25519);
 
         HostKeys.trust(
-                context.runner(),
+                context,
                 context.paths().xdg(),
                 "forge.example:22",
-                HostKeys.offeredBy(context.runner(), "forge.example").get(0).fingerprint());
+                HostKeys.offeredBy(context, "forge.example").get(0).fingerprint());
 
         assertThat(runner.invocations())
                 .allSatisfy(scan -> assertThat(scan.arguments()).doesNotContain("-p"));

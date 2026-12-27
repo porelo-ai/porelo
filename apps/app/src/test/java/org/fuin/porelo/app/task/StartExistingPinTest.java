@@ -888,9 +888,11 @@ class StartExistingPinTest {
                                                 null))
                                 .build());
         return launch.trustUnmet(
-                "forge.example",
-                new PrintedNotices(
-                        new PrintWriter(java.io.Writer.nullWriter()), new PrintWriter(err, true)));
+                        "forge.example",
+                        new PrintedNotices(
+                                new PrintWriter(java.io.Writer.nullWriter()),
+                                new PrintWriter(err, true)))
+                .known();
     }
 
     private LaunchExisting start(

@@ -448,26 +448,29 @@ final class ProjectMethods implements ProjectsServer {
         // compared it with what they were told out of band. Asking the host again here is not a
         // second opinion - it stops a key that arrived in between from being the one written down.
         final String host = ProjectAsked.host(call.request().host());
-        final HostKeys.Offered recorded;
+        final HostKeys.Confirmed confirmed;
         try {
-            recorded =
+            confirmed =
                     HostKeys.trust(
-                            context.runner(),
-                            context.paths().xdg(),
-                            host,
-                            call.request().fingerprint());
+                            context, context.paths().xdg(), host, call.request().fingerprint());
         } catch (IOException ex) {
             throw ProjectRefusals.failed("the host key of " + host + " cannot be recorded", ex);
         }
+        final HostKeys.Offered recorded = confirmed.recorded();
         if (recorded == null) {
             return TrustHostKeyAnswer.builder()
                     .recorded(false)
                     .type("")
                     .fingerprint("")
                     .detail(
-                            host
-                                    + " offers no key with that fingerprint right now."
-                                    + " Nothing was recorded.")
+                            confirmed.unread() == null
+                                    ? host
+                                            + " offers no key with that fingerprint right now."
+                                            + " Nothing was recorded."
+                                    : "Nothing was recorded, since no key of "
+                                            + host
+                                            + " was read: "
+                                            + confirmed.unread())
                     .build();
         }
         return TrustHostKeyAnswer.builder()

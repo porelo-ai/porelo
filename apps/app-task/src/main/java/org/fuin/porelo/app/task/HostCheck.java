@@ -12,6 +12,15 @@ import org.jspecify.annotations.Nullable;
  */
 final class HostCheck implements LaunchStep<RepositorySettled, NotRefused> {
 
+    /**
+     * What came of asking a person about a host.
+     *
+     * @param known Whether the host is known now.
+     * @param unread Why no key of the host was read, or {@code null} when one was or none was asked
+     *     for.
+     */
+    record Trusted(boolean known, @Nullable String unread) {}
+
     /** What the step takes from the launch and from the machine. */
     interface Ports {
 
@@ -29,9 +38,9 @@ final class HostCheck implements LaunchStep<RepositorySettled, NotRefused> {
          *
          * @param host The host.
          * @param notices Where what it offers and a refusal go.
-         * @return Whether the host is known now.
+         * @return Whether the host is known now, and why no key of it was read.
          */
-        boolean trustUnmet(String host, StartNotices notices);
+        Trusted trustUnmet(String host, StartNotices notices);
 
         /**
          * Returns who is asked about a host.
@@ -95,13 +104,23 @@ final class HostCheck implements LaunchStep<RepositorySettled, NotRefused> {
         // names a host it has never met per repository and leaves only that one out.
         final LaunchRequest request = input.request();
         final String unmet = request.allRepositories() ? null : ports.unknownHost(request);
-        if (unmet != null && ports.trustUnmet(unmet, notices)) {
+        final Trusted trusted = unmet == null ? null : ports.trustUnmet(unmet, notices);
+        if (trusted != null && trusted.known()) {
             LaunchStep.say(notices, "trusted   " + unmet);
             notices.flush();
         } else if (unmet != null && ports.offer() != Offer.NOBODY) {
             return new StepOutcome.Refused<>(
                     new StartResult.Refused(
-                            StartRefusal.HOST_NEVER_MET, java.util.List.of(), true));
+                            StartRefusal.HOST_NEVER_MET,
+                            trusted == null || trusted.unread() == null
+                                    ? java.util.List.of()
+                                    : java.util.List.of(
+                                            "this machine has never met "
+                                                    + unmet
+                                                    + ", where the repository is, and no key of"
+                                                    + " it was read: "
+                                                    + trusted.unread()),
+                            true));
         } else if (unmet != null) {
             return new StepOutcome.Refused<>(
                     new StartResult.Refused(

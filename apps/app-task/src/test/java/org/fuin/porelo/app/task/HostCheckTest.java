@@ -25,6 +25,8 @@ class HostCheckTest {
 
     private boolean trusted;
 
+    private @Nullable String unread;
+
     private Offer offer = Offer.NOBODY;
 
     private boolean gated = true;
@@ -47,10 +49,10 @@ class HostCheckTest {
                             }
 
                             @Override
-                            public boolean trustUnmet(
+                            public HostCheck.Trusted trustUnmet(
                                     final String host, final StartNotices notices) {
                                 seen.add("trust " + host);
-                                return trusted;
+                                return new HostCheck.Trusted(trusted, unread);
                             }
 
                             @Override
@@ -132,6 +134,20 @@ class HostCheckTest {
         assertThat(refused.detail()).isEmpty();
         assertThat(refused.nothingCreated()).isTrue();
         assertThat(seen).containsExactly("unknownHost", "trust git.example");
+    }
+
+    // Harm: the start stops at a host that cannot be reached, and nobody learns why.
+    @Test
+    void aHostOfWhichNoKeyWasReadRefusesWithTheReason() {
+        unmet = "git.example";
+        offer = ASKS;
+        unread = "ssh-keyscan said: choose_kex: unsupported KEX method mlkem";
+
+        assertThat(AgentSideFixture.refusal(run(new RecordedNotices())).detail())
+                .containsExactly(
+                        "this machine has never met git.example, where the repository is, and no"
+                                + " key of it was read: ssh-keyscan said: choose_kex: unsupported"
+                                + " KEX method mlkem");
     }
 
     @Test

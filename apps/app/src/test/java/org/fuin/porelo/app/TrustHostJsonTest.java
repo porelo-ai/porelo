@@ -28,6 +28,8 @@ class TrustHostJsonTest {
 
     private final StringWriter out = new StringWriter();
 
+    private final StringWriter err = new StringWriter();
+
     private PoreloContext context() {
         final XdgPaths xdg =
                 XdgPaths.of(
@@ -40,15 +42,16 @@ class TrustHostJsonTest {
                                     default -> null;
                                 },
                         dir);
-        runner.answering("ssh-keyscan", ED25519 + "\n");
+        runner.answeringOtherwise("ssh-keyscan", ED25519 + "\n");
         return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
     }
 
     private int run(final String... args) {
         out.getBuffer().setLength(0);
+        err.getBuffer().setLength(0);
         final CommandLine line = PoreloCli.commandLine(context());
         line.setOut(new PrintWriter(out));
-        line.setErr(new PrintWriter(new StringWriter()));
+        line.setErr(new PrintWriter(err));
         return line.execute(args);
     }
 
@@ -111,5 +114,41 @@ class TrustHostJsonTest {
                 .isEqualTo(70);
 
         assertThat(looked().get("known")).isEqualTo(false);
+    }
+
+    // Harm: a host that answers is said to be unreachable, and the person looks at the network.
+    @Test
+    void aScanThatReadsNoKeyIsAnsweredWithTheProgramsOwnReason() {
+        runner.failing(
+                "ssh-keyscan",
+                1,
+                "# forge.example.org:22 SSH-2.0-OpenSSH_10.2\n"
+                        + "choose_kex: unsupported KEX method mlkem\n"
+                        + "choose_kex: unsupported KEX method mlkem\n");
+
+        for (final String[] asked :
+                List.of(new String[] {"--json"}, new String[] {"--fingerprint", "SHA256:AAAA"})) {
+            final List<String> args =
+                    new java.util.ArrayList<>(
+                            List.of("credentials", "trust-host", "forge.example.org"));
+            args.addAll(List.of(asked));
+
+            assertThat(run(args.toArray(String[]::new))).isEqualTo(70);
+
+            assertThat(err.toString())
+                    .isEqualToNormalizingNewlines(
+                            "porelo: no key of forge.example.org was read: ssh-keyscan said:"
+                                    + " choose_kex: unsupported KEX method mlkem\n");
+            assertThat(out.toString()).isEmpty();
+        }
+    }
+
+    @Test
+    void aScanThatSaysNothingIsAnsweredSo() {
+        runner.failing("ssh-keyscan", 1, "");
+
+        assertThat(run("credentials", "trust-host", "forge.example.org")).isEqualTo(70);
+
+        assertThat(err.toString()).endsWith("was read: ssh-keyscan named no reason\n");
     }
 }
