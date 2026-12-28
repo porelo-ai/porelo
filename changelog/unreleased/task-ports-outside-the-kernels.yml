@@ -1,0 +1,2 @@
+title: "A stopped task starts again after a restart although other programs made many connections meanwhile: its ports on this host are no longer chosen from those the kernel hands to any program"
+type: fixed

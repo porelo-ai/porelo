@@ -710,6 +710,13 @@ connection to a held port nobody served was refused.
 those another task is recorded with, running or stopped, are left out. Two programs of one account share a port without
 a word, so nothing but the records tells that another task has it.
 
+**They lie outside the ports the kernel hands out by itself** (`net.ipv4.ip_local_port_range`, 32768 to 60999 where
+nobody changed it); a start that cannot read them is refused. A stopped task holds no port and comes back on the recorded ones alone,
+so one the kernel could give to any program's next connection would keep it from coming back. Those above the range are
+taken first, since known services listen below it, and at random, since two accounts do not see each other's stopped
+tasks. A start that finds too few says so and takes none of the kernel's. A task recorded with one of the kernel's comes
+back on it as long as it is free.
+
 **Both brokers are reached at such ports, never through a socket of the host.** gVisor opens no socket file of the host
 unless it is told to, and no host socket is mounted into or bound inside a task. What a socket's owner-only
 directory kept out, each broker closes by looking up each connection's account, as the proxy and the gate do.

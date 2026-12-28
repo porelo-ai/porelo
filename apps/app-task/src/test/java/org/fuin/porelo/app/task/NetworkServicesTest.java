@@ -536,24 +536,56 @@ class NetworkServicesTest {
                                         .containsExactly(41, 45, 42, 43, 47, 48, 49, 50));
     }
 
+    // Harm: a stopped task's port goes to any program's outgoing connection, and the task cannot
+    // come back.
     @Test
-    void aChoiceNeverOffersAPortLeftOut() throws IOException {
-        // The system offers 60 first, which another task has, and then goes on from 61.
-        final java.util.concurrent.atomic.AtomicInteger next =
-                new java.util.concurrent.atomic.AtomicInteger(60);
+    void noChosenPortIsOneTheKernelHandsOutByItself() throws IOException {
+        final String[] range;
+        // A stream: the kernel answers only the first read, which Files.readString makes one byte.
+        try (var said = Files.newInputStream(Path.of("/proc/sys/net/ipv4/ip_local_port_range"))) {
+            range = new String(said.readAllBytes()).strip().split("\\s+");
+        }
 
-        assertThat(NetworkServices.free(3, Set.of(60), () -> offering(next.getAndIncrement())))
-                .containsExactly(61, 62, 63);
+        assertThat(NetworkServices.free(8, Set.of()))
+                .as("ports outside %s to %s", range[0], range[1])
+                .hasSize(8)
+                .doesNotHaveDuplicates()
+                .noneMatch(
+                        port ->
+                                port >= Integer.parseInt(range[0])
+                                        && port <= Integer.parseInt(range[1]));
     }
 
-    /** A socket that says it is bound at this port, and binds nothing. */
-    private static java.net.ServerSocket offering(final int port) throws IOException {
-        return new java.net.ServerSocket() {
-            @Override
-            public int getLocalPort() {
-                return port;
-            }
-        };
+    @Test
+    void aChoiceIsNeitherAnotherTasksPortNorOneTakenNorOneOfTheKernels() throws IOException {
+        // Left outside the kernel's: 65532 to 65535, of which one is another task's and one taken.
+        final KernelPorts kernel = new KernelPorts(1024, 65_531);
+
+        assertThat(NetworkServices.free(2, Set.of(65_532), kernel, port -> port != 65_534))
+                .containsExactlyInAnyOrder(65_533, 65_535);
+    }
+
+    // Harm: a start takes a port of the kernel's without a word, and the task is lost later.
+    @Test
+    void aChoiceWithoutEnoughPortsOutsideTheKernelsSaysSo() {
+        assertThatThrownBy(
+                        () ->
+                                NetworkServices.free(
+                                        2,
+                                        Set.of(65_534),
+                                        new KernelPorts(1024, 65_533),
+                                        port -> true))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("outside 1024 to 65533")
+                .hasMessageContaining("net.ipv4.ip_local_port_range")
+                .hasMessageContaining("1 are left");
+    }
+
+    @Test
+    void aPortAProgramListensOnIsNotFree() throws IOException {
+        try (ServerSocket listening = new ServerSocket(0, 1, LOOPBACK)) {
+            assertThat(NetworkServices.isFree(listening.getLocalPort())).isFalse();
+        }
     }
 
     @Test

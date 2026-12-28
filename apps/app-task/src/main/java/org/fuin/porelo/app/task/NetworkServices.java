@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import java.io.IOException;
+import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -216,7 +217,10 @@ public final class NetworkServices {
         }
     }
 
-    /** Chooses ports nothing on this host's loopback listens on. */
+    /**
+     * Chooses ports nothing on this host's loopback has, and that the kernel gives to no program by
+     * itself.
+     */
     @FunctionalInterface
     interface PortChoice {
 
@@ -1004,59 +1008,66 @@ public final class NetworkServices {
     }
 
     /**
-     * Free ports, held at once so that they differ, and without sharing: one that another task's
-     * holder has is never among them.
+     * Free ports outside those the kernel hands out by itself, which any program's next connection
+     * may get while the task is stopped. One that another task's holder has is never among them.
      */
     static List<Integer> free(final int count, final Set<Integer> leftOut) throws IOException {
-        return free(count, leftOut, NetworkServices::bound);
+        return free(count, leftOut, KernelPorts.current(), NetworkServices::isFree);
     }
 
-    /** Binds one socket at a port the system chooses. */
+    /** Says whether nothing has a port of this host's loopback. */
     @FunctionalInterface
-    interface Binding {
+    interface Look {
 
         /**
-         * Binds it.
+         * Looks.
          *
-         * @return The bound socket.
-         * @throws IOException When it cannot be bound.
+         * @param port The port.
+         * @return Whether it is free.
+         * @throws IOException When a socket cannot be made at all, which says nothing of the port.
          */
-        ServerSocket bound() throws IOException;
+        boolean isFree(int port) throws IOException;
     }
 
-    /** As above, with what the system offers given, for a test. */
-    static List<Integer> free(final int count, final Set<Integer> leftOut, final Binding binding)
+    /** As above, with the kernel's own ports and what is free given, for a test. */
+    static List<Integer> free(
+            final int count, final Set<Integer> leftOut, final KernelPorts kernel, final Look look)
             throws IOException {
-        final List<ServerSocket> bound = new ArrayList<>();
         final List<Integer> ports = new ArrayList<>();
-        try {
-            // Each left out stays bound until enough are found, so it is not offered twice.
-            while (ports.size() < count) {
-                if (bound.size() > count + leftOut.size()) {
-                    throw new IOException("no free ports were found on " + LOOPBACK);
-                }
-                final ServerSocket socket = binding.bound();
-                bound.add(socket);
-                if (!leftOut.contains(socket.getLocalPort())) {
-                    ports.add(socket.getLocalPort());
-                }
+        for (final int port : kernel.outside()) {
+            if (ports.size() == count) {
+                break;
             }
-            return List.copyOf(ports);
-        } finally {
-            for (final ServerSocket socket : bound) {
-                socket.close();
+            if (!leftOut.contains(port) && look.isFree(port)) {
+                ports.add(port);
             }
         }
+        if (ports.size() < count) {
+            throw new IOException(
+                    "a task needs "
+                            + count
+                            + " free ports on "
+                            + LOOPBACK
+                            + " outside "
+                            + kernel.first()
+                            + " to "
+                            + kernel.last()
+                            + ", which this host's kernel hands to any program"
+                            + " (net.ipv4.ip_local_port_range), and "
+                            + ports.size()
+                            + " are left; narrow that range, or remove tasks no longer needed");
+        }
+        return List.copyOf(ports);
     }
 
-    private static ServerSocket bound() throws IOException {
-        final ServerSocket socket = new ServerSocket();
-        try {
-            socket.bind(new InetSocketAddress(InetAddress.ofLiteral(LOOPBACK), 0));
-            return socket;
-        } catch (IOException ex) {
-            socket.close();
-            throw ex;
+    static boolean isFree(final int port) throws IOException {
+        try (ServerSocket socket = new ServerSocket()) {
+            // As the holder binds it, which does not share a port with a program that lets others.
+            socket.setReuseAddress(false);
+            socket.bind(new InetSocketAddress(InetAddress.ofLiteral(LOOPBACK), port));
+            return true;
+        } catch (BindException ex) {
+            return false;
         }
     }
 }
