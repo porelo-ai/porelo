@@ -171,7 +171,7 @@ public final class MessageFilter {
                             name ->
                                     source(
                                             tool,
-                                            origin(tool),
+                                            of(processor(), origin(tool)),
                                             System.getenv(),
                                             Artifactory::https));
         } catch (AssertionError ex) {
@@ -185,6 +185,48 @@ public final class MessageFilter {
             throw new AssertionError(failure);
         }
         INSTALLED.add(key);
+    }
+
+    /** Asks the test machine for its processor. */
+    private static String processor() {
+        final Ssh.Output asked;
+        try {
+            asked = Machine.shared().run("uname -m");
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+        if (asked.status() != 0) {
+            throw new AssertionError(
+                    "the test machine does not name its processor: " + asked.all().strip());
+        }
+        return asked.all().strip();
+    }
+
+    /**
+     * Names the packages for one processor, by each format's own word for it.
+     *
+     * @param processor The machine's, as {@code uname -m} says it.
+     * @param origin Where the packages are published, {@code {processor}} left open in their names.
+     * @return The same with the processor's names.
+     * @throws AssertionError If no package is published for that processor.
+     */
+    static Properties of(String processor, Properties origin) {
+        final String deb =
+                switch (processor) {
+                    case "x86_64" -> "amd64";
+                    case "aarch64" -> "arm64";
+                    default ->
+                            throw new AssertionError(
+                                    "no package is published for the test machine's processor "
+                                            + processor);
+                };
+        final Properties named = new Properties();
+        named.putAll(origin);
+        named.computeIfPresent(
+                "deb.name", (key, name) -> name.toString().replace("{processor}", deb));
+        named.computeIfPresent(
+                "rpm.name", (key, name) -> name.toString().replace("{processor}", processor));
+        return named;
     }
 
     /**

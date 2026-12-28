@@ -318,7 +318,7 @@ class MessageFilterTest {
 
     @Test
     void theShippedOriginNamesHttpsArtifactoryAndBothFormats() {
-        final Properties shipped = MessageFilter.origin();
+        final Properties shipped = MessageFilter.of("aarch64", MessageFilter.origin());
 
         assertThat(shipped.getProperty("artifactory"))
                 .as("the kit names Artifactory in its one place")
@@ -326,11 +326,11 @@ class MessageFilterTest {
         assertThat(shipped.getProperty("deb.name"))
                 .as("the .deb's name")
                 .startsWith(FILTER + "_{version}")
-                .endsWith(".deb");
+                .endsWith("_arm64.deb");
         assertThat(shipped.getProperty("rpm.name"))
                 .as("the .rpm's name")
                 .startsWith(FILTER + "-{version}")
-                .endsWith(".rpm");
+                .endsWith(".aarch64.rpm");
     }
 
     @Test

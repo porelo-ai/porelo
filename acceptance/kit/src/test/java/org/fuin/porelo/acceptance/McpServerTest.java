@@ -1,24 +1,42 @@
 package org.fuin.porelo.acceptance;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** porelo-mcp's pin, and where its install puts it. */
 class McpServerTest {
 
-    @Test
-    void theKitNamesWhereArtifactoryKeepsBothPackages() {
-        final java.util.Properties origin = MessageFilter.origin(McpServer.PORELO_MCP);
+    // Harm: a run on an ARM machine installs programs of another processor, and every scenario
+    // fails.
+    @ParameterizedTest
+    @CsvSource({"x86_64, amd64", "aarch64, arm64"})
+    void theKitNamesBothPackagesForTheMachinesOwnProcessor(
+            final String processor, final String deb) {
+        final java.util.Properties origin =
+                MessageFilter.of(processor, MessageFilter.origin(McpServer.PORELO_MCP));
 
         assertThat(origin.getProperty("artifactory")).as("Artifactory").startsWith("https://");
         assertThat(origin.getProperty("deb.name"))
                 .as("the .deb's name")
-                .isEqualTo("porelo-mcp_{version}_amd64.deb");
+                .isEqualTo("porelo-mcp_{version}_" + deb + ".deb");
         assertThat(origin.getProperty("rpm.name"))
                 .as("the .rpm's name")
-                .isEqualTo("porelo-mcp-{version}-1.x86_64.rpm");
+                .isEqualTo("porelo-mcp-{version}-1." + processor + ".rpm");
+    }
+
+    @Test
+    void aProcessorWithoutPackagesIsNamed() {
+        assertThatThrownBy(
+                        () ->
+                                MessageFilter.of(
+                                        "riscv64", MessageFilter.origin(McpServer.PORELO_MCP)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("riscv64");
     }
 
     @Test
