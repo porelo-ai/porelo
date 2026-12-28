@@ -92,6 +92,12 @@ public final class TaskControl {
          */
         FEATURES_UNCHECKED,
 
+        /** Not started: what its last run left could not be kept; the task is as it was. */
+        LAST_RUN_NOT_KEPT,
+
+        /** Not started: its last run ended just now and how cannot be read yet. */
+        LAST_RUN_JUST_ENDED,
+
         /**
          * Not started: the person's memory bound on this host leaves too little free for it; the
          * task is as it was, and comes back once enough is free.

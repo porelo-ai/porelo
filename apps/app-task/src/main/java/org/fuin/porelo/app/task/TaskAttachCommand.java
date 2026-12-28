@@ -302,6 +302,15 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             final PrintWriter out,
             final PrintWriter err) {
         try {
+            // Before its agent works again: how its last run ended could not be told any more.
+            RunSettling.of(context).keepIfEnded(container);
+        } catch (java.io.IOException ex) {
+            err.println("porelo: " + TaskStopper.unwritten(container, ex));
+            err.flush();
+        } catch (org.fuin.porelo.app.taskstate.TaskReservations.ContainerNameTaken ex) {
+            // A start has it, which keeps it itself.
+        }
+        try {
             // Somebody is in it: an earlier run's late clean-up would end this session.
             RunLimit.goneInto(context.paths().tasks().containerState(container));
         } catch (java.io.IOException ex) {
@@ -322,6 +331,8 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
                     NoAgent.recorded(context, container)
                             ? null
                             : new TaskSession(context).attachedAgent(container, out);
+        } catch (TaskSession.OnlyShell shell) {
+            return onlyShell(context, container, shell, terminal, out, err);
         } catch (AgentBinary.Refusal refusal) {
             err.println("porelo: " + refusal.refused().said());
             err.flush();
@@ -404,6 +415,35 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             // Its state went with it.
             return false;
         }
+    }
+
+    /**
+     * Gives a person a shell of their own beside the task's session, which stays free for its
+     * agent: the next attach starts it there. Leaving the shell ends nothing of the task.
+     *
+     * @param context The machine.
+     * @param container The running task.
+     * @param why Why no agent is started, which is said.
+     * @param terminal Whether a person is at a terminal.
+     * @param out Where to report.
+     * @param err Where the reason is said.
+     * @return The shell's exit code.
+     */
+    static int onlyShell(
+            final PoreloContext context,
+            final String container,
+            final TaskSession.OnlyShell why,
+            final boolean terminal,
+            final PrintWriter out,
+            final PrintWriter err) {
+        err.println("porelo: " + why.said());
+        err.flush();
+        return TerminalAttach.run(
+                context,
+                TaskRunner.of(context).attachCommand(container, "/bin/bash"),
+                terminal,
+                out,
+                err);
     }
 
     /** Says that a task ended by itself just before somebody went into it. */

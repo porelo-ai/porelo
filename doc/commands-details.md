@@ -650,6 +650,10 @@ up (`--prompt`, `--model`, `--agent`, `--attach`, `--rm` and the like) is refuse
 dropped: stop the task first. Without a terminal, with `--no-input` or with `--detach`, `start` says the task is
 running and exits 65, so a script never ends up in a session.
 
+While a run of the task still works, going in starts no second agent: the person gets a shell of their own, and the
+next attach after the run's end starts the agent again. The same holds while
+[the last run's file could not be saved](running-details.md#a-result-that-could-not-be-saved).
+
 #### Restarting an ended agent run
 
 **A task that is up but whose agent's run has ended is not running**: given `--prompt`, `start` runs its agent

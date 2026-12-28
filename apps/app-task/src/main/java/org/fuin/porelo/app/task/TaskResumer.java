@@ -303,6 +303,59 @@ final class TaskResumer {
         return null;
     }
 
+    /**
+     * Keeps what the last run of a stopped task left, before it comes back without it: its end, and
+     * the file it hands back. A file that cannot be kept stays where it is and is said; no agent
+     * starts here that could write over it.
+     *
+     * @return The refusal, or {@code null} to go on.
+     */
+    private @Nullable Resumed lastRunKept(
+            final String container,
+            final int helpers,
+            final @Nullable Path logs,
+            final boolean restored,
+            final List<String> problems) {
+        Outcome refused = null;
+        final List<String> said = new ArrayList<>();
+        try {
+            if (RunSettling.of(context).keepBeforeStart(container, false)
+                    == RunSettling.Before.TOO_SOON) {
+                refused = Outcome.LAST_RUN_JUST_ENDED;
+                said.add(BringBackChecks.justEnded(container));
+            }
+        } catch (final IOException ex) {
+            refused = Outcome.LAST_RUN_NOT_KEPT;
+            said.add(
+                    "what the last run of "
+                            + container
+                            + " left could not be kept: "
+                            + ex.getMessage());
+        }
+        if (refused != null) {
+            if (restored) {
+                try {
+                    new TaskState(context).dropRestored(container);
+                } catch (final IOException ex) {
+                    said.add("could not take back what was put back: " + ex.getMessage());
+                }
+            }
+            return new Resumed(refused, 0, helpers, null, restored ? null : logs, said);
+        }
+        try {
+            new TaskResult(context.paths()).keepBeforeAgent(container);
+        } catch (final TaskResult.NotKept ex) {
+            final org.fuin.porelo.wire.TaskProfile profile =
+                    org.fuin.porelo.wire.TaskProfile.readFrom(
+                            context.paths().tasks().containerState(container));
+            // An attended task's agent is refused with it as the person goes in: said there, once.
+            if (profile == null || profile.mode() != org.fuin.porelo.wire.TaskMode.AGENT) {
+                problems.add(ex.unsaved(container));
+            }
+        }
+        return null;
+    }
+
     /** The ports of the account's other running tasks, each with its task's name. */
     private java.util.Map<Integer, String> othersRunning(final String container) {
         try {
@@ -710,6 +763,12 @@ final class TaskResumer {
             }
         }
 
+        final List<String> problems = new ArrayList<>();
+        final Resumed lastRun =
+                lastRunKept(container, recorded.helpers().size(), logs, restored, problems);
+        if (lastRun != null) {
+            return lastRun;
+        }
         if (NoAgent.recorded(context, container)) {
             McpWiring.stop(context, container);
             recorded =
@@ -720,7 +779,6 @@ final class TaskResumer {
         }
         new TaskDone(context.paths()).clear(container);
         new TaskResult(context.paths()).clear(container);
-        final List<String> problems = new java.util.ArrayList<>();
         try {
             new HelperEndings(state).forget();
         } catch (IOException ex) {

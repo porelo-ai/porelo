@@ -179,6 +179,8 @@ final class ResumeLines {
                     FILTER_BEING_TAKEN_OUT,
                     FORGE_BEING_TAKEN_OUT,
                     GVISOR_BEING_TAKEN_OUT,
+                    LAST_RUN_NOT_KEPT,
+                    LAST_RUN_JUST_ENDED,
                     FEATURES_UNCHECKED -> {
                 for (final String problem : result.problems()) {
                     err.println("porelo: " + problem);

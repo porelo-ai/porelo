@@ -428,6 +428,7 @@ public final class TaskSession {
      * @return A shell command, or {@code null}.
      * @throws AgentBinary.Refusal When the agent's binary is refused, which starts nothing.
      * @throws NoAgent When the recorded parts exclude agents.
+     * @throws OnlyShell When no agent may be started beside what the task's last run does or left.
      */
     public @Nullable String attachedAgent(String container, java.io.PrintWriter out) {
         NoAgent.requireAgent(context, container);
@@ -511,6 +512,16 @@ public final class TaskSession {
         }
         if (definition == null) {
             return null;
+        }
+        if (works(container, java.util.Objects.requireNonNull(profile.agent(), "its agent"))) {
+            throw new OnlyShell(container, null);
+        }
+        try {
+            // The agent started here may write over it.
+            new org.fuin.porelo.app.taskstate.TaskResult(context.paths())
+                    .keepBeforeAgent(container);
+        } catch (org.fuin.porelo.app.taskstate.TaskResult.NotKept ex) {
+            throw new OnlyShell(container, ex);
         }
         // Before anything is asked of the container: an agent updated since may no longer take it.
         final String gone = effortGone(container, definition, profile.effort());
@@ -704,6 +715,81 @@ public final class TaskSession {
          */
         public String said() {
             return String.valueOf(getMessage());
+        }
+    }
+
+    /**
+     * Whether a run of the task still works: something waits on it, or its agent is there without a
+     * session. Where the container's processes cannot be read, only an open run says so.
+     */
+    private boolean works(final String container, final String agent) {
+        final java.nio.file.Path state = context.paths().tasks().containerState(container);
+        return RunLimit.mayBeWaitedOn(state, RunLimit.Waiter::alive)
+                || org.fuin.porelo.app.taskstate.AgentProcesses.runs(
+                                context, context::agents, container, agent)
+                        .orElseGet(() -> RunLimit.open(state) != null);
+    }
+
+    /**
+     * No agent may be started in a task's session: its last run still works, or left a file that
+     * could not be saved. A person still gets a shell.
+     */
+    public static final class OnlyShell extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private final String container;
+
+        private final org.fuin.porelo.app.taskstate.TaskResult.@Nullable NotKept unsaved;
+
+        OnlyShell(
+                final String container,
+                final org.fuin.porelo.app.taskstate.TaskResult.@Nullable NotKept unsaved) {
+            super(shell(container, unsaved), unsaved);
+            this.container = container;
+            this.unsaved = unsaved;
+        }
+
+        private static String shell(
+                final String container,
+                final org.fuin.porelo.app.taskstate.TaskResult.@Nullable NotKept unsaved) {
+            return unsaved == null
+                    ? "The agent of "
+                            + container
+                            + " is working on a prompt, so this is only a shell. To reach the"
+                            + " agent, leave and attach again once the run has ended."
+                    : unsaved.onlyShell(container);
+        }
+
+        /**
+         * Returns whether a file of the last run is what stands in the way.
+         *
+         * @return {@code false} when a run still works.
+         */
+        public boolean unsaved() {
+            return unsaved != null;
+        }
+
+        /**
+         * Returns what a person who gets a shell is told.
+         *
+         * @return The sentence.
+         */
+        public String said() {
+            return shell(container, unsaved);
+        }
+
+        /**
+         * Returns what a caller that wanted the agent alone is told.
+         *
+         * @return The sentence.
+         */
+        public String refused() {
+            return unsaved == null
+                    ? "The agent of "
+                            + container
+                            + " is working on a prompt, so no second one was started. Start it"
+                            + " again once the run has ended."
+                    : unsaved.refused(container);
         }
     }
 

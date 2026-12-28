@@ -284,6 +284,38 @@ public record TaskResult(PoreloPaths paths) {
     }
 
     /**
+     * Takes the file at the end of a run as {@link #take} does, and says when what is there can
+     * never be handed back, whatever was kept earlier.
+     *
+     * @param container The task.
+     * @return What a person is told, or {@code null} when there is nothing to say.
+     * @throws IOException Keeping what was taken failed.
+     */
+    public @Nullable String takeAtEnd(final String container) throws IOException {
+        final Answer answer = taking(container, false);
+        if (answer == null) return null;
+        final State found = answer.found() != null ? answer.found() : answer.taken().state();
+        final String name = answer.taken().name();
+        final Path file = box(container).resolve(name);
+        if (found != State.TOO_LARGE && found != State.UNREADABLE
+                || !Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+            return null;
+        }
+        return "The result of "
+                + container
+                + " could not be saved: "
+                + name
+                + (found == State.TOO_LARGE
+                        ? " is larger than 1 MiB"
+                        : " is not a readable text file")
+                + ". It is still there, on the machine "
+                + container
+                + " runs on: "
+                + file
+                + ". The next run can overwrite it.";
+    }
+
+    /**
      * Takes the file as the task declares its end: final for this run, so no later take replaces
      * it; with no file to hand back, the earlier handed one is kept as the final one.
      *
@@ -391,6 +423,112 @@ public record TaskResult(PoreloPaths paths) {
                 .orElse(null);
     }
 
+    /** What a task hands back could not be kept, and is still where it was. */
+    public static final class NotKept extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        /** Where the file is, on this machine. */
+        private final transient Path file;
+
+        NotKept(final IOException cause, final Path file) {
+            super(cause.getMessage(), cause);
+            this.file = file;
+        }
+
+        /**
+         * Returns where the file is.
+         *
+         * @return Its path on this machine.
+         */
+        public Path file() {
+            return file;
+        }
+
+        /**
+         * Returns what a person is told who goes into the task and gets a shell alone.
+         *
+         * @param container The task.
+         * @return The sentences.
+         */
+        public String onlyShell(final String container) {
+            return "The result of the last run of "
+                    + container
+                    + " could not be saved, so this is only a shell: "
+                    + getMessage()
+                    + ". The file is "
+                    + MOUNT
+                    + "/"
+                    + file.getFileName()
+                    + ". Fix that, then leave and attach again.";
+        }
+
+        /**
+         * Returns what is told of the file where the task comes back without its agent.
+         *
+         * @param container The task.
+         * @return The sentences.
+         */
+        public String unsaved(final String container) {
+            return "The result of the last run of "
+                    + container
+                    + " could not be saved: "
+                    + getMessage()
+                    + where(container);
+        }
+
+        /**
+         * Returns why the task was not started.
+         *
+         * @param container The task.
+         * @return The sentences.
+         */
+        public String refused(final String container) {
+            return "The result of the last run of "
+                    + container
+                    + " could not be saved, so "
+                    + container
+                    + " was not started: "
+                    + getMessage()
+                    + ". Fix that and start again"
+                    + where(container);
+        }
+
+        private String where(final String container) {
+            return ". The file is still there, on the machine " + container + " runs on: " + file;
+        }
+    }
+
+    /**
+     * Takes the file as {@link #take} does before an agent runs in the task again, which may write
+     * over it.
+     *
+     * @param container The task, in which no agent runs.
+     * @throws NotKept When a file is there and could not be kept; a failure with none to lose is
+     *     none.
+     */
+    public void keepBeforeAgent(final String container) throws NotKept {
+        try {
+            take(container);
+        } catch (final IOException ex) {
+            final String name = name(container);
+            final Path file = name == null ? null : box(container).resolve(name);
+            if (file != null && unkept(container, file)) throw new NotKept(ex, file);
+        }
+    }
+
+    /** Whether a file could be handed back and is not what is kept already. */
+    private boolean unkept(final String container, final Path file) {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return false;
+        final byte[] there = bounded(file, MOST + 1);
+        if (there == null || there.length > MOST || !readable(there)) return false;
+        final Kept before = kept(container);
+        return before == null
+                || before.taken().state() != State.HANDED
+                || !java.util.Arrays.equals(
+                        there, bounded(directory(container).resolve(CONTENT), MOST + 1));
+    }
+
     /**
      * Holds the result lock in a task's result folder that must be there: a lock that made its
      * folder made a removed task's result again when the removal came between a look and the lock.
@@ -471,6 +609,8 @@ public record TaskResult(PoreloPaths paths) {
         } catch (NoSuchFileException ex) {
             return new Taken(name, State.MISSING, 0);
         } catch (IOException ex) {
+            // Not taken, though it may be read: never called unusable. A directory always is.
+            if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw ex;
             return new Taken(name, State.UNREADABLE, 0);
         }
         try {
@@ -552,17 +692,7 @@ public record TaskResult(PoreloPaths paths) {
         if (bytes.length > MOST || attributes.size() > MOST) {
             return new Taken(name, State.TOO_LARGE, Math.max(attributes.size(), bytes.length));
         }
-        final String text = text(bytes);
-        // Tab, line feed and carriage return only: a control character is no text, and it is
-        // written six bytes long on the wire, past what one reply carries.
-        if (text == null
-                || text.codePoints()
-                        .anyMatch(
-                                c ->
-                                        Character.isISOControl(c)
-                                                && c != '\t'
-                                                && c != '\n'
-                                                && c != '\r')) {
+        if (!readable(bytes)) {
             return new Taken(name, State.UNREADABLE, bytes.length);
         }
         staged(directory, CONTENT, bytes);
@@ -753,6 +883,23 @@ public record TaskResult(PoreloPaths paths) {
         } catch (IOException ex) {
             return null;
         }
+    }
+
+    /**
+     * Whether bytes are text that can be handed back. Tab, line feed and carriage return only: a
+     * control character is no text, and it is written six bytes long on the wire, past what one
+     * reply carries.
+     */
+    private static boolean readable(final byte[] bytes) {
+        final String text = text(bytes);
+        return text != null
+                && text.codePoints()
+                        .noneMatch(
+                                c ->
+                                        Character.isISOControl(c)
+                                                && c != '\t'
+                                                && c != '\n'
+                                                && c != '\r');
     }
 
     private static @Nullable String text(final byte[] bytes) {

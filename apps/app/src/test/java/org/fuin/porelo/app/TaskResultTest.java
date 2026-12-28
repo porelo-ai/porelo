@@ -1,6 +1,7 @@
 package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -814,5 +815,49 @@ class TaskResultTest {
         assertThat(directory.content()).isEqualTo("kept");
         assertThat(directory.takenAt()).isEqualTo(kept.takenAt());
         assertThat(directory.found()).isEqualTo(TaskResult.State.UNREADABLE);
+    }
+
+    @Test
+    void aTakeThatFailsWithNoFileToLoseHoldsNoAgentUp() throws IOException {
+        // On a full disk even the note that none was handed back cannot be written.
+        final TaskResult result = task(context(), true);
+        Files.createDirectories(
+                result.box(TASK).resolveSibling("taken.json.new").resolve("in-the-way"));
+        assertThatThrownBy(() -> result.take(TASK)).isInstanceOf(IOException.class);
+
+        org.assertj.core.api.Assertions.assertThatCode(() -> result.keepBeforeAgent(TASK))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void aFileThatCannotBeMovedOutOfTheBoxIsNotCalledUnusable() throws IOException {
+        // Read as unusable, it held no agent up, and the next one wrote over it.
+        final TaskResult result = task(context(), true);
+        final Path file = written(result, "whole".getBytes(StandardCharsets.UTF_8));
+        final var open = Files.getPosixFilePermissions(result.box(TASK));
+        Files.setPosixFilePermissions(
+                result.box(TASK),
+                java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            assertThatThrownBy(() -> result.keepBeforeAgent(TASK))
+                    .isInstanceOfSatisfying(
+                            TaskResult.NotKept.class, ex -> assertThat(ex.file()).isEqualTo(file));
+        } finally {
+            Files.setPosixFilePermissions(result.box(TASK), open);
+        }
+
+        assertThat(file).hasContent("whole");
+    }
+
+    @Test
+    void aFileWithAControlCharacterHoldsNoAgentUp() throws IOException {
+        final TaskResult result = task(context(), true);
+        written(result, new byte[] {'a', 0, 'b'});
+        Files.createDirectories(
+                result.box(TASK).resolveSibling("taken.json.new").resolve("in-the-way"));
+
+        org.assertj.core.api.Assertions.assertThatCode(() -> result.keepBeforeAgent(TASK))
+                .as("it can never be handed back")
+                .doesNotThrowAnyException();
     }
 }

@@ -2294,6 +2294,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         NoAgent.recorded(context, existing.container())
                                 ? null
                                 : new TaskSession(context).attachedAgent(existing.container(), out);
+            } catch (TaskSession.OnlyShell only) {
+                return TaskAttachCommand.onlyShell(
+                        context, existing.container(), only, terminal.getAsBoolean(), out, err);
             } catch (AgentBinary.Refusal refusal) {
                 return refused(err, StartRefusal.BINARY_REFUSED, refusal.refused().said());
             } catch (TaskSession.EffortRefusal refusal) {

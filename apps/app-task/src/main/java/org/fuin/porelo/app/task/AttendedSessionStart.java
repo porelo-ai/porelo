@@ -105,6 +105,11 @@ public final class AttendedSessionStart {
                                 return refused(StartRefusal.START_FAILED, why, container);
                             })
                     .orElse(null);
+        } catch (TaskSession.OnlyShell only) {
+            return failed(
+                    only.unsaved() ? StartRefusal.LAST_RUN_NOT_KEPT : StartRefusal.TASK_RUNNING,
+                    only.refused(),
+                    container);
         } catch (AgentBinary.Refusal refusal) {
             return failed(StartRefusal.BINARY_REFUSED, refusal.refused().said(), container);
         } catch (TaskSession.EffortRefusal refusal) {

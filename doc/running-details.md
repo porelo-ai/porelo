@@ -906,6 +906,22 @@ What was taken outlives the container and the task's removal, so a person or an 
 reads it through the daemon's `Result` afterwards. The next start of the task forgets it, and so does the next
 creation of its name; `porelo prune` removes one a removed task left.
 
+### A result that could not be saved
+
+A file that could not be kept, on a full disk for instance, stays where it is, and no agent is started that could
+write over it. Each of these tries to save it first:
+
+- `task start` on a stopped task, or with a prompt on one whose run has ended, is refused (exit 70, reason
+  `last_run_not_kept`), naming the cause and where the file is.
+- `task attach`, and a `task start` at a terminal that goes into a running task, open a shell of the person's own
+  where they would have started the agent again, and say so. Leaving that shell ends nothing; once the file can be
+  saved, the next attach starts the agent.
+- `task attach` on a stopped task whose session starts no agent opens its session, and says where the file is.
+
+A file that can never be kept, being larger than 1 MiB or no readable text file, holds no start back. The run's end
+and `task stop` say so and where it is, since the next run can overwrite it; `Result` and `task status --json` name
+its state.
+
 ## A task that only reads, and files it is given
 
 A planning stage that only thinks, such as an analysis or an estimate, runs as a task that reads its project's code,

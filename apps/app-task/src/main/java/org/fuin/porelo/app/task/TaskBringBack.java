@@ -432,7 +432,7 @@ final class TaskBringBack {
             return new BringBackOutcome.Refused(
                     container, project.name(), StartRefusal.MACHINE_UNSUPPORTED, null);
         }
-        return resumed(reporter, out, err, container, project, recorded, unattended);
+        return resumed(reporter, out, err, container, project, recorded, unattended, goingIn);
     }
 
     /** Whether this machine's kind can be read; where it cannot, the next check refuses for it. */
@@ -478,6 +478,11 @@ final class TaskBringBack {
                         BringBackOutcome.RUNNING,
                         heldRerun);
             }
+            final BringBackOutcome notKept =
+                    new BringBackChecks(context, ports).keepEnded(reporter, project, container);
+            if (notKept != null) {
+                return notKept;
+            }
             final RunPlace at = ports.opening() == null ? placeOf(container) : null;
             if (at != null && at.beginsRun()) {
                 return begunAnew(reporter, goingIn, container, project);
@@ -501,10 +506,16 @@ final class TaskBringBack {
                             + container
                             + "'.");
         }
+        return alreadyRunning(reporter, container, project.name());
+    }
+
+    /** Refuses a second agent beside the one that works. */
+    static BringBackOutcome alreadyRunning(
+            final LaunchReporter reporter, final String container, final String project) {
         return refused(
                 reporter,
                 container,
-                project.name(),
+                project,
                 StartRefusal.TASK_RUNNING,
                 BringBackOutcome.RUNNING,
                 container
@@ -664,7 +675,8 @@ final class TaskBringBack {
             final String container,
             final Project project,
             final @Nullable String recorded,
-            final boolean unattended)
+            final boolean unattended,
+            final boolean goingIn)
             throws java.io.IOException {
         // The runtime is asked for its container first: one that cannot be asked refuses the
         // resume before the task is enrolled, informed or its run begun. A container it confirms
@@ -769,6 +781,12 @@ final class TaskBringBack {
                         reporter, container, project.name(), StartRefusal.STARTS_HELD, null, held);
             }
             final TaskControl.Resumed resumed = started.get();
+            if (resumed.outcome() == TaskControl.Outcome.ALREADY_RUNNING
+                    && new BringBackChecks(context, ports).runsAgent(request, goingIn, container)) {
+                // Another start brought it up since this one listed it: its agent may work.
+                steps.finish(StartRefusal.TASK_RUNNING.exitCode());
+                return alreadyRunning(reporter, container, project.name());
+            }
             final int code =
                     ResumeLines.render(resumed, container, out, ports.reporting(err), null);
             // Only once it runs again: its container takes the move, and its gate serves the fetch.
@@ -842,6 +860,8 @@ final class TaskBringBack {
             case GVISOR_BEING_TAKEN_OUT -> StartRefusal.GVISOR_BEING_TAKEN_OUT;
             case FEATURES_UNCHECKED -> StartRefusal.START_FAILED;
             case MEMORY_SHORT -> StartRefusal.MEMORY_SHORT;
+            case LAST_RUN_NOT_KEPT -> StartRefusal.LAST_RUN_NOT_KEPT;
+            case LAST_RUN_JUST_ENDED -> StartRefusal.LAST_RUN_JUST_ENDED;
             case NOT_A_TASK -> StartRefusal.WRONG_USE;
             case NO_CONTAINER -> StartRefusal.CONTAINER_GONE;
             case RUNTIME_UNREACHABLE -> StartRefusal.RECORD_UNREADABLE;

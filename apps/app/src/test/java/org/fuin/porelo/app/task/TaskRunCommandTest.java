@@ -4170,6 +4170,529 @@ public class TaskRunCommandTest {
         assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman start "));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aStartKeepsAnEndedRunThatLeftNoExitCodeInATaskStillUp(
+            final boolean atItsLimit, @TempDir Path dir) throws IOException {
+        // No client recorded, or a stop at the limit that did not go through: it was left open, and
+        // the next run's record took its place.
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(RUNNING_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        unsettled(context);
+        handedBack(context);
+        if (atItsLimit) {
+            RunLimit.ended(shellState(context), 30, java.time.Instant.now().minusSeconds(100));
+        }
+
+        final LaunchExisting started =
+                rerunLaunch(context, dir)
+                        .startExisting(
+                                new PrintedNotices(new PrintWriter(out), new PrintWriter(err)),
+                                false);
+
+        assertThat(started).isNotNull();
+        assertThat(started.action()).as("said: %s", err).isEqualTo("RERUN");
+        assertThat(new TaskRunRecords(context).since("uc", java.time.Instant.EPOCH).getFirst())
+                .as("the ended run is recorded before another takes its place")
+                .containsEntry("runs", 1L)
+                .hasEntrySatisfying("end", end -> assertThat(end).isNotNull());
+        assertThat(
+                        new org.fuin.porelo.app.taskstate.TaskResult(context.paths())
+                                .taken("porelo-uc-shell"))
+                .as("the file it handed back is kept")
+                .isNotNull();
+    }
+
+    @Test
+    void aStartIsRefusedWhileTheLastRunsFileCannotBeKept(@TempDir Path dir) throws IOException {
+        // It was only warned of, the run was closed, and the next one wrote over its file.
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(RUNNING_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        unsettled(context);
+        Files.writeString(RunLimit.exitFile(shellState(context), "aaaa"), "0\n");
+        final Path box = handedBack(context);
+        keepingFails(box);
+
+        final LaunchExisting refused =
+                rerunLaunch(context, dir)
+                        .startExisting(
+                                new PrintedNotices(new PrintWriter(out), new PrintWriter(err)),
+                                false);
+
+        assertThat(refused).isNotNull();
+        assertThat(refused.reason()).as("said: %s", err).isEqualTo(StartRefusal.LAST_RUN_NOT_KEPT);
+        assertThat(err.toString())
+                .contains("The result of the last run of porelo-uc-shell could not be saved")
+                .as("a person is told where it is")
+                .contains(
+                        "The file is still there, on the machine porelo-uc-shell runs on: "
+                                + box.resolve("out.txt"));
+        assertThat(box.resolve("out.txt")).hasContent("the last run's answer");
+    }
+
+    @Test
+    void aStartIsRefusedAfterAWaitedRunWhoseFileCouldNotBeKept(@TempDir Path dir)
+            throws IOException {
+        // Its own start closed it although its file was only in the box, for the next to write
+        // over.
+        final PoreloContext context = endedRunContext(dir, true);
+        final Path box = handedBack(context);
+        Files.delete(box.resolve("out.txt"));
+        keepingFails(box);
+        existing(RUNNING_SHELL);
+        final String project = projectFile(dir, MINIMAL);
+        final java.util.function.IntSupplier start =
+                () -> startAt(context, false, "-p", project, "--detach", "--prompt", "go on");
+        final String answers =
+                "printf %s \"the last run's answer\" > '"
+                        + box.resolve("out.txt")
+                        + "'; echo ended";
+        assertThat(withPodman(dir, answers, start)).as("said: %s", err).isZero();
+        assertThat(err.toString()).contains("the file this task hands back could not be kept");
+
+        final int next = withPodman(dir, "echo a second run", start);
+
+        assertThat(next)
+                .as("log: %s, said: %s", taskLog(context), err)
+                .isEqualTo(StartRefusal.LAST_RUN_NOT_KEPT.exitCode());
+        assertThat(taskLog(context)).as("no agent ran").isEqualTo("ended\n");
+        assertThat(box.resolve("out.txt")).hasContent("the last run's answer");
+    }
+
+    @Test
+    void aPromptedStartOfATaskAnotherStartBroughtUpMeanwhileIsRefused(@TempDir Path dir)
+            throws IOException {
+        // It had listed the task as stopped, and the daemon ran its prompt beside the first agent.
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(STOPPED_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        LegacyTaskFixture.resolverAndProxy(
+                shellState(context), context.paths().tasks().taskRecord("porelo-uc-shell"));
+        runner.answering("{{.Id}}", context.recordedId("porelo-uc-shell"));
+        final List<String> listed = broughtUpMeanwhile(context);
+
+        final LaunchExisting second =
+                rerunLaunch(context, dir)
+                        .startExisting(
+                                new PrintedNotices(new PrintWriter(out), new PrintWriter(err)),
+                                false);
+
+        assertThat(listed).as("the task came up in between").hasSize(1);
+        assertThat(second).isNotNull();
+        assertThat(second.code())
+                .as("%s, on which the daemon runs the prompt; said: %s", second.action(), err)
+                .isEqualTo(65);
+        assertThat(err.toString()).contains("porelo-uc-shell is already running");
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "false, true, false",
+        "true, true, false",
+        "false, false, true",
+        "true, false, true"
+    })
+    void aPersonGoingIntoATaskWhosePromptedRunWorksGetsNoSecondAgent(
+            final boolean attach, final boolean waited, final boolean there, @TempDir Path dir)
+            throws IOException {
+        // Its waiter alone says so, or its agent alone, which goes on without its waiter.
+        final PoreloContext context = endedRunContext(dir, true);
+        recordSubagents(shellState(context), "preview", 0, org.fuin.porelo.wire.TaskMode.AGENT);
+        existing(RUNNING_SHELL);
+        final String project = projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        if (waited) {
+            waitedOn(shellState(context));
+        }
+        if (there) {
+            runner.answering(" top ", NO_AGENT_RUNS + "/usr/local/bin/preview -p do the work\n");
+        }
+
+        final int code =
+                attach
+                        ? execute(context, "task", "attach", "porelo-uc-shell")
+                        : startAt(context, true, "-p", project);
+
+        assertThat(code).as("said: %s", err).isZero();
+        assertThat(execCalls).as("the person is let in").hasSize(1);
+        assertThat(String.join(" ", execCalls.getFirst()))
+                .as("with no agent beside the one that works, in a shell of their own")
+                .doesNotContain("/usr/local/bin/preview", "tmux");
+        assertThat(err.toString())
+                .contains(
+                        "The agent of porelo-uc-shell is working on a prompt, so this is only a"
+                                + " shell. To reach the agent, leave and attach again once the run"
+                                + " has ended.");
+    }
+
+    /**
+     * Has another start bring the stopped task up and run its agent, once this one reserved it.
+     *
+     * @return One element once that happened.
+     */
+    private List<String> broughtUpMeanwhile(final PoreloContext context) {
+        return broughtUpMeanwhile(context, command -> command.startsWith("ssh -V"));
+    }
+
+    private List<String> broughtUpMeanwhile(
+            final PoreloContext context, final java.util.function.Predicate<String> when) {
+        final List<String> listed = new ArrayList<>();
+        beforeEachCommand =
+                command -> {
+                    // Asked once the task is reserved: the other start let go of it before.
+                    if (listed.isEmpty() && when.test(command.describe())) {
+                        listed.add(command.describe());
+                        try {
+                            existing(RUNNING_SHELL);
+                            recordedTasks(context);
+                            waitedOn(shellState(context));
+                        } catch (IOException ex) {
+                            throw new java.io.UncheckedIOException(ex);
+                        }
+                        runner.answering(
+                                " top ", NO_AGENT_RUNS + "/usr/local/bin/preview -p the first\n");
+                    }
+                };
+        return listed;
+    }
+
+    @Test
+    void aPersonsStartOfATaskAnotherStartBroughtUpMeanwhileGoesIntoIt(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(STOPPED_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        LegacyTaskFixture.resolverAndProxy(
+                shellState(context), context.paths().tasks().taskRecord("porelo-uc-shell"));
+        runner.answering("{{.Id}}", context.recordedId("porelo-uc-shell"));
+        final List<String> listed = broughtUpMeanwhile(context);
+
+        final LaunchExisting second =
+                rerunLaunch(context, dir, null)
+                        .startExisting(
+                                new PrintedNotices(new PrintWriter(out), new PrintWriter(err)),
+                                true);
+
+        assertThat(listed).as("the task came up in between").hasSize(1);
+        assertThat(second).isNotNull();
+        assertThat(second.code()).as("said: %s", err).isZero();
+        assertThat(second.action()).isEqualTo("RUNNING");
+    }
+
+    @Test
+    void aPromptedStartOfATaskBroughtUpRightBeforeItsResumeIsRefused(@TempDir Path dir)
+            throws IOException {
+        // Up only after the start had looked a second time: the resume is what finds it.
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(STOPPED_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        LegacyTaskFixture.resolverAndProxy(
+                shellState(context), context.paths().tasks().taskRecord("porelo-uc-shell"));
+        runner.answering("{{.Id}}", context.recordedId("porelo-uc-shell"));
+        final java.util.concurrent.atomic.AtomicInteger looks =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final List<String> listed =
+                broughtUpMeanwhile(
+                        context,
+                        command -> command.contains(" ps ") && looks.incrementAndGet() == 6);
+
+        final LaunchExisting second =
+                rerunLaunch(context, dir)
+                        .startExisting(
+                                new PrintedNotices(new PrintWriter(out), new PrintWriter(err)),
+                                false);
+
+        assertThat(listed).as("the task came up in between").hasSize(1);
+        assertThat(second).isNotNull();
+        assertThat(second.code()).as("%s; said: %s", second.action(), err).isEqualTo(65);
+        assertThat(err.toString()).contains("porelo-uc-shell is already running");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anEndedRunNothingSettledKeepsItsOwnEndAtAStopOrAnAttach(
+            final boolean attach, @TempDir Path dir) throws IOException {
+        // It was closed as stopped, and neither its end nor its run was counted.
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(RUNNING_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        unsettled(context);
+        Files.writeString(RunLimit.exitFile(shellState(context), "aaaa"), "0\n");
+
+        if (attach) {
+            assertThat(execute(context, "task", "attach", "porelo-uc-shell"))
+                    .as("said: %s", err)
+                    .isZero();
+        } else {
+            new TaskControl(context).stop("porelo-uc-shell");
+        }
+
+        assertThat(new TaskRunRecords(context).since("uc", java.time.Instant.EPOCH).getFirst())
+                .containsEntry("runs", 1L)
+                .containsEntry("end", "done");
+        assertThat(RunLimit.cleanUp(shellState(context)))
+                .as("nothing cleans up under the person, or after the stop")
+                .isNull();
+    }
+
+    @Test
+    void anEndedRunWhoseClientStillEndsIsNotSettledByAnAttach(@TempDir Path dir)
+            throws IOException {
+        // It writes the exit code in a moment, which may say failed where the log says finished.
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(RUNNING_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        unsettled(context);
+        final ProcessHandle living = ProcessHandle.current().parent().orElseThrow();
+        RunLimit.client(shellState(context), "aaaa", RunLimit.Waiter.of(living));
+
+        assertThat(execute(context, "task", "attach", "porelo-uc-shell"))
+                .as("said: %s", err)
+                .isZero();
+
+        assertThat(new TaskRunRecords(context).current("porelo-uc-shell").get("end")).isNull();
+    }
+
+    @Test
+    void aResumeKeepsWhatTheLastRunLeftAndSaysWhichFileItCouldNot(@TempDir Path dir)
+            throws IOException {
+        // It closed the run unrecorded and forgot its file unsaid.
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(STOPPED_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        LegacyTaskFixture.resolverAndProxy(
+                shellState(context), context.paths().tasks().taskRecord("porelo-uc-shell"));
+        runner.answering("{{.Id}}", context.recordedId("porelo-uc-shell"));
+        unsettled(context);
+        Files.writeString(RunLimit.exitFile(shellState(context), "aaaa"), "0\n");
+        final Path box = handedBack(context);
+        keepingFails(box);
+
+        final int code =
+                TaskResumeCommand.resume(
+                        context,
+                        "porelo-uc-shell",
+                        new PrintWriter(out, true),
+                        new PrintWriter(err, true),
+                        null);
+
+        assertThat(code).as("no agent starts, so nothing holds it: %s", err).isZero();
+        assertThat(new TaskRunRecords(context).since("uc", java.time.Instant.EPOCH).getFirst())
+                .as("the ended run is counted before the record opens again")
+                .containsEntry("runs", 1L);
+        assertThat(box.resolve("out.txt")).hasContent("the last run's answer");
+        assertThat(err.toString())
+                .contains(
+                        "The result of the last run of porelo-uc-shell could not be saved: ",
+                        ". The file is still there, on the machine porelo-uc-shell runs on: "
+                                + box.resolve("out.txt"))
+                .as("a resume opens no shell")
+                .doesNotContain("only a shell");
+    }
+
+    /** Leaves a file the task's last run hands back in its box, not taken yet. */
+    private static Path handedBack(final PoreloContext context) throws IOException {
+        final var result = new org.fuin.porelo.app.taskstate.TaskResult(context.paths());
+        result.prepare("porelo-uc-shell", "out.txt");
+        final Path box = result.box("porelo-uc-shell");
+        Files.writeString(box.resolve("out.txt"), "the last run's answer");
+        return box;
+    }
+
+    /** Makes keeping the task's file fail, as a full disk does: its copy cannot be written. */
+    private static void keepingFails(final Path box) throws IOException {
+        Files.createDirectories(box.resolveSibling("taken.new").resolve("in-the-way"));
+    }
+
+    /** Records a run of the task that a live process waits on. */
+    private static void waitedOn(final Path state) throws IOException {
+        final ProcessHandle parent =
+                ProcessHandle.current()
+                        .parent()
+                        .orElseThrow(() -> new IllegalStateException("a parent"));
+        RunLimit.started(
+                state,
+                30,
+                java.time.Instant.now().minusSeconds(60),
+                new RunLimit.Waiter(
+                        parent.pid(),
+                        org.fuin.porelo.wire.ProcessStart.ticks(parent.pid()).orElse(null)));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(
+            value = org.fuin.porelo.wire.TaskMode.class,
+            names = {"UNATTENDED", "AGENT"})
+    void goingIntoAStoppedTaskStartsNoAgentUntilItsFileCanBeKept(
+            final org.fuin.porelo.wire.TaskMode mode, @TempDir Path dir) throws IOException {
+        // An agent started in it could write over the one copy, which is in the box.
+        final PoreloContext context = endedRunContext(dir, true);
+        recordSubagents(shellState(context), "preview", 0, mode);
+        existing(STOPPED_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        LegacyTaskFixture.resolverAndProxy(
+                shellState(context), context.paths().tasks().taskRecord("porelo-uc-shell"));
+        runner.answering("{{.Id}}", context.recordedId("porelo-uc-shell"));
+        unsettled(context);
+        Files.writeString(RunLimit.exitFile(shellState(context), "aaaa"), "0\n");
+        final var result = new org.fuin.porelo.app.taskstate.TaskResult(context.paths());
+        final Path box = handedBack(context);
+        keepingFails(box);
+        assertThatThrownBy(() -> result.take("porelo-uc-shell")).isInstanceOf(IOException.class);
+        final TaskAttachCommand attach =
+                new TaskAttachCommand() {
+                    @Override
+                    boolean offerToStart(
+                            final PrintWriter asked,
+                            final java.io.@org.jspecify.annotations.Nullable Console tty) {
+                        return true;
+                    }
+                };
+        attach.setContext(context);
+        attach.terminal = () -> true;
+        final CommandLine cmd = new CommandLine(attach);
+        cmd.setOut(new PrintWriter(out));
+        cmd.setErr(new PrintWriter(err));
+
+        final int unsaved = cmd.execute("porelo-uc-shell");
+
+        assertThat(unsaved).as("said: %s", err).isZero();
+        assertThat(execCalls).as("the person is let in").hasSize(1);
+        assertThat(box.resolve("out.txt")).hasContent("the last run's answer");
+        assertThat(String.join(" ", execCalls.getFirst()))
+                .as("with a shell alone")
+                .doesNotContain("/usr/local/bin/preview");
+        assertThat(err.toString().split(" could not be saved", -1))
+                .as("said once: %s", err)
+                .hasSize(2);
+        if (mode == org.fuin.porelo.wire.TaskMode.AGENT) {
+            assertThat(err.toString()).contains(ONLY_A_SHELL, FETCH_IT);
+            assertThat(String.join(" ", execCalls.getFirst()))
+                    .as("a shell of their own, not the session its agent comes up in")
+                    .doesNotContain("tmux");
+        }
+
+        Files.delete(box.resolveSibling("taken.new").resolve("in-the-way"));
+        execCalls.clear();
+        existing(RUNNING_SHELL);
+        recordedTasks(context);
+        final int saved = cmd.execute("porelo-uc-shell");
+
+        assertThat(saved).as("said: %s", err).isZero();
+        assertThat(execCalls).hasSize(1);
+        assertThat(String.join(" ", execCalls.getFirst()).contains("/usr/local/bin/preview"))
+                .as("the agent of an attended task is back")
+                .isEqualTo(mode == org.fuin.porelo.wire.TaskMode.AGENT);
+    }
+
+    /** What a person who gets no agent is told while the task's file is not kept. */
+    private static final String ONLY_A_SHELL =
+            "The result of the last run of porelo-uc-shell could not be saved, so this is only a"
+                    + " shell: ";
+
+    /** Where a shell finds that file, and what to do. */
+    private static final String FETCH_IT =
+            ". The file is /run/porelo/result/out.txt. Fix that, then leave and attach again.";
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(
+            delimiter = '|',
+            quoteCharacter = '"',
+            value = {
+                "head -c 1048577 /dev/zero|out.txt is larger than 1 MiB",
+                "printf '\\001'|out.txt is not a readable text file",
+                "printf good|",
+                "rm -f|"
+            })
+    void aRunsEndSaysThatItsResultCanNeverBeSaved(
+            final String writes,
+            final @org.jspecify.annotations.Nullable String why,
+            @TempDir Path dir)
+            throws IOException {
+        // It was dropped unsaid, and the next run wrote over it.
+        final PoreloContext context = endedRunContext(dir, true);
+        final Path file = handedBack(context).resolve("out.txt");
+        Files.delete(file);
+        existing(RUNNING_SHELL);
+        final String project = projectFile(dir, MINIMAL);
+        final String written =
+                writes.startsWith("rm") ? "rm -f '" + file + "'" : writes + " > '" + file + "'";
+
+        final int code =
+                withPodman(
+                        dir,
+                        written + "; echo ended",
+                        () ->
+                                startAt(
+                                        context,
+                                        false,
+                                        "-p",
+                                        project,
+                                        "--detach",
+                                        "--prompt",
+                                        "go on"));
+
+        assertThat(code).as("said: %s", err).isZero();
+        if (why == null) {
+            assertThat(err.toString()).doesNotContain("could not be saved");
+        } else {
+            assertThat(err.toString())
+                    .contains(
+                            "porelo: The result of porelo-uc-shell could not be saved: "
+                                    + why
+                                    + ". It is still there, on the machine porelo-uc-shell runs on: "
+                                    + file
+                                    + ". The next run can overwrite it.");
+        }
+    }
+
+    @Test
+    void aStartAtATerminalOfATaskUpWhoseFileCannotBeKeptStartsNoAgent(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = endedRunContext(dir, true);
+        recordSubagents(shellState(context), "preview", 0, org.fuin.porelo.wire.TaskMode.AGENT);
+        existing(RUNNING_SHELL);
+        final Path box = handedBack(context);
+        keepingFails(box);
+
+        assertThat(startAt(context, true, "-p", projectFile(dir, MINIMAL)))
+                .as("said: %s", err)
+                .isZero();
+
+        assertThat(execCalls).as("the person is let in").hasSize(1);
+        assertThat(String.join(" ", execCalls.getFirst())).doesNotContain("/usr/local/bin/preview");
+        assertThat(out.toString() + err).contains(ONLY_A_SHELL);
+    }
+
+    @Test
+    void aSessionAskedForAtOnceIsNotStartedWhileTheLastRunsFileCannotBeKept(@TempDir Path dir)
+            throws IOException {
+        final String container = "porelo-uc-shell";
+        final PoreloContext context = attendedTask(dir, container, null);
+        keepingFails(handedBack(context));
+        detachedStartExit = 0;
+
+        final StartResult.Failed refused =
+                AttendedSessionStart.start(context, container, "uc", OPENING, new Said());
+
+        assertThat(detachedStarts).as("no agent beside the one copy").isEmpty();
+        assertThat(refused).isNotNull();
+        assertThat(context.paths().tasks().containerState(container).resolve("opening"))
+                .as("kept for the next attach")
+                .hasContent(OPENING);
+    }
+
     private static void unsettled(final PoreloContext context) throws IOException {
         new TaskRunRecords(context)
                 .started(

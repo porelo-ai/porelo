@@ -360,22 +360,21 @@ final class BringBackChecks {
                     otherKind);
         }
 
-        if (!(summary.running() && goingIn && request.prompt() == null)) {
+        // Another start may have brought it up between the listing and the reservation.
+        final boolean up =
+                summary.running()
+                        || context.containers().poreloTasks().stream()
+                                .anyMatch(task -> task.name().equals(container) && task.running());
+        if (up && !summary.running() && runsAgent(request, goingIn, container)) {
+            return TaskBringBack.alreadyRunning(reporter, container, project.name());
+        }
+        if (!(up && goingIn && request.prompt() == null)) {
             // Its last run's record, session and result, which this start replaces.
             final RunSettling.Before before;
             try {
-                before = RunSettling.of(context).keepBeforeStart(container, summary.running());
+                before = RunSettling.of(context).keepBeforeStart(container, up);
             } catch (java.io.IOException ex) {
-                return TaskBringBack.refused(
-                        reporter,
-                        container,
-                        project.name(),
-                        StartRefusal.LAST_RUN_NOT_KEPT,
-                        null,
-                        "what the last run of "
-                                + container
-                                + " left could not be kept, so it was not started: "
-                                + ex.getMessage());
+                return notKept(reporter, container, project.name(), ex);
             }
             if (before == RunSettling.Before.TOO_SOON) {
                 return TaskBringBack.refused(
@@ -384,13 +383,89 @@ final class BringBackChecks {
                         project.name(),
                         StartRefusal.LAST_RUN_JUST_ENDED,
                         null,
-                        "the last run of "
-                                + container
-                                + " ended just now and how cannot be read yet; start it again in"
-                                + " about ten seconds");
+                        justEnded(container));
+            }
+            if (!up) {
+                // Nothing writes it any more. In a task that is up its run may still work.
+                try {
+                    new TaskResult(context.paths()).keepBeforeAgent(container);
+                } catch (final TaskResult.NotKept ex) {
+                    return resultNotKept(reporter, container, project.name(), ex);
+                }
             }
         }
         return null;
+    }
+
+    /**
+     * Keeps what the last run of a task that is up left, before a run in it takes its place.
+     *
+     * @param container The task, whose run was read as ended.
+     * @return The refusal, or {@code null} when it is kept.
+     */
+    @Nullable BringBackOutcome keepEnded(
+            final LaunchReporter reporter, final Project project, final String container) {
+        try {
+            if (RunSettling.of(context).keepEnded(container) == RunSettling.Before.TOO_SOON) {
+                return TaskBringBack.refused(
+                        reporter,
+                        container,
+                        project.name(),
+                        StartRefusal.LAST_RUN_JUST_ENDED,
+                        null,
+                        justEnded(container));
+            }
+            new TaskResult(context.paths()).keepBeforeAgent(container);
+            return null;
+        } catch (final TaskResult.NotKept ex) {
+            return resultNotKept(reporter, container, project.name(), ex);
+        } catch (final java.io.IOException ex) {
+            return notKept(reporter, container, project.name(), ex);
+        }
+    }
+
+    /** Whether this start runs the task's agent with nobody attached. */
+    boolean runsAgent(final LaunchRequest request, final boolean goingIn, final String container) {
+        return request.prompt() != null || !goingIn && ports.continuesFromInbox(container);
+    }
+
+    /** Says that how the last run ended cannot be read yet. */
+    static String justEnded(final String container) {
+        return "the last run of "
+                + container
+                + " ended just now and how cannot be read yet; start it again in about ten"
+                + " seconds";
+    }
+
+    private static BringBackOutcome notKept(
+            final LaunchReporter reporter,
+            final String container,
+            final String project,
+            final java.io.IOException cause) {
+        return TaskBringBack.refused(
+                reporter,
+                container,
+                project,
+                StartRefusal.LAST_RUN_NOT_KEPT,
+                null,
+                "what the last run of "
+                        + container
+                        + " left could not be kept, so it was not started: "
+                        + cause.getMessage());
+    }
+
+    private static BringBackOutcome resultNotKept(
+            final LaunchReporter reporter,
+            final String container,
+            final String project,
+            final TaskResult.NotKept cause) {
+        return TaskBringBack.refused(
+                reporter,
+                container,
+                project,
+                StartRefusal.LAST_RUN_NOT_KEPT,
+                null,
+                cause.refused(container));
     }
 
     /**

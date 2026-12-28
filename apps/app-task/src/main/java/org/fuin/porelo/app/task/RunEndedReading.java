@@ -1,12 +1,12 @@
 package org.fuin.porelo.app.task;
 
 import java.nio.file.Path;
-import java.util.Optional;
 import java.util.function.Supplier;
 import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.RunLimit;
+import org.fuin.porelo.app.taskstate.AgentProcesses;
 import org.fuin.porelo.wire.TaskProfile;
 import org.jspecify.annotations.Nullable;
 
@@ -86,50 +86,7 @@ public final class RunEndedReading {
             final Supplier<InstalledAgents> agents,
             final String container,
             final String agent) {
-        final String binary = agentBinaryName(agents, agent);
-        if (binary == null) {
-            return true;
-        }
-        // A runtime that tells no process of its tasks reads as one that did not say: the agent may
-        // still run.
-        final Optional<java.util.List<java.util.List<String>>> processes =
-                context.processes().flatMap(told -> told.processes(container));
-        return processes.isEmpty()
-                || processes.get().stream().anyMatch(words -> runsBinary(words, binary));
-    }
-
-    /** Returns the bare name of an installed agent's binary, or {@code null} when none is read. */
-    private static @Nullable String agentBinaryName(
-            final Supplier<InstalledAgents> agents, final String agent) {
-        try (InstalledAgents installed = agents.get()) {
-            return installed.find(agent).map(found -> found.definition().binary()).orElse(null);
-        } catch (RuntimeException ex) {
-            // An agent that cannot be asked has no binary to tell its process by.
-            return null;
-        }
-    }
-
-    /**
-     * Says whether a process runs a binary: by any of its words, which may be the binary's path
-     * after an interpreter and its options, a script named after it, or the title the program gave
-     * itself. A tmux process is not the agent, though its command line may name the agent it
-     * started.
-     */
-    private static boolean runsBinary(final java.util.List<String> words, final String binary) {
-        if (words.isEmpty() || baseName(words.get(0)).equals("tmux")) {
-            return false;
-        }
-        return words.stream()
-                .map(RunEndedReading::baseName)
-                .anyMatch(
-                        name ->
-                                name.equals(binary)
-                                        || name.equals(binary + ".js")
-                                        || name.equals(binary + ".mjs")
-                                        || name.equals(binary + ".cjs"));
-    }
-
-    private static String baseName(final String word) {
-        return word.substring(word.lastIndexOf('/') + 1);
+        // What cannot be read counts as running: the agent may.
+        return AgentProcesses.runs(context, agents, container, agent).orElse(true);
     }
 }

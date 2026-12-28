@@ -167,13 +167,71 @@ final class RunSettling {
     Before keepBeforeStart(final String container, final boolean running) throws IOException {
         final Path state = context.paths().tasks().containerState(container);
         final RunLimit.Open open = RunLimit.open(state);
-        if (open == null || open.waited(state, alive)) {
+        if (open == null) {
+            return Before.NOTHING;
+        }
+        if (open.waited(state, alive)) {
             return Before.NOTHING;
         }
         final End end = endOf(container, running, state, open);
         if (end == null) {
             return endedJustNow(running, state, open) ? Before.TOO_SOON : Before.NOTHING;
         }
+        return keep(container, state, open, end);
+    }
+
+    /**
+     * Keeps what the last run of a task left whose container is up, where it is known that nothing
+     * waits on the run and that no agent runs any more: also one its own settlement leaves open, as
+     * a stop at its limit that did not go through.
+     *
+     * @param container The task, which the start reserved.
+     * @return What it found.
+     * @throws IOException If it cannot be kept; the run stays open.
+     */
+    Before keepEnded(final String container) throws IOException {
+        final Path state = context.paths().tasks().containerState(container);
+        final RunLimit.Open open = RunLimit.open(state);
+        if (open == null) {
+            return Before.NOTHING;
+        }
+        final End read = endOf(container, true, state, open);
+        if (read != null) {
+            return keep(container, state, open, read);
+        }
+        final RunLimit.Waiter client = open.client();
+        if (RunLimit.endedBy(state) == null && client != null && alive.test(client)) {
+            // It writes how the run ended in a moment.
+            return Before.TOO_SOON;
+        }
+        final AgentEnding.Ended said =
+                AgentEnding.over(context, container).about(container, true, agent(state), state);
+        final int code =
+                said != null && said.finished()
+                        ? 0
+                        : RunLimit.endedBy(state) != null ? TaskLaunch.TIMED_OUT : 1;
+        return keep(container, state, open, new End(code));
+    }
+
+    /**
+     * Keeps what the last run of a task that is up left, when it ended and nothing settled it, for
+     * a stop or somebody who goes into it. Its clean-up is not done any more.
+     *
+     * @param container The task.
+     * @throws IOException If it cannot be kept.
+     */
+    void keepIfEnded(final String container) throws IOException {
+        final Path state = context.paths().tasks().containerState(container);
+        if (RunLimit.open(state) != null
+                && !RunEndedReading.works(context, container)
+                && keepEnded(container) == Before.KEPT) {
+            RunLimit.usedAgain(state);
+        }
+    }
+
+    private Before keep(
+            final String container, final Path state, final RunLimit.Open open, final End end)
+            throws IOException {
         if (Boolean.TRUE.equals(MachineBoot.goingDown(context.runner()))) {
             return Before.TOO_SOON;
         }

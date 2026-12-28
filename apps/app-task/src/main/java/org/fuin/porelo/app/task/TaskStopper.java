@@ -595,6 +595,16 @@ final class TaskStopper {
             }
         }
 
+        @Nullable String unrecorded = null;
+        if (running && !purge && before == null) {
+            // Its own end, before the stop closes the run as stopped. A panic waits for none.
+            try {
+                RunSettling.of(context).keepIfEnded(container);
+            } catch (IOException ex) {
+                unrecorded = unwritten(container, ex);
+            }
+        }
+
         // Counted first: stopping the container fires the poststop hook, which reaps the helpers
         // and deletes their pid files, leaving nothing to count afterwards.
         final List<ProcessHandle> helpers = TaskLifecycle.running(state);
@@ -708,7 +718,6 @@ final class TaskStopper {
                             + (purge ? " still exists" : " stop unconfirmed")
                             + (removal.refused() == null ? "" : ": " + removal.refused()));
         }
-        @Nullable String unrecorded = null;
         if (!purge) {
             if (!gone && observed != ContainerState.TERMINAL) {
                 forgetNote(state);
@@ -747,17 +756,19 @@ final class TaskStopper {
                         new TaskRunRecords(context).stopped(container);
                     }
                 } catch (java.io.IOException ex) {
-                    unrecorded =
-                            "the end of "
-                                    + container
-                                    + "'s work record was not written: "
-                                    + ex.getMessage();
+                    unrecorded = unwritten(container, ex);
                 }
                 if (running) {
                     try {
                         // Taken again, so Result answers what its agent wrote, though a listing
                         // at its start found the file missing; a file once handed stays as handed.
-                        new TaskResult(context.paths()).take(container);
+                        final String unusable =
+                                new TaskResult(context.paths()).takeAtEnd(container);
+                        if (unusable != null) {
+                            ProgramLog.line(
+                                    "porelo: " + unusable,
+                                    "the result of a stopped task can never be saved");
+                        }
                     } catch (java.io.IOException ex) {
                         ProgramLog.failed(
                                 "porelo: "
@@ -852,6 +863,11 @@ final class TaskStopper {
                 surviving.isEmpty() ? null : "still running: " + String.join(", ", surviving),
                 removed ? (discarded.isPresent() ? discarded.getAsLong() : null) : Long.valueOf(0),
                 unrecorded);
+    }
+
+    /** Says that how a task's run ended could not be kept. */
+    static String unwritten(final String container, final IOException cause) {
+        return "the end of " + container + "'s work record was not written: " + cause.getMessage();
     }
 
     /** Marks the task's open run as being ended, or takes that back; never fails the stop. */
