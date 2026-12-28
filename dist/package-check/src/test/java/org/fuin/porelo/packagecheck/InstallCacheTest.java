@@ -321,7 +321,8 @@ class InstallCacheTest {
                 script.substring(0, script.indexOf("echo \"STEP: porelo --version\""))
                         .replace("/tmp/step.", dir.resolve("step.").toString())
                         .replace("/tmp/installed.", dir.resolve("installed.").toString())
-                        .replace("cache=/cache", "cache=" + dir.resolve("cache"));
+                        .replace("cache=/cache", "cache=" + dir.resolve("cache"))
+                        .replace("${dnf_conf:-/etc/dnf/libdnf5.conf.d}", dir.toString());
 
         final Commands.Result result =
                 Commands.runMerged(

@@ -178,7 +178,7 @@ offered() { # package-or-virtual
             grep -Eq '^ *Candidate: *[^( ]' && return 0
         apt-cache showpkg "$1" 2>/dev/null | sed -n '/^Reverse Provides:/,$p' | tail -n +2 | grep -q .
     else
-        dnf repoquery --whatprovides "$1" 2>/dev/null | grep -q .
+        dnf -q repoquery --whatprovides "$1" | grep -q .
     fi
 }
 
@@ -194,7 +194,7 @@ say_when_older() { # package
         fi
     else
         answered=0
-        dnf -q check-update "$1" >/dev/null 2>&1 || answered=$?
+        dnf -q check-update "$1" >/dev/null || answered=$?
         if [ "$answered" = 100 ]; then
             note "$1 $(rpm -q --qf '%{VERSION}-%{RELEASE}' "$1") is installed and the repository offers newer; run your package manager to take it"
         elif [ "$answered" != 0 ]; then

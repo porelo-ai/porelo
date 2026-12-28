@@ -248,9 +248,20 @@ record Install(
             [ "$(stat -c '%u:%g:%a' /usr/share/porelo/setup/porelo-gvisor.sh)" = '0:0:755' ] \
                 && echo GVISOR-SCRIPT-PACKAGED
             echo "STEP: running the packaged setup script"
-            /usr/share/porelo/setup/porelo-setup.sh --show --user x 2>&1 \
-                | grep -q "as the installed porelo $(porelo --version 2>/dev/null | cut -d' ' -f2)" \
-                && echo SETUP-SCRIPT-RUNS
+            setup=/usr/share/porelo/setup/porelo-setup.sh
+            began=$(date +%s)
+            # Traced as it runs, so that a limit that runs out, the container's too, can name the command that was running.
+            { [ -x "$setup" ] && timeout "${setup_limit:-90}" sh -x "$setup" --show --user x >/tmp/setup.log
+                echo "$?" >/tmp/setup.exit; } 2>&1 | tee /tmp/step.log
+            ended=$(cat /tmp/setup.exit)
+            if grep -q "as the installed porelo $(porelo --version 2>/dev/null | cut -d' ' -f2)" /tmp/setup.log; then
+                [ "$ended" -ne 124 ] && echo SETUP-SCRIPT-RUNS
+            fi
+            if [ "$ended" -eq 124 ]; then
+                failed "the packaged setup script ended at its limit after $(($(date +%s) - began)) s during: $(grep '^+' /tmp/step.log | tail -n 1)"
+            elif [ "$ended" -ne 0 ]; then
+                failed "the packaged setup script ended with $ended after $(($(date +%s) - began)) s"
+            fi
             """;
 
     // The apt script and the container carry names the privileged program deliberately refuses.
@@ -569,6 +580,16 @@ record Install(
                     grep -qxF "${kept##*/}" /tmp/installed.list || rm -f "$kept"
                 done
             }
+            # From here on dnf answers from the lists the install used and asks no mirror. For root, dnf
+            # reads the directory of its lists from system_cachedir alone.
+            dnf_from_kept() {
+                conf=${dnf_conf:-/etc/dnf/libdnf5.conf.d}
+                mkdir -p "$conf"
+                {
+                    printf '[main]\ncacheonly=metadata\n'
+                    [ -z "$cached" ] || printf 'system_cachedir=%%s\n' "$cache/dnf"
+                } > "$conf/99-porelo-kept.conf"
+            }
             """
                     .formatted(CACHE);
 
@@ -591,6 +612,7 @@ record Install(
                     || failed "installing the agent"
                 echo "STEP: keeping the fetched packages"
                 dnf_keep
+                dnf_from_kept
                 """
                 + COMMON;
     }

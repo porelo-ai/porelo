@@ -835,7 +835,7 @@ class InstallTest {
                         "porelo agents 2>",
                         "porelo agents --verbose",
                         "ls /usr/libexec/",
-                        "/usr/share/porelo/setup/porelo-setup.sh")) {
+                        "setup=/usr/share/porelo/setup/porelo-setup.sh")) {
             assertThat(script)
                     .as(
                             "%s announces the step before %s on unredirected output",
@@ -1034,7 +1034,7 @@ class InstallTest {
                         install.fedora())) {
             assertThat(script)
                     .as("the setup script must identify the installed channel")
-                    .contains("/usr/share/porelo/setup/porelo-setup.sh --show")
+                    .contains("setup=/usr/share/porelo/setup/porelo-setup.sh")
                     .contains("as the installed porelo $(porelo --version")
                     .contains("echo SETUP-SCRIPT-RUNS")
                     .contains("porelo-gvisor.sh)", "0:0:755", "echo GVISOR-SCRIPT-PACKAGED");

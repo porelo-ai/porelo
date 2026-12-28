@@ -1,0 +1,2 @@
+title: 'On Fedora, `porelo-setup.sh` shows what dnf says when it cannot ask a repository, in place of taking the package for not offered'
+type: fixed
