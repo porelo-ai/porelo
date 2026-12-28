@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -531,6 +532,27 @@ class ClientChangesTest {
                     .endsWith(" = 0");
         }
         assertThat(after(PoreloClient.class, calls)).isEqualTo(porelo);
+    }
+
+    // Harm: the Build is red when midnight falls between the two programs' runs.
+    @Test
+    void theDayTheProgramsRanOnTellsThemNotApart() {
+        final LocalDate day = LocalDate.of(2026, 12, 27);
+        final BothPrograms.Answer before =
+                BothPrograms.answer(0, "{\"created\":\"2026-12-27\"}", "", day, day);
+        final LocalDate next = day.plusDays(1);
+
+        for (final LocalDate began : List.of(day, next)) {
+            assertThat(BothPrograms.answer(0, "{\"created\":\"2026-12-28\"}", "", began, next))
+                    .isEqualTo(before);
+        }
+        assertThat(BothPrograms.answer(0, "{\"created\":\"2026-12-26\"}", "", day, next))
+                .as("another day than the one it ran on")
+                .isNotEqualTo(before);
+        final String moment = "2026-12-27T23:59:59Z bk-2026-12-27-22b7eeb7";
+        assertThat(BothPrograms.answer(0, moment, "", day, next).out())
+                .as("a moment and an id")
+                .isEqualTo(moment);
     }
 
     @Test

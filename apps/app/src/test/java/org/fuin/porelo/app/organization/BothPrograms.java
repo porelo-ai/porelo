@@ -10,6 +10,8 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -41,8 +43,9 @@ final class BothPrograms implements AutoCloseable {
     private boolean startsItself;
 
     /**
-     * What a program answered: its exit code and its two outputs, its own name made one and the age
-     * of the kept state, which grows between two starts, taken out.
+     * What a program answered: its exit code and its two outputs, its own name made one, the age of
+     * the kept state, which grows between two starts, taken out, and the day it ran on, which may
+     * end between them, said as {@code today}.
      *
      * @param exit The exit code.
      * @param out What it said on standard output.
@@ -235,6 +238,7 @@ final class BothPrograms implements AutoCloseable {
                                 "XDG_STATE_HOME", dir.resolve("state").toString(),
                                 "XDG_RUNTIME_DIR", run.toString()));
         start.environment().putAll(variables);
+        final LocalDate began = LocalDate.now(ZoneOffset.UTC);
         final Process process = start.start();
         try (OutputStream given = process.getOutputStream()) {
             given.write(input.getBytes(StandardCharsets.UTF_8));
@@ -243,11 +247,30 @@ final class BothPrograms implements AutoCloseable {
             process.destroyForcibly();
             throw new AssertionError(program.getSimpleName() + " did not end");
         }
-        return new Answer(
+        return answer(
                 process.exitValue(),
-                Files.readString(out)
-                        .replaceAll("\"age_seconds\":[0-9]+,?", "")
-                        .replace("porelo-client", "porelo"),
-                Files.readString(err).replace("porelo-client", "porelo"));
+                Files.readString(out),
+                Files.readString(err),
+                began,
+                LocalDate.now(ZoneOffset.UTC));
+    }
+
+    /** What a program that ran from one day to the same or the next one answered. */
+    static Answer answer(
+            final int exit,
+            final String out,
+            final String err,
+            final LocalDate began,
+            final LocalDate ended) {
+        return new Answer(
+                exit,
+                settled(out, began, ended).replaceAll("\"age_seconds\":[0-9]+,?", ""),
+                settled(err, began, ended));
+    }
+
+    private static String settled(final String said, final LocalDate began, final LocalDate ended) {
+        // A day of its own, never the one a moment or a change's id begins with.
+        return said.replace("porelo-client", "porelo")
+                .replaceAll("(?<![-\\w])(" + began + "|" + ended + ")(?![-\\w])", "today");
     }
 }
