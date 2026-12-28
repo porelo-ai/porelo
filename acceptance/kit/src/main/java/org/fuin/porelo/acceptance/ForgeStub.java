@@ -473,7 +473,45 @@ final class ForgeStub {
                         : map(read.get("openPullRequests"), "the open pull requests");
         open.put(branch, url);
         read.put("openPullRequests", open);
+        list(read, url, facts, written);
         return Json.write(read);
+    }
+
+    /** Lists a pull request at its repository, the highest number first, as a forge does. */
+    private static void list(
+            Map<String, Object> read, String url, Facts facts, Map<String, Object> written) {
+        final Map<String, Object> repositories =
+                read.get("pullRequests") == null
+                        ? new LinkedHashMap<>()
+                        : map(read.get("pullRequests"), "the listed pull requests");
+        final String repository = StubReview.repositoryOf(url);
+        final List<Object> rows =
+                repositories.get(repository) instanceof List<?> there
+                        ? new ArrayList<>(there)
+                        : new ArrayList<>();
+        rows.removeIf(row -> url.equals(map(row, "a listed pull request").get("url")));
+        final long number = Long.parseLong(url.substring(url.lastIndexOf('/') + 1));
+        final Map<String, Object> row = new LinkedHashMap<>();
+        row.put("url", url);
+        row.put("number", number);
+        row.put("title", "Acceptance change " + number);
+        row.put("head", facts.head());
+        row.put("state", "open");
+        row.put("branch", String.valueOf(written.get("branch")));
+        row.put("sourceOwner", String.valueOf(written.get("sourceOwner")));
+        row.put("baseBranch", "main");
+        rows.add(row);
+        rows.sort(
+                java.util.Comparator.comparingLong(
+                                (Object each) ->
+                                        ((Number)
+                                                        java.util.Objects.requireNonNull(
+                                                                map(each, "a listed pull request")
+                                                                        .get("number")))
+                                                .longValue())
+                        .reversed());
+        repositories.put(repository, rows);
+        read.put("pullRequests", repositories);
     }
 
     /**

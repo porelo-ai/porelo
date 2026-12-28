@@ -1833,7 +1833,7 @@ Has an agent review a pull request, and says what is open in a review and how it
 
 Starts a task of `default` at a pull request, typed in a checkout of its repository, and waits for the agent's end as `porelo task start` does.
 
-- **Which pull request:** the one `URL` names, else the one open from the checkout's current branch at its central repository. A checkout on no branch, a branch without an open pull request and a place outside a checkout are refused in words.
+- **Which pull request:** the one `URL` names, else the one open from the checkout's current branch at its central repository. Where several are open from it, they are listed with number, target, title and address, and you choose one; without a terminal none starts, exit 64, and you name the address. One opened from a fork's branch of the same name is not among them. A checkout on no branch, a branch without an open pull request and a place outside a checkout are refused in words.
 - **What the agent may do:** answer threads and open new ones, and change code. Its comments wait for your release and its commits for your approval.
 - **`--online`:** comments signed with the task's certified key go out at once; an unsigned one still waits. The agent may change no code then.
 - **What the agent is told:** a prompt that comes with Porelo, the same for every agent. `-P` adds to it.

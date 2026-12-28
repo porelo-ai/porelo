@@ -49,11 +49,11 @@ final class CheckoutReview {
         @Nullable String branch(Path top);
 
         /**
-         * The address of the pull request open from a branch at the checkout's central repository.
+         * The pull requests open from a branch at the checkout's central repository, at least one.
          *
          * @throws RunPlaceCheck.Refused When none is open or it cannot be read.
          */
-        URI openFrom(Path top, String branch);
+        List<OpenPullRequests.Open> openFrom(Path top, String branch);
 
         /** The tasks started from the checkout. */
         List<TaskTarget.CheckoutTask> tasks(Path top);
@@ -81,10 +81,12 @@ final class CheckoutReview {
                 }
 
                 @Override
-                public URI openFrom(final Path top, final String branch) {
+                public List<OpenPullRequests.Open> openFrom(final Path top, final String branch) {
                     return RunPlaceCheck.of(context)
-                            .openFrom(OnlineStart.central(context.runner(), top), branch, null)
-                            .url();
+                            .everyOpenFrom(
+                                    OpenPullRequests.of(context),
+                                    OnlineStart.central(context.runner(), top),
+                                    branch);
                 }
 
                 @Override
@@ -125,6 +127,20 @@ final class CheckoutReview {
         }
     }
 
+    /** Chooses one of several pull requests open from the checkout's branch. */
+    @FunctionalInterface
+    interface Choice {
+
+        /**
+         * Chooses.
+         *
+         * @param branch The branch.
+         * @param open The pull requests, more than one, newest first.
+         * @return The one chosen, or {@code null} when none was.
+         */
+        OpenPullRequests.@Nullable Open of(String branch, List<OpenPullRequests.Open> open);
+    }
+
     /** A review that is not started. */
     static final class Refused extends RuntimeException {
 
@@ -151,6 +167,7 @@ final class CheckoutReview {
      * @param online Whether the person asks for an online review.
      * @param agent The agent named, or {@code null}.
      * @param added What the person adds to the prompt, or {@code null}.
+     * @param choice Asked where several are open from the checkout's branch.
      * @return The review.
      * @throws Refused When nothing can be started.
      */
@@ -159,13 +176,14 @@ final class CheckoutReview {
             final @Nullable String address,
             final boolean online,
             final @Nullable String agent,
-            final @Nullable String added) {
+            final @Nullable String added,
+            final Choice choice) {
         final Path top = parts.top(here);
         if (top == null) {
             throw new Refused(
                     64, "run it in a checkout of the repository the pull request belongs to");
         }
-        final URI pullRequest = address == null ? open(top) : named(address);
+        final URI pullRequest = address == null ? open(top, choice) : named(address);
         final List<TaskTarget.CheckoutTask> before =
                 parts.tasks(top).stream().filter(each -> reviews(each, pullRequest)).toList();
         if (before.size() > 1) {
@@ -204,19 +222,26 @@ final class CheckoutReview {
                 task.task(), pullRequest.toString(), null, false, agent, added);
     }
 
-    private URI open(final Path top) {
+    private URI open(final Path top, final Choice choice) {
         final String branch = parts.branch(top);
         if (branch == null || branch.isEmpty()) {
             throw new Refused(
                     64, "your checkout stands on no branch; name the pull request's address");
         }
+        final List<OpenPullRequests.Open> open;
         try {
-            return parts.openFrom(top, branch).normalize();
+            open = parts.openFrom(top, branch);
         } catch (RunPlaceCheck.Refused ex) {
             throw new Refused(
                     ex.refusal().typed() ? 64 : 69,
                     ex.refusal().error() + ": " + ex.refusal().said());
         }
+        final OpenPullRequests.Open one =
+                open.size() == 1 ? open.getFirst() : choice.of(branch, open);
+        if (one == null) {
+            throw new Refused(64, "name the one to review; run 'porelo review <address>'");
+        }
+        return one.ref().url().normalize();
     }
 
     private static URI named(final String address) {

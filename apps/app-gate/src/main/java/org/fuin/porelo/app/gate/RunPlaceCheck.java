@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -1032,6 +1033,47 @@ public final class RunPlaceCheck {
             final @Nullable String upstream,
             final String branch,
             final org.fuin.porelo.core.project.@Nullable ServiceInstance reviews) {
+        final At at = at(upstream, branch, reviews);
+        try {
+            return own.of(at.instance(), at.upstream(), branch);
+        } catch (PlaceUnreadable ex) {
+            throw new Refused(unreadable(ex.reason(), String.valueOf(ex.getMessage())));
+        } catch (OwnPullRequests.NoneOpen ex) {
+            throw new Refused(noPullRequest(branch, "no pull request is open from " + branch));
+        }
+    }
+
+    /**
+     * Returns every pull request open from a branch of a repository itself.
+     *
+     * @param lookup Reads the forge's list.
+     * @param upstream The repository, or {@code null} when none is known.
+     * @param branch The branch.
+     * @return Them, newest first, never empty.
+     * @throws Refused As {@link #openFrom}, and when the list cannot be read to its end.
+     */
+    List<OpenPullRequests.Open> everyOpenFrom(
+            final OpenPullRequests lookup, final @Nullable String upstream, final String branch) {
+        final At at = at(upstream, branch, null);
+        final List<OpenPullRequests.Open> found;
+        try {
+            found = lookup.all(at.instance(), at.upstream(), branch);
+        } catch (PlaceUnreadable ex) {
+            throw new Refused(unreadable(ex.reason(), String.valueOf(ex.getMessage())));
+        }
+        if (found.isEmpty()) {
+            throw new Refused(noPullRequest(branch, "no pull request is open from " + branch));
+        }
+        return found;
+    }
+
+    /** A repository and the forge its pull requests are at. */
+    private record At(ForgeInstance instance, String upstream) {}
+
+    private At at(
+            final @Nullable String upstream,
+            final String branch,
+            final org.fuin.porelo.core.project.@Nullable ServiceInstance reviews) {
         final @Nullable String host = upstream == null ? null : GitCredentialNames.hostOf(upstream);
         if (upstream == null || host == null) {
             throw new Refused(
@@ -1042,14 +1084,7 @@ public final class RunPlaceCheck {
                                     + ": the task's repository names no upstream at a forge"));
         }
         final URI address = web(upstream, reviews);
-        final ForgeInstance instance = forge(address, address.getHost(), reviews);
-        try {
-            return own.of(instance, upstream, branch);
-        } catch (PlaceUnreadable ex) {
-            throw new Refused(unreadable(ex.reason(), String.valueOf(ex.getMessage())));
-        } catch (OwnPullRequests.NoneOpen ex) {
-            throw new Refused(noPullRequest(branch, "no pull request is open from " + branch));
-        }
+        return new At(forge(address, address.getHost(), reviews), upstream);
     }
 
     /**

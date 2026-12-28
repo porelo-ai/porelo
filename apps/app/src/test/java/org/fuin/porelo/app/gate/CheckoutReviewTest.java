@@ -28,6 +28,10 @@ class CheckoutReviewTest {
 
     private final Machine machine = new Machine();
 
+    private final List<OpenPullRequests.Open> offered = new ArrayList<>();
+
+    private int choice = -1;
+
     // Harm: the person has to look up the address, or reviews another branch's pull request.
     @Test
     void withoutAnAddressTheOneOpenFromTheCheckoutsBranchIsReviewed() {
@@ -39,6 +43,23 @@ class CheckoutReviewTest {
                 .containsExactlyInAnyOrder(Right.REPLY, Right.OPEN_THREADS, Right.PUSH);
         assertThat(review.online()).isFalse();
         assertThat(machine.asked).containsExactly("fix/login");
+    }
+
+    // Harm: one of two pull requests is reviewed without a word of the other.
+    @Test
+    void ofSeveralOpenFromTheBranchTheOneChosenIsReviewedAndNoneIsGuessed() {
+        machine.machineOpen = List.of(open(EIGHT, 8), open(SEVEN, 7));
+
+        final CheckoutReview.Refused none = refused(null, false);
+        assertThat(none.exit()).isEqualTo(64);
+        assertThat(none).hasMessage("name the one to review; run 'porelo review <address>'");
+        assertThat(offered).as("both offered").hasSize(2);
+
+        choice = 1;
+        assertThat(chosen(null, false).pullRequest()).as("the second").isEqualTo(SEVEN);
+        offered.clear();
+        assertThat(chosen(EIGHT, false).pullRequest()).as("an address").isEqualTo(EIGHT);
+        assertThat(offered).as("nothing asked at an address").isEmpty();
     }
 
     // Harm: an address given is passed over for the branch's.
@@ -159,7 +180,17 @@ class CheckoutReviewTest {
     private static final Set<Right> GUARDED = Set.of(Right.REPLY, Right.OPEN_THREADS, Right.PUSH);
 
     private ReviewerStarts.Review chosen(final @Nullable String address, final boolean online) {
-        return new CheckoutReview(machine).chosen(Path.of("/here"), address, online, null, null);
+        return new CheckoutReview(machine)
+                .chosen(
+                        Path.of("/here"),
+                        address,
+                        online,
+                        null,
+                        null,
+                        (branch, open) -> {
+                            offered.addAll(open);
+                            return choice < 0 ? null : open.get(choice);
+                        });
     }
 
     private CheckoutReview.Refused refused(final @Nullable String address, final boolean online) {
@@ -185,11 +216,21 @@ class CheckoutReviewTest {
         }
     }
 
+    private static OpenPullRequests.Open open(final String url, final long number) {
+        return new OpenPullRequests.Open(
+                org.fuin.porelo.gate.review.PullRequestRef.of(URI.create(url)),
+                number,
+                "Keep the login page",
+                "main");
+    }
+
     private static final class Machine implements CheckoutReview.Parts {
 
         private @Nullable Path top = Path.of("/shop");
 
         private @Nullable String branch = "fix/login";
+
+        private List<OpenPullRequests.Open> machineOpen = List.of(open(SEVEN, 7));
 
         private final List<String> asked = new ArrayList<>();
 
@@ -212,7 +253,7 @@ class CheckoutReviewTest {
         }
 
         @Override
-        public URI openFrom(final Path at, final String from) {
+        public List<OpenPullRequests.Open> openFrom(final Path at, final String from) {
             asked.add(from);
             if (!"fix/login".equals(from)) {
                 throw new RunPlaceCheck.Refused(
@@ -221,7 +262,7 @@ class CheckoutReviewTest {
                                 Map.of("head", from),
                                 "no pull request is open from " + from));
             }
-            return URI.create(SEVEN);
+            return machineOpen;
         }
 
         @Override

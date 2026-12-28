@@ -1,32 +1,19 @@
 package org.fuin.porelo.app.gate;
 
-import java.io.IOException;
 import java.io.Serial;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Objects;
 import java.util.Optional;
-import org.fuin.porelo.app.account.HostForgeReviewLending;
 import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeAccess;
-import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.build.api.FoundPullRequest;
-import org.fuin.porelo.build.api.InstalledBuildReader;
-import org.fuin.porelo.build.api.InstalledReviewReader;
-import org.fuin.porelo.build.api.LendingRefused;
-import org.fuin.porelo.core.process.AdapterCalls;
 import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.ReviewNeed;
-import org.fuin.porelo.wire.Directories;
-import org.fuin.porelo.wire.adapter.AdapterDirectory;
 
 /**
  * Finds an author's own pull request: the one open from its branch, asked of the forge's adapter at
@@ -91,86 +78,21 @@ public final class OwnPullRequests {
          */
         static Adapter of(final PoreloContext context) {
             return (name, api, credential, upstream, branch) -> {
-                final AdapterDirectory catalog =
-                        new AdapterDirectory(context.paths().adapterRoots());
-                try {
-                    InstalledBuildReader.find(name, context.paths().adapterRoots());
-                } catch (BuildReaderException ex) {
-                    throw new PlaceUnreadable(
-                            PlaceUnreadable.Reason.FORGE_ADAPTER_MISSING,
-                            "the forge adapter " + name + " is not installed");
-                }
-                final Path directory = directory(context);
-                try (InstalledReviewReader reader =
-                        new InstalledReviewReader(
-                                name,
-                                catalog,
-                                directory.resolve("review.sock"),
-                                context.limits(),
-                                AdapterCalls.to(name),
-                                HostForgeReviewLending.forReview(context))) {
-                    return Optional.ofNullable(
-                                    reader.pullRequestOf(
-                                            new ForgeAccess(api, credential.token()),
-                                            upstream,
-                                            branch,
-                                            null))
-                            .map(FoundPullRequest::url);
-                } catch (LendingRefused ex) {
-                    throw new PlaceUnreadable(
-                            PlaceUnreadable.Reason.UNREACHABLE, String.valueOf(ex.getMessage()));
-                } catch (ForgeReviewRefused ex) {
-                    throw ex.reason() == ForgeReviewRefused.Reason.CREDENTIAL_REFUSED
-                            ? new PlaceUnreadable(
-                                    PlaceUnreadable.Reason.MISSING_FORGE_TOKEN,
-                                    "the forge refused the token '" + credential.entry() + "'")
-                            : new PlaceUnreadable(
-                                    PlaceUnreadable.Reason.UNREACHABLE,
-                                    "the forge did not say which pull request is open from "
-                                            + branch
-                                            + " ("
-                                            + ex.reason().wire()
-                                            + ")");
-                } catch (BuildReaderException ex) {
-                    // Not its message: an adapter's text may hold what it was lent.
-                    throw new PlaceUnreadable(
-                            PlaceUnreadable.Reason.UNREACHABLE,
-                            "the forge adapter " + name + " failed to answer");
-                } finally {
-                    remove(directory);
+                try (ReviewAdapter adapter = ReviewAdapter.open(context, name)) {
+                    return adapter.ask(
+                            credential,
+                            "which pull request is open from " + branch,
+                            reader ->
+                                    Optional.ofNullable(
+                                                    reader.pullRequestOf(
+                                                            new ForgeAccess(
+                                                                    api, credential.token()),
+                                                            upstream,
+                                                            branch,
+                                                            null))
+                                            .map(FoundPullRequest::url));
                 }
             };
-        }
-
-        /** An owner-only directory of its own for one adapter's socket. */
-        private static Path directory(final PoreloContext context) throws PlaceUnreadable {
-            try {
-                final Path root = context.paths().tasks().buildQueries();
-                Directories.create(
-                        root,
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rwx------")));
-                return Files.createTempDirectory(
-                        root,
-                        "review-",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rwx------")));
-            } catch (IOException ex) {
-                throw new PlaceUnreadable(
-                        PlaceUnreadable.Reason.UNREACHABLE,
-                        "no place for the forge adapter's socket: " + ex.getMessage());
-            }
-        }
-
-        private static void remove(final Path directory) {
-            try (var left = Files.list(directory)) {
-                for (final Path each : (Iterable<Path>) left::iterator) {
-                    Files.deleteIfExists(each);
-                }
-                Files.deleteIfExists(directory);
-            } catch (IOException ex) {
-                // Left for the next query's directory beside it; it holds no secret.
-            }
         }
     }
 
@@ -247,25 +169,53 @@ public final class OwnPullRequests {
      */
     public PullRequestRef of(final ForgeInstance forge, final String upstream, final String branch)
             throws PlaceUnreadable, NoneOpen {
-        final String name = forge.adapter();
-        final URI repository = repositoryAddress(forge, upstream);
-        final ForgeCredential credential = credentials.lend(forge.need(repository, "read", null));
+        final Optional<String> url =
+                adapter.pullRequestOf(
+                        forge.adapter(),
+                        forge.service().address(),
+                        lent(credentials, forge, upstream),
+                        target(forge, upstream),
+                        branch);
+        if (url.isEmpty()) {
+            throw new NoneOpen(branch);
+        }
+        return checked(forge, upstream, url.get());
+    }
+
+    /** Lends the token that reads a repository's reviews. */
+    static ForgeCredential lent(
+            final Credentials credentials, final ForgeInstance forge, final String upstream)
+            throws PlaceUnreadable {
+        return credentials.lend(forge.need(repositoryAddress(forge, upstream), "read", null));
+    }
+
+    /** The repository's address as the adapter is asked for it: at the reviews instance. */
+    static String target(final ForgeInstance forge, final String upstream) {
         final URI git =
                 URI.create(
                         upstream.contains("://")
                                 ? upstream
                                 : "ssh://" + upstream.replaceFirst(":", "/"));
         final String path = git.getRawPath();
-        final String target =
-                forge.service().address() + (path == null ? "" : path.replaceFirst("^/", ""));
-        final Optional<String> url =
-                adapter.pullRequestOf(name, forge.service().address(), credential, target, branch);
-        if (url.isEmpty()) {
-            throw new NoneOpen(branch);
-        }
+        return forge.service().address() + (path == null ? "" : path.replaceFirst("^/", ""));
+    }
+
+    /**
+     * Returns a pull request an adapter answered, once its address is one of the repository's.
+     *
+     * @param forge The forge asked.
+     * @param upstream The repository asked about.
+     * @param url What the adapter answered.
+     * @return The pull request.
+     * @throws PlaceUnreadable When it is no pull request's address, or another repository's.
+     */
+    static PullRequestRef checked(
+            final ForgeInstance forge, final String upstream, final String url)
+            throws PlaceUnreadable {
+        final String name = forge.adapter();
         final PullRequestRef ref;
         try {
-            ref = PullRequestRef.of(new URI(url.get()));
+            ref = PullRequestRef.of(new URI(url));
         } catch (URISyntaxException | IllegalArgumentException ex) {
             throw new PlaceUnreadable(
                     PlaceUnreadable.Reason.UNREACHABLE,
@@ -276,7 +226,7 @@ public final class OwnPullRequests {
                     PlaceUnreadable.Reason.UNREACHABLE,
                     "the forge adapter " + name + " answered a pull request at another forge");
         }
-        if (!RunPlaceCheck.within(repository.toString(), ref)) {
+        if (!RunPlaceCheck.within(repositoryAddress(forge, upstream).toString(), ref)) {
             // Another repository at the same instance is another's: its pull request is no
             // answer, whatever the adapter says, and no need for it is stated.
             throw new PlaceUnreadable(

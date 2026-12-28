@@ -247,3 +247,34 @@ Feature: A person has an agent review the pull request of the branch they stand 
             echo "written at the forge: $(grep -c 'The first remark as the agent wrote it' "$posts")"
             """
         Then its output contains "written at the forge: 1"
+
+    Scenario: of two pull requests open from the branch the person chooses one, and none is guessed
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+        And at the stub forge the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is the token of "porelo-reviewer"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-review" for the instance "stub-forge@{forge}/" of kind "token"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-git" for the instance "git@{forge}/" of kind "token"
+        And a daemon of this scenario's own
+        And the scenario's vault is open to its daemon
+        And the stub forge has the pull request "{forge}/shop/app/pull/61", opened by "octocat"
+        And the stub forge has the pull request "{forge}/shop/app/pull/60", opened by "octocat"
+        And the person stands in a checkout of the pull request's branch
+        # Nobody is at a terminal: both are named and nothing starts.
+        When the person reviews the pull request of the checkout's branch with ""
+        Then it exits non-zero
+        And its output contains "several pull requests are open from"
+        And its output contains "#61 into main  Acceptance change 61  "
+        And its output contains "#60 into main  Acceptance change 60  "
+        And its output contains "name the one to review; run 'porelo review <address>'"
+        # An answer that names none starts nothing either.
+        When the person reviews at a terminal and answers "3"
+        Then it exits non-zero
+        And its output contains "1  #61 into main  Acceptance change 61  "
+        And its output contains "name the one to review"
+        # The second of the list is reviewed, not the first.
+        When the person reviews at a terminal and answers "2"
+        Then it exits zero
+        And its output contains "review-60"
+        And its output does not contain "review-61"

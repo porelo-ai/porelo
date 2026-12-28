@@ -1103,8 +1103,59 @@ public final class PullRequestReviewSteps {
         reviewFromTheCheckout("-P " + quote(added));
     }
 
+    /**
+     * Has the person review at a terminal, where several pull requests are open from the checkout's
+     * branch, and type one answer.
+     *
+     * @param answer What they type.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When("the person reviews at a terminal and answers {string}")
+    public void thePersonChooses(String answer) throws IOException {
+        reviewed(world.run(choosingCommand(answer)));
+    }
+
+    /**
+     * Builds the command a person reviews with at a terminal of its own: the answer is typed once
+     * the question stands there, and any question after it is answered with its default.
+     *
+     * @param answer What is typed.
+     * @return The command.
+     */
+    static String choosingCommand(String answer) {
+        return certified(
+                "cd "
+                        + CHECKOUT
+                        + " && timeout "
+                        + RUN_SECONDS
+                        + " python3 -c "
+                        + quote(
+                                "import os, pty, sys\n"
+                                        + "pid, fd = pty.fork()\n"
+                                        + "if pid == 0: os.execvp('porelo', ['porelo', 'review',"
+                                        + " '--agent', 'stub'])\n"
+                                        + "seen, typed = b'', False\n"
+                                        + "while True:\n"
+                                        + "    try: part = os.read(fd, 4096)\n"
+                                        + "    except OSError: break\n"
+                                        + "    if not part: break\n"
+                                        + "    seen += part\n"
+                                        + "    sys.stdout.buffer.write(part)\n"
+                                        + "    sys.stdout.flush()\n"
+                                        + "    if not typed and b'Which one?' in seen:\n"
+                                        + "        os.write(fd, sys.argv[1].encode() + b'\\n'*4)\n"
+                                        + "        typed = True\n"
+                                        + "sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid,"
+                                        + " 0)[1]))\n")
+                        + " "
+                        + quote(answer));
+    }
+
     private void reviewFromTheCheckout(String options) throws IOException {
-        final Ssh.Output output = world.run(reviewCommand(options));
+        reviewed(world.run(reviewCommand(options)));
+    }
+
+    private void reviewed(Ssh.Output output) {
         world.output(output);
         final Matcher container = CONTAINER.matcher(output.all());
         if (container.find()) {

@@ -43,6 +43,25 @@ class ReviewStepGuardsTest {
                 .contains("\"sourceOwner\":\"shop\"");
     }
 
+    // Harm: the scenario of a branch with two pull requests has one, and proves nothing.
+    @Test
+    void twoPullRequestsOfOneBranchAreBothListedTheNewestFirstAndEachOnce() {
+        final ForgeStub.Facts facts =
+                new ForgeStub.Facts("https://review.stub.invalid/shop/app", "a", "b", "b");
+        final String repository = StubReview.repositoryOf(URL);
+        String answers = "";
+        for (final int number : new int[] {8, 9, 8}) {
+            answers =
+                    ForgeStub.answersWithPullRequest(
+                            answers, repository + "/pull/" + number, facts, "porelo/first");
+        }
+
+        final int newest = answers.indexOf("Acceptance change 9");
+        assertThat(newest).isPositive();
+        assertThat(answers.indexOf("Acceptance change 8")).isGreaterThan(newest);
+        assertThat(answers.split("Acceptance change", -1)).as("two rows").hasSize(3);
+    }
+
     // Harm: the scenario that releases one of two comments was given one, or two on one line.
     @Test
     void twoCommentsStandOnTwoLinesWithTheirOwnWordsAndNoSuggestion() {
