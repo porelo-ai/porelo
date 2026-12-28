@@ -1,0 +1,2 @@
+title: "An agent that ends soon after the terminal it was started in was closed is no longer recorded as failed, and its task is removed when it was started with --end-when-settled --rm"
+type: fixed

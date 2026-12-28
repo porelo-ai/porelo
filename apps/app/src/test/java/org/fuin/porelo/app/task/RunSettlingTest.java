@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.agent.api.AgentEnd;
+import org.fuin.porelo.app.FixtureAgent;
 import org.fuin.porelo.app.StoppingCommandRunner;
 import org.fuin.porelo.app.TaskIdentityFixture;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -425,6 +426,65 @@ class RunSettlingTest {
                         TASK
                                 + ": the connection to its run was lost, and how the run ended is"
                                 + " not known");
+    }
+
+    /** A task that runs on, its agent's process gone from it, its run's client recorded. */
+    private RunLimitWatch agentGone() throws IOException {
+        final RunLimitWatch watch = task(RUN, true);
+        StartRunPinTest.installStub(context());
+        new TaskProfile(
+                        TaskProfile.VERSION,
+                        FixtureAgent.name(),
+                        TaskMode.UNATTENDED,
+                        "do it",
+                        null,
+                        "2026-11-14T09:00:00Z",
+                        "deny")
+                .writeTo(state());
+        RunLimit.client(state(), RUN.id(), CLIENT);
+        runner.answering("top", "COMMAND\nsleep infinity\n");
+        return watch;
+    }
+
+    // Harm: a task whose terminal was closed is told as failed, and one to be removed stays, when
+    // its agent ends before any pass saw it go on alone.
+    @Test
+    void anAgentThatEndedBeforeAPassSawItGoOnWithoutItsClientIsNotToldAsFailed()
+            throws IOException {
+        final RunLimitWatch watch = agentGone();
+
+        watch.passOnce();
+
+        assertThat(record()).as("said: %s", said).containsEntry("end", "stopped");
+        assertThat(open()).isFalse();
+        assertThat(RunLimit.lastWasLost(state())).as("a task to be removed is removed").isTrue();
+        assertThat(said)
+                .contains(
+                        TASK
+                                + ": the connection to its run was lost, and how the run ended is"
+                                + " not known");
+    }
+
+    // Harm: a task whose agent is known to have failed is removed with what says why.
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "3", "137", "refused", "recorded"})
+    void aRunKnownToHaveFailedStaysFailedThoughItsClientIsGone(final String known)
+            throws IOException {
+        final RunLimitWatch watch = agentGone();
+        if ("refused".equals(known)) {
+            log("refused\n", 60);
+        } else if ("recorded".equals(known)) {
+            // By the process that waited, which died before it closed the run.
+            new TaskRunRecords(context()).runSettled(TASK, 1, false);
+        } else {
+            exit(Integer.parseInt(known));
+        }
+
+        watch.passOnce();
+
+        assertThat(record()).as("said: %s", said).containsEntry("end", "failed");
+        assertThat(open()).isFalse();
+        assertThat(RunLimit.lastWasLost(state())).isFalse();
     }
 
     // Harm: a run that failed by itself holds its task until the limit, which then stops it.

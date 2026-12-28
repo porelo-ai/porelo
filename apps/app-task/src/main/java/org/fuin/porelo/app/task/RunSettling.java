@@ -356,6 +356,13 @@ final class RunSettling {
             RunLimit.lost(state, open.run().id());
             return null;
         }
+        if (running
+                && !TaskRunRecords.FAILED.equals(
+                        new TaskRunRecords(context).current(container).get("end"))) {
+            // A client writes how the run ended unless it was ended first, as by its terminal's
+            // closing: nothing says then that the agent failed, but a record of its waiter's.
+            RunLimit.lost(state, open.run().id());
+        }
         return new End(1, false, RunLimit.wasLost(state, open.run().id()));
     }
 
