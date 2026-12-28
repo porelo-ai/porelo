@@ -77,12 +77,30 @@ public final class FeatureLocks {
      */
     public record CannotCheck(String reason) implements TakeOutcome {}
 
+    /** Reads the kernel's lock list once. */
+    @FunctionalInterface
+    interface LockList {
+        String read() throws IOException;
+    }
+
+    /** How often the kernel's list is read before a file is said to be held by nobody. */
+    private static final int READINGS = 3;
+
     private final Path directory;
     private final Path proc;
+    private final LockList lockList;
 
     FeatureLocks(Path directory, Path proc) {
+        this(
+                directory,
+                proc,
+                () -> Files.readString(proc.resolve("locks"), StandardCharsets.US_ASCII));
+    }
+
+    FeatureLocks(Path directory, Path proc, LockList lockList) {
         this.directory = directory;
         this.proc = proc;
+        this.lockList = lockList;
     }
 
     /**
@@ -377,10 +395,9 @@ public final class FeatureLocks {
         } catch (NoSuchFileException ex) {
             return Optional.empty();
         }
-        final String locks = Files.readString(proc.resolve("locks"), StandardCharsets.US_ASCII);
         final Map<Long, FeatureHolder> holders = new LinkedHashMap<>();
-        for (final ProcLocks.Entry entry : ProcLocks.parse(locks)) {
-            if (!entry.on(identity) || holders.containsKey(entry.pid())) continue;
+        for (final ProcLocks.Entry entry : flocksOn(identity)) {
+            if (holders.containsKey(entry.pid())) continue;
             holders.put(entry.pid(), holder(feature, entry.pid()));
         }
         return Optional.of(List.copyOf(holders.values()));
@@ -401,11 +418,25 @@ public final class FeatureLocks {
         } catch (NoSuchFileException ex) {
             return false;
         }
-        final String locks = Files.readString(proc.resolve("locks"), StandardCharsets.US_ASCII);
         try {
-            return ProcLocks.parse(locks).stream().anyMatch(entry -> entry.on(identity));
+            return !flocksOn(identity).isEmpty();
         } catch (IllegalArgumentException ex) {
             throw new IOException(ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * The granted locks on a file. The kernel's list can leave a held lock out of one reading while
+     * other processes lock and unlock, so only a list read {@link #READINGS} times without one says
+     * that there is none.
+     */
+    private List<ProcLocks.Entry> flocksOn(FeatureFlock.FileIdentity file) throws IOException {
+        for (int reading = 1; ; reading++) {
+            final List<ProcLocks.Entry> found =
+                    ProcLocks.parse(lockList.read()).stream()
+                            .filter(entry -> entry.on(file))
+                            .toList();
+            if (!found.isEmpty() || reading == READINGS) return found;
         }
     }
 

@@ -1,0 +1,2 @@
+title: "`porelo feature holders` calls a held feature free no longer when one reading of the kernel's lock list leaves its lock out: the list is read up to three times before a lock counts as free"
+type: fixed

@@ -248,4 +248,51 @@ class FeatureLocksTest {
                 .isInstanceOf(java.io.IOException.class)
                 .hasMessageContaining("names no file");
     }
+
+    // Harm: a feature in use is called free, and what it serves is taken for unused.
+    @Test
+    void aHeldLockLeftOutOfOneOrTwoReadingsOfTheListIsStillHeld() throws Exception {
+        final Path lock = directory.resolve("forge.lock");
+        final String held = granted(lock);
+
+        for (final int leftOut : new int[] {1, 2}) {
+            assertThat(listing(leftOut, held).holders("forge").orElseThrow())
+                    .as("the holder, left out of %s readings", leftOut)
+                    .extracting(FeatureHolder::pid)
+                    .containsExactly(4242L);
+            assertThat(listing(leftOut, held).flockHeld(lock))
+                    .as("the lock, left out of %s readings", leftOut)
+                    .isTrue();
+        }
+    }
+
+    @Test
+    void aFreeLockIsFreeAfterThreeReadingsAndANamedHolderCountsAtOnce() throws Exception {
+        final Path lock = directory.resolve("forge.lock");
+        readings = 0;
+        assertThat(listing(Integer.MAX_VALUE, "").holders("forge").orElseThrow()).isEmpty();
+        assertThat(readings).as("readings before the feature is called free").isEqualTo(3);
+
+        readings = 0;
+        assertThat(listing(0, granted(lock)).holders("forge").orElseThrow()).hasSize(1);
+        assertThat(readings).as("readings when the first names a holder").isEqualTo(1);
+    }
+
+    private int readings;
+
+    /** Locks whose list leaves everything out of its first readings; no process of it is alive. */
+    private FeatureLocks listing(final int leftOut, final String afterwards) {
+        final int before = readings;
+        return new FeatureLocks(
+                directory,
+                directory.resolve("proc"),
+                () -> readings++ - before < leftOut ? "" : afterwards);
+    }
+
+    /** The kernel's line for a shared lock on a file. */
+    private static String granted(final Path file) throws Exception {
+        final FeatureFlock.FileIdentity identity = FeatureFlock.identity(file);
+        return "1: FLOCK  ADVISORY  READ 4242 %02x:%02x:%d 0 EOF\n"
+                .formatted(identity.major(), identity.minor(), identity.inode());
+    }
 }

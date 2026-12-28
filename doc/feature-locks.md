@@ -131,6 +131,9 @@ content, or a project's or conversation's name. A holder's own window and consol
 feature's lock file, matched by device and inode in `/proc/locks`. Any other record is stale: a reader never trusts a
 record alone, and a removal deletes stale records.
 
+**One reading of `/proc/locks` can leave out a lock that is held**, on a busy machine, so a reader reads it up to three
+times before it calls a feature free; a reading that names a holder counts at once.
+
 The JSON Schema of a record:
 
 ```json
