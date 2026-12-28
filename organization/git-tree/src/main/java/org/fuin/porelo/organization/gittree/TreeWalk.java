@@ -2,6 +2,7 @@ package org.fuin.porelo.organization.gittree;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -9,7 +10,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.core.project.Project;
@@ -81,8 +81,15 @@ final class TreeWalk {
 
     private TreeModel model = TreeModel.empty();
 
-    /** For each login, each key's successors: the keys it was handed on to, read to the tip. */
-    private final Map<String, Map<String, Set<String>>> steps = new TreeMap<>();
+    /**
+     * For each login, each key's possible successors, read to the tip: the keys a card hands it on
+     * to, each with the commits filing such a card. One counts only once {@link #handedOver} finds
+     * a commit the new key signed.
+     */
+    private final Map<String, Map<String, Map<String, List<String>>>> steps = new TreeMap<>();
+
+    /** Who signed each commit a chain asked about: a fingerprint, or "" for nobody proven. */
+    private final Map<String, String> stepSigners = new HashMap<>();
 
     private final List<Organization.Refusal> refusals = new ArrayList<>();
 
@@ -227,8 +234,9 @@ final class TreeWalk {
      *
      * @param record The record.
      * @return Whether a card's state would change.
+     * @throws IOException When a signature cannot be checked.
      */
-    boolean unsettled(final TreeRecord record) {
+    boolean unsettled(final TreeRecord record) throws IOException {
         model = record.model().copy();
         boolean changed = false;
         for (final Map.Entry<String, TreeModel.Person> each : model.people().entrySet()) {
@@ -282,7 +290,8 @@ final class TreeWalk {
      * The first pass: every change of key on the whole line, to the tip, whatever revision is asked
      * for, so that a new machine and an old one judge a past commit alike. A step counts only where
      * the new key signed the commit and both keys signed the card, so vouching for a key reaches
-     * back only from a key its holder handed on to.
+     * back only from a key its holder handed on to. Who signed the commit takes a program to say,
+     * so it is asked only once a chain reaches the step.
      */
     void readChains() throws IOException {
         final List<Map.Entry<String, String>> line = repository.line(null);
@@ -320,18 +329,37 @@ final class TreeWalk {
             final PersonCard card = PersonCard.read(repository.text(object.orElseThrow()), path);
             if (card.predecessor().isEmpty()
                     || !card.login().equals(login)
-                    || !card.signedAsItMustBe()
-                    || !PersonCard.fingerprint(repository.signer(commit))
-                            .equals(card.fingerprint())) {
+                    || !card.signedAsItMustBe()) {
                 return;
             }
             steps.computeIfAbsent(login, each -> new TreeMap<>())
-                    .computeIfAbsent(named(card), each -> new TreeSet<>())
-                    .add(card.fingerprint());
+                    .computeIfAbsent(named(card), each -> new TreeMap<>())
+                    .computeIfAbsent(card.fingerprint(), each -> new ArrayList<>())
+                    .add(commit);
         } catch (CardException ex) {
             // What the walk refuses vouches for nothing; the second pass says why.
             return;
         }
+    }
+
+    /** Whether the new key signed one of the commits filing the card that hands a key on to it. */
+    private boolean handedOver(final List<String> commits, final String newKey) throws IOException {
+        for (final String commit : commits) {
+            String signer = stepSigners.get(commit);
+            if (signer == null) {
+                try {
+                    signer = PersonCard.fingerprint(repository.signer(commit));
+                } catch (CardException ex) {
+                    // A commit nobody provably signed vouches for nothing.
+                    signer = "";
+                }
+                stepSigners.put(commit, signer);
+            }
+            if (signer.equals(newKey)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean commit(final String commit) throws IOException {
@@ -434,7 +462,7 @@ final class TreeWalk {
     }
 
     private void owners(final TreeModel before, final String commit, final String signer)
-            throws Refused, Undecided {
+            throws Refused, Undecided, IOException {
         final Optional<String> text = text(commit, OWNERS);
         if (text.isEmpty()) {
             if (!before.owners().isEmpty()) {
@@ -560,7 +588,7 @@ final class TreeWalk {
      * plainly says owns the organisation, with this key.
      */
     private void founding(final List<TreeFiles.Owner> file, final String signer)
-            throws Refused, Undecided {
+            throws Refused, Undecided, IOException {
         final TreeFiles.Owner founder =
                 file.stream()
                         .filter(owner -> owner.fingerprint().equals(signer) && !owner.backup())
@@ -603,7 +631,7 @@ final class TreeWalk {
             final String path,
             final String login,
             final String signer)
-            throws Refused, Undecided {
+            throws Refused, Undecided, IOException {
         final TreeModel.Person held = before.people().get(login);
         // A refused card is no card: the next card for the login is judged as a first one.
         final TreeModel.Person prior =
@@ -765,7 +793,7 @@ final class TreeWalk {
             final PersonCard card,
             final String login,
             final String signer)
-            throws Undecided {
+            throws Undecided, IOException {
         if (prior == null
                 || !prior.state().equals(Organization.FIRST_SEEN)
                 || prior.fingerprint().equals(card.fingerprint())
@@ -909,11 +937,13 @@ final class TreeWalk {
     }
 
     /** Trusted when the source lists any key of the chain, refused when it plainly lists none. */
-    private String chain(
-            final String login, final String fingerprint, final List<String> handedOn) {
+    private String chain(final String login, final String fingerprint, final List<String> handedOn)
+            throws IOException {
         final Set<String> all = new LinkedHashSet<>(List.of(fingerprint));
         all.addAll(handedOn);
-        List.copyOf(all).forEach(key -> successors(login, key, all));
+        for (final String key : List.copyOf(all)) {
+            successors(login, key, all);
+        }
         String current = null;
         boolean undecided = false;
         // Why the source could not say: kept from any key of the chain it could not say about,
@@ -933,16 +963,21 @@ final class TreeWalk {
     }
 
     /** Adds the keys this one was handed on to, and theirs, up to the limit of a chain. */
-    private void successors(final String login, final String key, final Set<String> all) {
-        for (final String next : steps.getOrDefault(login, Map.of()).getOrDefault(key, Set.of())) {
-            if (all.size() < CHAIN && all.add(next)) {
-                successors(login, next, all);
+    private void successors(final String login, final String key, final Set<String> all)
+            throws IOException {
+        for (final Map.Entry<String, List<String>> next :
+                steps.getOrDefault(login, Map.of()).getOrDefault(key, Map.of()).entrySet()) {
+            if (all.size() < CHAIN
+                    && !all.contains(next.getKey())
+                    && handedOver(next.getValue(), next.getKey())) {
+                all.add(next.getKey());
+                successors(login, next.getKey(), all);
             }
         }
     }
 
     /** What the identity source says about a key, or any it was handed on to by the tip. */
-    private String trust(final String login, final String fingerprint) {
+    private String trust(final String login, final String fingerprint) throws IOException {
         return chain(login, fingerprint, List.of());
     }
 

@@ -77,15 +77,15 @@ class TreeReadProgramsTest {
         assertThat(startedBy("twenty")).as("the programs of a first read").hasSize(eight + 12);
     }
 
-    // The trust record keeps no signer, so a later read checks again who signed each handover.
+    // Harm: every read takes longer with each key anybody ever handed on.
     @Test
-    void aKeyHandedOnCostsEveryLaterReadOneCheckOfItsSignature() throws Exception {
+    void aKeyHandedOnCostsALaterReadThatDoesNotAskAboutItNothing() throws Exception {
         startedBy("record");
         final int before = startedBy("record").size();
         organization.handOn("alice", "alice-second");
         organization.handOn("alice", "alice-third");
         startedBy("record");
 
-        assertThat(startedBy("record")).as("the programs of a later read").hasSize(before + 2);
+        assertThat(startedBy("record")).as("the programs of a later read").hasSize(before);
     }
 }

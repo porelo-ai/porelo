@@ -36,6 +36,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Guards against a right taken from a signer the path's rule does not allow: an owner, an admin or
@@ -1144,6 +1146,26 @@ class GitTreeStoreTest {
         assertThat(read().isProjectMember("demo", "carol"))
                 .as("the listed key signed no commit handing anything on")
                 .isEmpty();
+    }
+
+    /** Harm: a later read, going on from its record, trusts a handover the new key never signed. */
+    @ParameterizedTest
+    @CsvSource({"carol-new, true", "mallory, false", ", false"})
+    void aLaterReadTakesAKeyHandedOnOnlyFromACommitTheNewKeySigned(
+            final @Nullable String signer, final boolean member) throws Exception {
+        founded();
+        projectWithCarol();
+        write("people/carol.card", card("carol", "mallory"));
+        commit("mallory");
+        assertThat(keeping().read(forge).isProjectMember("demo", "carol"))
+                .as("the source does not list the first key")
+                .isEmpty();
+        write("people/carol.card", handedOn("carol", "carol-new", "mallory"));
+        commit(signer);
+
+        assertThat(keeping().read(forge).isProjectMember("demo", "carol").isPresent())
+                .as("the listed key counts as handed on to by a commit of %s", signer)
+                .isEqualTo(member);
     }
 
     @Test
