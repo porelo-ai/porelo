@@ -582,6 +582,30 @@ class HandInsTest {
                 .hasSize(1);
     }
 
+    // Harm: a removal deletes files outside the runtime directory through a planted link.
+    @Test
+    void droppingTheWaitingPartsFollowsNoLink() throws IOException {
+        final Path elsewhere = Files.createDirectory(dir.resolve("elsewhere"));
+        final Path kept =
+                Files.writeString(
+                        Files.createDirectory(elsewhere.resolve(TASK)).resolve("kept.txt"), "kept");
+        final Path folders = paths.containerState(TASK).resolveSibling("hand-in");
+        Files.createDirectories(folders);
+        final Path link = Files.createSymbolicLink(folders.resolve(TASK), elsewhere.resolve(TASK));
+
+        handIns.dropParts(TASK);
+
+        assertThat(Files.isSymbolicLink(link)).as("the link itself").isFalse();
+        assertThat(kept).as("what the link points to").hasContent("kept");
+
+        Files.delete(folders);
+        Files.createSymbolicLink(folders, elsewhere);
+
+        handIns.dropParts(TASK);
+
+        assertThat(kept).as("what is below a linked parent").hasContent("kept");
+    }
+
     private static void deleteTree(final Path root) throws IOException {
         try (var tree = Files.walk(root)) {
             for (final Path path : tree.sorted(java.util.Comparator.reverseOrder()).toList()) {

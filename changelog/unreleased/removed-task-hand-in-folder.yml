@@ -1,0 +1,2 @@
+title: Removing a task that was handed a file removes its folder in the runtime directory too, so a later task of the name is not refused over it
+type: fixed

@@ -408,6 +408,14 @@ class PruneTest {
         final PoreloContext context = context();
         Files.createDirectories(context.paths().tasks().taskRecord("porelo-old-shell-1"));
         new Mailbox(context.paths().messaging().mailbox("porelo-old-shell-1")).create();
+        // Left there alone, it keeps the name taken.
+        final Path handIn =
+                Files.createDirectories(
+                        context.paths()
+                                .xdg()
+                                .runtime()
+                                .resolve("hand-in")
+                                .resolve("porelo-old-shell-1"));
         final Mailbox waiting =
                 new Mailbox(context.paths().messaging().mailbox("porelo-old-shell-2"));
         waiting.create();
@@ -422,6 +430,7 @@ class PruneTest {
                 .contains("porelo-old-shell-1");
         assertThat(context.paths().tasks().taskRecord("porelo-old-shell-1")).doesNotExist();
         assertThat(context.paths().messaging().mailbox("porelo-old-shell-1")).doesNotExist();
+        assertThat(handIn).as("its hand-in folder").doesNotExist();
         assertThat(result.keeps())
                 .singleElement()
                 .satisfies(

@@ -476,6 +476,23 @@ class TaskStopperTest {
         assertThat(said).doesNotContain("kept ");
     }
 
+    // Harm: the folder alone keeps the name taken, and the next start of the task is refused.
+    @Test
+    void aRemovalTakesTheTasksOwnHandInFolderAndNoOther() throws Exception {
+        final PoreloContext context = running();
+        runner.answering("{{.State.Pid}}", "4711 a1b2c3d4e5f6");
+        runner.answering("git status --porcelain", "0 0");
+        final Path folders = context.paths().xdg().runtime().resolve("hand-in");
+        Files.createDirectories(folders.resolve(CONTAINER).resolve("fetched"));
+        Files.writeString(folders.resolve(CONTAINER).resolve("spec.txt.part"), "half");
+        final Path other = Files.createDirectories(folders.resolve(CONTAINER + "0"));
+
+        final String said = sessionEnded(context);
+
+        assertThat(folders.resolve(CONTAINER)).as("after a removal: %s", said).doesNotExist();
+        assertThat(other).as("another task's folder").isDirectory();
+    }
+
     private final List<Process> helpers = new java.util.ArrayList<>();
 
     @org.junit.jupiter.api.AfterEach

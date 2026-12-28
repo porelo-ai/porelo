@@ -20,6 +20,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.MessageLookup;
 import org.fuin.porelo.app.messaging.TaskConversations;
+import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.TaskInventory;
@@ -541,6 +542,7 @@ public final class Prune {
                             org.fuin.porelo.gate.PinnedRepository.remove(
                                     context.paths().tasks().pinnedRepository(container));
                             new TaskGiven(context.paths()).forget(container);
+                            HandIns.of(context).dropParts(container);
                             new TaskResult(context.paths()).forget(container);
                             reservations.retire(container);
                             return Boolean.TRUE;

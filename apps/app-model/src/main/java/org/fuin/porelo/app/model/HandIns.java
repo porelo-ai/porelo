@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -14,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -713,6 +715,27 @@ public final class HandIns {
     }
 
     /**
+     * Deletes the folder in which a removed task's parts waited, with what is still in it: left
+     * there, it alone keeps the task's name taken. A link in its place goes itself, never what it
+     * points to.
+     *
+     * @param container The task's name.
+     * @throws IOException When it cannot be deleted.
+     */
+    public void dropParts(final String container) throws IOException {
+        final Path staging = staging(container);
+        if (!Files.isDirectory(stagings(container), LinkOption.NOFOLLOW_LINKS)
+                || !Files.exists(staging, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        try (var tree = Files.walk(staging)) {
+            for (final Path path : tree.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(path);
+            }
+        }
+    }
+
+    /**
      * Tells whether a task name has a record.
      *
      * @param container The task's name.
@@ -1047,7 +1070,12 @@ public final class HandIns {
      * part.
      */
     private Path staging(final String container) {
-        return paths.get().containerState(container).resolveSibling("hand-in").resolve(container);
+        return stagings(container).resolve(container);
+    }
+
+    /** The folder every task's parts wait below. */
+    private Path stagings(final String container) {
+        return paths.get().containerState(container).resolveSibling("hand-in");
     }
 
     private String run(final String container) {

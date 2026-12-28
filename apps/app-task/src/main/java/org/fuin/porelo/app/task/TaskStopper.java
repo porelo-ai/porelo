@@ -12,6 +12,7 @@ import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.messaging.TaskConversations;
 import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.RunLimit;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskSession;
@@ -360,10 +361,10 @@ final class TaskStopper {
 
     /**
      * Deletes what a removed task kept beside its container - its mailbox, its guide, its
-     * repositories file, a reviewer's served repository, then {@code more} - and retires its name
-     * whatever of that fails: a claim left behind is an unfinished start that refuses its project's
-     * removal. What could not be deleted is the removal's failure, said after the retire, and a
-     * prune takes it later.
+     * repositories file, a reviewer's served repository, its hand-in folder, then {@code more} -
+     * and retires its name whatever of that fails: a claim left behind is an unfinished start that
+     * refuses its project's removal. What could not be deleted is the removal's failure, said after
+     * the retire, and a prune takes it later.
      *
      * @param container The removed task.
      * @param more What else goes before the name is retired.
@@ -384,6 +385,7 @@ final class TaskStopper {
                                 org.fuin.porelo.gate.PinnedRepository.remove(
                                         context.paths().tasks().pinnedRepository(container)),
                         () -> new TaskGiven(context.paths()).forget(container),
+                        () -> HandIns.of(context).dropParts(container),
                         // Keyed by the task's name, so a new task of the name starts with none.
                         () ->
                                 new HoldJournal(context.paths().gate().reviewHolds())
