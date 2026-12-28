@@ -660,10 +660,10 @@ goes into it, as into a running task; a start that does not go in (no terminal, 
 an unattended task with Porelo's line to read what waits in its inbox, as a detached start of a stopped one does,
 and refuses any other task with 65, telling it the run has ended.
 
-Its run counts as ended as `task list` says
-`ended` (its log names its end and has been still for 10 seconds, or its time limit ended it) and only while no
-waiter of the run lives and no agent process runs in the container; what cannot be read counts as running.
-"Already running" is said only while the run goes on.
+Its run counts as ended as soon as no waiter of the run lives, no agent process runs in the container, and its log
+names its end or Porelo recorded one, at its time limit for instance; what cannot be read counts as running. `task
+list` says `ended` later, once the log has been still for 10 seconds. While a start is under way, a second start of the
+task is refused until the first one's run has begun.
 
 #### Missing credentials and agent selection
 

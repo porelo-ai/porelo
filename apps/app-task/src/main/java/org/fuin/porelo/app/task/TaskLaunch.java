@@ -6182,6 +6182,11 @@ public final class TaskLaunch {
         return agentRun.continuesFromInbox(container);
     }
 
+    /** Lets go of a task brought back for a run that its caller does not begin. */
+    void runsNothing() {
+        releaseReservation();
+    }
+
     /**
      * Runs the agent of a task that existed already with the one fixed line that tells it to read
      * its inbox and go on, continuing its session where the agent can.

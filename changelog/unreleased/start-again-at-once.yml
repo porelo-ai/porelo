@@ -1,0 +1,2 @@
+title: A review or another task can be started again as soon as its agent has ended, where a start in the first ten seconds was refused as already running; two starts at once of a stopped task never run two agents in it
+type: fixed

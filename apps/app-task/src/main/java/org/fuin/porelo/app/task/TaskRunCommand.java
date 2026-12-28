@@ -2285,6 +2285,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 }
                 return answeredStarted(existing.container(), existing.code());
             }
+            // Without a terminal and without --detach an unattended task is gone into, not run.
+            launch.runsNothing();
             // An agent task whose session is gone starts its agent again, continuing where it can.
             final String agent;
             try {

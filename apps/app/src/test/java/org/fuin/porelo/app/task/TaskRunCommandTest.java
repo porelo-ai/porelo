@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
@@ -3782,29 +3783,33 @@ public class TaskRunCommandTest {
             """;
 
     @Test
-    void aTaskWhoseRunStillWritesIsAlreadyRunningWhateverItsPrompt(@TempDir Path dir)
-            throws IOException {
-        // Only a run still going is "already running"; a log written to lately is one.
+    void aTaskWhoseRunEndedJustNowRunsAgainAtOnce(@TempDir Path dir) throws IOException {
+        // Its log was written a moment ago, and nothing waits on the run or runs its agent.
         final PoreloContext context = endedRunContext(dir, false);
-        existing(RUNNING_SHELL);
-        final String project = projectFile(dir, MINIMAL);
 
-        final int code =
-                withEchoingPodman(
-                        dir,
-                        () ->
-                                startAt(
-                                        context,
-                                        false,
-                                        "-p",
-                                        project,
-                                        "--detach",
-                                        "--prompt",
-                                        "read the refusal"));
+        assertThat(runAgain(context, dir)).as("said: %s", err).isZero();
 
-        assertThat(code).as("said: %s", err).isEqualTo(65);
-        assertThat(err.toString()).contains("porelo-uc-shell is already running");
-        assertThat(taskLog(context)).as("nothing was run").isEqualTo("ended\n");
+        assertThat(err.toString()).doesNotContain("already running");
+        assertThat(taskLog(context)).as("its agent ran again").contains("preview go on");
+    }
+
+    @Test
+    void aTaskWhoseAgentWroteItsEndButStillRunsIsAlreadyRunning(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = endedRunContext(dir, false);
+        runner.answering(" top ", NO_AGENT_RUNS + "/usr/local/bin/preview -p do the work\n");
+
+        assertRefusedAsRunning(context, dir, "ended\n");
+    }
+
+    @Test
+    void aTaskWhoseLogNamesNoEndIsAlreadyRunning(@TempDir Path dir) throws IOException {
+        final PoreloContext context = endedRunContext(dir, false);
+        Files.writeString(
+                context.paths().tasks().containerState("porelo-uc-shell").resolve("task.log"),
+                "working\n");
+
+        assertRefusedAsRunning(context, dir, "working\n");
     }
 
     @Test
@@ -4050,6 +4055,75 @@ public class TaskRunCommandTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void aSecondStartOfAStoppedTaskBroughtBackRunsNoSecondAgentBeforeTheFirstRunBegins(
+            final boolean prompted, @TempDir Path dir) throws IOException {
+        // Its container is up again and its log still shows the last run's end.
+        final PoreloContext context = endedRunContext(dir, false);
+        existing(STOPPED_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        runner.answering("{{.Id}}", context.recordedId("porelo-uc-shell"));
+        LegacyTaskFixture.resolverAndProxy(
+                context.paths().tasks().containerState("porelo-uc-shell"),
+                context.paths().tasks().taskRecord("porelo-uc-shell"));
+        final String prompt = prompted ? "go on" : null;
+        final TaskLaunch first = rerunLaunch(context, dir, prompt);
+        final TaskLaunch second = rerunLaunch(context, dir, prompt);
+        final PrintedNotices said = new PrintedNotices(new PrintWriter(out), new PrintWriter(err));
+
+        final LaunchExisting back = first.startExisting(said, false);
+        assertThat(back).isNotNull();
+        assertThat(back.action()).as("said: %s", err).isEqualTo("RESUME");
+        assertThat(back.code()).as("said: %s", err).isZero();
+        existing(RUNNING_SHELL);
+        recordedTasks(context);
+        final LaunchExisting between = second.startExisting(said, false);
+
+        assertThat(between).isNotNull();
+        assertThat(between.code())
+                .as("the first start's agent is about to run: %s", err)
+                .isNotZero();
+
+        final int ran =
+                withEchoingPodman(
+                        dir,
+                        () ->
+                                (prompted
+                                                ? first.runAgentInExisting(
+                                                        "porelo-uc-shell", null, said)
+                                                : first.runAgentFromInbox(
+                                                        "porelo-uc-shell", null, said))
+                                        .exitCode());
+        assertThat(ran).as("the first start's own run: %s", err).isZero();
+    }
+
+    @Test
+    void aStoppedUnattendedTaskGoneIntoWithoutATerminalIsNotHeldAgainstOtherStarts(
+            @TempDir Path dir) throws IOException {
+        // Held on, every other start was refused for as long as the session lasted.
+        final PoreloContext context = endedRunContext(dir, false);
+        existing(STOPPED_SHELL);
+        final String project = projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        runner.answering("{{.Id}}", context.recordedId("porelo-uc-shell"));
+        LegacyTaskFixture.resolverAndProxy(
+                context.paths().tasks().containerState("porelo-uc-shell"),
+                context.paths().tasks().taskRecord("porelo-uc-shell"));
+
+        final int code = startAt(context, false, "-p", project);
+
+        assertThat(code).as("said: %s", err).isZero();
+        assertThat(execCalls).as("the session it went into").hasSize(1);
+        assertThatCode(
+                        () ->
+                                new TaskReservations(context)
+                                        .checkClaim("uc", "shell", "porelo-uc-shell"))
+                .as("no start holds it any more")
+                .doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void aStartKeepsTheEndOfARunNothingSettledYet(final boolean up, @TempDir Path dir)
             throws IOException {
         // The next run's record took its place: that run was never counted.
@@ -4116,6 +4190,11 @@ public class TaskRunCommandTest {
 
     /** A start of the task with a prompt, as the command line or the daemon makes one. */
     private static TaskLaunch rerunLaunch(PoreloContext context, Path dir) {
+        return rerunLaunch(context, dir, "go on");
+    }
+
+    private static TaskLaunch rerunLaunch(
+            PoreloContext context, Path dir, @org.jspecify.annotations.Nullable String prompt) {
         return new TaskLaunch(
                 context,
                 LaunchRequest.builder()
@@ -4131,7 +4210,7 @@ public class TaskRunCommandTest {
                         .clearance("deny")
                         .keep(true)
                         .mode(org.fuin.porelo.wire.TaskMode.UNATTENDED)
-                        .prompt("go on")
+                        .prompt(prompt)
                         .minutes(1)
                         .repository("uc")
                         .build());

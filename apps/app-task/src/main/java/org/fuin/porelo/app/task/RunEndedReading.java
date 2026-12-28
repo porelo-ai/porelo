@@ -19,10 +19,10 @@ final class RunEndedReading {
     private RunEndedReading() {}
 
     /**
-     * Says whether the agent of a task whose container is up has ended its run, by the reading the
-     * task list takes for {@code ENDED}, and with nothing of it still live.
+     * Says whether the agent of a task whose container is up has ended its run: nothing of it is
+     * still live, and its log or its recorded end says so, read at once.
      *
-     * <p>That reading alone let a second agent start beside a live one: an end at the time limit is
+     * <p>The log alone let a second agent start beside a live one: an end at the time limit is
      * recorded before the stop that may fail, a log can read as ended while its waiter still waits,
      * and a person's agent in the task's session writes no log at all. So a run counts as ended
      * only when nothing waits on it and no agent runs in the container; what cannot be read counts
@@ -35,11 +35,13 @@ final class RunEndedReading {
             return false;
         }
         final Path state = context.paths().tasks().containerState(container);
-        if (AgentEnding.of(context).about(container, true, profile.agent(), state) == null) {
+        if (RunLimit.mayBeWaitedOn(state, RunLimit.Waiter::alive)
+                || agentMayRunIn(context, ports.installedAgents(), container, profile.agent())) {
             return false;
         }
-        return !RunLimit.mayBeWaitedOn(state, RunLimit.Waiter::alive)
-                && !agentMayRunIn(context, ports.installedAgents(), container, profile.agent());
+        // Only now: with its waiter and its agent gone nothing writes the log any more.
+        return AgentEnding.over(context, container).about(container, true, profile.agent(), state)
+                != null;
     }
 
     /**

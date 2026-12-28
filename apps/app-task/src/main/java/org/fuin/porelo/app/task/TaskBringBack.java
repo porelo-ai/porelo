@@ -115,10 +115,10 @@ final class TaskBringBack {
         boolean heldForRun = false;
         try {
             final BringBackOutcome found = steps(reporter, goingIn);
-            // A run to begin again keeps the task's reservation until it has begun, so a second
-            // start in between is refused rather than finding the run ended too and running a
-            // second agent beside it. Not for an opening text, which the daemon refuses unrun.
-            heldForRun = found instanceof BringBackOutcome.Rerun && ports.opening() == null;
+            // A run to begin keeps the task's reservation until it has begun, so a second start in
+            // between is refused rather than finding the last run ended too and running a second
+            // agent beside it. Not for an opening text, which the daemon refuses unrun.
+            heldForRun = beginsRun(found, goingIn) && ports.opening() == null;
             return found;
         } catch (TaskReservations.ContainerNameTaken ex) {
             ports.nameTaken(ex);
@@ -139,6 +139,15 @@ final class TaskBringBack {
                 ports.releaseReservation();
             }
         }
+    }
+
+    /** Whether the caller runs the task's agent next, in a container that is up. */
+    private boolean beginsRun(final BringBackOutcome found, final boolean goingIn) {
+        return found instanceof BringBackOutcome.Rerun
+                || found instanceof BringBackOutcome.Resume back
+                        && back.code() == 0
+                        && (request.prompt() != null
+                                || !goingIn && ports.continuesFromInbox(back.container()));
     }
 
     /**
