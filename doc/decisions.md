@@ -1914,33 +1914,37 @@ entry added to an open database.
 
 ## An organization's trust record is checked, not hardened against whoever writes the state directory
 
-A read keeps the state a walk of the organization ended with as a trust record in the person's
-`$XDG_STATE_HOME/porelo/organization/`, owner-only, and the next read walks only the commits after it. Before that, the
-record is checked whole: every field as a walk writes it, each file it names read again from the blob it names and
-judged as the walk judges it, each change on the first-parent line, touching its path and signed by the signer named.
-A record that fails any check, or does not read, is discarded, said so in one warning naming why, and the organization is
-walked again from its founding commit; the fresh state replaces it. Slower, never weaker. The record does not keep who
-signed the commits that handed a key on, so a read checks such a signature, with one git program, only when it asks
-whether that key is vouched for; no other change before the record's commit costs a read a program of its own. A head that does not continue the record's
-commit still refuses the read, since then the history, not the record, is what is wrong.
-**The exposure:** the check is not a proof. What the walk knew at the time, such as which keys owned the organization
-when an owner replaced a card, or what the forge said, is not in the history, so a hand-edited record can still pass
-in ways a walk would not: one is the signer of an owners or access file, which the record check does not judge
-against the owners before it. **Why it stays:** who can write the state directory can change the person's Porelo
-configuration and binaries too, so a record hardened against them protects nothing they could not take another way;
-the check is there against a damaged or stale record, and further ways a hand-edited record could pass are recorded as
-Ideas, not fixed one by one. **What would change the answer:** a record that crosses a boundary the state directory
-does not, such as one shared between machines or people, which would then have to be signed or proven against the
-history in full.
+A read keeps the state a walk of the organization ended with as a trust record, `trust-record.json` in the person's
+`$XDG_STATE_HOME/porelo/organization/`, owner-only, and the next read walks only the commits after it. The record holds
+the repository's address, the commit reached, when it was checked if the walk reached the tip, the owners,
+organization admins, people, projects and hosts as accepted, with the text of each person's and host's card, the
+earlier keys of a person and those handed on, the blob last accepted at each person's card's path, the revoked keys,
+what was refused and why, and what a walk that stopped early waits for.
 
-**The organization's record of the new structure is under the same answer, and checked less.** The Git adapter keeps its own
-under `$XDG_STATE_HOME/porelo/organization/`, owner-only. A tip that does not continue its commit refuses the read, and one
-that does not read, names another address or is not owner-only is discarded with a warning and the store walked afresh.
-Only the record of the organization a person replaces with `porelo setup --organization ADDRESS --replace` goes without a
-warning, once the new address is written to the settings; a replacement that fails before that leaves it. A record's
-fields and each card against its fingerprint are checked; the changes are not judged again from the history, so a hand-edited
-record passes more easily than today's. The exposure and the reason are the ones above: who can write that directory can
-change Porelo too. A stale answer rests on this file alone, without a fetch, so no security check may rest on one.
+**What a read checks of it is its form**: that it is an owner-only regular file, is well-formed and names this
+repository's address, that its commit, blobs, fingerprints, logins, names, roles and dates have their shape, that a
+person's card is for the login and key it stands under and a host's card for the host, and that a waiting walk waits
+with words Porelo knows. A backup key of a host's admin, an earlier key, a card's path and a refusal are only read as
+text. It verifies no card's signature again, compares nothing with the blobs or the history, and
+judges no earlier change again. A record that fails a check is discarded, said so in one warning naming why, and the
+organization is walked again from its founding commit; the fresh state replaces it. It is walked again as well when the
+record passed over the list of organization admins, when the identity source now says otherwise of a card it could
+not settle, when a revision before its commit is asked for, or, on a host, when it does not end at the commit the host
+took last. Only the record of the organization a person replaces with `porelo setup --organization ADDRESS --replace`
+goes without a warning, once the new address is written to the settings; a replacement that fails before that leaves it.
+A tip that does not continue the record's commit refuses the read, since then the history, not the record, is what is
+wrong.
+
+The record does not keep who signed the commits that handed a key on. A read checks such a signature, with one git
+program, only when it asks whether that key is vouched for; no other change before the record's commit costs a read a
+program of its own.
+
+**The exposure:** a hand-edited record of the right form passes, whatever it says of owners, cards or members. An answer
+given without a fetch rests on this file alone, so no security check may rest on one. **Why it stays:** who can write
+the state directory can change the person's Porelo configuration and binaries too, so a record hardened against them
+protects nothing they could not take another way; the check is there against a damaged or foreign record. **What would
+change the answer:** a record that crosses a boundary the state directory does not, such as one shared between machines
+or people, which would then have to be signed or proven against the history in full.
 
 ## A backup key replaces only the card of the person who filed it
 
