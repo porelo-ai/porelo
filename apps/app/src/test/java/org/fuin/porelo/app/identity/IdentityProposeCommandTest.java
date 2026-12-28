@@ -267,6 +267,8 @@ class IdentityProposeCommandTest {
         defaultForge = true;
         greeting = "";
         assertThat(propose()).isEqualTo(64);
+        assertThat(registry.answer().get("reason")).isEqualTo("usage");
+        assertThat(String.valueOf(registry.answer().get("words"))).contains("--forge");
         defaultForge = false;
         assertThat(propose("--unknown")).isEqualTo(64);
         forge = URI.create("http://forge.example.org");
@@ -541,6 +543,8 @@ class IdentityProposeCommandTest {
 
         assertThat(propose()).isEqualTo(69);
 
+        assertThat(registry.answer().get("reason")).isEqualTo("cannot-say");
+        assertThat(String.valueOf(registry.answer().get("words"))).contains("forge-a, forge-b");
         assertThat(registry.err.toString())
                 .contains("forge-a, forge-b")
                 .doesNotContain("name a valid forge URL");

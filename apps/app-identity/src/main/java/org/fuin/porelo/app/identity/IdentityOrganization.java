@@ -31,6 +31,7 @@ public final class IdentityOrganization {
     private static final Map<String, Integer> EXITS =
             Map.ofEntries(
                     Map.entry(OrganizationQuestions.Refused.USAGE, 64),
+                    Map.entry(OrganizationQuestions.Refused.NO_TOKEN, 64),
                     Map.entry(OrganizationQuestions.Refused.FORGE_TOKEN_NEEDED, 77),
                     Map.entry(OrganizationQuestions.Refused.NOT_ALLOWED, 65),
                     Map.entry(OrganizationQuestions.Refused.MOVED_ON, 65),

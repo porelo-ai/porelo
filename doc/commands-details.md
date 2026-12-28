@@ -2051,7 +2051,7 @@ Exit 0; 69 `agent-absent` when no agent answers, on Windows also when the agent'
 
 Proposes login, name, optional email and an Ed25519 signing key from Git, the agent and the forge, with each source, missing fields, ambiguities, notes and an `ssh_add` line when needed. Writes nothing and asks no question. Without a vault on the machine it asks neither Git nor the forge and exits 77, with `--json` as `forge-token-needed`: it says to sign in to the forge in the browser, read the login there and name it with `porelo identity create`. With a vault that is locked it proposes what it finds without the vault's token. SSH discovery checks only Porelo’s confirmed host keys, with strict checking and batch mode, on the organization’s configured SSH port (otherwise 22).
 
-An unknown or changed host key leaves the login missing and is explained in `notes`; only an unknown key gets a `credentials trust-host` instruction. `ready` means login, name and a unique key in the agent are found. The forge is the one `--forge` names, else the organization’s; with neither, or with a bad option, the exit is 64. A noreply address that Git holds is replaced by the forge profile’s email when it has one. Exit 0 even when the forge cannot answer.
+An unknown or changed host key leaves the login missing and is explained in `notes`; only an unknown key gets a `credentials trust-host` instruction. `ready` means login, name and a unique key in the agent are found. The forge is the one `--forge` names, else the organization’s; with neither, or with a bad option, the exit is 64 `usage`; 69 `cannot-say` when the organization's forge adapter is missing or several fit. A noreply address that Git holds is replaced by the forge profile’s email when it has one. Exit 0 even when the forge cannot answer.
 
 ### identity create
 
@@ -2232,7 +2232,8 @@ ask for it only once the read waits for it, and keep it nowhere: `--ask-token` a
 itself, and Porelo never holds it. It is taken from one place on each system: `/usr/bin/keepassxc-cli`, on macOS
 `/Applications/KeePassXC.app`, on Windows the folder `KeePassXC` in the program folder; one that another account may
 change is refused. With `org` both options go with `--refresh`. Without a terminal on standard input and output, with
-both options, or with what is no token, the exit is 64 `usage`; where KeePassXC gives none, 69 `cannot-say`. Later reads
+both options, or with what is no token, the exit is 64 `usage`, and 64 `no-token` where none was given: an empty line,
+or an entry without a password; where KeePassXC gives none, 69 `cannot-say`. Later reads
 need no token for this.
 
 A change judges the organization from its founding on, so on a machine without a vault every change of a private

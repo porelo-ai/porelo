@@ -18,6 +18,7 @@ final class OrgOutput {
     private static final Map<String, Integer> EXITS =
             Map.ofEntries(
                     Map.entry(Refused.USAGE, 64),
+                    Map.entry(Refused.NO_TOKEN, 64),
                     Map.entry(Refused.NOT_ALLOWED, 65),
                     Map.entry(Refused.MOVED_ON, 65),
                     Map.entry(Refused.LOCKED, 65),

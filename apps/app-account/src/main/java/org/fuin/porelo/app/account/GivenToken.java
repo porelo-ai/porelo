@@ -121,9 +121,10 @@ public final class GivenToken {
      * @param machine The machine.
      * @param organization Whose forge waits.
      * @return The token.
-     * @throws Refused {@code usage} without a terminal or for no token, {@code cannot-say} when
-     *     KeePassXC does not give one, {@code moved-on} when the settings changed meanwhile or the
-     *     token was given for another organization.
+     * @throws Refused {@code usage} without a terminal or for what is no token, {@code no-token}
+     *     when none was given, {@code cannot-say} when KeePassXC does not give one, {@code
+     *     moved-on} when the settings changed meanwhile or the token was given for another
+     *     organization.
      * @throws IOException When KeePassXC's program cannot be started, or the settings cannot be
      *     read.
      */
@@ -341,7 +342,7 @@ public final class GivenToken {
     private static String token(final String given, final String none) {
         final String token = given.strip();
         if (token.isEmpty()) {
-            throw usage(none);
+            throw new Refused(Refused.NO_TOKEN, none, null);
         }
         if (token.length() > MOST_BYTES
                 || !token.chars().allMatch(each -> each > ' ' && each < 0x7f)) {

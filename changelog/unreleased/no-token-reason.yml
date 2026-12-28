@@ -1,0 +1,2 @@
+title: 'With `--json`, a command that asked for the forge''s token and got none refuses with the reason `no-token`, and `porelo identity propose` says every refusal in its answer, not on standard error alone'
+type: changed

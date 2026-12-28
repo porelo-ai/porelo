@@ -99,6 +99,9 @@ public interface OrganizationQuestions {
          */
         public static final String FORGE_TOKEN_NEEDED = "forge-token-needed";
 
+        /** A person was asked for the forge's token and gave none. */
+        public static final String NO_TOKEN = "no-token";
+
         /** Several installed forge adapters fit the organization's forge, and none is named. */
         public static final String SEVERAL_FORGE_ADAPTERS = "several-forge-adapters";
 

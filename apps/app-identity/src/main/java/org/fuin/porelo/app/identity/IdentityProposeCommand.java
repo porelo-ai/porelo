@@ -101,22 +101,23 @@ public class IdentityProposeCommand implements Callable<Integer>, AccountContext
             out.flush();
             return 0;
         } catch (IdentityChange.Refused ex) {
-            return ex.code() == 64 ? unnamed() : refused(ex.code(), ex.words());
+            return ex.code() == 64 ? unnamed() : IdentityChange.refuse(spec, json, ex);
         } catch (OrganizationQuestions.Refused ex) {
-            return refused(69, String.valueOf(ex.getMessage()));
+            return refused(
+                    69, OrganizationQuestions.Refused.CANNOT_SAY, String.valueOf(ex.getMessage()));
         } catch (IllegalArgumentException ex) {
             return unnamed();
         }
     }
 
-    private int unnamed() {
-        return refused(64, "name a valid forge URL with --forge");
+    private int unnamed() throws IOException {
+        return refused(
+                64, OrganizationQuestions.Refused.USAGE, "name a valid forge URL with --forge");
     }
 
-    private int refused(final int exit, final String words) {
-        spec.commandLine().getErr().println("porelo: " + AnswerText.printable(words));
-        spec.commandLine().getErr().flush();
-        return exit;
+    private int refused(final int exit, final String reason, final String words)
+            throws IOException {
+        return IdentityChange.refuse(spec, json, new IdentityChange.Refused(exit, reason, words));
     }
 
     private Map<String, @Nullable Object> propose(final AccountContext machine)

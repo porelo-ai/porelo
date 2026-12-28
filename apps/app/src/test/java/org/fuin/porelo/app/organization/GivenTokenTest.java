@@ -167,10 +167,20 @@ class GivenTokenTest {
                 database.toString());
     }
 
+    // Harm: an interface cannot tell an empty line from a wrong option, so it shows a command's
+    // words.
     @ParameterizedTest
     @NullSource
-    @ValueSource(strings = {"", "  ", "two words", "two\nlines", "uml\u00e4ut"})
-    void whatIsNoTokenIsRefused(final @Nullable String given) {
+    @ValueSource(strings = {"", "  "})
+    void anEmptyLineIsNoTokenByAReasonOfItsOwn(final @Nullable String given) {
+        typed = given;
+
+        refuses(Refused.NO_TOKEN, "no token was typed", "--ask-token");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"two words", "two\nlines", "uml\u00e4ut"})
+    void whatIsNoTokenIsRefused(final String given) {
         typed = given;
 
         refuses(Refused.USAGE, "token", "--ask-token");
@@ -226,6 +236,6 @@ class GivenTokenTest {
                 database.toString());
 
         kept = "\n";
-        refuses(Refused.USAGE, "no password", "--token-from-keepassxc", database.toString());
+        refuses(Refused.NO_TOKEN, "no password", "--token-from-keepassxc", database.toString());
     }
 }
