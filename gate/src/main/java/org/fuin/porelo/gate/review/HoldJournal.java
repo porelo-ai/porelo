@@ -359,7 +359,7 @@ public final class HoldJournal implements ReviewHolds {
 
     @Override
     public List<Held> undecided(final @Nullable String task) {
-        return every(task, held -> held.state() == HeldState.UNDECIDED);
+        return every(task, held -> held.state().awaitsOwner());
     }
 
     /**
@@ -383,7 +383,7 @@ public final class HoldJournal implements ReviewHolds {
                                 false,
                                 (container, journal) ->
                                         journal.items().values().stream()
-                                                .filter(held -> held.state() == HeldState.UNDECIDED)
+                                                .filter(held -> held.state().awaitsOwner())
                                                 .toList())
                         .ifPresent(found::addAll);
             } catch (UncheckedIOException | IllegalStateException | IllegalArgumentException ex) {
@@ -428,7 +428,7 @@ public final class HoldJournal implements ReviewHolds {
                                     if (now.state() == HeldState.LAPSED) {
                                         return Outcome.refused(HoldRefused.Reason.LAPSED);
                                     }
-                                    if (now.state() != HeldState.UNDECIDED) {
+                                    if (!now.state().takes(decision)) {
                                         return Outcome.refused(HoldRefused.Reason.ALREADY_DECIDED);
                                     }
                                     if (!now.digest().equals(digest)) {
@@ -474,7 +474,7 @@ public final class HoldJournal implements ReviewHolds {
                                     if (now.state() == HeldState.LAPSED) {
                                         return Edited.refused(HoldRefused.Reason.LAPSED);
                                     }
-                                    if (now.state() != HeldState.UNDECIDED) {
+                                    if (!now.state().editable()) {
                                         return Edited.refused(HoldRefused.Reason.ALREADY_DECIDED);
                                     }
                                     if (!now.digest().equals(digest)) {
@@ -619,6 +619,25 @@ public final class HoldJournal implements ReviewHolds {
     }
 
     @Override
+    public List<Held> unanswered() {
+        return every(null, held -> held.state() == HeldState.SENDING);
+    }
+
+    /**
+     * Returns a mark that differs after every change of a task's items: the digest of its journal,
+     * which only grows and names each item by a random id, so no earlier mark comes back while the
+     * task is there.
+     *
+     * @param task The task's name.
+     * @return The mark; the same one for every task that never held an item.
+     */
+    public String revision(final String task) {
+        named(task);
+        return locked(task, false, (container, journal) -> journal.revision())
+                .orElse(Journal.empty().revision());
+    }
+
+    @Override
     public int count(final String task) {
         return undecided(Objects.requireNonNull(task, "task")).size();
     }
@@ -646,7 +665,10 @@ public final class HoldJournal implements ReviewHolds {
         Objects.requireNonNull(place, "place");
         return (int)
                 undecided(Objects.requireNonNull(task, "task")).stream()
-                        .filter(held -> held.place().equals(place))
+                        .filter(
+                                held ->
+                                        held.state() == HeldState.UNDECIDED
+                                                && held.place().equals(place))
                         .count();
     }
 
@@ -824,7 +846,8 @@ public final class HoldJournal implements ReviewHolds {
         } catch (CharacterCodingException ex) {
             throw new IOException("The hold journal is not UTF-8: " + path, ex);
         }
-        final Journal journal = new Journal(valid, new LinkedHashMap<>(), new HashMap<>());
+        final Journal journal =
+                new Journal(valid, sha256(bytes, valid), new LinkedHashMap<>(), new HashMap<>());
         if (text.isEmpty()) {
             return journal;
         }
@@ -852,6 +875,16 @@ public final class HoldJournal implements ReviewHolds {
             }
         }
         return journal;
+    }
+
+    private static String sha256(final byte[] bytes, final int length) {
+        try {
+            final MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update(bytes, 0, length);
+            return HEX.formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is part of every JDK", ex);
+        }
     }
 
     private static void header(final Map<?, ?> entry, final String task) {
@@ -1113,7 +1146,7 @@ public final class HoldJournal implements ReviewHolds {
     private static Held decided(final Held held, final Decision decision) {
         return decision == Decision.RELEASE
                 ? held.releasedByOwner()
-                : held.in(decision.state(), held.reason(), null);
+                : held.withdrawn(decision.state());
     }
 
     // The held item with another text and the digest of what it is then; all else stays.
@@ -1253,13 +1286,14 @@ public final class HoldJournal implements ReviewHolds {
     }
 
     /**
-     * A task's journal as replayed: how many of its bytes end in a whole line, its items by id in
-     * the order held, each in its state, and the last run's number at each place.
+     * A task's journal as replayed: how many of its bytes end in a whole line, their digest, its
+     * items by id in the order held, each in its state, and the last run's number at each place.
      */
-    private record Journal(long valid, Map<String, Held> items, Map<String, Integer> runs) {
+    private record Journal(
+            long valid, String revision, Map<String, Held> items, Map<String, Integer> runs) {
 
         static Journal empty() {
-            return new Journal(0, new LinkedHashMap<>(), new HashMap<>());
+            return new Journal(0, sha256(new byte[0], 0), new LinkedHashMap<>(), new HashMap<>());
         }
 
         @Nullable Held get(final String id) {
@@ -1291,7 +1325,7 @@ public final class HoldJournal implements ReviewHolds {
                     items.replaceAll(
                             (id, held) ->
                                     held.state() == HeldState.UNDECIDED && lapses(held)
-                                            ? held.in(HeldState.LAPSED, held.reason(), null)
+                                            ? held.withdrawn(HeldState.LAPSED)
                                             : held);
                 }
                 case "hold" -> {
@@ -1315,7 +1349,7 @@ public final class HoldJournal implements ReviewHolds {
                             named(Decision.class, ReviewComments.text(entry, "decision"));
                     // A decision that names no decider is the owner account's.
                     final String by = absentOr(entry, "by");
-                    if (now.state() != HeldState.UNDECIDED
+                    if (!now.state().takes(decision)
                             || !decision.fits(now.direction())
                             || by != null && named(Releaser.class, by) != Releaser.OWNER) {
                         throw new IllegalArgumentException("a decision that could not be taken");
@@ -1324,7 +1358,7 @@ public final class HoldJournal implements ReviewHolds {
                 }
                 case "edit" -> {
                     final Held now = existing(entry);
-                    if (now.state() != HeldState.UNDECIDED) {
+                    if (!now.state().editable()) {
                         throw new IllegalArgumentException("an edit that could not be made");
                     }
                     final Held changed = edited(now, new Body(ReviewComments.text(entry, "text")));

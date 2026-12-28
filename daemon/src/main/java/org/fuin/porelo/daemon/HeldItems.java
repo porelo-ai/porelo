@@ -4,15 +4,19 @@ import java.util.Locale;
 import org.fuin.porelo.app.gate.HeldItemRows;
 import org.fuin.porelo.app.model.TrustMark;
 import org.fuin.porelo.contracts.daemon.gate.HeldItem;
+import org.fuin.porelo.contracts.daemon.gate.HeldItemUndelivered;
+import org.fuin.porelo.contracts.daemon.gate.HeldItemUndeliveredOutcome;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.ForgeReply;
 import org.fuin.porelo.gate.review.Held;
+import org.fuin.porelo.gate.review.HeldState;
 import org.fuin.porelo.gate.review.LineAnchor;
 import org.fuin.porelo.gate.review.ReviewComment;
 import org.fuin.porelo.gate.review.ReviewItem;
 import org.fuin.porelo.gate.review.ReviewReply;
 import org.fuin.porelo.gate.review.Suggestion;
 import org.fuin.porelo.gate.review.ThreadResolve;
+import org.jspecify.annotations.Nullable;
 
 /** The held items as the contract has them, member for member as the command line prints them. */
 final class HeldItems {
@@ -41,6 +45,7 @@ final class HeldItems {
                         .from(held.from())
                         .mark(held.unsigned() ? TrustMark.UNSIGNED : null)
                         .edited(held.edited() ? Boolean.TRUE : null)
+                        .undelivered(undelivered(held))
                         .at(held.at().toString())
                         .run(held.run());
         switch (held.item()) {
@@ -63,5 +68,18 @@ final class HeldItems {
             case ThreadResolve resolve -> item.operation("resolve").thread(resolve.thread());
         }
         return item.build();
+    }
+
+    /** Why a released item did not arrive, or {@code null} for one that was never sent. */
+    private static @Nullable HeldItemUndelivered undelivered(final Held held) {
+        if (held.state() == HeldState.NOT_DELIVERED) {
+            return HeldItemUndelivered.builder()
+                    .outcome(HeldItemUndeliveredOutcome.REFUSED)
+                    .reason(held.reason())
+                    .build();
+        }
+        return held.state() == HeldState.OUTCOME_UNKNOWN
+                ? HeldItemUndelivered.builder().outcome(HeldItemUndeliveredOutcome.UNKNOWN).build()
+                : null;
     }
 }

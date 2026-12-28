@@ -448,13 +448,33 @@ class ReleasedSenderTest {
         assertThat(fixture.sender().send()).as("items written a day later").isZero();
 
         assertThat(fixture.holds.state("a"))
-                .as("the item whose answer was not marked")
-                .isEqualTo(HeldState.SENDING);
+                .as("the item whose answer was not marked, shown to the owner by the next pass")
+                .isEqualTo(HeldState.OUTCOME_UNKNOWN);
         assertThat(fixture.holds.state("b")).as("the item after it").isEqualTo(HeldState.DELIVERED);
         assertThat(fixture.place.written)
                 .as("writes in both passes")
                 .extracting(write -> write.held().id())
                 .containsExactly("a", "b");
+    }
+
+    // Harm: one item that cannot be marked keeps every later one from going out.
+    @Test
+    void anItemLeftBeingSentThatCannotBeMarkedKeepsNoOtherFromGoing() {
+        final Fixture fixture = new Fixture();
+        fixture.holds.add(held("left", PLACE, HeldState.SENDING, null, null));
+        fixture.holds.add(held("goes", PLACE, HeldState.RELEASED, null, null));
+        fixture.holds.failingMark.add("left");
+
+        assertThatThrownBy(() -> fixture.sender().send())
+                .as("the pass that could not mark what was left")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("left");
+
+        assertThat(fixture.holds.state("goes")).as("the other").isEqualTo(HeldState.DELIVERED);
+        assertThat(fixture.place.written)
+                .as("writes")
+                .extracting(write -> write.held().id())
+                .containsExactly("goes");
     }
 
     @Test
@@ -546,6 +566,76 @@ class ReleasedSenderTest {
         assertThat(fixture.classesAsked).as("no class asked").isEmpty();
     }
 
+    // Harm: a person released a comment, the forge was away, and nothing ever told them.
+    @Test
+    void anItemTheOwnerReleasedThatFailsBeforeItsWriteComesBackAtOnceWithItsReason() {
+        final Map<String, Lent> failing =
+                Map.of(
+                        "Unreachable",
+                        entry -> {
+                            throw new PlaceUnreadable(
+                                    PlaceUnreadable.Reason.UNREACHABLE, "planted-7f3a");
+                        },
+                        "MissingForgeToken: the vault is locked or lends no token for this forge",
+                        entry -> {
+                            throw new PlaceUnreadable(
+                                    PlaceUnreadable.Reason.MISSING_FORGE_TOKEN, "planted-7f3a");
+                        },
+                        "NotSent: porelod could not read what it needs for it"
+                                + " (IllegalStateException)",
+                        entry -> {
+                            throw new IllegalStateException("planted-7f3a");
+                        });
+        failing.forEach(
+                (reason, lent) -> {
+                    final Fixture fixture = new Fixture();
+                    fixture.holds.add(owners("o"));
+                    fixture.lent = lent;
+
+                    assertThat(fixture.sender().send()).as("written").isZero();
+                    fixture.now = START.plus(Duration.ofDays(1));
+                    assertThat(fixture.sender().send()).as("a day later").isZero();
+
+                    assertThat(fixture.holds.get("o"))
+                            .extracting(Held::state, Held::reason)
+                            .containsExactly(HeldState.NOT_DELIVERED, reason);
+                    assertThat(fixture.place.written).as("handed to the place").isEmpty();
+                });
+    }
+
+    @Test
+    void anItemTheOwnerReleasedComesBackFromARateLimitAndOneTheRuleReleasedWaitsItOut() {
+        final Fixture fixture = new Fixture();
+        fixture.holds.add(owners("o"));
+        fixture.holds.add(byRule("r"));
+        fixture.classes.put(PROJECT, SecurityClass.ONLINE);
+        fixture.place.answer("o", new WriteOutcome.RateLimited(Duration.ofSeconds(60)));
+        fixture.place.answer("r", new WriteOutcome.RateLimited(Duration.ofSeconds(60)));
+
+        fixture.sender().send();
+
+        assertThat(fixture.holds.get("o"))
+                .extracting(Held::state, Held::reason)
+                .containsExactly(
+                        HeldState.NOT_DELIVERED, "RateLimited: the forge asks to wait 60 seconds");
+        assertThat(fixture.holds.state("r")).isEqualTo(HeldState.RETRY);
+    }
+
+    @Test
+    void anItemTheRuleReleasedStaysDueWhileTheForgeIsAway() {
+        final Fixture fixture = new Fixture();
+        fixture.holds.add(byRule("r"));
+        fixture.classes.put(PROJECT, SecurityClass.ONLINE);
+        fixture.lent =
+                entry -> {
+                    throw new PlaceUnreadable(PlaceUnreadable.Reason.UNREACHABLE, "away");
+                };
+
+        assertThatThrownBy(() -> fixture.sender().send()).hasMessageContaining("stays due");
+
+        assertThat(fixture.holds.state("r")).isEqualTo(HeldState.RELEASED);
+    }
+
     @Test
     void anItemTheRuleReleasedWhoseClassCannotBeReadStaysDueAndThePassSaysSo() {
         // Fail closed: a class that cannot be read sends nothing unheld, and keeps no other back.
@@ -567,6 +657,11 @@ class ReleasedSenderTest {
     }
 
     // Stand-ins ---------------------------------------------------------------------------------
+
+    /** An item the owner account released. */
+    private static Held owners(final String id) {
+        return held(id, PLACE, HeldState.UNDECIDED, null, null).releasedByOwner();
+    }
 
     /** An item the holding rule released, judging {@link #PROJECT}. */
     private static Held byRule(final String id) {
@@ -728,6 +823,13 @@ class ReleasedSenderTest {
             final Held sending = held.in(HeldState.SENDING, null, null);
             items.put(id, sending);
             return sending;
+        }
+
+        @Override
+        public List<Held> unanswered() {
+            return items.values().stream()
+                    .filter(held -> held.state() == HeldState.SENDING)
+                    .toList();
         }
 
         Held add(final Held held) {

@@ -18,6 +18,7 @@ import org.fuin.porelo.gate.review.Decision;
 import org.fuin.porelo.gate.review.Direction;
 import org.fuin.porelo.gate.review.ForgeReply;
 import org.fuin.porelo.gate.review.Held;
+import org.fuin.porelo.gate.review.HeldState;
 import org.fuin.porelo.gate.review.LineAnchor;
 import org.fuin.porelo.gate.review.ReviewComment;
 import org.fuin.porelo.gate.review.ReviewError;
@@ -138,6 +139,13 @@ public final class HeldItemRows {
         if (held.edited()) {
             row.put("edited", true);
         }
+        if (held.state() == HeldState.NOT_DELIVERED) {
+            row.put(
+                    "undelivered",
+                    Map.of("outcome", "refused", "reason", String.valueOf(held.reason())));
+        } else if (held.state() == HeldState.OUTCOME_UNKNOWN) {
+            row.put("undelivered", Map.of("outcome", "unknown"));
+        }
         row.put("at", held.at().toString());
         row.put("run", held.run());
         return row;
@@ -180,6 +188,10 @@ public final class HeldItemRows {
             text.append("  to ").append(TerminalText.line(destination(each))).append('\n');
             text.append("  commit ").append(each.commit()).append('\n');
             text.append("  digest ").append(each.digest()).append('\n');
+            final String undelivered = Undelivered.said(each);
+            if (undelivered != null) {
+                text.append("  released, and ").append(undelivered).append('\n');
+            }
             if (row.get("path") instanceof String path) {
                 text.append("  ")
                         .append(TerminalText.line(path))

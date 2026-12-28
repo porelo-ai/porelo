@@ -485,14 +485,12 @@ With `--end-when-settled`, `porelod` stops the task, and removes it when `--rm` 
 has ended and nothing of it is left. It looks every few seconds, so it needs no open terminal. In a session the
 agent has ended when it returns, though the shell after it is still open. The task is kept while
 
-- a comment or reply of it is undecided, released and not yet sent, being sent, or to be sent again later;
+- a comment or reply of it is undecided, released and not yet sent, being sent, to be sent again later, or
+  released and did not arrive, until you decide on it again with `porelo gate decide`;
 - a message of it is on its way or held;
 - a push of it waits at the gate, or approved work is not at every repository its files come from yet;
 - a process of its agent may still run, or somebody opened a session in a task started with `--prompt`;
 - any of this, or the record of its start, cannot be read, which `porelod` says in its log.
-
-A comment its forge refused, or whose outcome is unknown, is never sent again and does not keep the task. One that
-a crash left as being sent does: `porelo task remove` ends such a task.
 
 A task with `--rm` that holds work that never reached the gate is stopped and kept, as `porelo task remove` refuses
 it without `--force`. So is one whose agent failed, or whose end nothing tells of, and a run its time limit ended.
@@ -1574,7 +1572,7 @@ Nothing an agent pushes reaches a real upstream without passing here.
 | `porelo gate comments NAME [--json] [--cursor=CURSOR]` | Shows every comment thread of a pending push: each thread's id and state and who set it last, who wrote each item ("owner account" or "task NAME"), the file, side and lines, and the text, every line escaped and indented below its header. A line whose item or resolve came from a task no certified key signed for ends with `unsigned`. `--json` prints one page of the threads as SARIF instead and the next page's cursor on standard error; `--cursor` asks for that page. |
 | `porelo gate resolve NAME THREAD [--reopen]` | Marks a thread resolved, or open again with `--reopen`. It changes only the thread's state: it clears no finding, changes no approval and approves nothing. |
 | `porelo gate edit TASK ID --digest=DIGEST` | Changes the text of one held outgoing comment or reply before you release it. See [gate edit](#gate-edit). |
-| `porelo gate decide TASK ID release\|refuse\|pass\|dismiss --digest=DIGEST` | Decides one held item: `release` or `refuse` an outgoing one, `pass` or `dismiss` an incoming one, if its content is still the one `--digest` names, as `gate held` showed it. It prints nothing when decided. A refusal is named as the daemon names it, `NoSuchItem`, `DigestChanged`, `AlreadyDecided` or `Lapsed`, with the item's id, exit 70; a decision that does not fit the item's direction, or none, exits 64. |
+| `porelo gate decide TASK ID release\|refuse\|pass\|dismiss --digest=DIGEST` | Decides one held item: `release` or `refuse` an outgoing one, `pass` or `dismiss` an incoming one, if its content is still the one `--digest` names, as `gate held` showed it. It prints nothing when decided. A `release` waits for the forge's answer: when the item did not go out, or no answer says whether it did, it says why, exit 70, and the item stands in [`gate held`](#gate-held) again. One that is not sent yet, since porelod does not run or has not come to it, is said so, exit 0, as is one the forge has not answered for within 90 seconds. A refusal is named as the daemon names it, `NoSuchItem`, `DigestChanged`, `AlreadyDecided` or `Lapsed`, with the item's id, exit 70; a decision that does not fit the item's direction, or none, exits 64. |
 | `porelo gate checkout NAME` | Opens waiting work as a read copy. It can only go back to the gate. |
 | `porelo gate reject NAME --commit=ID [--reason] [--force]` | Discards a push and tells the task. `--commit` is the full commit you reviewed, as `gate review` shows it, and only it is discarded: when the push is no longer that commit, a newer push waits for its own review and the reject is refused, exit 70, with nothing discarded, recorded or told. `--reason` reads why from standard input. A push somebody pushed upstream by hand, which `gate pending` marks "already upstream", is refused without `--force`, since discarding it would record the opposite of what happened. When the push was discarded and how it ended could not be kept for the task that pushed it, it says so on standard error and exits 74. |
 | `porelo gate protect` | Installs a pre-push hook that catches unapproved agent work. |
@@ -1610,6 +1608,11 @@ Lists the review items held for your decision, oldest first, for one task (by it
 Each shows its id, task, direction and operation (`comment` or `reply`), run and time, the word `unsigned` when no certified key of its task signed it (a reviewer task off a host), the word `edited` when you changed its text, where it goes, the commit the run pinned, its digest, a comment's file, side and lines or a reply's thread, an incoming one's writer as "forge account NAME", and its text and suggestion, every line escaped and indented below its header.
 
 `--json` prints them as a JSON array of the daemon's `HeldItem`, the text exact, an unsigned one with `"mark": "unsigned"` and every other without `mark`, one whose text you changed with `"edited": true` and every other without `edited`.
+
+An item you released that did not arrive is listed again with the reason, and stays until you decide, over later runs of its task too:
+
+- **It did not go out**, since the forge refused it, could not be reached or asked to wait, or the vault is locked. Porelo does not try it again by itself: release it again, change its text with `gate edit`, or refuse it. In `--json` it has `"undelivered": {"outcome": "refused", "reason": "..."}`.
+- **It may have gone out**, and no answer says whether it did: look at the forge, then take it off with `refuse`. It is never sent again, so a `release` or an edit is refused as `AlreadyDecided`. In `--json` it has `"undelivered": {"outcome": "unknown"}`.
 
 Without a task, each task whose journal cannot be read is named in one escaped line on standard error, as `porelo doctor`'s `holds` line names it, and the others are listed; exit 70 when nothing was listed and something could not be read. A task this machine has no task of is refused, exit 69; "nothing held" is said only for a known task.
 
@@ -1720,7 +1723,7 @@ task of the same name inherits no thread.
 
 `HeldItems`, `DecideItem` and `EditItem` are `gate held --json`, `gate decide` and `gate edit` over the daemon's
 socket, over the same held items, for the owner account alone: a task's MCP socket is never offered them. `HeldItems`
-answers the undecided items oldest first, in pages; a cursor is bound to the items before it, so after a decision
+answers the undecided items and those that did not arrive, oldest first, in pages; a cursor is bound to the items before it, so after a decision
 among them it is refused as `CursorRefused` and the list is read again from its first page.
 `EditItem` takes the item's `task`, `id`, `digest` and the new `text`, and answers the changed `item`, with
 its new digest and `edited`; it is refused as `DecideItem` is, or as `TextRefused(rule)` or `TooLarge(limit)`,

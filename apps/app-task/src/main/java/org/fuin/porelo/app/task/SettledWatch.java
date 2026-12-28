@@ -44,8 +44,8 @@ import org.jspecify.annotations.Nullable;
  * <p>In the daemon rather than in the start, whose terminal may be closed long before a person
  * decided the task's last item. A task is settled when its run is closed or its session's agent
  * returned since its container started, no message of it is on its way or held, no item of it is
- * undecided, released, being sent or to be sent again, and no push of it waits at the gate. What
- * cannot be read keeps the task.
+ * undecided, released, being sent, to be sent again or released without arriving, and no push of it
+ * waits at the gate. What cannot be read keeps the task.
  *
  * <p><strong>Everything is asked again just before the stop</strong>, under the task's reservation,
  * which every start takes, with its mailbox held, which every message of it goes through, with its

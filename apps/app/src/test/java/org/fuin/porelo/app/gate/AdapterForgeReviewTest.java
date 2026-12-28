@@ -281,6 +281,20 @@ class AdapterForgeReviewTest {
                 .isEqualTo(new WriteOutcome.OutcomeUnknown());
     }
 
+    // Harm: a comment is sent again, twice at the forge, though Failed says nothing of what was
+    // written.
+    @Test
+    void anAdaptersFailedIsAnUnknownOutcomeThatIsAskedOnceAndNeverARefusal() {
+        adapter.answers.add(
+                new org.fuin.porelo.build.api.BuildReaderException(
+                        "the adapter failed: Failed: too many lines in one comment"));
+
+        assertThat(review.post(REF, "{}".getBytes(StandardCharsets.UTF_8), true, LENT))
+                .as("the contract's Failed, which names no reason a program can read")
+                .isEqualTo(new WriteOutcome.OutcomeUnknown());
+        assertThat(adapter.answers).as("asked once").isEmpty();
+    }
+
     @Test
     void aResolveIsTheContractsAnswerWithTheLentTokenAndAForgeThatCannotKeepsItsThreadOpen() {
         adapter.answers.add("done");
@@ -327,6 +341,18 @@ class AdapterForgeReviewTest {
 
         assertThat(review.post(REF, "{}".getBytes(StandardCharsets.UTF_8), true, LENT))
                 .as("nothing was sent, so it is refused and not sent again as unknown")
+                .isEqualTo(new WriteOutcome.Refused("NotInProfile"));
+    }
+
+    // Harm: the person changes the words of a comment whose lines are what the forge refuses.
+    @Test
+    void aPostRefusedForOneOfItsFieldsNamesTheFieldAndOneWithoutAFieldTheReasonAlone() {
+        adapter.answers.add(ForgeReviewRefused.notInProfile("runs[0].results[0].region"));
+        adapter.answers.add(ForgeReviewRefused.notInProfile(""));
+
+        assertThat(review.post(REF, "{}".getBytes(StandardCharsets.UTF_8), true, LENT))
+                .isEqualTo(new WriteOutcome.Refused("NotInProfile: runs[0].results[0].region"));
+        assertThat(review.post(REF, "{}".getBytes(StandardCharsets.UTF_8), true, LENT))
                 .isEqualTo(new WriteOutcome.Refused("NotInProfile"));
     }
 

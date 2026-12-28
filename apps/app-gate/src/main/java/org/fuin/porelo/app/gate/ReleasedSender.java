@@ -15,6 +15,7 @@ import org.fuin.porelo.gate.review.ReviewPlace;
 import org.fuin.porelo.gate.review.ReviewPlaces;
 import org.fuin.porelo.gate.review.TaskRights;
 import org.fuin.porelo.gate.review.WriteOutcome;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Hands each released outgoing item to its place's write once, and marks the answer in the hold:
@@ -26,10 +27,11 @@ import org.fuin.porelo.gate.review.WriteOutcome;
  * each check and each answer. An item whose place cannot be found is marked not delivered as
  * {@value #PLACE_UNREACHABLE}. A write that throws may have gone out, so it is marked of unknown
  * outcome. Before the write the item is recorded as being sent, so one whose answer is never marked
- * is shown as it is and never sent again by itself. Any other failure before the write, a
- * credential that cannot be lent and that record among them, leaves the item due; the pass goes on
- * with the next item and throws the failure at its end, named by its class, as it does when an
- * answer cannot be marked. The same for every place.
+ * is never sent again by itself: the next pass marks it of unknown outcome, so the owner account is
+ * shown it. Any other failure before the write, a credential that cannot be lent and that record
+ * among them, leaves the item due; the pass goes on with the next item and throws the failure at
+ * its end, named by its class, as it does when an answer cannot be marked. The same for every
+ * place.
  *
  * <p>An item the holding rule released is sent only while its project's class, read anew before the
  * write, still lets it go at once; once it does not, the item is marked not delivered as {@value
@@ -50,6 +52,12 @@ public final class ReleasedSender {
      */
     public static final String NO_LONGER_AT_ONCE =
             "intake: the project's class no longer lets it go at once";
+
+    /** The reason an item the owner account released is not delivered at a rate limit. */
+    private static final String RATE_LIMITED = "RateLimited";
+
+    /** The reason an item is not delivered when what its write needs cannot be read here. */
+    private static final String NOT_SENT = "NotSent";
 
     /**
      * Lends the write credential a vault entry holds, for one call.
@@ -121,6 +129,22 @@ public final class ReleasedSender {
     public int send() {
         int written = 0;
         IllegalStateException failed = null;
+        // One pass runs at a time, so an item still being sent here was left by one that ended.
+        for (final Held left : holds.unanswered()) {
+            try {
+                holds.mark(
+                        left.task(), left.id(), new WriteOutcome.OutcomeUnknown(), clock.instant());
+            } catch (RuntimeException ex) {
+                failed =
+                        joined(
+                                failed,
+                                left,
+                                new IllegalStateException(
+                                        "was left being sent and could not be marked: "
+                                                + ex.getClass().getSimpleName(),
+                                        ex));
+            }
+        }
         for (final Held held : holds.due(clock.instant())) {
             // Read anew for each item: a slow write before it must not leave it waiting a pass.
             if (!due(held, clock.instant())) {
@@ -131,20 +155,49 @@ public final class ReleasedSender {
                     written++;
                 }
             } catch (RuntimeException ex) {
-                final IllegalStateException wrapped =
-                        new IllegalStateException(
-                                "The released item " + held.id() + " " + ex.getMessage(), ex);
-                if (failed == null) {
-                    failed = wrapped;
-                } else {
-                    failed.addSuppressed(wrapped);
-                }
+                failed = joined(failed, held, ex);
             }
         }
         if (failed != null) {
             throw failed;
         }
         return written;
+    }
+
+    // The pass's failure with one more item's: the first one says it, the others come with it.
+    private static IllegalStateException joined(
+            final @Nullable IllegalStateException failed,
+            final Held held,
+            final RuntimeException ex) {
+        final IllegalStateException wrapped =
+                new IllegalStateException(
+                        "The released item " + held.id() + " " + ex.getMessage(), ex);
+        if (failed == null) {
+            return wrapped;
+        }
+        failed.addSuppressed(wrapped);
+        return failed;
+    }
+
+    /** An item that failed before its write, so nothing of it is at its place. */
+    private static final class NotSent extends IllegalStateException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final String reason;
+
+        NotSent(final String what, final String reason, final @Nullable RuntimeException cause) {
+            super("was not sent and stays due: " + what, cause);
+            this.reason = reason;
+        }
+    }
+
+    /** The reason of an item for which something of this machine did not read. */
+    private static String unread(final RuntimeException ex) {
+        return NOT_SENT
+                + ": porelod could not read what it needs for it ("
+                + ex.getClass().getSimpleName()
+                + ")";
     }
 
     // Whether the item may be written now, whatever the hold listed.
@@ -154,8 +207,26 @@ public final class ReleasedSender {
                 || held.state() == HeldState.RETRY && retryAt != null && !retryAt.isAfter(now);
     }
 
-    // Whether the item was handed to its place's write; either way, an answer is marked.
+    /**
+     * Sends an item. One the owner account released that fails before its write goes back to them
+     * with the reason at once, since they wait for the answer; one the rule released waits for
+     * nobody, so it stays due and goes with a later pass.
+     */
     private boolean send(final Held held) {
+        try {
+            return written(held);
+        } catch (final NotSent ex) {
+            if (held.releasedBy() != Releaser.OWNER) {
+                throw ex;
+            }
+            holds.mark(
+                    held.task(), held.id(), new WriteOutcome.Refused(ex.reason), clock.instant());
+            return false;
+        }
+    }
+
+    // Whether the item was handed to its place's write; either way, an answer is marked.
+    private boolean written(final Held held) {
         final ReviewPlace place;
         try {
             final Optional<ReviewPlace> found =
@@ -170,8 +241,7 @@ public final class ReleasedSender {
             }
             place = found.get();
         } catch (RuntimeException ex) {
-            throw new IllegalStateException(
-                    "was not sent and stays due: " + ex.getClass().getSimpleName(), ex);
+            throw new NotSent(ex.getClass().getSimpleName(), unread(ex), ex);
         }
         if (!stillAtOnce(held)) {
             holds.mark(
@@ -181,7 +251,13 @@ public final class ReleasedSender {
                     clock.instant());
             return false;
         }
-        if (!stillMay(held, place)) {
+        final boolean may;
+        try {
+            may = stillMay(held, place);
+        } catch (RuntimeException ex) {
+            throw new NotSent(ex.getClass().getSimpleName(), unread(ex), ex);
+        }
+        if (!may) {
             holds.mark(
                     held.task(),
                     held.id(),
@@ -203,6 +279,15 @@ public final class ReleasedSender {
         } catch (RuntimeException ex) {
             // The request may have gone out; sending it again could write it twice.
             outcome = new WriteOutcome.OutcomeUnknown();
+        }
+        if (outcome instanceof WriteOutcome.RateLimited limited
+                && held.releasedBy() == Releaser.OWNER) {
+            outcome =
+                    new WriteOutcome.Refused(
+                            RATE_LIMITED
+                                    + ": the forge asks to wait "
+                                    + limited.retryAfter().toSeconds()
+                                    + " seconds");
         }
         try {
             // Read after the write: a retry time counts from the answer, however long it took.
@@ -287,19 +372,19 @@ public final class ReleasedSender {
                     };
             return credentials.lend(role.postingNeed(held.task(), place, function, null));
         } catch (PlaceUnreadable ex) {
-            throw new IllegalStateException(
-                    "was not sent and stays due: "
-                            + ex.getClass().getSimpleName()
-                            + " "
-                            + ex.reason().wireName()
-                            + (ex.getCause()
-                                            instanceof
-                                            org.fuin.porelo.core.credential.CredentialRefusal
-                                    ? ": " + ex.getMessage()
-                                    : ""));
+            final String name = ex.reason().wireName();
+            final String said =
+                    ex.getCause() instanceof org.fuin.porelo.core.credential.CredentialRefusal
+                            ? ": " + ex.getMessage()
+                            : "";
+            throw new NotSent(
+                    ex.getClass().getSimpleName() + " " + name + said,
+                    said.isEmpty() && ex.reason() == PlaceUnreadable.Reason.MISSING_FORGE_TOKEN
+                            ? name + ": the vault is locked or lends no token for this forge"
+                            : name + said,
+                    null);
         } catch (RuntimeException ex) {
-            throw new IllegalStateException(
-                    "was not sent and stays due: " + ex.getClass().getSimpleName());
+            throw new NotSent(ex.getClass().getSimpleName(), unread(ex), null);
         }
     }
 }

@@ -1619,6 +1619,17 @@ public final class TaskInventory {
         }
     }
 
+    /** The mark of a task's held items; {@code null} for a journal that stopped being readable. */
+    private static @Nullable String heldRevision(final HoldJournal holds, final String task) {
+        try {
+            return holds.revision(task);
+        } catch (java.io.UncheckedIOException
+                | IllegalStateException
+                | IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
     /**
      * Returns one task as a client is sent it: its own fields, where its work landed, its run's
      * role and place, and how many of its items are held, absent while its hold journal cannot be
@@ -1730,7 +1741,7 @@ public final class TaskInventory {
     private Map<String, Object> row(
             Task task,
             long reports,
-            ReviewHolds holds,
+            HoldJournal holds,
             java.util.function.Consumer<String> unreadable) {
         final Map<String, Object> row = new LinkedHashMap<>(task.asMap());
         final String within = String.valueOf(row.getOrDefault("task", ""));
@@ -1781,6 +1792,12 @@ public final class TaskInventory {
         final Integer held = held(holds, task.name(), unreadable);
         if (held != null) {
             row.put("held", held);
+            // The count stays the same when one item comes back as another goes, so Watch sends the
+            // row again for this one.
+            final String revision = heldRevision(holds, task.name());
+            if (revision != null) {
+                row.put("heldRevision", revision);
+            }
         }
         // The number of its last report, so Watch sends the row again when one arrives; the
         // reports themselves are read with Reports.

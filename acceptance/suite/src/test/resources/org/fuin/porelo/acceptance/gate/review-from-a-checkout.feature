@@ -197,3 +197,53 @@ Feature: A person has an agent review the pull request of the branch they stand 
         And its output contains "the window's start: credential_refused 69"
         And its output contains "a task that only reads is not held up by it: True"
         And its output contains "nothing was started"
+
+    Scenario: a released comment the forge does not take is said so, stays held and goes out once released again
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+        And at the stub forge the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is the token of "porelo-reviewer"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-review" for the instance "stub-forge@{forge}/" of kind "token"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-git" for the instance "git@{forge}/" of kind "token"
+        And a daemon of this scenario's own
+        And the scenario's vault is open to its daemon
+        And the stub forge has the pull request "{forge}/shop/app/pull/59", opened by "octocat"
+        And the person stands in a checkout of the pull request's branch
+        And in its next run the stub agent submits the comments "The first remark as the agent wrote it." and "The second remark as the agent wrote it."
+        When the person reviews the pull request of the checkout's branch with ""
+        Then it exits zero
+        And the task "review-59" holds 2 outgoing items
+
+        # The stub forge answers nothing at all, then every reading but no comment, then all again.
+        When a script runs about the task:
+            """
+            posts="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-forge/review-posts.jsonl"
+            touch "$posts"
+            item() { porelo gate held {task} --json | python3 -c 'import json,sys; print(*[json.dumps(e.get(sys.argv[1]), sort_keys=True).strip(chr(34)) for e in json.load(sys.stdin) if "first remark" in e["text"]])' "$1"; }
+            id=$(item id)
+            answers="$(dirname "$posts")/answers.json"
+            mv "$answers" "$answers.away"
+            porelo gate decide {task} "$id" release --digest="$(item digest)"; echo "release while the forge is away: exit $?"
+            echo "listed while it is away: $(item undelivered)"
+            mv "$answers.away" "$answers"
+            chmod 400 "$posts"
+            porelo gate decide {task} "$id" release --digest="$(item digest)"; echo "release while the forge refuses: exit $?"
+            echo "listed as: $(item undelivered)"
+            chmod 600 "$posts"
+            porelo gate decide {task} "$id" release --digest="$(item digest)"; echo "release again: exit $?"
+            echo "listed after it: [$(item id)]"
+            """
+        Then its output contains "it did not go out: the forge could not be reached (Unreachable)"
+        And its output contains "release while the forge is away: exit 70"
+        And its output contains "listed while it is away: {\"outcome\": \"refused\", \"reason\": \"Unreachable\"}"
+        And its output contains "release while the forge refuses: exit 70"
+        And its output contains "listed as: {\"outcome\": \"refused\""
+        And its output contains "release again: exit 0"
+        And its output contains "listed after it: []"
+        When a script runs:
+            """
+            posts="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-forge/review-posts.jsonl"
+            echo "written at the forge: $(grep -c 'The first remark as the agent wrote it' "$posts")"
+            """
+        Then its output contains "written at the forge: 1"

@@ -896,4 +896,46 @@ public class ReviewOpenPullRequestTest {
                 .as("its side asked under its container")
                 .containsExactly(CONTAINER_NAME);
     }
+
+    // Harm: a client takes a review for finished though a comment of it never reached the forge.
+    @Test
+    void aReleasedItemThatDidNotArriveCountsAsHeldUntilItIsDecidedAgain(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+        page(Completeness.COMPLETE);
+        final org.fuin.porelo.gate.review.HoldJournal journal =
+                new org.fuin.porelo.gate.review.HoldJournal(dir.resolve("holds"));
+        final Run run =
+                new Run(
+                        ADDRESS,
+                        new org.fuin.porelo.gate.review.Pinned(
+                                new org.fuin.porelo.gate.review.Push(
+                                        "uc", "shop", "review-7", HEAD, null, "0123456789ab"),
+                                null),
+                        journal.startRun(CONTAINER_NAME, ADDRESS));
+        for (final WriteOutcome answer :
+                List.of(
+                        new WriteOutcome.Refused("NotInProfile"),
+                        new WriteOutcome.OutcomeUnknown())) {
+            final Held one =
+                    journal.hold(
+                            run,
+                            CONTAINER_NAME,
+                            Direction.OUTGOING,
+                            new ForgeReply("101", new Body("Done.")),
+                            null,
+                            null);
+            journal.decide(CONTAINER_NAME, one.id(), one.digest(), Decision.RELEASE);
+            journal.sending(CONTAINER_NAME, one.id());
+            journal.mark(CONTAINER_NAME, one.id(), answer, AT);
+
+            held.clear();
+            held.addAll(journal.undecided(CONTAINER_NAME));
+            assertThat(open.answer("uc", PLACE, TASK).held()).as("after %s", answer).isEqualTo(1);
+
+            journal.decide(CONTAINER_NAME, one.id(), one.digest(), Decision.REFUSE);
+            held.clear();
+            held.addAll(journal.undecided(CONTAINER_NAME));
+            assertThat(open.answer("uc", PLACE, TASK).held()).as("once taken off").isZero();
+        }
+    }
 }

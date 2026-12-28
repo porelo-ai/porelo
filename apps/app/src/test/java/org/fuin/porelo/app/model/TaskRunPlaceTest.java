@@ -293,6 +293,34 @@ class TaskRunPlaceTest {
         assertThat(rows().getFirst()).as("the row once it is decided").containsEntry("held", 0);
     }
 
+    // Harm: a client shows an item as gone though the forge refused it, since the count is the
+    // same.
+    @Test
+    void anItemThatComesBackIsCountedAndChangesTheRowThoughTheCountIsTheSame() throws Exception {
+        final Path state = context.paths().tasks().containerState(TASK);
+        profile(state);
+        RunPlace.ownPush("demo", null, "fix").writeTo(state);
+        runner.answering("ps", row(true));
+        final HoldJournal holds = new HoldJournal(context.paths().gate().reviewHolds());
+        final Held held = holdOne(holds);
+        final Map<String, Object> before = rows().getFirst();
+
+        holds.decide(TASK, held.id(), held.digest(), Decision.RELEASE);
+        holds.sending(TASK, held.id());
+        holds.mark(
+                TASK,
+                held.id(),
+                new org.fuin.porelo.gate.review.WriteOutcome.Refused("Unreachable"),
+                java.time.Instant.now());
+
+        final Map<String, Object> after = rows().getFirst();
+        assertThat(after).as("counted again").containsEntry("held", 1);
+        assertThat(after.get("heldRevision"))
+                .as("the row's mark")
+                .isNotNull()
+                .isNotEqualTo(before.get("heldRevision"));
+    }
+
     @Test
     void aTasksRecordCountsWhatIsHeldWhileTheTaskIsThere() throws Exception {
         new TaskRunRecords(context)

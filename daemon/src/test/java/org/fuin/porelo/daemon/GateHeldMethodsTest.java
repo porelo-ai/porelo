@@ -482,6 +482,30 @@ class GateHeldMethodsTest {
                 .isNull();
     }
 
+    // Harm: a client shows a comment the forge refused as one nobody has decided yet.
+    @Test
+    void anItemThatDidNotArriveIsListedWithWhyAndAnUndecidedOneWithout() throws Exception {
+        holds.with(
+                outgoing("h1", "One.", 1)
+                        .in(
+                                org.fuin.porelo.gate.review.HeldState.NOT_DELIVERED,
+                                "NotInProfile",
+                                null),
+                outgoing("h2", "Two.", 2)
+                        .in(org.fuin.porelo.gate.review.HeldState.OUTCOME_UNKNOWN, null, null),
+                outgoing("h3", "Three.", 3));
+
+        final List<?> items = (List<?>) serving().call("HeldItems", Map.of()).get("items");
+
+        assertThat(items)
+                .as("why each did not arrive")
+                .extracting(item -> fields(item).get("undelivered"))
+                .containsExactly(
+                        Map.of("outcome", "refused", "reason", "NotInProfile"),
+                        Map.of("outcome", "unknown"),
+                        null);
+    }
+
     @Test
     void anItemNobodyChangedIsListedWithoutTheEditedMark() throws Exception {
         holds.with(outgoing("h1", "Keep the order.", 1));

@@ -123,6 +123,116 @@ class HoldJournalTest {
                 .contains(HeldState.DELIVERED);
     }
 
+    // Harm: a released comment its forge refuses is gone, and nobody is told that it never went
+    // out.
+    @Test
+    void aReleasedItemItsPlaceRefusedIsTheOwnersToDecideAgain() throws Exception {
+        final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final Held held = holds.hold(run, TASK, Direction.OUTGOING, comment("why"), null, null);
+        holds.decide(TASK, held.id(), held.digest(), Decision.RELEASE);
+        holds.sending(TASK, held.id());
+        holds.mark(TASK, held.id(), new WriteOutcome.Refused("NotInProfile"), LATER);
+
+        assertThat(holds.undecided(TASK))
+                .as("what the owner is shown after the place refused it")
+                .extracting(Held::id, Held::reason)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(held.id(), "NotInProfile"));
+        assertThat(holds.settled(TASK)).as("a task with a comment that never went out").isFalse();
+        assertThat(holds.due(LATER)).as("sent again by itself").isEmpty();
+
+        holds.decide(TASK, held.id(), held.digest(), Decision.RELEASE);
+
+        assertThat(holds.due(LATER))
+                .as("due once released again")
+                .extracting(Held::id)
+                .containsExactly(held.id());
+    }
+
+    // Harm: a comment that may stand at the forge already is written there a second time.
+    @Test
+    void aReleasedItemOfUnknownOutcomeIsShownAndTakenOffButNeverReleasedAgain() throws Exception {
+        final Path root = dir.resolve("holds");
+        final HoldJournal holds = new HoldJournal(root, ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final Held held = holds.hold(run, TASK, Direction.OUTGOING, comment("why"), null, null);
+        holds.decide(TASK, held.id(), held.digest(), Decision.RELEASE);
+        holds.sending(TASK, held.id());
+        holds.mark(TASK, held.id(), new WriteOutcome.OutcomeUnknown(), LATER);
+
+        assertThat(holds.undecided(TASK))
+                .as("what the owner is shown")
+                .extracting(Held::state)
+                .containsExactly(HeldState.OUTCOME_UNKNOWN);
+        assertThatThrownBy(() -> holds.decide(TASK, held.id(), held.digest(), Decision.RELEASE))
+                .as("released a second time")
+                .satisfies(e -> assertRefused(e, HoldRefused.Reason.ALREADY_DECIDED, held.id()));
+        assertThatThrownBy(() -> holds.edit(TASK, held.id(), held.digest(), new Body("other")))
+                .as("edited")
+                .satisfies(e -> assertRefused(e, HoldRefused.Reason.ALREADY_DECIDED, held.id()));
+        assertThat(holds.due(LATER)).as("sent again").isEmpty();
+
+        holds.decide(TASK, held.id(), held.digest(), Decision.REFUSE);
+
+        assertThat(new HoldJournal(root).undecided(TASK)).as("left, read anew").isEmpty();
+    }
+
+    // Harm: the journal of a comment decided twice reads as damaged, and hides all of its task's.
+    @Test
+    void anUndeliveredItemEditedAndReleasedAgainOutlivesALaterRunAndReadsTheSameAnew()
+            throws Exception {
+        final Path root = dir.resolve("holds");
+        final HoldJournal holds = new HoldJournal(root, ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final Held held = holds.hold(run, TASK, Direction.OUTGOING, comment("why"), null, null);
+        String digest = held.digest();
+        for (final String text : List.of("shorter", "shorter still")) {
+            holds.decide(TASK, held.id(), digest, Decision.RELEASE);
+            holds.sending(TASK, held.id());
+            holds.mark(TASK, held.id(), new WriteOutcome.Refused("NotInProfile"), LATER);
+            digest = holds.edit(TASK, held.id(), digest, new Body(text)).digest();
+        }
+
+        assertThat(new HoldJournal(root).find(TASK, held.id()))
+                .as("the item read anew")
+                .isEqualTo(holds.find(TASK, held.id()))
+                .hasValueSatisfying(
+                        now -> assertThat(now.reason()).as("still why").isEqualTo("NotInProfile"));
+
+        holds.startRun(TASK, PLACE);
+
+        assertThat(new HoldJournal(root).find(TASK, held.id()).map(Held::state))
+                .as("after the next run")
+                .contains(HeldState.NOT_DELIVERED);
+        assertThat(holds.lapsing(TASK, PLACE)).as("told as lapsing").isZero();
+
+        holds.decide(TASK, held.id(), digest, Decision.RELEASE);
+
+        assertThat(new HoldJournal(root).due(LATER)).as("released again").hasSize(1);
+    }
+
+    // Harm: a client goes on hiding an item that came back between two of its looks.
+    @Test
+    void aTasksRevisionNeverComesBackWhenAnItemDoes() throws Exception {
+        final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
+        final List<String> seen = new ArrayList<>(List.of(holds.revision(TASK)));
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final Held held = holds.hold(run, TASK, Direction.OUTGOING, comment("why"), null, null);
+        seen.add(holds.revision(TASK));
+        for (int again = 0; again < 2; again++) {
+            holds.decide(TASK, held.id(), held.digest(), Decision.RELEASE);
+            holds.sending(TASK, held.id());
+            holds.mark(TASK, held.id(), new WriteOutcome.Refused("Unreachable"), LATER);
+            assertThat(holds.count(TASK)).as("the count, as it was").isEqualTo(1);
+            seen.add(holds.revision(TASK));
+        }
+
+        assertThat(seen).as("the revisions").doesNotHaveDuplicates();
+        assertThat(new HoldJournal(dir.resolve("holds")).revision(TASK))
+                .as("read anew, as after a restart")
+                .isEqualTo(seen.getLast());
+    }
+
     // Harm: a task is taken for settled and removed, its journal with it, before an item is sent.
     @Test
     void aTaskIsSettledOnceNoItemIsLeftToDecideOrToSend() throws Exception {
@@ -142,7 +252,11 @@ class HoldJournalTest {
             holds.sending(TASK, held.id());
             assertThat(holds.settled(TASK)).as("being sent").isFalse();
             holds.mark(TASK, held.id(), answer, LATER);
-            assertThat(holds.settled(TASK)).as("answered by %s", answer).isTrue();
+            if (!(answer instanceof WriteOutcome.Delivered)) {
+                assertThat(holds.settled(TASK)).as("answered by %s", answer).isFalse();
+                holds.decide(TASK, held.id(), held.digest(), Decision.REFUSE);
+            }
+            assertThat(holds.settled(TASK)).as("done with, after %s", answer).isTrue();
         }
         final Held limited = holds.hold(run, TASK, Direction.OUTGOING, comment("why"), null, null);
         holds.decide(TASK, limited.id(), limited.digest(), Decision.RELEASE);
@@ -568,7 +682,10 @@ class HoldJournalTest {
         assertThat(again.find(TASK, passed.id()))
                 .as("the passed item")
                 .contains(passed.in(HeldState.PASSED, RULE, null));
-        assertThat(again.undecided(TASK)).as("the undecided item").containsExactly(waiting);
+        assertThat(again.undecided(TASK))
+                .as("what awaits the owner: the undecided item and the one not delivered")
+                .extracting(Held::id)
+                .containsExactly(delivered.id(), waiting.id());
         assertThat(again.startRun(TASK, PLACE)).as("the next run's number").isEqualTo(2);
     }
 

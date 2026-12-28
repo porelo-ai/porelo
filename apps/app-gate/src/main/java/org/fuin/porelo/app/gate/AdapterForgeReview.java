@@ -272,6 +272,11 @@ public final class AdapterForgeReview implements ForgeReview {
                 case RATE_LIMITED ->
                         new WriteOutcome.RateLimited(Duration.ofSeconds(ex.retryAfterSeconds()));
                 case WRITE_OUTCOME_UNKNOWN -> new WriteOutcome.OutcomeUnknown();
+                case NOT_IN_PROFILE ->
+                        new WriteOutcome.Refused(
+                                ex.field().isBlank()
+                                        ? ForgeWrite.NOT_IN_PROFILE
+                                        : ForgeWrite.NOT_IN_PROFILE + ": " + ex.field());
                 default -> new WriteOutcome.Refused(ex.reason().wire());
             };
         } catch (FunctionNotSupported ex) {

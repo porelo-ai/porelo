@@ -178,7 +178,7 @@ public final class HeldStandIns {
         public List<Held> undecided(final @Nullable String task) {
             listed.add(task == null ? "" : task);
             return items.values().stream()
-                    .filter(held -> held.state() == HeldState.UNDECIDED)
+                    .filter(held -> held.state().awaitsOwner())
                     .filter(held -> task == null || held.task().equals(task))
                     .toList();
         }
@@ -293,7 +293,48 @@ public final class HeldStandIns {
     public static Ran decide(final ReviewHolds holds, final String... arguments) {
         final GateDecideCommand command = new GateDecideCommand();
         command.use(holds);
+        // No daemon is there: the store itself takes the decision.
+        command.use(held -> false, time -> {});
         return run(command, arguments);
+    }
+
+    /**
+     * A daemon that takes a release and has the place answer it at once.
+     *
+     * @param holds The store.
+     * @param answer What the place answers, or {@code null} when nothing is sent.
+     * @return The daemon.
+     */
+    public static ReleasedDelivery.Daemon answering(
+            final ReviewHolds holds, final @Nullable WriteOutcome answer) {
+        return held -> {
+            try {
+                holds.decide(held.task(), held.id(), held.digest(), Decision.RELEASE);
+            } catch (HoldRefused ex) {
+                throw new IllegalStateException(ex);
+            }
+            if (answer != null) {
+                holds.sending(held.task(), held.id());
+                holds.mark(held.task(), held.id(), answer, Instant.now());
+            }
+            return true;
+        };
+    }
+
+    /**
+     * Runs {@code porelo gate decide} with a release, never really waiting.
+     *
+     * @param holds The store.
+     * @param daemon Is told of the release.
+     * @param held The item.
+     * @return What it did.
+     */
+    public static Ran release(
+            final ReviewHolds holds, final ReleasedDelivery.Daemon daemon, final Held held) {
+        final GateDecideCommand command = new GateDecideCommand();
+        command.use(holds);
+        command.use(daemon, time -> {});
+        return run(command, held.task(), held.id(), "release", "--digest", held.digest());
     }
 
     /**

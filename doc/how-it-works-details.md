@@ -383,8 +383,9 @@ it is held, marked `unsigned`, in every class, since only the hold shows you tha
 is not in `gate held`; the event log has it, as an `unheld` line with its task and place. Towards a
 pull request it is never held undecided either: the hold journal keeps it in one entry, released
 by the rule, and says for every released item whether the rule or you released it. Its project's
-class is read again before it is sent: once the project is `guarded` or `offline` it is not sent
-and is shown as not delivered; an item you released is sent whatever the class says now.
+class is read again before it is sent: once the project is `guarded` or `offline` it is not sent;
+an item you released is sent whatever the class says now. An item that did not arrive, whoever
+released it, stands in `porelo gate held` with the reason until you decide it again.
 
 What a
 forge's conversation brings in is still read.

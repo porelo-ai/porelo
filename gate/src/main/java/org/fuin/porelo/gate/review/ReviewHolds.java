@@ -114,7 +114,8 @@ public interface ReviewHolds {
     Optional<Held> incoming(String task, String place, String received);
 
     /**
-     * Lists the undecided items.
+     * Lists the items that await the owner account: undecided ones, and released ones that did not
+     * arrive, as {@link HeldState#awaitsOwner()} says.
      *
      * @param task A task's name, or null for every task of the machine.
      * @return Them, oldest first.
@@ -159,7 +160,9 @@ public interface ReviewHolds {
 
     /**
      * Decides one item, if its content is still the one shown, as the owner account: a released
-     * item is released by {@link Releaser#OWNER} where the store keeps who released it.
+     * item is released by {@link Releaser#OWNER} where the store keeps who released it. One its
+     * place refused is decided anew; one that may have gone out is only refused, never released
+     * again.
      *
      * @param task The task's name.
      * @param id The item's id.
@@ -201,6 +204,16 @@ public interface ReviewHolds {
     List<Held> due(Instant now);
 
     /**
+     * Lists the items handed to their place's write whose answer was never marked. Asked where no
+     * write is under way, each was left so by a crash or by a mark that failed.
+     *
+     * @return Them, oldest first.
+     */
+    default List<Held> unanswered() {
+        return List.of();
+    }
+
+    /**
      * Records that a due item is handed to its place's write now, before the write, so an item
      * whose answer is never marked is not written again by itself.
      *
@@ -228,7 +241,7 @@ public interface ReviewHolds {
     void mark(String task, String id, WriteOutcome outcome, Instant now);
 
     /**
-     * Counts a task's undecided items, as its row shows them.
+     * Counts the items of a task that await the owner account, as its row shows them.
      *
      * @param task The task's name.
      * @return How many.
@@ -237,7 +250,7 @@ public interface ReviewHolds {
 
     /**
      * Says whether nothing of a task is left to decide or to send: no item of it is undecided,
-     * released, being sent, or waits to be written again, whenever that is due.
+     * released, being sent, waits to be written again, whenever that is due, or did not arrive.
      *
      * @param task The task's name.
      * @return True when none is, and for a task that never held one.

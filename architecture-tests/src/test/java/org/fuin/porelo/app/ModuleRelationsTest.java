@@ -372,6 +372,7 @@ class ModuleRelationsTest {
                                     "porelo-app-gate",
                                     "porelo-contracts-base",
                                     "porelo-contracts-http",
+                                    "porelo-contracts-daemon",
                                     "porelo-app-account",
                                     "porelo-app-kernel",
                                     "porelo-app-task-state",

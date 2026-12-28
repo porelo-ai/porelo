@@ -316,6 +316,35 @@ public record Held(
     }
 
     /**
+     * Returns this item in a state in which it goes nowhere any more, keeping an incoming one's
+     * rule and dropping what an earlier release left on an outgoing one: its releaser and the
+     * reason it did not arrive.
+     *
+     * @param next The state: refused, passed, dismissed or lapsed.
+     * @return The same item, now in that state.
+     */
+    public Held withdrawn(final HeldState next) {
+        return new Held(
+                id,
+                direction,
+                task,
+                run,
+                place,
+                commit,
+                item,
+                received,
+                digest,
+                at,
+                next,
+                direction == Direction.INCOMING ? reason : null,
+                null,
+                unsigned,
+                null,
+                null,
+                edited);
+    }
+
+    /**
      * Returns this item as the owner account changed its text, keeping everything else, its mark
      * included.
      *

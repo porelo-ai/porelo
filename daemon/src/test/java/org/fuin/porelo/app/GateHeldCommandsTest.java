@@ -14,6 +14,7 @@ import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.Held;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.gate.review.ReviewItem;
+import org.fuin.porelo.gate.review.WriteOutcome;
 import org.junit.jupiter.api.Test;
 
 /** {@code porelo gate held} and {@code porelo gate decide}, over a stand-in store. */
@@ -274,5 +275,131 @@ class GateHeldCommandsTest {
         final Map<String, Object> fields = new java.util.LinkedHashMap<>();
         ((Map<?, ?>) value).forEach((key, each) -> fields.put(String.valueOf(key), each));
         return fields;
+    }
+
+    // Harm: the person takes a comment for sent that the forge refused.
+    @Test
+    void aReleaseTheForgeRefusedSaysWhyAndLeavesTheItemListedWithItsReason(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final HoldJournal journal = new HoldJournal(dir.resolve("holds"));
+        final Held held = HeldStandIns.heldIn(journal, TASK);
+
+        final HeldStandIns.Ran ran =
+                HeldStandIns.release(
+                        journal,
+                        HeldStandIns.answering(journal, new WriteOutcome.Refused("NotInProfile")),
+                        held);
+
+        assertThat(ran.code()).as("exit code").isEqualTo(70);
+        assertThat(ran.err())
+                .as("what the person reads")
+                .contains("it did not go out", "NotInProfile", "waits for your decision again");
+        assertThat(HeldStandIns.held(journal).out())
+                .as("the item listed again")
+                .contains(held.id(), "it did not go out", "NotInProfile");
+        assertThat(
+                        fields(
+                                ((List<?>) Json.parse(HeldStandIns.held(journal, "--json").out()))
+                                        .get(0)))
+                .as("the item as JSON")
+                .containsEntry(
+                        "undelivered", Map.of("outcome", "refused", "reason", "NotInProfile"));
+    }
+
+    @Test
+    void aReleaseTheForgeRefusedForItsLinesSaysThatItsLinesAreTooMany(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final HoldJournal journal = new HoldJournal(dir.resolve("holds"));
+        final Held held = HeldStandIns.heldIn(journal, TASK);
+        final String said =
+                "The comment spans more lines than the forge takes. Refuse it; the agent can write"
+                        + " it again on fewer lines.";
+
+        final HeldStandIns.Ran ran =
+                HeldStandIns.release(
+                        journal,
+                        HeldStandIns.answering(
+                                journal,
+                                new WriteOutcome.Refused(
+                                        "NotInProfile: runs[0].results[0].region")),
+                        held);
+
+        assertThat(ran.code()).as("exit code").isEqualTo(70);
+        assertThat(ran.err()).contains("it did not go out", said);
+        assertThat(HeldStandIns.held(journal).out()).contains(held.id(), said);
+    }
+
+    // Harm: a comment that may stand at the forge is sent a second time.
+    @Test
+    void aReleaseWithoutAnAnswerSaysItMayHaveGoneOutAndIsNotReleasedAgain(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final HoldJournal journal = new HoldJournal(dir.resolve("holds"));
+        final Held held = HeldStandIns.heldIn(journal, TASK);
+
+        final HeldStandIns.Ran ran =
+                HeldStandIns.release(
+                        journal,
+                        HeldStandIns.answering(journal, new WriteOutcome.OutcomeUnknown()),
+                        held);
+        final HeldStandIns.Ran again = HeldStandIns.release(journal, item -> false, held);
+
+        assertThat(ran.code()).as("exit code").isEqualTo(70);
+        assertThat(ran.err()).as("what the person reads").contains("may have gone out", PLACE);
+        assertThat(again.code()).as("released again").isEqualTo(70);
+        assertThat(again.err()).as("why not").contains("AlreadyDecided");
+        assertThat(HeldStandIns.held(journal).out()).as("listed").contains("may have gone out");
+    }
+
+    // Harm: a comment nobody sends yet is taken for one that arrived.
+    @Test
+    void aReleaseThatArrivedIsSilentAndOneNotSentYetSaysSo(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final HoldJournal journal = new HoldJournal(dir.resolve("holds"));
+        final HeldStandIns.Ran arrived =
+                HeldStandIns.release(
+                        journal,
+                        HeldStandIns.answering(journal, new WriteOutcome.Delivered("t-1")),
+                        HeldStandIns.heldIn(journal, TASK));
+        final HeldStandIns.Ran noDaemon =
+                HeldStandIns.release(
+                        journal, item -> false, HeldStandIns.heldIn(journal, "porelo-uc_b"));
+        final HeldStandIns.Ran notTakenUp =
+                HeldStandIns.release(
+                        journal,
+                        HeldStandIns.answering(journal, null),
+                        HeldStandIns.heldIn(journal, "porelo-uc_c"));
+
+        assertThat(arrived.code()).as(arrived.err()).isZero();
+        assertThat(arrived.err()).as("one that arrived").isEmpty();
+        assertThat(noDaemon.code()).as(noDaemon.err()).isZero();
+        assertThat(noDaemon.err()).as("no daemon").contains("not sent yet", "start porelod");
+        assertThat(notTakenUp.code()).as(notTakenUp.err()).isZero();
+        assertThat(notTakenUp.err())
+                .as("not taken up")
+                .contains("not sent yet", "has not come to it");
+    }
+
+    // Harm: the person writes a comment again that is said to be unsent and is at the forge
+    // already.
+    @Test
+    void aReleaseTheForgeHasNotAnsweredYetIsNeverCalledUnsent(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final HoldJournal journal = new HoldJournal(dir.resolve("holds"));
+
+        final HeldStandIns.Ran ran =
+                HeldStandIns.release(
+                        journal,
+                        held -> {
+                            HeldStandIns.answering(journal, null).release(held);
+                            journal.sending(held.task(), held.id());
+                            return true;
+                        },
+                        HeldStandIns.heldIn(journal, TASK));
+
+        assertThat(ran.code()).as(ran.err()).isZero();
+        assertThat(ran.err())
+                .as("what the person reads")
+                .contains("still being sent", "may be there already")
+                .doesNotContain("not sent yet", "tries again");
     }
 }
