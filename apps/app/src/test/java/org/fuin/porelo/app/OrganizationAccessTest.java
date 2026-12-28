@@ -22,8 +22,9 @@ class OrganizationAccessTest {
     @TempDir private Path dir;
 
     /**
-     * A port is another server than the one a forge's name stands for: a token declared for the
-     * host alone must not go there, and nothing is found by a name the host implies.
+     * An https port is another server than the one a forge's name stands for: a token declared for
+     * the host alone must not go there, and nothing is found by a name the host implies. An ssh
+     * port says nothing of the https address the token goes to.
      */
     @ParameterizedTest
     @CsvSource({
@@ -32,7 +33,12 @@ class OrganizationAccessTest {
         "https://forge.example.org:9999/acme/o.git, https://forge.example.org, ",
         "https://forge.example.org:9999/acme/o.git, https://forge.example.org:9999, tok-declared",
         "https://forge.example.org:9999/acme/o.git, https://forge.example.org:9999/acme/, tok-declared",
+        "https://forge.example.org:9999/acme/o.git, https://forge.example.org:8443, ",
+        "https://forge.example.org/acme/o.git, https://forge.example.org:9999, ",
         "ssh://git@forge.example.org:2222/acme/o.git, , ",
+        "ssh://git@forge.example.org:2222/acme/o.git, https://forge.example.org, tok-declared",
+        "ssh://git@forge.example.org:2222/acme/o.git, https://forge.example.org:9999, ",
+        "ssh://git@forge.example.org:2222/acme/o.git, https://forge.example.org:2222, ",
         "git@forge.example.org:acme/o.git, , ",
     })
     void a_token_goes_to_an_address_with_a_port_only_when_declared_for_that_port(

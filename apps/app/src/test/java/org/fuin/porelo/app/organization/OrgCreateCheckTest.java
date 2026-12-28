@@ -1010,7 +1010,11 @@ class OrgCreateCheckTest {
     }
 
     private void checked(final PoreloContext machine) {
-        assertThat(typed(machine, "", List.of("org", "create", "--check", SSH, "--json")))
+        checked(machine, SSH);
+    }
+
+    private void checked(final PoreloContext machine, final String address) {
+        assertThat(typed(machine, "", List.of("org", "create", "--check", address, "--json")))
                 .as("an answer, whatever it says: %s", registry.err)
                 .isZero();
     }
@@ -1027,7 +1031,12 @@ class OrgCreateCheckTest {
 
     /** Whether the founding itself would be told who owns the organization. */
     private static Optional<Boolean> foundingIsTold(final PoreloContext machine) {
-        return OrgAccess.real(machine, new OrganizationForge(SSH, StubReader.FORGE))
+        return foundingIsTold(machine, SSH);
+    }
+
+    private static Optional<Boolean> foundingIsTold(
+            final PoreloContext machine, final String address) {
+        return OrgAccess.real(machine, new OrganizationForge(address, StubReader.FORGE))
                 .identities()
                 .owns("acme", "alice");
     }
@@ -1134,6 +1143,30 @@ class OrgCreateCheckTest {
                     .containsAll(before)
                     .hasSize(before.size() + 1);
         }
+    }
+
+    // Harm: each step typed as it stands is followed by another one, and no token ever serves.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "ssh://git@forge.example:3322/acme/organization.git",
+                "https://forge.example:8443/acme/organization.git"
+            })
+    void theStepOfAMissingTokenServesAnAddressWithAPortOfItsOwn(final String address)
+            throws Exception {
+        final PoreloContext machine = askingAForge();
+        checked(machine, address);
+        final List<String> step =
+                CredentialWords.argumentsOf(String.valueOf(need("token").get("next")));
+        assertThat(step).as("one command of this program").startsWith("porelo", "credentials");
+
+        assertThat(typed(machine, GOOD, step.subList(1, step.size())))
+                .as("%s: %s %s", step, registry.out, registry.err)
+                .isZero();
+
+        assertThat(foundingIsTold(machine, address)).as("the founding is told").isEqualTo(yes());
+        checked(machine, address);
+        assertThat(need("token").get("state")).as("%s", need("token")).isEqualTo("ready");
     }
 
     // Harm: a person types the step they are told, stores a token with it, and nothing finds it.

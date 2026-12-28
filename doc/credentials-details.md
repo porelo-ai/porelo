@@ -1302,7 +1302,8 @@ stays shut: the helper answers nothing, says so on one line and exits non-zero w
   credential names no port.
 - **The forge's API is asked
   with the token declared for the organization's `https://` address**, however its repositories are cloned,
-  from the vault, a file or a variable; for an address on its own port only a token declared for that port.
+  from the vault, a file or a variable; for an `https://` address on its own port only a token declared for that
+  port. The port of an `ssh://` address is not the forge's: the token is the one declared for `https://<host>/`.
 - Telling who owns a GitHub organization takes a token that sees its memberships: an organization admin's, or
   a GitHub App's installation token for that organization, whose App has Members: read. Such a token lives an
   hour, so it is declared with `--env` rather than put in the vault:

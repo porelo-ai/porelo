@@ -762,7 +762,14 @@ class OrgReadingCommandsTest {
                                 context(),
                                 org.fuin.porelo.organization.ForgeAddress.of(
                                         "ssh://git@forge.example.org:2222/acme/organization.git")))
-                .as("an address with a port is another server")
+                .as("an ssh port is not the forge's")
+                .isEqualTo("tok-installation");
+        assertThat(
+                        OrganizationAccess.forgeToken(
+                                context(),
+                                org.fuin.porelo.organization.ForgeAddress.of(
+                                        "https://forge.example.org:8443/acme/organization.git")))
+                .as("an https address with a port is another server")
                 .isNull();
 
         declare("https://forge.example.org/acme/", "ssh-key", token);

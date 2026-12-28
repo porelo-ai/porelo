@@ -1,0 +1,2 @@
+title: "The token declared for the forge is found when the organization's address is an ssh one with a port of its own, such as `ssh://git@forge.example.org:3322/acme/org.git`, and the command `porelo org create` names for a missing token works for it; a token for one https port still goes to no other"
+type: fixed

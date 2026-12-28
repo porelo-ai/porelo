@@ -306,8 +306,9 @@ public final class OrganizationAccess {
 
     /**
      * The token of {@link #forgeToken(AccountContext, ForgeAddress)}, from what answers git's need
-     * at the address. An address that names a port is another server than the one the forge's name
-     * stands for: only a token declared for that host and port goes there.
+     * at the address. An https address that names a port is another server than the one the forge's
+     * name stands for: only a token declared for that host and port goes there. An ssh address's
+     * port is not the forge's: its token is the one for the forge's https address without a port.
      *
      * @param secrets A vault credential's secret, checked against its record, or {@code null}.
      * @param declared The credential that answers git's need at an address, or {@code null}.
@@ -643,10 +644,13 @@ public final class OrganizationAccess {
         return entry == null ? null : blankless(entry.value());
     }
 
-    /** Whether a record is a token, and for the port the address names when it names one. */
+    /**
+     * Whether a record is a token, and for the port the forge's https address names when it names
+     * one. An ssh port is git's alone: no token goes there.
+     */
     private static boolean isTokenFor(final Credential found, final ForgeAddress address) {
         return "token".equals(found.kind())
-                && (address.port() < 0 || namesPort(found.prefix(), address));
+                && (address.forge().getPort() < 0 || namesPort(found.prefix(), address.forge()));
     }
 
     private static @Nullable String blankless(final @Nullable String value) {
@@ -670,8 +674,8 @@ public final class OrganizationAccess {
         }
     }
 
-    /** Whether a declared match names the address's host and port, not the host alone. */
-    private static boolean namesPort(final String match, final ForgeAddress address) {
+    /** Whether a declared match names the forge's host and port, not the host alone. */
+    private static boolean namesPort(final String match, final java.net.URI forge) {
         final int scheme = match.indexOf("://");
         if (scheme < 0) {
             return false;
@@ -679,6 +683,6 @@ public final class OrganizationAccess {
         final String rest = match.substring(scheme + 3);
         final int slash = rest.indexOf('/');
         final String authority = slash < 0 ? rest : rest.substring(0, slash);
-        return authority.equalsIgnoreCase(address.forge().getHost() + ":" + address.port());
+        return authority.equalsIgnoreCase(forge.getHost() + ":" + forge.getPort());
     }
 }
