@@ -27,8 +27,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * Card proposals through the organization forge's adapter, the stub adapter standing in for it.
  * Harm guarded: a card proposed or a proposal closed somewhere else than the organization's
  * repository, a pull request judged on facts the forge did not give, a stranger's pull request
- * stopping everyone's proposals, a second pull request or a second comment after a lost answer, and
- * the adapter's words or the token in a message.
+ * stopping everyone's proposals, a second pull request or a second comment after a lost answer, the
+ * token or what steers a terminal in a message, and a refusal whose reason nobody is told.
  */
 class ForgeCardProposalsTest {
 
@@ -711,6 +711,64 @@ class ForgeCardProposalsTest {
                             assertThat(refused.getMessage())
                                     .contains("refused the lent token")
                                     .doesNotContain(StubAdapter.TOKEN);
+                        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "NO_SUCH_REPOSITORY, , , NoSuchRepository",
+        "RATE_LIMITED, 90, , RateLimited for 90 seconds",
+        "NOT_IN_PROFILE, , draft marker, NotInProfile: draft [token]",
+    })
+    void aRefusalSaysWhatTheAdapterAnswered(
+            final String reason, final Long retryAfter, final String field, final String said)
+            throws IOException {
+        final Map<String, Object> refuse = new LinkedHashMap<>(Map.of("reason", reason));
+        if (retryAfter != null) {
+            refuse.put("retryAfter", retryAfter);
+        }
+        if (field != null) {
+            refuse.put("field", field);
+        }
+        answers.put("reviewRefuse", refuse);
+        stub.answers(answers);
+
+        assertThatThrownBy(() -> forge().login())
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        refused -> {
+                            cannotSay(refused);
+                            assertThat(refused.getMessage())
+                                    .contains("the forge adapter " + StubReader.FORGE)
+                                    .contains(said);
+                        });
+    }
+
+    @Test
+    void whatAFailedAdapterSaidIsToldPrintableBoundedAndWithoutTheToken() {
+        final ForgeCardProposals proposals =
+                new ForgeCardProposals(
+                        ForgeAddress.of(UPSTREAM),
+                        StubReader.FORGE,
+                        StubAdapter.ACCESS,
+                        () -> {
+                            throw new org.fuin.porelo.build.api.BuildReaderException(
+                                    "forks are off for acme, asked with "
+                                            + StubAdapter.TOKEN
+                                            + "\u001b[2J\n\u202eeno\u200b"
+                                            + "x".repeat(5000));
+                        });
+
+        assertThatThrownBy(proposals::login)
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        refused -> {
+                            cannotSay(refused);
+                            assertThat(refused.getMessage())
+                                    .contains("forks are off for acme")
+                                    .doesNotContain(StubAdapter.TOKEN)
+                                    .doesNotContainPattern("[\\p{Cc}\\p{Cf}]")
+                                    .hasSizeLessThan(700);
                         });
     }
 

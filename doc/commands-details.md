@@ -2316,7 +2316,7 @@ A refusal for a rate limit or single sign-on is `cannot-tell`, never missing. It
 
 `porelo org join [--withdraw] [--json]`
 
-Files the card kept at `$XDG_CONFIG_HOME/porelo/identity/card`, signed through its own ssh-agent, or proposes its one commit on main's tip. With no kept card, says to run `porelo identity create` first. Tries main, then branch `porelo-card-<login>` in the organization, and forks only on a refused branch push. The forge is asked through the adapter installed for its instance, which waits for a new fork to read within one call. The token is lent by the vault or declared credentials for the forge, to that adapter alone.
+Files the card kept at `$XDG_CONFIG_HOME/porelo/identity/card`, signed through its own ssh-agent, or proposes its one commit on main's tip. With no kept card, says to run `porelo identity create` first. Tries main, then branch `porelo-card-<login>` in the organization, and forks only on a refused branch push. The forge is asked through the adapter installed for its instance, which waits for a new fork to read within one call. The token is lent by the vault or declared credentials for the forge, to that adapter alone. When the adapter refuses or fails, the refusal ends with what it said, the token taken out, printable and at most 512 characters.
 
 A private repository must be readable. Repeating updates the same open proposal with a new commit on the new main tip. `--withdraw` closes only the person's own proposal with a comment. JSON is `{"state", "pullRequest"}`, where `pullRequest` is a URL or `null`; states are `filed`, `proposed`, `accepted` (the same card is already on main), or `withdrawn`.
 

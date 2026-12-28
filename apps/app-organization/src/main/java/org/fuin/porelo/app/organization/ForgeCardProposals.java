@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.fuin.porelo.build.api.AdapterText;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
@@ -26,6 +27,7 @@ import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.access.Proposals;
 import org.fuin.porelo.organization.access.Proposals.Pull;
 import org.fuin.porelo.vault.PersonCard;
+import org.fuin.porelo.vault.RegistryText;
 import org.fuin.porelo.wire.adapter.ForgeFacts;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
@@ -41,8 +43,8 @@ import org.jspecify.annotations.Nullable;
  * proposal by what its row says - an opening field absent, an author that is no login, a branch
  * other than that login's card branch - is passed over without being read, so one a stranger opened
  * or left behind stops no one's; one that can be is read afresh, and a field its read leaves out
- * refuses. No word of the adapter's reaches a message; a message names only the function Porelo
- * asked for.
+ * refuses. When the adapter refuses or fails, the message ends with what it said, as {@link #words}
+ * makes it safe to show; nothing else it answers is repeated.
  */
 final class ForgeCardProposals implements Proposals.Forge {
 
@@ -428,7 +430,7 @@ final class ForgeCardProposals implements Proposals.Forge {
                     && "close".equals(function)) {
                 throw new UnknownOutcome();
             }
-            throw refused(ex.reason());
+            throw refused(ex);
         } catch (FunctionNotSupported ex) {
             throw failed(
                     "the forge adapter "
@@ -437,9 +439,11 @@ final class ForgeCardProposals implements Proposals.Forge {
                             + function
                             + "; install one that does");
         } catch (BuildReaderException ex) {
-            // Its words may echo what the adapter was sent: not repeated.
             throw failed(
-                    "the forge adapter " + adapter + " failed or could not be started; ask again");
+                    "the forge adapter "
+                            + adapter
+                            + " failed or could not be started; ask again; it said: "
+                            + words(ex));
         } catch (Refused | UnknownOutcome ex) {
             throw ex;
         } catch (RuntimeException ex) {
@@ -447,18 +451,27 @@ final class ForgeCardProposals implements Proposals.Forge {
         }
     }
 
-    private static Refused refused(final ForgeReviewRefused.Reason reason) {
-        return switch (reason) {
-            case CREDENTIAL_REFUSED ->
-                    failed("the forge refused the lent token; check the token and ask again");
-            case RATE_LIMITED -> failed("the forge limits how often it is asked; ask again later");
-            case WRITE_OUTCOME_UNKNOWN ->
-                    failed(
-                            "the forge did not say whether the change was made; read the forge and ask again");
-            default ->
-                    failed(
-                            "the forge refused the pull request operation or could not answer; check the token and read the forge");
-        };
+    private Refused refused(final ForgeReviewRefused refusal) {
+        final String next =
+                switch (refusal.reason()) {
+                    case CREDENTIAL_REFUSED ->
+                            "the forge refused the lent token; check the token and ask again";
+                    case RATE_LIMITED -> "the forge limits how often it is asked; ask again later";
+                    case WRITE_OUTCOME_UNKNOWN ->
+                            "the forge did not say whether the change was made; read the forge and ask again";
+                    default ->
+                            "the forge refused the pull request operation or could not answer; check the token and read the forge";
+                };
+        return failed(next + "; the forge adapter " + adapter + " said: " + words(refusal));
+    }
+
+    /**
+     * What the adapter said, as a person may read it: without the lent token, bounded, and with no
+     * character that steers a terminal or hides text. The exception itself is not kept as a cause,
+     * since it holds the words as they came.
+     */
+    private String words(final RuntimeException said) {
+        return RegistryText.printable(AdapterText.shown(said.getMessage(), access.token()));
     }
 
     private static Refused failed(final String why) {
