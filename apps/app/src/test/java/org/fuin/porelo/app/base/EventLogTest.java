@@ -58,6 +58,9 @@ class EventLogTest {
 
         private @Nullable Path lock;
 
+        /** What the next read does and answers instead, or null for what was sent. */
+        private java.util.concurrent.@Nullable Callable<List<EventLog.Anchored>> reading;
+
         /** Where the writer ends, or null for one that goes on. */
         private @Nullable Step ending;
 
@@ -94,6 +97,15 @@ class EventLogTest {
         @Override
         public @Nullable List<EventLog.Anchored> anchored() {
             noteLock();
+            final java.util.concurrent.Callable<List<EventLog.Anchored>> next = reading;
+            if (next != null) {
+                reading = null;
+                try {
+                    return next.call();
+                } catch (Exception ex) {
+                    throw new IllegalStateException(ex);
+                }
+            }
             return unreadable ? null : List.copyOf(hashes);
         }
 
@@ -383,16 +395,147 @@ class EventLogTest {
     }
 
     @Test
-    void theJournalIsWrittenAndReadOnlyUnderTheLogsLock() throws Exception {
+    void theJournalIsWrittenUnderTheLogsLockAndReadWithoutIt() throws Exception {
 
-        // Else a verification between a line and its anchor names a line nobody changed.
+        // Written without it, a verification between a line and its anchor names a line nobody
+        // changed; read under it, every event waits for the journal.
         final Kept journal = new Kept();
         journal.lock = dir.resolve(".events.lock");
         final EventLog log = threeEvents(journal);
 
         log.verify();
 
-        assertThat(journal.underLock).hasSize(7).containsOnly(true);
+        assertThat(journal.underLock).containsExactly(true, true, true, true, true, true, false);
+    }
+
+    /** Harm: a stop of every task waits minutes for a check that reads a slow journal. */
+    @Test
+    void anEventIsWrittenWhileACheckReadsTheJournal() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        final java.util.concurrent.atomic.AtomicReference<@Nullable Throwable> failed =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final Thread writer =
+                new Thread(
+                        () -> {
+                            try {
+                                ended(new EventLog(dir.resolve("events.jsonl"), journal));
+                            } catch (Throwable ex) {
+                                failed.set(ex);
+                            }
+                        });
+        final List<Boolean> written = new ArrayList<>();
+        journal.reading =
+                () -> {
+                    writer.start();
+                    written.add(writer.join(java.time.Duration.ofSeconds(10)));
+                    return List.copyOf(journal.hashes);
+                };
+
+        final EventLog.Verification verified = log.verify();
+        writer.join();
+
+        assertThat(written).as("whether it was written before the journal was").containsOnly(true);
+        assertThat(failed.get()).isNull();
+        assertThat(verified.holds()).as(verified.toString()).isTrue();
+    }
+
+    /** Harm: a line written during the check is said to be added, or its hash to be lost. */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2})
+    void anEventWrittenDuringTheCheckIsNoFaultHoweverMuchOfItTheJournalShowed(final int shown)
+            throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        journal.reading =
+                () -> {
+                    ended(log);
+                    return List.copyOf(journal.hashes.subList(0, 6 + shown));
+                };
+
+        final EventLog.Verification verified = holding(log);
+
+        assertThat(verified.lines()).isEqualTo(4);
+        assertThat(verified.unfinished()).as("its hand-over was finished later").isEmpty();
+    }
+
+    /** Harm: whoever changes the log while it is checked has the check pass. */
+    @Test
+    void aLineRemovedOrChangedDuringTheCheckIsNamed() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        final List<String> all = logged();
+
+        during(journal, () -> write(all.subList(0, 2)));
+        assertThat(log.verify().missing()).containsExactly((String) hashIn(all.get(2)));
+
+        write(all);
+        during(journal, () -> replaceInLog("notes.txt", "other.txt"));
+        assertThat(log.verify().firstBroken()).isEqualTo(3);
+
+        write(all);
+        during(journal, () -> write(List.of(all.get(0), all.get(1), all.get(2), all.get(2))));
+        assertThat(log.verify().firstBroken()).as("one added behind").isEqualTo(4);
+
+        write(all);
+        during(journal, () -> Files.delete(dir.resolve("events.jsonl")));
+        assertThat(log.verify().missing()).as("the log deleted").hasSize(3);
+    }
+
+    @Test
+    void aLogWhoseLastLineIsRepairedOrBreaksOffDuringTheCheckIsCheckedAgain() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = brokenOff(journal);
+
+        during(journal, () -> said(() -> ended(log)));
+        assertThat(holding(log).lines()).as("cut off, and the next one written").isEqualTo(4);
+
+        final List<EventLog.Anchored> before = List.copyOf(journal.hashes);
+        journal.reading =
+                () -> {
+                    killed(log, journal, Step.AFTER_THE_LINE);
+                    torn(20);
+                    return before;
+                };
+        assertThat(holding(log).lines()).as("broke off behind the journal's back").isEqualTo(4);
+    }
+
+    /** Harm: a log somebody goes on changing keeps the check running, or has it pass. */
+    @Test
+    void aLogChangedAtEachReadIsSaidToBeAfterThreeMoreTries() throws Exception {
+        final Kept journal = new Kept();
+        final EventLog log = threeEvents(journal);
+        final List<Integer> reads = new ArrayList<>();
+        journal.reading =
+                new java.util.concurrent.Callable<>() {
+                    @Override
+                    public List<EventLog.Anchored> call() throws Exception {
+                        reads.add(reads.size());
+                        journal.reading = this;
+                        Files.writeString(dir.resolve("events.jsonl"), "changed " + reads.size());
+                        return List.copyOf(journal.hashes);
+                    }
+                };
+
+        assertThatThrownBy(log::verify)
+                .isInstanceOf(java.io.IOException.class)
+                .hasMessageContaining("changed while it was checked");
+        assertThat(reads).hasSize(4);
+    }
+
+    /** What happens to the log while the journal is read the next time. */
+    private static void during(
+            final Kept journal,
+            final org.assertj.core.api.ThrowableAssert.ThrowingCallable change) {
+        journal.reading =
+                () -> {
+                    try {
+                        change.call();
+                    } catch (Throwable ex) {
+                        throw new IllegalStateException(ex);
+                    }
+                    return List.copyOf(journal.hashes);
+                };
     }
 
     @Test

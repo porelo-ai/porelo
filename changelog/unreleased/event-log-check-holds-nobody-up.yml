@@ -1,0 +1,2 @@
+title: "`porelo events --verify` no longer keeps every other event waiting while it reads the user's journal, that of `porelo panic` included"
+type: fixed

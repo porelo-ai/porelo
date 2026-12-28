@@ -12,6 +12,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -237,6 +238,9 @@ public final class EventLog {
 
     private static final String VALUES = "values";
 
+    /** How often a check begins again on a log that was changed while the journal was read. */
+    private static final int AGAIN = 3;
+
     /** How many bytes from the log's end are read first for its last line. */
     private static final long TAIL = 8192;
 
@@ -254,7 +258,13 @@ public final class EventLog {
      * @param lines Its lines.
      * @param open Whether the last of them has no line end.
      */
-    private record Read(List<Line> lines, boolean open) {}
+    private record Read(List<Line> lines, boolean open) {
+
+        /** Whether the last line broke off, so that it cannot be read. */
+        private boolean torn() {
+            return open && lines.getLast().fields().isEmpty();
+        }
+    }
 
     private final Path file;
 
@@ -514,8 +524,8 @@ public final class EventLog {
             throws IOException {
         // Read and written under one lock: two commands at once read the same last hash, and the
         // log then said it had been changed when nobody had.
-        // Anchored under the lock too, so a verification never sees a line whose hash is still on
-        // its way to the journal.
+        // Anchored under the lock too, so a verification, which reads the log under it, never sees
+        // a line whose hash is still on its way to the journal.
         FileLocks.holding(
                 lock(),
                 () -> {
@@ -698,7 +708,7 @@ public final class EventLog {
      */
     public List<Map<String, Object>> entries(final @Nullable Instant since) throws IOException {
         final List<Map<String, Object>> found = new ArrayList<>();
-        for (final Line read : read().lines()) {
+        for (final Line read : read(content()).lines()) {
             final Map<String, Object> line = shown(read);
             final Instant at = instant(text(line, "at"));
             if (since == null || at == null || !at.isBefore(since)) {
@@ -728,19 +738,56 @@ public final class EventLog {
     }
 
     /**
-     * Checks the chain, and every line against the anchor.
+     * Checks the chain, and every line against the anchor. A line written while the anchor is read
+     * is checked by the chain alone: the anchor may have been read before its hash was there.
      *
      * @return What was found.
-     * @throws IOException If the log cannot be read.
+     * @throws IOException If the log cannot be read, or was changed other than by new lines each
+     *     time it was checked.
      */
     public Verification verify() throws IOException {
-        // Under the lock an append takes, so a line and its anchor are seen together or not at all.
-        return FileLocks.holding(lock(), this::verifyHeld);
+        for (int again = 0; again <= AGAIN; again++) {
+            final byte[] before = FileLocks.holding(lock(), this::content);
+            // Without the lock, or every event waits for as long as the journal takes.
+            final List<Anchored> anchored = anchor.anchored();
+            final Read known = read(before);
+            if (anchored == null) {
+                return verified(known, known.lines().size(), null);
+            }
+            final byte[] after = FileLocks.holding(lock(), this::content);
+            if (Arrays.equals(before, after)) {
+                return verified(known, known.lines().size(), anchored);
+            }
+            // A line that broke off is cut by the next write, or broke off after the journal was
+            // read: only a log read anew tells that from a line somebody changed.
+            final Read now = read(after);
+            if (startsWith(after, before) && !known.torn() && !now.torn()) {
+                return verified(now, known.lines().size(), anchored);
+            }
+        }
+        throw new IOException(
+                "the event log was changed while it was checked, "
+                        + (AGAIN + 1)
+                        + " times in a row and not by new lines alone");
     }
 
-    private Verification verifyHeld() throws IOException {
-        final List<Anchored> anchored = anchor.anchored();
-        final List<Map<String, Object>> lines = verified(anchored == null ? List.of() : anchored);
+    private static boolean startsWith(final byte[] bytes, final byte[] start) {
+        return bytes.length >= start.length
+                && Arrays.equals(bytes, 0, start.length, start, 0, start.length);
+    }
+
+    /**
+     * Checks a log that was read against an anchor that was read.
+     *
+     * @param read The log.
+     * @param known How many of its lines were there before the anchor was read; the anchor may lack
+     *     the hash of a later one.
+     * @param anchored What the anchor holds, or {@code null} when it could not be read.
+     */
+    private static Verification verified(
+            final Read read, final int known, final @Nullable List<Anchored> anchored) {
+        final List<Map<String, Object>> lines =
+                writtenLines(read, anchored == null ? List.of() : anchored);
         String previous = "";
         int broken = 0;
         final Set<String> held = new LinkedHashSet<>();
@@ -781,7 +828,7 @@ public final class EventLog {
         }
         final List<Integer> notAnchored = new ArrayList<>();
         int beforeAnchor = 0;
-        for (int number = 1; number <= lines.size(); number++) {
+        for (int number = 1; number <= Math.min(known, lines.size()); number++) {
             final Map<String, Object> line = lines.get(number - 1);
             if (inAnchor.contains(text(line, "hash"))) {
                 continue;
@@ -814,7 +861,11 @@ public final class EventLog {
             if (!held.contains(hash) && (begun == null || followed.contains(hash))) {
                 missing.add(hash);
             } else if (begun != null) {
-                unfinished.add(new Unfinished(hash, begun.at(), hashes.indexOf(hash) + 1));
+                final int line = hashes.indexOf(hash) + 1;
+                // A later line's hand-over may have been finished once the anchor was read.
+                if (line <= known) {
+                    unfinished.add(new Unfinished(hash, begun.at(), line));
+                }
             }
         }
         return new Verification(
@@ -825,10 +876,10 @@ public final class EventLog {
      * The log's lines, without a last one that broke off where the anchor knows of a write that was
      * begun right behind the line before it.
      */
-    private List<Map<String, Object>> verified(final List<Anchored> anchored) throws IOException {
-        final Read read = read();
+    private static List<Map<String, Object>> writtenLines(
+            final Read read, final List<Anchored> anchored) {
         final List<Map<String, Object>> lines = read.lines().stream().map(Line::fields).toList();
-        if (!read.open() || !lines.getLast().isEmpty()) {
+        if (!read.torn()) {
             return lines;
         }
         final List<Map<String, Object>> whole = lines.subList(0, lines.size() - 1);
@@ -934,11 +985,12 @@ public final class EventLog {
         return shown;
     }
 
-    private Read read() throws IOException {
-        if (!Files.isRegularFile(file)) {
-            return new Read(List.of(), false);
-        }
-        final byte[] bytes = Files.readAllBytes(file);
+    /** The log's bytes, none where there is no log. */
+    private byte[] content() throws IOException {
+        return Files.isRegularFile(file) ? Files.readAllBytes(file) : new byte[0];
+    }
+
+    private static Read read(final byte[] bytes) {
         final int whole = wholeLines(bytes);
         final String rest = rest(bytes, whole);
         return new Read(lines(decoded(ByteBuffer.wrap(bytes, 0, whole)) + rest), !rest.isBlank());

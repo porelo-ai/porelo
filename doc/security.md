@@ -813,6 +813,10 @@ The account records each security-relevant event in `$XDG_STATE_HOME/porelo/even
   lack its own, since the journal drops its oldest entries first; a line added after an anchored one is named whatever
   date it claims, and a log with lines and nothing in the journal does not hold.
 
+  No event waits while the check reads the journal. A line written in that time is checked by its chain alone, and
+  against the journal by the next check. Where the log was changed in another way in that time, the check begins
+  again, up to three times, and then fails and says so.
+
 - **The hash goes to the journal twice**, before its line is written, with the hash of the line before it, and after it.
   A `porelo` that is killed in between leaves a hash that was only begun, and the log still holds:
 
