@@ -129,6 +129,7 @@ A harmful change still needs a person to catch it.
 
 Read [the limits in detail](how-it-works-details.md#what-porelo-does-not-do) before choosing the project's access.
 The model provider can receive anything the agent puts in a prompt; [reach](reach.md) explains this open path.
+An agent's web search can run at the provider too, so [it works although the network is blocked](reach.md#web-search-runs-at-the-provider).
 
 ## Glossary
 

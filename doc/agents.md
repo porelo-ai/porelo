@@ -58,6 +58,15 @@ A task allows no subagents unless `limits.subagents` or `--subagents` says other
 | Reading a skill's file anyway | Possible | Possible | Possible | Possible | Possible, and it is told of them |
 | Another way to a model | `claude -p` from its shell (M) | Its shell (R); `completion()` and `judge()` in eval (M) | Another `pi` from its shell (R), which is not counted | Its shell (R) | Its shell (R), which is not counted; whether `schedule` starts an agent later is open (M) |
 
+## Web search
+
+A search that runs at the provider works although the task's network is blocked; [what a task can reach](reach.md#web-search-runs-at-the-provider) says what that means for protection. Porelo leaves each agent's search as the agent ships it.
+
+| | Claude Code | Oh My Pi | Pi | Codex CLI | Antigravity CLI |
+|---|---|---|---|---|---|
+| Where the search runs | At the provider, with `anthropic` (R) | At the provider, with `openrouter` (R, 18.12.6). It also knows search services with hosts of their own, which the block stops unless they are declared (R, 18.12.6) | It has no search of its own (R, 0.85.1) | At the provider (R) | **Open:** it has a search tool (R), and where that runs is not established |
+| Switching it off | `WebSearch` under `permissions.deny` in its settings (R) | `web_search.enabled: false` in its settings (R, 18.12.6) | Nothing to switch off | `web_search = "disabled"` in its `config.toml` (R) | **Open:** no setting found |
+
 ## What is not on this page
 
 - **Allowed and refused hosts:** run `porelo agents --verbose` for the hosts an installed agent version needs and those it is refused.

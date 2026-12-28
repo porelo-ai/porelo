@@ -55,6 +55,26 @@ the project allows. Each bound is in [security](security.md#the-containers-a-bui
 
 See [the firewall](security.md) and [DNS](security.md) for how this is enforced.
 
+### Web search runs at the provider
+
+**An agent can search the web although the task's network is blocked.** Where the search is a tool of the model
+provider, the agent only asks for it in its model request. The provider's servers do the searching and send back what
+they found, over the one route every task has. No connection leaves the task for the pages, so nothing is refused, no
+clearance prompt appears, and an `offline` project is no exception.
+
+What that means for protection:
+
+- **What the agent asks for gets out.** The words of a search go to the provider, and from there to whatever it searches
+  with. They can carry anything the agent knows.
+- **What it reads comes in.** Text from the open web reaches the agent, with any instructions hidden in it, though the
+  project declares no host for it.
+- **The block still holds for the task's own connections.** A program in the task, such as `curl`, does not reach a page
+  the search found unless its host is declared.
+
+Porelo has no setting for this and does not filter it. Some agents can switch their search off, and
+[what each agent can and cannot do](agents.md#web-search) names the setting. That is a soft bound: the route to the
+provider stays open, and a program in the task can ask the provider for a search itself.
+
 ## Hold: what a task has in its hands
 
 | | Bound | What it is |
