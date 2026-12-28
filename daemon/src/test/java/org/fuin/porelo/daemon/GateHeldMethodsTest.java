@@ -138,6 +138,25 @@ class GateHeldMethodsTest {
         assertThat(fields(items.get(2))).as("the incoming item").doesNotContainKey("mark");
     }
 
+    // Harm: an editor marks an outdated comment at lines it was not written on.
+    @Test
+    void heldItemsNamesTheCommitAnOutdatedCommentsLinesAreOfAndLeavesItOutOfEveryOther()
+            throws Exception {
+        final String original = "b".repeat(40);
+        holds.with(
+                org.fuin.porelo.app.gate.HeldStandIns.outdated("h1", original, 10),
+                incoming("h2", 20));
+
+        final List<?> items = (List<?>) serving().call("HeldItems", Map.of()).get("items");
+
+        assertThat(fields(items.get(0)))
+                .as("the outdated comment")
+                .containsEntry("originalCommit", original);
+        assertThat(fields(items.get(1)))
+                .as("one whose lines are of its commit")
+                .doesNotContainKey("originalCommit");
+    }
+
     @Test
     void heldItemsPagesOldestFirstAndRefusesACursorNoPageGave() throws Exception {
         for (int i = 0; i < 30; i++) {

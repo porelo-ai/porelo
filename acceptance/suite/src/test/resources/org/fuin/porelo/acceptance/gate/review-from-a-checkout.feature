@@ -26,6 +26,30 @@ Feature: A person has an agent review the pull request of the branch they stand 
         And the task "review-58" holds 2 outgoing items
         And the stub forge's write log for "{forge}/shop/app/pull/58" is empty
 
+        # The file a held comment is on, both sides as the forge's repository has them.
+        When a script runs about the task:
+            """
+            { daemon_python; cat <<'PYTHON'
+            import base64, subprocess, sys
+            forge = sys.argv[2]
+            held = daemon_ask("Gate/HeldItems", {"task": sys.argv[1]})["items"]
+            for item in held:
+                asked = {"task": item["task"], "id": item["id"]}
+                file = daemon_ask("Gate/HeldItemFile", asked)
+                print("the item's commit:", file.get("commit") == item["commit"], "base kept:", bool(file.get("base")))
+                for side, commit in ("old", file.get("base")), ("new", file["commit"]):
+                    shown = subprocess.run(["git", "-C", forge, "show", commit + ":" + item["path"]], capture_output=True)
+                    given = base64.b64decode(file.get(side, {}).get("content", ""))
+                    print(side, "as git has it:", shown.returncode == 0 and given == shown.stdout != b"")
+            PYTHON
+            } > "$HOME/held-item-file.py"
+            python3 "$HOME/held-item-file.py" {task} "$(ls -d "$HOME/pr-review-forge"/*-shop-app-pull-58)"; rm -f "$HOME/held-item-file.py"
+            """
+        Then its output contains "the item's commit: True base kept: True"
+        And its output contains "old as git has it: True"
+        And its output contains "new as git has it: True"
+        And its output does not contain "as git has it: False"
+
         # One of the two is changed and released, by the digest of the changed text; the other is left as it is.
         When a script runs about the task:
             """

@@ -113,6 +113,25 @@ class GateHeldCommandsTest {
                 .containsEntry("from", "octocat");
     }
 
+    // Harm: a mark for an outdated comment stands at lines it was not written on, and nothing says
+    // so.
+    @Test
+    void anOutdatedCommentAsJsonNamesTheCommitItsLinesAreOf() {
+        final String original = "b".repeat(40);
+        holds.with(HeldStandIns.outdated("h1", original, 1), incoming("h2", 2));
+
+        final HeldStandIns.Ran ran = HeldStandIns.held(holds, TASK, "--json");
+
+        assertThat(ran.code()).as(ran.err()).isZero();
+        final List<?> items = (List<?>) Json.parse(ran.out());
+        assertThat(fields(items.get(0)))
+                .as("the outdated one")
+                .containsEntry("originalCommit", original);
+        assertThat(fields(items.get(1)))
+                .as("one whose lines are of its commit")
+                .doesNotContainKey("originalCommit");
+    }
+
     @Test
     void everyTasksHeldItemsArePrintedAndEachEntryThatCannotBeReadIsNamedOnceEscaped(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {

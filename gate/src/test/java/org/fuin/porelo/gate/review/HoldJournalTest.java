@@ -80,6 +80,64 @@ class HoldJournalTest {
         assertThat(holds.count(TASK)).as("undecided items after the refused release").isEqualTo(1);
     }
 
+    // Harm: a later run takes away what the owner account compares a held comment's file with.
+    @Test
+    void theBaseOfItsRunStaysWithAnItemThroughEveryLaterStateAndRun() throws Exception {
+        final Path root = dir.resolve("holds");
+        final HoldJournal holds = new HoldJournal(root, ticking());
+        final Compared base = new Compared(SECOND_HEAD);
+        final Run first = comparedRun(holds, SECOND_HEAD);
+        final Held edited = holds.hold(first, TASK, Direction.OUTGOING, comment("one"), null, null);
+        final Held undelivered =
+                holds.hold(first, TASK, Direction.OUTGOING, comment("two"), null, null);
+        final Held incoming = heldIncoming(holds, first, "c-1", reply("t-1", "see"), "alice");
+        final Held byRule = holds.holdReleased(first, TASK, comment("three"));
+        holds.edit(TASK, edited.id(), edited.digest(), new Body("other"));
+        holds.decide(TASK, undelivered.id(), undelivered.digest(), Decision.RELEASE);
+        holds.sending(TASK, undelivered.id());
+        holds.mark(TASK, undelivered.id(), new WriteOutcome.OutcomeUnknown(), LATER);
+        comparedRun(holds, "5".repeat(40));
+
+        final HoldJournal again = new HoldJournal(root, ticking());
+
+        for (final Held each : List.of(edited, undelivered, incoming, byRule)) {
+            assertThat(each.compared()).as("as it was held").isEqualTo(base);
+            assertThat(again.find(TASK, each.id()).orElseThrow().compared())
+                    .as("read back after a later run")
+                    .isEqualTo(base);
+        }
+    }
+
+    @Test
+    void aPushWithoutABaseIsToldApartFromAnItemHeldBeforeItWasKept() throws Exception {
+        final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
+        final Held none =
+                holds.hold(
+                        run(holds, PLACE, FIRST_HEAD),
+                        TASK,
+                        Direction.OUTGOING,
+                        comment("why"),
+                        null,
+                        null);
+        assertThat(holds.find(TASK, none.id()).orElseThrow().compared())
+                .as("a push that has none")
+                .isEqualTo(new Compared(null));
+
+        final String written = Files.readString(journal());
+        assertThat(written).contains("\"base\":null,");
+        Files.writeString(journal(), written.replace("\"base\":null,", ""));
+
+        assertThat(holds.find(TASK, none.id()).orElseThrow().compared())
+                .as("an entry that names none")
+                .isNull();
+
+        Files.writeString(journal(), written.replace("\"base\":null,", "\"base\":\"main\","));
+
+        assertThatThrownBy(() -> holds.find(TASK, none.id()))
+                .as("a base that is no full commit id")
+                .isInstanceOf(RuntimeException.class);
+    }
+
     @Test
     void aNewStartAtTheSamePlaceLapsesAnUndecidedItemAndKeepsAReleasedOne() throws Exception {
         final HoldJournal holds = new HoldJournal(dir.resolve("holds"), ticking());
@@ -1637,6 +1695,12 @@ class HoldJournalTest {
     private static Run run(final HoldJournal holds, final String place, final String head) {
         final int number = holds.startRun(TASK, place);
         return new Run(place, new Pinned(push(head), null), number);
+    }
+
+    private static Run comparedRun(final HoldJournal holds, final String base) {
+        final int number = holds.startRun(TASK, PLACE);
+        final Push push = new Push("shop", "app", "review-1", FIRST_HEAD, base, CONTAINER);
+        return new Run(PLACE, new Pinned(push, null), number);
     }
 
     private static Held released(final HoldJournal holds, final Run run, final String text)

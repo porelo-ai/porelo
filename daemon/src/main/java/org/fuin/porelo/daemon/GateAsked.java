@@ -8,6 +8,7 @@ import org.fuin.porelo.contracts.daemon.common.GatePush;
 import org.fuin.porelo.contracts.daemon.common.Place;
 import org.fuin.porelo.contracts.daemon.gate.DecideItemRequest;
 import org.fuin.porelo.contracts.daemon.gate.EditItemRequest;
+import org.fuin.porelo.contracts.daemon.gate.HeldItemFileRequest;
 import org.fuin.porelo.contracts.daemon.gate.HeldItemsRequest;
 import org.fuin.porelo.contracts.daemon.gate.ReviewOpenRequest;
 import org.fuin.porelo.contracts.daemon.gate.ReviewPageRequest;
@@ -99,6 +100,21 @@ final class GateAsked {
     static HeldItemsRequest held(final Call<HeldItemsRequest> call) {
         final String task = call.text("task");
         if (task != null && !task.isEmpty()) {
+            taskName(task);
+        }
+        return call.request();
+    }
+
+    /**
+     * Reads which held item's file a call asks for.
+     *
+     * @param call The call.
+     * @return The request, its task a task's name.
+     * @throws InvalidParameter Naming a task that is no task's name before any other member.
+     */
+    static HeldItemFileRequest file(final Call<HeldItemFileRequest> call) {
+        final String task = call.text("task");
+        if (task != null) {
             taskName(task);
         }
         return call.request();

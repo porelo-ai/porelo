@@ -124,6 +124,10 @@ public final class HeldItemRows {
             }
         }
         row.put("commit", held.commit());
+        final String original = held.originalCommit();
+        if (original != null) {
+            row.put("originalCommit", original);
+        }
         final Body text = ReviewItem.text(held.item());
         if (text != null) {
             row.put("text", text.text());

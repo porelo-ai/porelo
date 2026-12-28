@@ -39,6 +39,7 @@ class RegisteredCallersTest {
             Set.of(
                     "Approve",
                     "Reject",
+                    "HeldItemFile",
                     "DecideItem",
                     "EditItem",
                     "Release",

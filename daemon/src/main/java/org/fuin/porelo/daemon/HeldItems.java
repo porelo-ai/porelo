@@ -40,6 +40,7 @@ final class HeldItems {
                         .direction(held.direction().name().toLowerCase(Locale.ROOT))
                         .destination(HeldItemRows.destination(held))
                         .commit(held.commit())
+                        .originalCommit(held.originalCommit())
                         .text(text == null ? null : text.text())
                         .digest(held.digest())
                         .from(held.from())

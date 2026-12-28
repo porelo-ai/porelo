@@ -114,6 +114,7 @@ final class McpMethods {
                     // Held review items are the owner account's to decide, and how a forge's
                     // comments reach a run is its choice.
                     "HeldItems",
+                    "HeldItemFile",
                     "DecideItem",
                     // The words that go out under the person's account are the person's to change.
                     "EditItem",

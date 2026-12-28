@@ -97,6 +97,31 @@ public final class HeldStandIns {
     }
 
     /**
+     * Returns an incoming comment of an outdated thread, held at a given second.
+     *
+     * @param id The hold's id.
+     * @param original The full id of the commit it was written against.
+     * @param second When it was held, in seconds from the epoch.
+     * @return The item, undecided.
+     */
+    public static Held outdated(final String id, final String original, final long second) {
+        final ReviewComment comment =
+                new ReviewComment(
+                        new LineAnchor("src/Shop.java", Side.NEW, 3, 5),
+                        new Body("Does this line still matter?"),
+                        null);
+        final Kept received =
+                new Kept(
+                        "9002",
+                        "9002",
+                        Origin.of(new ForgeAccount("forge.example", "583231", "octocat")),
+                        comment,
+                        java.time.Instant.ofEpochSecond(second),
+                        original);
+        return held(TASK, id, Direction.INCOMING, comment, received, "extended: passed", second);
+    }
+
+    /**
      * Returns an outgoing item as held when no certified key signed it.
      *
      * @param held The item.

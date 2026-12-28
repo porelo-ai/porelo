@@ -36,6 +36,8 @@ import org.jspecify.annotations.Nullable;
  *     Releaser#RULE}.
  * @param edited Whether the owner account changed the text of an outgoing comment or reply while it
  *     was held; the item and its digest are then the changed one's. Never part of the digest.
+ * @param compared What its run compared the commit with; null for an item held before that was
+ *     kept. Never part of the digest.
  */
 public record Held(
         String id,
@@ -54,7 +56,8 @@ public record Held(
         boolean unsigned,
         @Nullable Releaser releasedBy,
         @Nullable String ruleProject,
-        boolean edited) {
+        boolean edited,
+        @Nullable Compared compared) {
 
     private static final Pattern COMMIT = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
@@ -172,7 +175,7 @@ public record Held(
             final boolean unsigned) {
         this(
                 id, direction, task, run, place, commit, item, received, digest, at, state, reason,
-                retryAt, unsigned, null, null, false);
+                retryAt, unsigned, null, null, false, null);
     }
 
     /**
@@ -211,6 +214,34 @@ public record Held(
                 retryAt, false);
     }
 
+    /**
+     * Returns this item with what its run compared its commit with, keeping everything else.
+     *
+     * @param with What it was compared with, or null when that is not known.
+     * @return The same item, naming it.
+     */
+    public Held comparedWith(final @Nullable Compared with) {
+        return new Held(
+                id,
+                direction,
+                task,
+                run,
+                place,
+                commit,
+                item,
+                received,
+                digest,
+                at,
+                state,
+                reason,
+                retryAt,
+                unsigned,
+                releasedBy,
+                ruleProject,
+                edited,
+                with);
+    }
+
     // The states a release leads to: released itself and every state of its write.
     private static boolean afterRelease(final HeldState state) {
         return switch (state) {
@@ -242,6 +273,16 @@ public record Held(
     }
 
     /**
+     * Returns the commit an incoming comment's lines are of when its place calls the thread
+     * outdated.
+     *
+     * @return The commit, in full, or null when the lines are of {@link #commit()}.
+     */
+    public @Nullable String originalCommit() {
+        return received == null ? null : received.originalCommit();
+    }
+
+    /**
      * Returns this item in another state, keeping everything else, its mark and its releaser
      * included.
      *
@@ -269,7 +310,8 @@ public record Held(
                 unsigned,
                 releasedBy,
                 ruleProject,
-                edited);
+                edited,
+                compared);
     }
 
     /**
@@ -312,7 +354,8 @@ public record Held(
                 unsigned,
                 by,
                 judged,
-                edited);
+                edited,
+                compared);
     }
 
     /**
@@ -341,7 +384,8 @@ public record Held(
                 unsigned,
                 null,
                 null,
-                edited);
+                edited,
+                compared);
     }
 
     /**
@@ -371,6 +415,7 @@ public record Held(
                 unsigned,
                 releasedBy,
                 ruleProject,
-                true);
+                true,
+                compared);
     }
 }

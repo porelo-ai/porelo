@@ -1611,7 +1611,7 @@ Lists the review items held for your decision, oldest first, for one task (by it
 
 Each shows its id, task, direction and operation (`comment` or `reply`), run and time, the word `unsigned` when no certified key of its task signed it (a reviewer task off a host), the word `edited` when you changed its text, where it goes, the commit the run pinned, its digest, a comment's file, side and lines or a reply's thread, an incoming one's writer as "forge account NAME", and its text and suggestion, every line escaped and indented below its header.
 
-`--json` prints them as a JSON array of the daemon's `HeldItem`, the text exact, an unsigned one with `"mark": "unsigned"` and every other without `mark`, one whose text you changed with `"edited": true` and every other without `edited`.
+`--json` prints them as a JSON array of the daemon's `HeldItem`, the text exact, an unsigned one with `"mark": "unsigned"` and every other without `mark`, one whose text you changed with `"edited": true` and every other without `edited`. An incoming comment whose thread its forge calls outdated has `originalCommit`, the full id of the commit its lines are of; without it they are of `commit`.
 
 An item you released that did not arrive is listed again with the reason, and stays until you decide, over later runs of its task too:
 
@@ -1738,6 +1738,24 @@ in `unreadable` and every other task's items are listed.
 `DecideItem` answers nothing when decided and each refusal by its own error, `NoSuchItem`, `DigestChanged`,
 `AlreadyDecided` or `Lapsed`, naming the item's id; a decision that does not fit the item's direction is
 `InvalidParameter`.
+
+`HeldItemFile`, for the owner account alone too, takes the `task` and `id` of a held comment on lines and answers the
+file it refers to, on both sides, from the project's mirror:
+
+- `commit` is the item's, `base` the commit it is compared with. Porelo keeps the base with the item when it is held, so
+  a later run does not change it. `base` is absent when the push has none.
+- For a comment of an outdated thread `commit` is the item's `originalCommit`, which its lines are of, and `base` is
+  absent, since what that commit was compared with is not known.
+- `new` is the file at `commit`, `old` the file at `base`; a side that has no file at that path is absent.
+- A side carries the file's exact bytes in Base64 as `content`, up to 1 MiB, or says as `withheld` why not, and the other
+  side is answered all the same:
+  - `tooLarge`, also when git met its limit of memory or time;
+  - `notARegularFile` for a link, a submodule, a directory or a path through a link, none of which is followed;
+  - `commitGone` when the mirror no longer holds that side's commit, or, for `old`, when the base is not known, as for
+    an outdated thread or an item held before Porelo kept a base.
+
+An item `HeldItems` does not list is `NoSuchItem`, `Lapsed` or `AlreadyDecided`, a reply or a resolve
+`InvalidParameter`, and a task whose mirror cannot be found or read `PlaceUnreadable`.
 
 ### Review summary
 

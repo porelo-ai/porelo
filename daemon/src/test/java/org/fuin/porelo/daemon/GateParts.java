@@ -51,6 +51,23 @@ final class GateParts {
                 context, CommentIntake.Parts.of(context), ReviewOpen.of(context), holds, released);
     }
 
+    /** The held items and the mirror of every task given, everything else an empty machine's. */
+    static GateMethods.Parts files(
+            final Path dir, final ReviewHolds holds, final GateMethods.Mirrors mirrors) {
+        final GateMethods.Parts parts = holds(dir, holds, () -> {});
+        return new GateMethods.Parts(
+                parts.context(),
+                parts.comments(),
+                parts.open(),
+                parts.holds(),
+                parts.released(),
+                parts.begin(),
+                parts.pullRequests(),
+                parts.reviews(),
+                parts.merges(),
+                mirrors);
+    }
+
     /** What shows and makes merges given, everything else an empty machine's. */
     static GateMethods.Parts merges(final Path dir, final SignedMergeMethods merges) {
         final PoreloContext context = context(dir);
@@ -70,7 +87,8 @@ final class GateParts {
                 parts.begin(),
                 parts.pullRequests(),
                 parts.reviews(),
-                merges);
+                merges,
+                parts.mirrors());
     }
 
     private static GateMethods.Parts parts(
@@ -90,7 +108,10 @@ final class GateParts {
                 },
                 new PullRequestPages(Instant::now),
                 new KeptReviews(Instant::now),
-                NO_MERGES);
+                NO_MERGES,
+                held -> {
+                    throw new AssertionError("no mirror is read here");
+                });
     }
 
     private static ReviewHolds holds(final PoreloContext context) {

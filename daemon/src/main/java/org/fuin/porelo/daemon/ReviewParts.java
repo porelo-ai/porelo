@@ -433,6 +433,25 @@ final class ReviewParts {
         return (ref, container, need) -> pins.pin(ref, recordedId(context, container), need);
     }
 
+    /**
+     * Finds the mirror the commits of a held item's run are in: a waiting push's in the repository
+     * its place names, which need not be the task's own, a pull request's in the task's.
+     *
+     * @param context The machine.
+     * @param held The item.
+     * @return The mirror.
+     * @throws PlaceUnreadable As {@code NotInProject} when no task or no mirror is there.
+     */
+    static java.nio.file.Path mirror(
+            final PoreloContext context, final org.fuin.porelo.gate.review.Held held)
+            throws PlaceUnreadable {
+        final String[] push = held.place().split("/", -1);
+        if (push.length == 3 && !held.place().contains("://")) {
+            return GateSupport.mirror(context, push[0], push[1]);
+        }
+        return PullRequestPins.gatesOn(context).locate(recordedId(context, held.task())).mirror();
+    }
+
     private static String recordedId(final PoreloContext context, final String container)
             throws PlaceUnreadable {
         return summary(context, container)

@@ -1,6 +1,7 @@
 package org.fuin.porelo.daemon;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -72,6 +73,8 @@ import org.fuin.porelo.contracts.daemon.gate.EditItemAnswer;
 import org.fuin.porelo.contracts.daemon.gate.EditItemRequest;
 import org.fuin.porelo.contracts.daemon.gate.GateRoutes;
 import org.fuin.porelo.contracts.daemon.gate.GateServer;
+import org.fuin.porelo.contracts.daemon.gate.HeldItemFileAnswer;
+import org.fuin.porelo.contracts.daemon.gate.HeldItemFileRequest;
 import org.fuin.porelo.contracts.daemon.gate.HeldItemsAnswer;
 import org.fuin.porelo.contracts.daemon.gate.HeldItemsRequest;
 import org.fuin.porelo.contracts.daemon.gate.LandedAnswer;
@@ -184,6 +187,7 @@ final class GateMethods implements GateServer {
      * @param pullRequests Readings too large for one answer, kept for their pages.
      * @param reviews Reviews just read, kept for their pages.
      * @param merges Shows, signs and pushes a change that waits on another machine.
+     * @param mirrors Finds the mirror the commits of a held item's run are in.
      */
     record Parts(
             PoreloContext context,
@@ -194,7 +198,22 @@ final class GateMethods implements GateServer {
             Function<String, BeginRunAnswer> begin,
             PullRequestPages pullRequests,
             KeptReviews reviews,
-            SignedMergeMethods merges) {}
+            SignedMergeMethods merges,
+            Mirrors mirrors) {}
+
+    /** Finds the mirror the commits of a held item's run are in. */
+    @FunctionalInterface
+    interface Mirrors {
+
+        /**
+         * Finds it.
+         *
+         * @param held The item.
+         * @return The mirror of the repository its run worked at.
+         * @throws org.fuin.porelo.gate.review.PlaceUnreadable When no task or no mirror is there.
+         */
+        Path of(Held held) throws org.fuin.porelo.gate.review.PlaceUnreadable;
+    }
 
     /**
      * Adds the contract over this machine's gate, and to the sweep what it releases and sends.
@@ -221,7 +240,8 @@ final class GateMethods implements GateServer {
                         reviews::begun,
                         new PullRequestPages(Instant::now),
                         new KeptReviews(Instant::now),
-                        SignedMergeMethods.of(context, sweep));
+                        SignedMergeMethods.of(context, sweep),
+                        held -> ReviewParts.mirror(context, held));
         sendOnTimer(sweep, reviews::send);
         sweep.add(parts.pullRequests()::release);
         sweep.add(parts.reviews()::release);
@@ -253,6 +273,7 @@ final class GateMethods implements GateServer {
                                                             DECIDE_ITEM,
                                                             EDIT_ITEM,
                                                             HELD_ITEMS,
+                                                            HELD_ITEM_FILE,
                                                             LANDED,
                                                             PENDING_BUNDLE,
                                                             PULL_REQUESTS,
@@ -1332,6 +1353,13 @@ final class GateMethods implements GateServer {
                 .cursor(page.next())
                 .unreadable(undecided.unreadable().isEmpty() ? null : undecided.unreadable())
                 .build();
+    }
+
+    @Override
+    public HeldItemFileAnswer heldItemFile(final Call<HeldItemFileRequest> call) {
+        final HeldItemFileRequest request = GateAsked.file(call);
+        return HeldItemFiles.answer(
+                parts.holds(), parts.mirrors(), parts.context().limits(), request);
     }
 
     @Override

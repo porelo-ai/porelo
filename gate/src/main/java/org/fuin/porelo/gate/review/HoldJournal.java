@@ -52,28 +52,29 @@ import org.jspecify.annotations.Nullable;
  * <p>The journal is {@code <root>/<task>/holds}: one JSON object per line. The first names the
  * format version and the task; each later one records a run started at a place, an item held (an
  * incoming one with what its place gave: its id and thread there, the forge account that wrote it
- * and its time, and the rule it was withheld by), a change of its text, a decision on it, or what
- * became of a released item's write. An outgoing item that waits for nobody is held and released in
- * one entry, which carries {@code "state": "released"}, {@code "releasedBy": "rule"} and the {@code
- * "project"} whose class the rule judged, which its sending asks again: it is never undecided. A
- * decision carries {@code "by": "owner"}; one written without it is read as the owner account's. So
- * every released item says whether the rule or the owner account released it, kept through every
- * later state. An outgoing item no certified key signed carries {@code "unsigned": true}, kept
- * through every later state. The owner account's change of an undecided outgoing comment's or
- * reply's text is an entry {@code edit} with the new text and the changed item's digest: from then
- * on the item is the changed one, marked edited through every later state. A state is only
- * replayed: an undecided item of a run lapses when a later run of its task starts at its place; a
- * released one stays until it is handed to its place's write, recorded as being sent before the
- * write, and its answer marked: delivered, not delivered (with the place's reason), to be retried
- * (with the time, rounded up to a whole second) or of unknown outcome. Only a released item or a
- * retry whose time passed is due for a write; one left being sent is shown as it is and never sent
- * again by itself. Every write takes the store's lock (in this process and, through a file lock, in
- * every other) and appends one line, which it forces to the disk. A last line without its line feed
- * is the rest of a write cut off: it is ignored, and cut away by the next write. Any other line
- * that cannot be read, an item whose digest is not its content's, or a newer format refuses the
- * journal with an exception, never read as empty. Nothing is followed through a symbolic link, and
- * a task's directory or journal another account can reach is refused. Removing a task's hold
- * deletes its journal without reading it.
+ * and its time, and the rule it was withheld by) with the commit its run pinned and the {@code
+ * "base"} that commit is compared with, null where there is none and absent for an item held before
+ * it was kept, a change of its text, a decision on it, or what became of a released item's write.
+ * An outgoing item that waits for nobody is held and released in one entry, which carries {@code
+ * "state": "released"}, {@code "releasedBy": "rule"} and the {@code "project"} whose class the rule
+ * judged, which its sending asks again: it is never undecided. A decision carries {@code "by":
+ * "owner"}; one written without it is read as the owner account's. So every released item says
+ * whether the rule or the owner account released it, kept through every later state. An outgoing
+ * item no certified key signed carries {@code "unsigned": true}, kept through every later state.
+ * The owner account's change of an undecided outgoing comment's or reply's text is an entry {@code
+ * edit} with the new text and the changed item's digest: from then on the item is the changed one,
+ * marked edited through every later state. A state is only replayed: an undecided item of a run
+ * lapses when a later run of its task starts at its place; a released one stays until it is handed
+ * to its place's write, recorded as being sent before the write, and its answer marked: delivered,
+ * not delivered (with the place's reason), to be retried (with the time, rounded up to a whole
+ * second) or of unknown outcome. Only a released item or a retry whose time passed is due for a
+ * write; one left being sent is shown as it is and never sent again by itself. Every write takes
+ * the store's lock (in this process and, through a file lock, in every other) and appends one line,
+ * which it forces to the disk. A last line without its line feed is the rest of a write cut off: it
+ * is ignored, and cut away by the next write. Any other line that cannot be read, an item whose
+ * digest is not its content's, or a newer format refuses the journal with an exception, never read
+ * as empty. Nothing is followed through a symbolic link, and a task's directory or journal another
+ * account can reach is refused. Removing a task's hold deletes its journal without reading it.
  *
  * <p>An item's digest is the SHA-256, in lowercase hex, of its canonical form: its fields in a
  * fixed order, each written as its length in UTF-8 bytes in decimal, a colon, its UTF-8 bytes and a
@@ -256,20 +257,21 @@ public final class HoldJournal implements ReviewHolds {
         }
         final Held held =
                 new Held(
-                        UUID.randomUUID().toString(),
-                        direction,
-                        task,
-                        run.number(),
-                        run.place(),
-                        run.push().head(),
-                        item,
-                        received,
-                        digest(item, run.place(), run.push().head()),
-                        clock.instant(),
-                        HeldState.UNDECIDED,
-                        rule,
-                        null,
-                        unsigned);
+                                UUID.randomUUID().toString(),
+                                direction,
+                                task,
+                                run.number(),
+                                run.place(),
+                                run.push().head(),
+                                item,
+                                received,
+                                digest(item, run.place(), run.push().head()),
+                                clock.instant(),
+                                HeldState.UNDECIDED,
+                                rule,
+                                null,
+                                unsigned)
+                        .comparedWith(new Compared(run.push().base()));
         return locked(
                         task,
                         true,
@@ -319,6 +321,7 @@ public final class HoldJournal implements ReviewHolds {
                                 HeldState.UNDECIDED,
                                 null,
                                 null)
+                        .comparedWith(new Compared(run.push().base()))
                         .releasedByRule(run.push().project());
         return locked(
                         task,
@@ -337,19 +340,20 @@ public final class HoldJournal implements ReviewHolds {
                                 // Never released: a run started again lets nothing of the old one
                                 // go.
                                 return new Held(
-                                        held.id(),
-                                        held.direction(),
-                                        task,
-                                        held.run(),
-                                        held.place(),
-                                        held.commit(),
-                                        item,
-                                        null,
-                                        held.digest(),
-                                        held.at(),
-                                        HeldState.LAPSED,
-                                        null,
-                                        null);
+                                                held.id(),
+                                                held.direction(),
+                                                task,
+                                                held.run(),
+                                                held.place(),
+                                                held.commit(),
+                                                item,
+                                                null,
+                                                held.digest(),
+                                                held.at(),
+                                                HeldState.LAPSED,
+                                                null,
+                                                null)
+                                        .comparedWith(held.compared());
                             }
                             append(container, journal, holdEntry(held));
                             return held;
@@ -963,6 +967,11 @@ public final class HoldJournal implements ReviewHolds {
         entry.put("run", held.run());
         entry.put("place", held.place());
         entry.put("commit", held.commit());
+        // Null for a push that has none; an entry without the key was held before it was kept.
+        final Compared compared = held.compared();
+        if (compared != null) {
+            entry.put("base", compared.base());
+        }
         entry.put("digest", held.digest());
         entry.put("at", held.at().toString());
         entry.put("item", item(held.item()));
@@ -1097,22 +1106,33 @@ public final class HoldJournal implements ReviewHolds {
             throw new IllegalArgumentException("an item's digest is not its content's");
         }
         return new Held(
-                ReviewComments.text(entry, "id"),
-                named(Direction.class, ReviewComments.text(entry, "direction")),
-                task,
-                ReviewComments.number(entry, "run"),
-                ReviewComments.text(entry, "place"),
-                ReviewComments.text(entry, "commit"),
-                item,
-                entry.containsKey("received") && entry.get("received") == null
-                        ? null
-                        : received(ReviewComments.object(entry.get("received"), "received"), item),
-                digest,
-                at,
-                HeldState.UNDECIDED,
-                ReviewComments.optional(entry, "rule"),
-                null,
-                unsigned(entry));
+                        ReviewComments.text(entry, "id"),
+                        named(Direction.class, ReviewComments.text(entry, "direction")),
+                        task,
+                        ReviewComments.number(entry, "run"),
+                        ReviewComments.text(entry, "place"),
+                        ReviewComments.text(entry, "commit"),
+                        item,
+                        entry.containsKey("received") && entry.get("received") == null
+                                ? null
+                                : received(
+                                        ReviewComments.object(entry.get("received"), "received"),
+                                        item),
+                        digest,
+                        at,
+                        HeldState.UNDECIDED,
+                        ReviewComments.optional(entry, "rule"),
+                        null,
+                        unsigned(entry))
+                .comparedWith(compared(entry));
+    }
+
+    // Absent for an item held before the base was kept, null for a push that has none, or its full
+    // commit id.
+    private static @Nullable Compared compared(final Map<?, ?> entry) {
+        return entry.containsKey("base")
+                ? new Compared(ReviewComments.optional(entry, "base"))
+                : null;
     }
 
     // Absent, or released by the rule with no other mark; anything else is no entry this class
