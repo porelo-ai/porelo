@@ -118,6 +118,56 @@ class MachineReadinessTest {
         assertThat(imageStorage(layers).state()).isEqualTo(Probe.State.OK);
     }
 
+    // Harm: every newly set up machine is warned of a storage that has nothing wrong.
+    @Test
+    void aFilePodmanItselfPutsBesideTheLayersIsNoLayer() throws Exception {
+        final java.nio.file.Path layers =
+                java.nio.file.Files.createDirectories(dir.resolve("storage/overlay"));
+        final java.nio.file.Path note =
+                java.nio.file.Files.writeString(layers.resolve(".has-mount-program"), "true");
+        // Stands for the device podman may put there, which no test can make.
+        java.nio.file.Files.createSymbolicLink(layers.resolve("backingFsBlockDev"), note);
+
+        final Probe alone = imageStorage(layers);
+        assertThat(alone.state()).as(alone.detail()).isEqualTo(Probe.State.OK);
+
+        final java.nio.file.Path files =
+                java.nio.file.Files.createDirectories(layers.resolve("0a1b/diff"));
+        AccessLists.openToAll(files);
+        final Probe beside = imageStorage(layers);
+        assertThat(beside.state())
+                .as("a layer beside it is still looked at")
+                .isEqualTo(Probe.State.DEGRADED);
+        assertThat(beside.detail()).contains(files.toString());
+    }
+
+    @Test
+    void aStorageThatHoldsNoLayerYetOrIsNotMadeYetIsHealthy() throws Exception {
+        final java.nio.file.Path layers = dir.resolve("storage/overlay");
+
+        assertThat(imageStorage(layers).state()).as("not made").isEqualTo(Probe.State.OK);
+        java.nio.file.Files.createDirectories(layers);
+        assertThat(imageStorage(layers).state()).as("empty").isEqualTo(Probe.State.OK);
+    }
+
+    @Test
+    void aLayerWhoseListCannotBeReadIsStillAWarning() throws Exception {
+        final java.nio.file.Path layers = dir.resolve("storage/overlay");
+        final java.nio.file.Path layer = layers.resolve("0a1b");
+        java.nio.file.Files.createDirectories(layer.resolve("diff"));
+        final var closed = java.nio.file.attribute.PosixFilePermissions.fromString("---------");
+        final var open = java.nio.file.attribute.PosixFilePermissions.fromString("rwx------");
+        java.nio.file.Files.setPosixFilePermissions(layer, closed);
+        try {
+            final Probe probe = imageStorage(layers);
+
+            assertThat(probe.state()).isEqualTo(Probe.State.UNKNOWN);
+            assertThat(probe.detail()).contains("cannot be looked through", layer.toString());
+        } finally {
+            java.nio.file.Files.setPosixFilePermissions(layer, open);
+        }
+    }
+
     /** What doctor says of the storage on a machine whose podman keeps its layers there. */
     private Probe imageStorage(final java.nio.file.Path layers) {
         final var context =

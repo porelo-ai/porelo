@@ -4,7 +4,10 @@ import java.io.IOException;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.identity.Probe;
@@ -74,6 +77,9 @@ record ImageStorage(Optional<RuntimeHost> host) {
         }
         try (DirectoryStream<Path> each = Files.newDirectoryStream(layers)) {
             for (final Path layer : each) {
+                if (!isFolder(layer)) {
+                    continue;
+                }
                 final Path files = layer.resolve(FILES);
                 if (DefaultAccessLists.letsOthersWrite(files)) {
                     return files;
@@ -81,6 +87,19 @@ record ImageStorage(Optional<RuntimeHost> host) {
             }
         }
         return null;
+    }
+
+    /**
+     * Whether an entry is a folder, as each layer is: podman puts files and a device beside them.
+     */
+    private static boolean isFolder(final Path entry) throws IOException {
+        try {
+            return Files.readAttributes(entry, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
+                    .isDirectory();
+        } catch (final NoSuchFileException ex) {
+            // Removed since the storage was listed.
+            return false;
+        }
     }
 
     private static String detail(final Path open) {
