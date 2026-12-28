@@ -1,10 +1,12 @@
 package org.fuin.porelo.app.gate;
 
 import java.io.PrintWriter;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.cli.TerminalText;
+import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.gate.review.Decision;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.gate.review.HoldRefused;
@@ -26,7 +28,10 @@ import picocli.CommandLine.Spec;
                         + " an incoming one, if its digest is still the one shown.")
 public class GateDecideCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
-    @Parameters(index = "0", paramLabel = "<task>", description = "The task's container name.")
+    @Parameters(
+            index = "0",
+            paramLabel = "<task>",
+            description = "The task, by its own name or its container's.")
     private String task;
 
     @Parameters(index = "1", paramLabel = "<id>", description = "The held item's id.")
@@ -84,7 +89,15 @@ public class GateDecideCommand implements Callable<Integer>, PoreloFactory.Conte
         try {
             final ReviewHolds used =
                     holds == null ? new HoldJournal(context.paths().gate().reviewHolds()) : holds;
-            used.decide(task, id, digest, decided);
+            final TaskTarget.Found meant =
+                    holds == null ? HeldTask.of(context, task) : HeldTask.taken(task);
+            if (HeldTask.several(meant)) {
+                err.println("porelo: " + TerminalText.line(meant.refusal()));
+                err.flush();
+                return meant.code();
+            }
+            // A name no task has is refused by the store, as an item it does not hold.
+            used.decide(Objects.requireNonNullElse(meant.container(), task), id, digest, decided);
             return 0;
         } catch (HoldRefused ex) {
             err.println("porelo: " + ex.reason().wireName() + ": " + TerminalText.line(ex.id()));

@@ -1,8 +1,6 @@
 package org.fuin.porelo.app.gate;
 
 import java.io.PrintWriter;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +9,7 @@ import java.util.function.Predicate;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.cli.TerminalText;
+import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.gate.review.ReviewHolds;
@@ -35,7 +34,8 @@ public class GateHeldCommand implements Callable<Integer>, PoreloFactory.Context
             index = "0",
             arity = "0..1",
             paramLabel = "<task>",
-            description = "The task's container name. Default: every task of this machine.")
+            description =
+                    "The task, by its own name or its container's. Default: every task of this machine.")
     private @Nullable String task;
 
     @Option(names = "--json", description = "Prints the items as a JSON array of HeldItem.")
@@ -84,7 +84,21 @@ public class GateHeldCommand implements Callable<Integer>, PoreloFactory.Context
             err.flush();
             return 64;
         }
-        if (named != null && !isTask(named)) {
+        final String container;
+        try {
+            final TaskTarget.Found meant = named == null ? null : found(named);
+            if (meant != null && HeldTask.several(meant)) {
+                err.println("porelo: " + TerminalText.line(meant.refusal()));
+                err.flush();
+                return meant.code();
+            }
+            container = meant == null ? null : meant.container();
+        } catch (RuntimeException ex) {
+            err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
+            err.flush();
+            return 70;
+        }
+        if (named != null && container == null) {
             // "Nothing held" would read as an answer about a task that is not there.
             err.println(
                     "porelo: no task called "
@@ -97,9 +111,9 @@ public class GateHeldCommand implements Callable<Integer>, PoreloFactory.Context
             final ReviewHolds used =
                     holds == null ? new HoldJournal(context.paths().gate().reviewHolds()) : holds;
             final ReviewHolds.Undecided found =
-                    named == null
+                    container == null
                             ? used.everyUndecided()
-                            : new ReviewHolds.Undecided(used.undecided(named), List.of());
+                            : new ReviewHolds.Undecided(used.undecided(container), List.of());
             final List<org.fuin.porelo.gate.review.Held> undecided = found.items();
             for (final String entry : found.unreadable()) {
                 err.println(
@@ -129,12 +143,13 @@ public class GateHeldCommand implements Callable<Integer>, PoreloFactory.Context
     }
 
     /** A task of this machine keeps its record until it is removed. */
-    private boolean isTask(final String container) {
+    private TaskTarget.Found found(final String named) {
         final Predicate<String> given = known;
         if (given != null) {
-            return given.test(container);
+            return given.test(named)
+                    ? HeldTask.taken(named)
+                    : new TaskTarget.Found(null, "", TaskTarget.NONE);
         }
-        return Files.isDirectory(
-                context.paths().tasks().taskRecord(container), LinkOption.NOFOLLOW_LINKS);
+        return HeldTask.of(context, named);
     }
 }

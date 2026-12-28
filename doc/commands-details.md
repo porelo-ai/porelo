@@ -1605,7 +1605,7 @@ With `--reply-to=THREAD` instead of the path, side and lines, it answers that th
 
 `porelo gate held [TASK] [--json]`
 
-Lists the review items held for your decision, oldest first, for one task (by its container name) or every task of this machine: outgoing ones a task's run wrote for its place, incoming ones a forge's conversation wrote for the run.
+Lists the review items held for your decision, oldest first, for one task (by its own name or its container's, as `gate edit` and `gate decide` take it) or every task of this machine: outgoing ones a task's run wrote for its place, incoming ones a forge's conversation wrote for the run.
 
 Each shows its id, task, direction and operation (`comment` or `reply`), run and time, the word `unsigned` when no certified key of its task signed it (a reviewer task off a host), the word `edited` when you changed its text, where it goes, the commit the run pinned, its digest, a comment's file, side and lines or a reply's thread, an incoming one's writer as "forge account NAME", and its text and suggestion, every line escaped and indented below its header.
 

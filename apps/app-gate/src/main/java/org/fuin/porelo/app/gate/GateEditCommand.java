@@ -8,10 +8,12 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.cli.TerminalText;
+import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.CommentFields;
 import org.fuin.porelo.gate.review.HoldJournal;
@@ -43,7 +45,10 @@ import picocli.CommandLine.Spec;
                         + " read from standard input.")
 public class GateEditCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
-    @Parameters(index = "0", paramLabel = "<task>", description = "The task's container name.")
+    @Parameters(
+            index = "0",
+            paramLabel = "<task>",
+            description = "The task, by its own name or its container's.")
     private String task;
 
     @Parameters(index = "1", paramLabel = "<id>", description = "The held item's id.")
@@ -83,10 +88,17 @@ public class GateEditCommand implements Callable<Integer>, PoreloFactory.Context
             return failed(64, "the task given is no task's container name");
         }
         try {
+            final TaskTarget.Found meant =
+                    holds == null ? HeldTask.of(context, task) : HeldTask.taken(task);
+            if (HeldTask.several(meant)) {
+                return failed(meant.code(), TerminalText.line(meant.refusal()));
+            }
+            // A name no task has is refused by the store, as an item it does not hold.
+            final String container = Objects.requireNonNullElse(meant.container(), task);
             final Body text = new Body(text());
             final ReviewHolds used =
                     holds == null ? new HoldJournal(context.paths().gate().reviewHolds()) : holds;
-            out.print(HeldItemRows.shown(List.of(used.edit(task, id, digest, text))));
+            out.print(HeldItemRows.shown(List.of(used.edit(container, id, digest, text))));
             out.flush();
             return 0;
         } catch (HoldRefused ex) {

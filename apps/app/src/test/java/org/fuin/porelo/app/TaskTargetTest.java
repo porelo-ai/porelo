@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.task.TaskNames;
@@ -362,5 +363,122 @@ class TaskTargetTest {
                         context, null, Files.createDirectories(dir.resolve("plain")), null);
         assertThat(outside.container()).isNull();
         assertThat(outside.refusal()).contains("name a task");
+    }
+
+    // Harm: the list names a task, and the command that shows its comments says it is not there.
+    @Test
+    void theHeldItemsCommandsFindATaskByItsOwnNameToo() {
+        final String container = "porelo-default_review-67";
+        listed = container + "\tUp 1 minute\t\t\tdefault\tguarded\tshop\t\t" + ID + "\treview-67\n";
+        record(container);
+        final org.fuin.porelo.gate.review.HoldJournal holds =
+                new org.fuin.porelo.gate.review.HoldJournal(context.paths().gate().reviewHolds());
+        final String place = "https://forge.example/you/shop/pull/67";
+        final org.fuin.porelo.gate.review.Held held =
+                holds.hold(
+                        new org.fuin.porelo.gate.review.Run(
+                                place,
+                                new org.fuin.porelo.gate.review.Pinned(
+                                        new org.fuin.porelo.gate.review.Push(
+                                                "default",
+                                                "shop",
+                                                "review-67",
+                                                "a".repeat(40),
+                                                null,
+                                                "0123456789ab"),
+                                        null),
+                                holds.startRun(container, place)),
+                        container,
+                        org.fuin.porelo.gate.review.Direction.OUTGOING,
+                        new org.fuin.porelo.gate.review.ReviewReply(
+                                "t-1", new org.fuin.porelo.gate.review.Body("why")),
+                        null,
+                        null);
+
+        for (final String name : List.of("review-67", container)) {
+            assertThat(ran(new org.fuin.porelo.app.gate.GateHeldCommand(), "", name))
+                    .as("held %s", name)
+                    .startsWith("0 ")
+                    .contains(held.id());
+        }
+        assertThat(
+                        ran(
+                                new org.fuin.porelo.app.gate.GateEditCommand(),
+                                "shorter",
+                                "review-67",
+                                held.id(),
+                                "--digest",
+                                held.digest()))
+                .as("edit")
+                .startsWith("0 ");
+        assertThat(
+                        ran(
+                                new org.fuin.porelo.app.gate.GateDecideCommand(),
+                                "",
+                                "review-67",
+                                held.id(),
+                                "refuse",
+                                "--digest",
+                                holds.find(container, held.id()).orElseThrow().digest()))
+                .as("decide")
+                .startsWith("0 ");
+        assertThat(ran(new org.fuin.porelo.app.gate.GateHeldCommand(), "", "review-68"))
+                .as("a name no task has, as before")
+                .startsWith("69 ")
+                .contains("no task called review-68");
+    }
+
+    // Harm: with two tasks of the name, the comments of the wrong one are released.
+    @Test
+    void theHeldItemsCommandsRefuseANameSeveralTasksHave() {
+        listed =
+                "porelo-web-x\tUp 1 minute\t\t\tweb\tguarded\tr\t\t"
+                        + ID
+                        + "\nporelo-other-x\tUp 1 minute\t\t\tother\tguarded\tr\t\t"
+                        + OTHER_ID
+                        + "\n";
+        record("porelo-web-x");
+        record("porelo-other-x", OTHER_ID);
+        final String digest = "0".repeat(64);
+
+        assertThat(ran(new org.fuin.porelo.app.gate.GateHeldCommand(), "", "x"))
+                .startsWith("64 ")
+                .contains("cannot resolve task 'x'");
+        assertThat(
+                        ran(
+                                new org.fuin.porelo.app.gate.GateEditCommand(),
+                                "a",
+                                "x",
+                                "h1",
+                                "--digest",
+                                digest))
+                .startsWith("64 ")
+                .contains("cannot resolve task 'x'");
+        assertThat(
+                        ran(
+                                new org.fuin.porelo.app.gate.GateDecideCommand(),
+                                "",
+                                "x",
+                                "h1",
+                                "release",
+                                "--digest",
+                                digest))
+                .startsWith("64 ")
+                .contains("cannot resolve task 'x'");
+    }
+
+    private <C extends java.util.concurrent.Callable<Integer> & PoreloFactory.ContextAware>
+            String ran(final C command, final String input, final String... arguments) {
+        command.setContext(
+                context.reading(
+                        new org.fuin.porelo.app.account.StandardInput(
+                                new java.io.ByteArrayInputStream(
+                                        input.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                                false)));
+        final java.io.StringWriter said = new java.io.StringWriter();
+        final java.io.PrintWriter writer = new java.io.PrintWriter(said);
+        final int code =
+                new picocli.CommandLine(command).setOut(writer).setErr(writer).execute(arguments);
+        return code + " " + said;
     }
 }
