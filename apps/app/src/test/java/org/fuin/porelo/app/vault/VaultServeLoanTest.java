@@ -130,6 +130,10 @@ class VaultServeLoanTest {
     private CompletableFuture<Integer> serving(final boolean primary, final String... more)
             throws Exception {
         Files.createDirectories(dir.resolve("routes"));
+        // A listener just closed takes connections for a moment more, and then resets them.
+        while (listens()) {
+            Thread.sleep(20);
+        }
         final CompletableFuture<Integer> served =
                 CompletableFuture.supplyAsync(() -> serve(primary, loan.written(), more));
         while (!listens() || !Files.exists(dir.resolve("t")) || Files.size(dir.resolve("t")) == 0) {

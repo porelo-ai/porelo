@@ -111,6 +111,10 @@ class VaultServeGrantTest {
         Files.copy(state.resolve(RunPlace.FILE), durable.resolve(RunPlace.FILE));
         Files.delete(state.resolve(RunPlace.FILE));
         release(context, TASK, "{docs: {tools: [read_a, read_b]}}");
+        // A listener just closed takes connections for a moment more, and then resets them.
+        while (listens()) {
+            Thread.sleep(20);
+        }
 
         final CompletableFuture<Integer> served =
                 CompletableFuture.supplyAsync(
