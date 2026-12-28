@@ -45,6 +45,9 @@ class ExportCommandsTest {
 
     private final List<String> bodies = new CopyOnWriteArrayList<>();
 
+    /** Made once a trace has reached the collector. */
+    private Path arrived;
+
     private volatile int status = 200;
 
     /** The path it answers 404 to, empty for none. */
@@ -66,6 +69,7 @@ class ExportCommandsTest {
                                 new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                                 arguments -> 0)
                         .readingAccount();
+        arrived = dir.resolve("arrived");
         collector =
                 HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         collector.createContext(
@@ -79,6 +83,9 @@ class ExportCommandsTest {
                             exchange.getRequestURI()
                                     + "\n"
                                     + new String(sent, StandardCharsets.ISO_8859_1));
+                    if (exchange.getRequestURI().getPath().equals("/v1/traces")) {
+                        Files.writeString(arrived, "");
+                    }
                     final int status =
                             refused.equals(exchange.getRequestURI().getPath()) ? 404 : this.status;
                     final byte[] words =
@@ -388,7 +395,12 @@ class ExportCommandsTest {
 
     @Test
     void theSettingsOfPorelosOwnTelemetrySendNoTaskRecord() throws Exception {
-        child(Map.of("OTEL_EXPORTER_OTLP_ENDPOINT", address));
+        child(
+                Map.of(
+                        "OTEL_EXPORTER_OTLP_ENDPOINT",
+                        address,
+                        ExportSettingsApartChild.UNTIL,
+                        arrived.toString()));
 
         assertThat(bodies.toString())
                 .as("the settings are in force")

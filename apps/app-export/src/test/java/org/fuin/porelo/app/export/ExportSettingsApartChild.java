@@ -1,7 +1,9 @@
 package org.fuin.porelo.app.export;
 
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.app.base.EventLog;
@@ -17,8 +19,17 @@ import org.fuin.porelo.testing.FakeCommandRunner;
  * as Porelo does and lets the export pass over one line about a task.
  *
  * <p>Arguments: its home and, for a destination, that one's address.
+ *
+ * <p>Porelo's own telemetry gives a collector a fifth of a second to answer and then sends nothing,
+ * which a loaded machine can exceed. So where {@link #UNTIL} names a file, the span is recorded
+ * anew until that file is there.
  */
 final class ExportSettingsApartChild {
+
+    /** The environment variable naming the file the test makes once a span has arrived. */
+    static final String UNTIL = "SPAN_ARRIVED";
+
+    private static final Duration LONGEST = Duration.ofSeconds(45);
 
     private ExportSettingsApartChild() {}
 
@@ -50,10 +61,16 @@ final class ExportSettingsApartChild {
                         "run started",
                         "5".repeat(32),
                         Map.of());
-        try (Telemetry own = Telemetry.process("porelo", "1", System.getenv());
-                Span span = own.span("own-work").start()) {
-            span.put("porelo.command", "own-work");
-        }
+        final String until = System.getenv(UNTIL);
+        final long begun = System.nanoTime();
+        do {
+            try (Telemetry own = Telemetry.process("porelo", "1", System.getenv());
+                    Span span = own.span("own-work").start()) {
+                span.put("porelo.command", "own-work");
+            }
+        } while (until != null
+                && !Files.exists(Path.of(until))
+                && System.nanoTime() - begun < LONGEST.toNanos());
         final ExportSender sender = new ExportSender(context, System.err::println);
         while (sender.pass()) {
             // Goes on until nothing is left.
