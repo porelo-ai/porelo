@@ -341,25 +341,31 @@ public final class AdapterForgeReview implements ForgeReview {
         return new ForgeAccess(NeedCredentials.origin(ref.url()), credential.token());
     }
 
+    /** The forge's own refusal, which holds no token, is the cause. */
     private static PlaceUnreadable unreadable(
             final ForgeReviewRefused refused, final PullRequestRef ref) {
-        return switch (refused.reason()) {
-            case NO_SUCH_PULL_REQUEST ->
-                    new PlaceUnreadable(
-                            PlaceUnreadable.Reason.NO_SUCH_PULL_REQUEST,
-                            "the forge knows no pull request at " + ref.url());
-            case CREDENTIAL_REFUSED ->
-                    new PlaceUnreadable(
-                            PlaceUnreadable.Reason.MISSING_FORGE_TOKEN,
-                            "the forge at " + ref.forge() + " refused the token it was lent");
-            default ->
-                    new PlaceUnreadable(
-                            PlaceUnreadable.Reason.UNREACHABLE,
-                            "the forge at "
-                                    + ref.forge()
-                                    + " did not answer: "
-                                    + refused.reason().wire());
-        };
+        final PlaceUnreadable unreadable =
+                switch (refused.reason()) {
+                    case NO_SUCH_PULL_REQUEST ->
+                            new PlaceUnreadable(
+                                    PlaceUnreadable.Reason.NO_SUCH_PULL_REQUEST,
+                                    "the forge knows no pull request at " + ref.url());
+                    case CREDENTIAL_REFUSED ->
+                            new PlaceUnreadable(
+                                    PlaceUnreadable.Reason.MISSING_FORGE_TOKEN,
+                                    "the forge at "
+                                            + ref.forge()
+                                            + " refused the token it was lent");
+                    default ->
+                            new PlaceUnreadable(
+                                    PlaceUnreadable.Reason.UNREACHABLE,
+                                    "the forge at "
+                                            + ref.forge()
+                                            + " did not answer: "
+                                            + refused.reason().wire());
+                };
+        unreadable.initCause(refused);
+        return unreadable;
     }
 
     /** An adapter that failed; its own words may hold the token and are not repeated. */

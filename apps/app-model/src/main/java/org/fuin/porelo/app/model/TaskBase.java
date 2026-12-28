@@ -20,6 +20,7 @@ import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.gate.GitGate;
+import org.fuin.porelo.gate.SourceInputs;
 import org.jspecify.annotations.Nullable;
 
 /** The branch a task starts from, separate from the branch its work is forwarded to. */
@@ -328,13 +329,40 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
             if (!heads.successful()
                     || !heads.standardOutput().isBlank()
                     || !"DEFAULT".equals(chosen.source())) {
-                throw new ProjectException(
-                        "starting branch '"
-                                + chosen.branch()
-                                + "' is not in the mirror; publish it to the repository's source and fetch again, or name another with --from");
+                throw new ProjectException(missing(context, mirror, chosen.branch()));
             }
         }
         return !exists.successful() ? null : chosen;
+    }
+
+    /**
+     * Says that a branch is not where the task starts from, which the mirror was just brought up
+     * to: a guarded task's checkout, which may not have fetched what the forge has, or an address.
+     */
+    private static String missing(
+            final PoreloContext context, final Path mirror, final String branch) {
+        final String source =
+                RepositoryAddress.withoutCredential(
+                        context.runner()
+                                .run(
+                                        Command.of(
+                                                "git",
+                                                "-C",
+                                                mirror.toString(),
+                                                "config",
+                                                "--get",
+                                                "remote.origin.url"))
+                                .standardOutput()
+                                .strip());
+        return "there is no branch '"
+                + branch
+                + "' in "
+                + (source.isEmpty() ? "the repository's source" : source)
+                + ", where this task starts from: "
+                + (SourceInputs.isLocal(source)
+                        ? "if only the forge has it, run 'git fetch' there and switch to it"
+                        : "publish it there")
+                + ", then start again, or name another branch with --from";
     }
 
     /** Writes the choice where task state is saved for restart and later review. */

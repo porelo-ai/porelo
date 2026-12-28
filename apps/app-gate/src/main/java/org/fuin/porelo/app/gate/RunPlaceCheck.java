@@ -838,7 +838,7 @@ public final class RunPlaceCheck {
     }
 
     /** The port an address reaches: the one it names, else its scheme's default. */
-    private static int port(final URI address) {
+    static int port(final URI address) {
         if (address.getPort() >= 0) {
             return address.getPort();
         }
@@ -1067,6 +1067,28 @@ public final class RunPlaceCheck {
         return found;
     }
 
+    /**
+     * Returns one page of the pull requests open from a branch of a repository itself.
+     *
+     * @param lookup Reads the forge's list.
+     * @param upstream The repository, at a host.
+     * @param branch The branch.
+     * @param cursor Where the page starts, or {@code null} for the first.
+     * @return The page.
+     * @throws Refused When the forge is not known or nothing reads it.
+     * @throws PlaceUnreadable As {@link OpenPullRequests#page}.
+     * @throws OpenPullRequests.CursorRefused As {@link OpenPullRequests#page}.
+     */
+    OpenPullRequests.Page pageOpenFrom(
+            final OpenPullRequests lookup,
+            final String upstream,
+            final String branch,
+            final @Nullable String cursor)
+            throws PlaceUnreadable, OpenPullRequests.CursorRefused {
+        final At at = at(upstream, branch, null);
+        return lookup.page(at.instance(), at.upstream(), branch, cursor);
+    }
+
     /** A repository and the forge its pull requests are at. */
     private record At(ForgeInstance instance, String upstream) {}
 
@@ -1091,7 +1113,7 @@ public final class RunPlaceCheck {
      * Returns a repository's address at its forge's web origin: the project's review setting names
      * it, else, for an ssh address, the person's credential records do.
      */
-    private URI web(
+    URI web(
             final String upstream,
             final org.fuin.porelo.core.project.@Nullable ServiceInstance reviews) {
         if (reviews != null) {

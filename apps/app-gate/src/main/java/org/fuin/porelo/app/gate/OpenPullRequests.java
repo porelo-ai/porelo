@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.PullRequestPage;
 import org.fuin.porelo.build.api.PullRequestRow;
@@ -132,6 +133,16 @@ final class OpenPullRequests {
      */
     record Page(List<Open> open, @Nullable String cursor) {}
 
+    /** The adapter reads the list, and only not from this cursor. */
+    static final class CursorRefused extends Exception {
+
+        private static final long serialVersionUID = 1L;
+
+        CursorRefused() {
+            super("the forge's list of open pull requests does not go on there");
+        }
+    }
+
     /**
      * Reads the branch's own on one page.
      *
@@ -141,16 +152,34 @@ final class OpenPullRequests {
      * @param cursor Where the page starts, or {@code null} for the first.
      * @return The page.
      * @throws PlaceUnreadable When it cannot be read.
+     * @throws CursorRefused When the adapter takes the cursor for none of its own.
      */
     Page page(
             final ForgeInstance forge,
             final String upstream,
             final String branch,
             final @Nullable String cursor)
-            throws PlaceUnreadable {
+            throws PlaceUnreadable, CursorRefused {
         try (Listing listing = listing(forge, upstream)) {
-            return own(forge, upstream, branch, listing.page(cursor));
+            final PullRequestPage read;
+            try {
+                read = listing.page(cursor);
+            } catch (final PlaceUnreadable ex) {
+                if (cursor == null || !answeredThatItFailed(ex)) {
+                    throw ex;
+                }
+                // The adapter's contract has no error for a cursor it does not know, so that looks
+                // like an adapter that is broken. One that gives the first page is not.
+                listing.page(null);
+                throw new CursorRefused();
+            }
+            return own(forge, upstream, branch, read);
         }
+    }
+
+    /** Whether the adapter itself said the call failed, rather than the forge or nobody. */
+    private static boolean answeredThatItFailed(final PlaceUnreadable failure) {
+        return failure.getCause() instanceof BuildReaderException said && !said.unanswered();
     }
 
     /**

@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.contracts.daemon.common.Place;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
 import org.fuin.porelo.gate.review.Right;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine;
@@ -98,6 +100,54 @@ public final class ReviewerTaskStart {
         }
         arguments.addAll(List.of("--prompt", prompt(added)));
         return List.copyOf(arguments);
+    }
+
+    /**
+     * Returns the start a client's call for a guarded review makes, as {@link #arguments} says it
+     * at the command line.
+     *
+     * @param project The task's project.
+     * @param repository Its repository there.
+     * @param task The task's name.
+     * @param pullRequest The pull request's address.
+     * @param rights The rights of a new task, or {@code null} for one that is run again and keeps
+     *     its own.
+     * @param agent The agent, or {@code null} for the one a start takes.
+     * @param added What the person adds to the prompt, or {@code null}.
+     * @param certify Whether the person's own computer is asked for the task's certificate, or
+     *     {@code null}.
+     * @return The start, its steps told.
+     */
+    public static StartRequest request(
+            final String project,
+            final String repository,
+            final String task,
+            final String pullRequest,
+            final @Nullable List<Right> rights,
+            final @Nullable String agent,
+            final @Nullable String added,
+            final @Nullable Boolean certify) {
+        return StartRequest.builder()
+                .project(project)
+                .repository(repository)
+                .task(task)
+                .place(Place.builder().pullRequest(pullRequest).build())
+                .rights(
+                        rights == null
+                                ? null
+                                : rights.stream().map(ReviewerTaskStart::onTheWire).toList())
+                .agent(agent)
+                .prompt(prompt(added))
+                .certify(certify)
+                .steps(true)
+                .build();
+    }
+
+    private static org.fuin.porelo.contracts.daemon.common.Right onTheWire(final Right right) {
+        return java.util.Arrays.stream(org.fuin.porelo.contracts.daemon.common.Right.values())
+                .filter(each -> each.text().equals(right.word()))
+                .findFirst()
+                .orElseThrow();
     }
 
     /** The prompt every review is given, and after it what the person adds. */

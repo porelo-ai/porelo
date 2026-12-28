@@ -8,6 +8,8 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.AgentsAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.AgentsRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CheckoutPullRequestsAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CheckoutPullRequestsRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.DescribeAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.DescribeRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.InfoAnswer;
@@ -27,6 +29,8 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.ShowAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ShowRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartReviewAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartReviewRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StopAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StopRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.TailAnswer;
@@ -41,7 +45,8 @@ import org.fuin.porelo.contracts.http.Call;
 
 /**
  * Serves the TaskControl contract, each call by the class of its function: {@link
- * TaskLifecycleMethods}, {@link TaskLogMethods} and {@link TaskStartMethods}.
+ * TaskLifecycleMethods}, {@link TaskLogMethods}, {@link TaskStartMethods} and {@link
+ * CheckoutReviewMethods}.
  */
 final class TaskControlMethods implements TaskControlServer {
 
@@ -55,6 +60,7 @@ final class TaskControlMethods implements TaskControlServer {
      * @param listings What answers the calls of other areas.
      * @param kept This server's readings of the probes.
      * @param contracts The socket's contracts.
+     * @param checkoutReviews Answers what a window asks of a checkout's reviews.
      */
     record Parts(
             PoreloContext context,
@@ -63,7 +69,8 @@ final class TaskControlMethods implements TaskControlServer {
             ReviewParts reviews,
             TaskListings listings,
             Offers.Kept kept,
-            DaemonContracts contracts) {}
+            DaemonContracts contracts,
+            CheckoutReviewMethods checkoutReviews) {}
 
     private final Parts parts;
 
@@ -103,7 +110,16 @@ final class TaskControlMethods implements TaskControlServer {
     private static Allowed allowed(final Operation operation) {
         return switch (operation) {
             case INFO, LIST, PROJECTS, SHOW, START, STOP, TAIL, WATCH -> Allowed.OWNER_OR_TASK;
-            case AGENTS, CAN_START, DESCRIBE, REMOVE, RESULT, SCREEN -> Allowed.OWNER;
+            // The two of a checkout's reviews use the person's forge identity.
+            case AGENTS,
+                    CAN_START,
+                    CHECKOUT_PULL_REQUESTS,
+                    DESCRIBE,
+                    REMOVE,
+                    RESULT,
+                    SCREEN,
+                    START_REVIEW ->
+                    Allowed.OWNER;
         };
     }
 
@@ -182,5 +198,18 @@ final class TaskControlMethods implements TaskControlServer {
     public void start(final Call<StartRequest> call, final Answers<? super StartAnswer> answers)
             throws IOException {
         TaskStartMethods.start(starting, inputs, call, answers);
+    }
+
+    @Override
+    public CheckoutPullRequestsAnswer checkoutPullRequests(
+            final Call<CheckoutPullRequestsRequest> call) {
+        return parts.checkoutReviews().find(call.request());
+    }
+
+    @Override
+    public void startReview(
+            final Call<StartReviewRequest> call, final Answers<? super StartReviewAnswer> answers)
+            throws IOException {
+        parts.checkoutReviews().start(call, answers);
     }
 }

@@ -21,6 +21,7 @@ public final class DaemonFunctions {
                     Map.entry("TaskLifecycleMethods", CORE),
                     Map.entry("TaskStartMethods", CORE),
                     Map.entry("TaskLogMethods", CORE),
+                    Map.entry("CheckoutReviewMethods", CORE),
                     Map.entry("TaskFilesMethods", "TaskFiles"),
                     Map.entry("TaskReportsMethods", "TaskReports"),
                     Map.entry("TaskHistoryMethods", "TaskHistory"),

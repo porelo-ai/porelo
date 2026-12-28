@@ -108,6 +108,19 @@ final class ForgeStub {
     }
 
     /**
+     * Has the stub forge adapter give its open pull requests in pages of a size, as a forge does,
+     * rather than all at once.
+     *
+     * @param size How many stand on one page.
+     * @throws IOException If the machine cannot be reached.
+     */
+    void pageSize(int size) throws IOException {
+        final Map<String, Object> read = read(answers());
+        read.put("pageSize", size);
+        write(Json.write(read));
+    }
+
+    /**
      * Has the stub forge adapter leave a review function out of what it serves.
      *
      * @param function The function's name, such as {@code sign-in}.

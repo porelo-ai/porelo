@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
  * Reads whether the agent of a task whose container is up has ended its run, and whether its agent
  * may still run in it.
  */
-final class RunEndedReading {
+public final class RunEndedReading {
 
     private RunEndedReading() {}
 
@@ -30,13 +30,39 @@ final class RunEndedReading {
      */
     static boolean onMachine(
             final PoreloContext context, final BringBackPorts ports, final String container) {
-        final TaskProfile profile = ports.keptProfile(container);
+        return ended(context, ports.keptProfile(container), ports.installedAgents(), container);
+    }
+
+    /**
+     * Says whether the agent of a task whose container is up works, so that a second start of it is
+     * refused: by the reading that start itself takes, which counts what it cannot read as working.
+     *
+     * @param context The machine.
+     * @param container The task's container, which is up.
+     * @return Whether it does.
+     */
+    public static boolean works(final PoreloContext context, final String container) {
+        final TaskProfile live =
+                TaskProfile.readFrom(context.paths().tasks().containerState(container));
+        // As the start reads it: after a reboot the runtime directory's record is not back yet.
+        final TaskProfile profile =
+                live != null
+                        ? live
+                        : TaskProfile.readFrom(context.paths().tasks().taskRecord(container));
+        return !ended(context, profile, context::agents, container);
+    }
+
+    private static boolean ended(
+            final PoreloContext context,
+            final @Nullable TaskProfile profile,
+            final Supplier<InstalledAgents> agents,
+            final String container) {
         if (profile == null || profile.agent() == null) {
             return false;
         }
         final Path state = context.paths().tasks().containerState(container);
         if (RunLimit.mayBeWaitedOn(state, RunLimit.Waiter::alive)
-                || agentMayRunIn(context, ports.installedAgents(), container, profile.agent())) {
+                || agentMayRunIn(context, agents, container, profile.agent())) {
             return false;
         }
         // Only now: with its waiter and its agent gone nothing writes the log any more.

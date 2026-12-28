@@ -176,7 +176,7 @@ class TaskBaseTest {
                 .as("a local branch cannot silently become main")
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("local-only")
-                .hasMessageContaining("not in the mirror");
+                .hasMessageContaining("no branch");
     }
 
     // Harm: the task's work is reviewed against another branch once its record is read back.
@@ -235,7 +235,42 @@ class TaskBaseTest {
                                         context, project, checkoutMirror(), TaskBase.named("gone")))
                 .as("a branch that is really missing keeps its words")
                 .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("starting branch 'gone' is not in the mirror");
+                .hasMessageContaining("there is no branch 'gone' in ");
+    }
+
+    // Harm: a person who sees the branch at the forge is told to publish it, which it is.
+    @Test
+    void aBranchTheSourceLacksIsRefusedInWordsThatSayWhereItIsMissing() throws Exception {
+        final Path checkout = checkout();
+        final Path mirror = checkoutMirror(checkout);
+        final PoreloContext context = context();
+        final TaskBase asked = TaskBase.named("feature/login");
+
+        assertThatThrownBy(() -> TaskBase.select(context, project(""), mirror, asked))
+                .as("guarded, from the checkout, which has not fetched it")
+                .isInstanceOf(ProjectException.class)
+                .hasMessage(
+                        "there is no branch 'feature/login' in "
+                                + checkout
+                                + ", where this task starts from: if only the forge has it, run"
+                                + " 'git fetch' there and switch to it, then start again, or name"
+                                + " another branch with --from");
+
+        git(mirror, "config", "remote.origin.url", "https://me:s3cr3t@forge.example/uc/shop.git");
+        assertThatThrownBy(
+                        () ->
+                                TaskBase.select(
+                                        context,
+                                        WorkTarget.online(
+                                                project(""), "https://forge.example/uc/shop.git"),
+                                        mirror,
+                                        asked))
+                .as("online, from the forge itself")
+                .isInstanceOf(ProjectException.class)
+                .hasMessage(
+                        "there is no branch 'feature/login' in https://forge.example/uc/shop.git,"
+                                + " where this task starts from: publish it there, then start"
+                                + " again, or name another branch with --from");
     }
 
     private Path checkoutMirror() throws Exception {

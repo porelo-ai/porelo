@@ -260,6 +260,17 @@ public final class PullRequestReviewSteps {
     }
 
     /**
+     * Has the stub forge give its open pull requests page by page.
+     *
+     * @param size How many stand on one page.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("the stub forge lists {int} pull request(s) a page")
+    public void theForgeListsByPage(int size) throws IOException {
+        forge.pageSize(size);
+    }
+
+    /**
      * Returns a pull request's address as a step names it, {@code {forge}} standing for the stub
      * git forge's address.
      *

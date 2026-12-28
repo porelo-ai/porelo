@@ -109,6 +109,33 @@ class CheckoutReviewTest {
         assertThat(review.online()).isFalse();
     }
 
+    // Harm: the same pull request, its port written out, gets a second reviewer beside the first.
+    @Test
+    void anAddressWithItsPortWrittenOutIsTheSamePullRequest() {
+        task(
+                "look",
+                "https://forge.example:443/UC/shop/pull/7",
+                GUARDED,
+                SecurityClass.GUARDED,
+                false);
+
+        final ReviewerStarts.Review review = chosen(SEVEN, false);
+
+        assertThat(review.task()).isEqualTo("look");
+        assertThat(review.pullRequest())
+                .as("named as the task recorded it, or its start is refused")
+                .isEqualTo("https://forge.example:443/UC/shop/pull/7");
+
+        machine.tasks.clear();
+        task(
+                "tls",
+                "https://forge.example:8443/uc/shop/pull/7",
+                GUARDED,
+                SecurityClass.GUARDED,
+                false);
+        assertThat(chosen(SEVEN, false).task()).as("another port").isEqualTo("review-7");
+    }
+
     // Harm: a task with other rights, or at another pull request, is taken for the reviewer.
     @Test
     void onlyATaskAReviewStartedAtThisPullRequestIsRunAgain() {

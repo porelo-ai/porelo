@@ -16,6 +16,7 @@ import org.fuin.porelo.app.account.NeedCredentials;
 import org.fuin.porelo.app.account.VaultPrompt;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ReviewStandIns;
+import org.fuin.porelo.app.gate.BranchReviews;
 import org.fuin.porelo.app.gate.MachineTaskRights;
 import org.fuin.porelo.app.gate.RunPlaceCheck;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -24,6 +25,7 @@ import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.ReviewNeed;
+import org.fuin.porelo.runtime.recording.RecordingRuntime;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.VaultEntry;
@@ -91,10 +93,15 @@ class ReviewCredentialNeedsTest {
     }
 
     private Credential declared(final String id, final String login) throws Exception {
+        return declared(id, login, ADDRESS);
+    }
+
+    private Credential declared(final String id, final String login, final String address)
+            throws Exception {
         final Credential record =
                 new Credential(
                         id,
-                        new Credential.Instance("stub-forge", ADDRESS, null),
+                        new Credential.Instance("stub-forge", address, null),
                         null,
                         NeedCredentials.PERSON,
                         login == null ? null : new Credential.Account(null, login),
@@ -213,5 +220,82 @@ class ReviewCredentialNeedsTest {
         final Optional<Boolean> held = RunPlaceCheck.Forges.of(context).holds(need("read", null));
 
         assertThat(held).as("the vault cannot tell while it is shut").isEmpty();
+    }
+
+    // Harm: a window tells the person to store a token that is there, instead of opening the vault.
+    @Test
+    void aWindowsReviewTellsAShutVaultFromACredentialThatIsNotSettled() throws Exception {
+        context =
+                context.asking(VaultPrompt.NOBODY).withRuntimes(settings -> new RecordingRuntime());
+        declared("first", null);
+
+        assertThat(windowsReviewRefused().error()).isEqualTo("VaultLocked");
+
+        declared("second", null);
+
+        assertThat(windowsReviewRefused().fields())
+                .as("two answer it, which an open vault does not settle")
+                .containsEntry("reason", "MissingForgeToken");
+    }
+
+    // Harm: a window lists a pull request and is then told it is not the checkout's; or the review
+    // of
+    // another forge's pull request starts, since an ssh address does not name the web port.
+    @Test
+    void aPullRequestOfAnSshCheckoutIsJudgedByItsForgesWebAddress() throws Exception {
+        declared("local", null, "http://127.0.0.1:3000/");
+        declared("plain", null);
+        final BranchReviews local = reviewsOf("ssh://git@127.0.0.1:2222/uc/shop.git");
+        final BranchReviews remote = reviewsOf("ssh://git@forge.example:2222/uc/shop.git");
+
+        assertThat(found(local, "http://127.0.0.1:3000/uc/shop/pull/7")).isNull();
+        assertThat(found(remote, "https://forge.example/uc/shop/pull/7")).isNull();
+        for (final String other :
+                List.of(
+                        "http://127.0.0.1:3001/uc/shop/pull/7",
+                        "http://127.0.0.1:3000/uc/other/pull/7",
+                        "https://forge.example/uc/shop/pull/7")) {
+            assertThat(found(local, other)).as(other).isEqualTo("NotInProject");
+        }
+        for (final String other :
+                List.of(
+                        "https://forge.example/uc/other/pull/7",
+                        "https://other.example/uc/shop/pull/7",
+                        "https://forge.example:8443/uc/shop/pull/7")) {
+            assertThat(found(remote, other)).as(other).isEqualTo("NotInProject");
+        }
+    }
+
+    /** Why a pull request is refused as none of the checkout's, or {@code null} when it is one. */
+    private static Object found(final BranchReviews reviews, final String url) {
+        try {
+            reviews.at(Path.of("/shop"), url);
+            return null;
+        } catch (final RunPlaceCheck.Refused ex) {
+            return ex.refusal().fields().get("reason");
+        }
+    }
+
+    /** A window's reviews in the checkout {@code /shop} of an address, where no secret is read. */
+    private BranchReviews reviewsOf(final String origin) {
+        final PoreloContext machine =
+                new PoreloContext(
+                                new FakeCommandRunner()
+                                        .answering("--show-toplevel", "/shop\n")
+                                        .answering("origin", origin + "\n"),
+                                context.paths(),
+                                args -> 0)
+                        .asking(
+                                prompt -> {
+                                    throw new AssertionError("the vault was asked for a secret");
+                                });
+        return BranchReviews.of(machine, task -> false);
+    }
+
+    private RunPlaceCheck.Refusal windowsReviewRefused() {
+        final BranchReviews reviews = BranchReviews.of(context, task -> false);
+        final BranchReviews.At at =
+                new BranchReviews.At(Path.of("target").toAbsolutePath(), URI.create(PULL_REQUEST));
+        return catchThrowableOfType(RunPlaceCheck.Refused.class, () -> reviews.start(at)).refusal();
     }
 }

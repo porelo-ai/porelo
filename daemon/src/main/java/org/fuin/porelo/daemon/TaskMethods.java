@@ -76,6 +76,18 @@ final class TaskMethods {
             TaskListings listings) {
         final TaskStartMethods.Shared started =
                 TaskStartMethods.shared(context, signIns, reviews, sweep, bringingBack);
+        final TaskStartMethods.Starting starting =
+                (request, told, answers, caller) ->
+                        TaskStart.answer(
+                                context,
+                                signIns,
+                                reviews,
+                                started.certificates(),
+                                request,
+                                told,
+                                answers,
+                                caller,
+                                () -> {});
         TaskControlMethods.add(
                 contracts,
                 new TaskControlMethods(
@@ -86,18 +98,10 @@ final class TaskMethods {
                                 reviews,
                                 listings,
                                 Offers.Kept.of(context),
-                                contracts),
-                        (request, told, answers, caller) ->
-                                TaskStart.answer(
-                                        context,
-                                        signIns,
-                                        reviews,
-                                        started.certificates(),
-                                        request,
-                                        told,
-                                        answers,
-                                        caller,
-                                        () -> {})));
+                                contracts,
+                                new CheckoutReviewMethods(
+                                        CheckoutReviewMethods.Parts.of(context, starting))),
+                        starting));
         TaskFilesMethods.add(contracts, new TaskFilesMethods(context));
         TaskReportsMethods.add(contracts, new TaskReportsMethods(context));
         TaskHistoryMethods.add(contracts, new TaskHistoryMethods(context, sweep));

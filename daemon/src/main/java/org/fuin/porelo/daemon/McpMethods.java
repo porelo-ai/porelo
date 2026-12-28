@@ -42,6 +42,10 @@ final class McpMethods {
                     "PullRequests",
                     "PullRequestsPage",
                     "WatchPullRequests",
+                    // The person's own checkout, asked about and reviewed with their forge
+                    // identity.
+                    "CheckoutPullRequests",
+                    "StartReview",
                     // Read with the person's forge credentials: the names of private repositories.
                     "ForgeRepositories",
                     "ForgeRepositoriesPage",

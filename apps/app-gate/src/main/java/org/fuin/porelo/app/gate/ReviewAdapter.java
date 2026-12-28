@@ -79,8 +79,9 @@ final class ReviewAdapter implements AutoCloseable {
      * @param question The call.
      * @param <T> What it answers.
      * @return The answer.
-     * @throws PlaceUnreadable When the adapter or the forge does not answer; the forge's own
-     *     refusal is its cause.
+     * @throws PlaceUnreadable When the adapter or the forge does not answer; its cause is the
+     *     forge's own refusal, or for a failed adapter a {@link BuildReaderException} that says
+     *     whether an answer came, without the adapter's text.
      */
     <T> T ask(
             final ForgeCredential credential,
@@ -113,9 +114,11 @@ final class ReviewAdapter implements AutoCloseable {
                     "the forge adapter " + name + " cannot say " + unsaid);
         } catch (BuildReaderException ex) {
             // Not its message: an adapter's text may hold what it was lent.
-            throw new PlaceUnreadable(
-                    PlaceUnreadable.Reason.UNREACHABLE,
-                    "the forge adapter " + name + " failed to answer");
+            final String failed = "the forge adapter " + name + " failed to answer";
+            final PlaceUnreadable refused =
+                    new PlaceUnreadable(PlaceUnreadable.Reason.UNREACHABLE, failed);
+            refused.initCause(new BuildReaderException(failed, ex.unanswered()));
+            throw refused;
         }
     }
 

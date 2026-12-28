@@ -17,6 +17,14 @@ import org.fuin.porelo.contracts.daemon.common.NotTheTasksPush;
 import org.fuin.porelo.contracts.daemon.common.Place;
 import org.fuin.porelo.contracts.daemon.common.PlaceUnreadable;
 import org.fuin.porelo.contracts.daemon.common.UnknownForge;
+import org.fuin.porelo.contracts.daemon.common.VaultLocked;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ForgeCredentialRefused;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ForgeRateLimited;
+import org.fuin.porelo.contracts.daemon.taskcontrol.NotACheckout;
+import org.fuin.porelo.contracts.daemon.taskcontrol.PageCursorRefused;
+import org.fuin.porelo.contracts.daemon.taskcontrol.PullRequestEnded;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ReviewWorking;
+import org.fuin.porelo.contracts.daemon.taskcontrol.SeveralReviews;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRuleBroken;
 import org.fuin.porelo.contracts.http.ContractException;
@@ -306,7 +314,7 @@ final class RunPlaces {
     }
 
     /** What the check refuses, as the contract's error of that name. */
-    private static ContractException refusal(final RunPlaceCheck.Refusal refusal) {
+    static ContractException refusal(final RunPlaceCheck.Refusal refusal) {
         final String error = refusal.error();
         return switch (error) {
             case "InvalidParameter" -> new InvalidParameter(text(refusal, "parameter"));
@@ -317,6 +325,30 @@ final class RunPlaces {
             case "UnknownForge" -> new UnknownForge(text(refusal, "host"));
             case "NoPullRequest" -> new NoPullRequest(text(refusal, "branch"));
             case "NoSuchPullRequest" -> new NoSuchPullRequest(text(refusal, "url"));
+            case "NotACheckout" ->
+                    new NotACheckout(text(refusal, "checkout"), text(refusal, "detail"));
+            case "ForgeCredentialRefused" ->
+                    new ForgeCredentialRefused(text(refusal, "host"), text(refusal, "detail"));
+            case "ForgeRateLimited" ->
+                    new ForgeRateLimited(
+                            text(refusal, "host"),
+                            refusal.fields().get("retryAfter") instanceof Long seconds
+                                    ? seconds
+                                    : null,
+                            text(refusal, "detail"));
+            case "VaultLocked" -> new VaultLocked();
+            case "PageCursorRefused" -> new PageCursorRefused(text(refusal, "detail"));
+            case "PullRequestEnded" ->
+                    new PullRequestEnded(text(refusal, "url"), text(refusal, "detail"));
+            case "ReviewWorking" ->
+                    new ReviewWorking(text(refusal, "task"), text(refusal, "detail"));
+            case "SeveralReviews" ->
+                    new SeveralReviews(
+                            text(refusal, "url"),
+                            refusal.fields().get("tasks") instanceof java.util.List<?> tasks
+                                    ? tasks.stream().map(String::valueOf).toList()
+                                    : java.util.List.of(),
+                            text(refusal, "detail"));
             case "NotTheTasksPush" -> new NotTheTasksPush(text(refusal, "head"));
             default -> throw new IllegalStateException("no error of the contract: " + error);
         };

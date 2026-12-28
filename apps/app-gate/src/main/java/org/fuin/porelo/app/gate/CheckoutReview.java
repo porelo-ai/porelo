@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import org.fuin.porelo.app.account.DefaultProject;
@@ -184,8 +185,7 @@ final class CheckoutReview {
                     64, "run it in a checkout of the repository the pull request belongs to");
         }
         final URI pullRequest = address == null ? open(top, choice) : named(address);
-        final List<TaskTarget.CheckoutTask> before =
-                parts.tasks(top).stream().filter(each -> reviews(each, pullRequest)).toList();
+        final List<TaskTarget.CheckoutTask> before = reviewing(top, pullRequest);
         if (before.size() > 1) {
             throw new Refused(
                     64,
@@ -199,7 +199,7 @@ final class CheckoutReview {
         }
         if (before.isEmpty()) {
             return new ReviewerStarts.Review(
-                    free(pullRequest),
+                    free(pullRequest, Set.of()),
                     pullRequest.toString(),
                     online ? ONLINE : GUARDED,
                     online,
@@ -219,7 +219,35 @@ final class CheckoutReview {
                             + "' first");
         }
         return new ReviewerStarts.Review(
-                task.task(), pullRequest.toString(), null, false, agent, added);
+                task.task(), recorded(task, pullRequest), null, false, agent, added);
+    }
+
+    /**
+     * What makes two addresses one pull request: neither a port written out that its scheme has
+     * anyway tells them apart, nor the case, as {@link RunPlaceCheck#within} compares it.
+     */
+    static String identity(final URI pullRequest) {
+        final URI plain = pullRequest.normalize();
+        return (plain.getScheme()
+                        + "://"
+                        + plain.getHost()
+                        + ":"
+                        + RunPlaceCheck.port(plain)
+                        + plain.getRawPath())
+                .toLowerCase(Locale.ROOT);
+    }
+
+    /** A task's pull request as its start wrote it, which every later run of it names again. */
+    String recorded(final TaskTarget.CheckoutTask task, final URI pullRequest) {
+        final RunPlace place = parts.place(task.container());
+        return place == null || place.pullRequest() == null
+                ? pullRequest.toString()
+                : place.pullRequest();
+    }
+
+    /** The tasks of a checkout that review a pull request, the running ones first. */
+    List<TaskTarget.CheckoutTask> reviewing(final Path top, final URI pullRequest) {
+        return parts.tasks(top).stream().filter(each -> reviews(each, pullRequest)).toList();
     }
 
     private URI open(final Path top, final Choice choice) {
@@ -260,11 +288,11 @@ final class CheckoutReview {
      * Whether a task is one a review started at this pull request: another's work it reads, with
      * the rights of its class and nothing beside them.
      */
-    private boolean reviews(final TaskTarget.CheckoutTask task, final URI pullRequest) {
+    boolean reviews(final TaskTarget.CheckoutTask task, final URI pullRequest) {
         final RunPlace place = parts.place(task.container());
         if (place == null
                 || place.pullRequest() == null
-                || !URI.create(place.pullRequest()).normalize().equals(pullRequest)) {
+                || !identity(URI.create(place.pullRequest())).equals(identity(pullRequest))) {
             return false;
         }
         final SecurityClass recorded = parts.securityClass(task.container());
@@ -277,12 +305,17 @@ final class CheckoutReview {
                                 Set.copyOf(recorded == SecurityClass.ONLINE ? ONLINE : GUARDED)));
     }
 
-    /** The name of a new review: by the pull request's number, the next one that is free. */
-    private String free(final URI pullRequest) {
+    /**
+     * The name of a new review: by the pull request's number, the next one that is free.
+     *
+     * @param pullRequest The pull request.
+     * @param given Names given to reviews that are being made and may have no task yet.
+     */
+    String free(final URI pullRequest, final Set<String> given) {
         final String path = pullRequest.getPath();
         final String wanted = "review-" + path.substring(path.lastIndexOf('/') + 1);
         String name = wanted;
-        for (int next = 2; parts.taken(name); next++) {
+        for (int next = 2; given.contains(name) || parts.taken(name); next++) {
             name = wanted + "-" + next;
         }
         return name;

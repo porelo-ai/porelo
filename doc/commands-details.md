@@ -1841,6 +1841,8 @@ Starts a task of `default` at a pull request, typed in a checkout of its reposit
 
 The task is named `review-<number>`, or the next free name after it, such as `review-7-2`. A second `porelo review` at the same pull request from the same checkout runs that task again, with the class and the rights it has. It is recognized by its recorded place and rights, not by its name. That holds while its container is still up after its run; only while its agent still works is a second one refused. `--online` at a guarded one is refused, since a task keeps its class, and so are several matching tasks, which are named.
 
+A window does the same through the daemon. `CheckoutPullRequests` gives the pull requests open from a branch of a checkout page by page, each with the task that reviews it and whether that one works now. `StartReview` starts the guarded review of one and answers as `Start` does, with the task's name on every answer. It starts no online review: at a pull request whose task here is an online one it ends with 64 and says so.
+
 Exits with the start's code; 64 for a refused request, 69 when the pull request cannot be found or read.
 
 ### review open -p

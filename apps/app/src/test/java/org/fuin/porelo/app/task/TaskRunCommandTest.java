@@ -4319,6 +4319,9 @@ public class TaskRunCommandTest {
         final PoreloContext context = endedRunContext(dir, true);
         runner.answering(
                 " top ", NO_AGENT_RUNS + "tmux new-session -d -s porelo /usr/local/bin/preview\n");
+        assertThat(RunEndedReading.works(context, "porelo-uc-shell"))
+                .as("a window may offer the next run")
+                .isFalse();
         existing(RUNNING_SHELL);
         final String project = projectFile(dir, MINIMAL);
 
@@ -4570,6 +4573,9 @@ public class TaskRunCommandTest {
     /** Starts the up task with a prompt and finds it refused as running, with nothing run. */
     private void assertRefusedAsRunning(PoreloContext context, Path dir, String log)
             throws IOException {
+        assertThat(RunEndedReading.works(context, "porelo-uc-shell"))
+                .as("a window is told what the start would say")
+                .isTrue();
         existing(RUNNING_SHELL);
         final String project = projectFile(dir, MINIMAL);
 

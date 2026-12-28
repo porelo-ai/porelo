@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.PullRequestOpening;
 import org.fuin.porelo.build.api.PullRequestPage;
 import org.fuin.porelo.build.api.PullRequestRow;
@@ -35,6 +36,10 @@ class OpenPullRequestsTest {
 
     private int closed;
 
+    private @Nullable PlaceUnreadable firstFails;
+
+    private @Nullable PlaceUnreadable laterFails;
+
     private final OpenPullRequests lookup =
             new OpenPullRequests(
                     new OpenPullRequests.Parts(
@@ -42,8 +47,14 @@ class OpenPullRequestsTest {
                                     new OpenPullRequests.Listing() {
 
                                         @Override
-                                        public PullRequestPage page(final @Nullable String cursor) {
+                                        public PullRequestPage page(final @Nullable String cursor)
+                                                throws PlaceUnreadable {
                                             asked.add(cursor);
+                                            final PlaceUnreadable failing =
+                                                    cursor == null ? firstFails : laterFails;
+                                            if (failing != null) {
+                                                throw failing;
+                                            }
                                             return pages.get(
                                                     Math.min(asked.size(), pages.size()) - 1);
                                         }
@@ -109,6 +120,37 @@ class OpenPullRequestsTest {
         assertThat(page.open()).isEmpty();
         assertThat(page.cursor()).isEqualTo("3");
         assertThat(asked).containsExactly("2");
+    }
+
+    // Harm: a window that kept a cursor too long says the forge is down, or asks for it for ever.
+    @Test
+    void aCursorTheAdapterDoesNotKnowIsToldFromAnAdapterThatIsBroken() {
+        pages.add(new PullRequestPage(List.of(row(9, "fix", "uc", "main")), null));
+        laterFails = failed(false);
+
+        assertThatThrownBy(() -> lookup.page(FORGE, UPSTREAM, "fix", "gone"))
+                .as("the first page reads, so it was the cursor")
+                .isInstanceOf(OpenPullRequests.CursorRefused.class);
+        assertThat(asked).containsExactly("gone", null);
+
+        firstFails = failed(false);
+        assertThatThrownBy(() -> lookup.page(FORGE, UPSTREAM, "fix", "gone"))
+                .as("nothing reads, so it was not")
+                .isSameAs(firstFails);
+
+        asked.clear();
+        laterFails = failed(true);
+        assertThatThrownBy(() -> lookup.page(FORGE, UPSTREAM, "fix", "gone")).isSameAs(laterFails);
+        assertThat(asked).as("no second question of one that does not answer").hasSize(1);
+        assertThat(closed).isEqualTo(3);
+    }
+
+    /** What a failed adapter is thrown as. */
+    private static PlaceUnreadable failed(final boolean unanswered) {
+        final PlaceUnreadable failed =
+                new PlaceUnreadable(PlaceUnreadable.Reason.UNREACHABLE, "failed to answer");
+        failed.initCause(new BuildReaderException("failed to answer", unanswered));
+        return failed;
     }
 
     // Harm: a broken adapter has a review started at another repository.

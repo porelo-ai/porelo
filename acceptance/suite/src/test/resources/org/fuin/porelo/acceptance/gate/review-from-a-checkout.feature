@@ -278,3 +278,114 @@ Feature: A person has an agent review the pull request of the branch they stand 
         Then it exits zero
         And its output contains "review-60"
         And its output does not contain "review-61"
+
+    Scenario: a window lists the branch's pull requests page by page, starts the review of one and is told while it works
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+        And at the stub forge the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is the token of "porelo-reviewer"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-review" for the instance "stub-forge@{forge}/" of kind "token"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-git" for the instance "git@{forge}/" of kind "token"
+        And a daemon of this scenario's own
+        And the scenario's vault is open to its daemon
+        And the stub forge has the pull request "{forge}/shop/app/pull/61", opened by "octocat"
+        And the stub forge has the pull request "{forge}/shop/app/pull/60", opened by "octocat"
+        And the stub forge lists 1 pull request a page
+        And the person stands in a checkout of the pull request's branch
+        When a script runs:
+            """
+            cd "$HOME/pr-review-checkout"
+            { daemon_python; cat <<'PY'; } > .git/window.py
+            import subprocess, sys, threading, time
+            checkout, branch, second = sys.argv[1:]
+            review = {"checkout": checkout, "url": second, "agent": "stub",
+                      "text": "Work order:" + chr(10) + "stub sleeps 30"}
+
+            def asked(call, parameters):
+                answer = daemon_ask("TaskControl/" + call, parameters)
+                if "error" in answer:
+                    sys.exit(call + ": " + json.dumps(answer))
+                return answer
+
+            def pages():
+                asks = {"checkout": checkout, "branch": branch}
+                while True:
+                    page = asked("CheckoutPullRequests", asks)
+                    yield page["pullRequests"]
+                    if page.get("cursor") is None:
+                        return
+                    asks["cursor"] = page["cursor"]
+
+            def row(url):
+                return next(each for page in pages() for each in page if each["url"] == url)
+
+            def until(seconds, holds):
+                end = time.monotonic() + seconds
+                while not (held := holds()) and time.monotonic() < end:
+                    time.sleep(1)
+                return held
+
+            for number, page in enumerate(pages(), 1):
+                for each in page:
+                    print("page %d:" % number, each["number"], each["title"], "into", each.get("target"),
+                          "task:", each.get("task"), "working:", each["working"])
+
+            events = []
+
+            def start():
+                try:
+                    for event in daemon_stream("TaskControl/StartReview", review):
+                        events.append(event)
+                except Exception as failure:
+                    events.append(("broken", {"said": str(failure)}))
+
+            started = threading.Thread(target=start)
+            started.start()
+
+            # The agent works once its sleep is a process of the container.
+            def at_work():
+                top = subprocess.run(["podman", "top", "porelo-default_review-60", "args"], capture_output=True, text=True)
+                return "sleep 30" in top.stdout
+
+            print("the agent is at work:", until(300, lambda: at_work() or not started.is_alive()) and at_work())
+            now = row(second)
+            print("while it works:", now.get("task"), "working:", now["working"])
+            again = daemon_ask("TaskControl/StartReview", review)
+            print("started again meanwhile:", again.get("error"))
+            print("still at work after both answers:", at_work())
+
+            started.join(300)
+            if not events:
+                sys.exit("the start gave no answer")
+            last, reply = events[-1]
+            print("every answer names the task:", all(each.get("task") == "review-60" for _, each in events),
+                  "more than the last one:", len(events) > 1)
+            print("the last answer:", last, "exit", reply.get("start", {}).get("exitCode"),
+                  "container", reply.get("start", {}).get("container"))
+            if last != "last" or reply["start"].get("exitCode") != 0:
+                print(json.dumps(reply), json.dumps(again))
+            print("at rest within a minute:", until(60, lambda: not row(second)["working"]))
+            now = row(second)
+            print("after it:", now.get("task"), "working:", now["working"])
+            print("the other one's task:", *[each.get("task") for page in pages() for each in page if each["url"] != second])
+            PY
+            forge=$(git remote get-url origin | sed 's|/shop/app.*||')
+            python3 .git/window.py "$PWD" "$(git symbolic-ref --short HEAD)" "$forge/shop/app/pull/60" 2>&1
+            # No step knows this task, so it goes here, however the script above ended.
+            if podman container exists porelo-default_review-60; then
+                porelo task remove porelo-default_review-60 --force > /dev/null 2>&1; echo "remove exit $?"
+            fi
+            """
+        Then its output contains "page 1: 61 Acceptance change 61 into main task: None working: False"
+        And its output contains "page 2: 60 Acceptance change 60 into main task: None working: False"
+        And its output contains "the agent is at work: True"
+        And its output contains "while it works: review-60 working: True"
+        And its output contains "started again meanwhile: ReviewWorking"
+        And its output contains "still at work after both answers: True"
+        And its output contains "every answer names the task: True more than the last one: True"
+        And its output contains "the last answer: last exit 0 container porelo-default_review-60"
+        And its output contains "at rest within a minute: True"
+        And its output contains "after it: review-60 working: False"
+        And its output contains "the other one's task: None"
+        And its output contains "remove exit 0"

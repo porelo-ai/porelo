@@ -318,4 +318,10 @@ class McpMethodsTest {
             }
         }
     }
+
+    // Harm: an agent reads and starts reviews with the forge identity of the person it works for.
+    @Test
+    void aCheckoutsReviewsAreNeverOfferedToMcp() {
+        assertThat(McpMethods.NEVER).contains("CheckoutPullRequests", "StartReview");
+    }
 }
