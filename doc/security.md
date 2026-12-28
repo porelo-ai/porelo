@@ -253,6 +253,10 @@ ends alone, and the daemon, the other tasks and the next command go on.
   forge's comment and a file given to a start are not taken, each with the filter's bound as the reason.
 - **Only the process that took too much ends.** A helper's scope and `porelod.service` have
   `OOMPolicy=continue`; by default systemd ends the whole scope or service with it.
+- **The message filter leaves no memory dump** when it aborts, since its memory holds the text it checks: it runs
+  with `prlimit --core=1:1`. A limit of zero would keep the kernel from writing a file, and still hand the dump to a
+  crash reporter such as Ubuntu's. Where the account's own hard limit is zero, which only root raises, the filter runs
+  with that one, and such a crash reporter still gets the dump.
 - **`prlimit` is required on Linux.** Without `/usr/bin/prlimit`, from util-linux, none of these programs starts.
 - **What `prlimit` sets counts for one process.** Several at once can take more together.
 - **On macOS and Windows** `porelo-client` holds `git`, `ssh` and the adapters it starts to their time limits and to the

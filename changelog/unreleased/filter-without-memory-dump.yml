@@ -1,0 +1,2 @@
+title: The message filter leaves no memory dump when it aborts, so the text it was checking is in no crash report of the computer
+type: fixed

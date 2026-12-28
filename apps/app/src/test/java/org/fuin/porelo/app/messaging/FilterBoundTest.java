@@ -73,6 +73,36 @@ class FilterBoundTest {
                         });
     }
 
+    // Harm: a filter that aborts leaves the message it was checking in a crash report. A limit of
+    // zero does not keep the kernel from handing a dump to a crash reporter; one byte does.
+    @Test
+    void theFilterRunsWithTheOneLimitUnderWhichTheKernelMakesNoDump() throws IOException {
+        Files.writeString(filter, "#!/bin/sh\ngrep '^Max core file size' /proc/$$/limits\n");
+
+        final CommandResult result =
+                new org.fuin.porelo.core.process.ProcessCommandRunner()
+                        .run(InboundFilterRun.command(filter, LimitFactors.DEFAULT, dir));
+
+        assertThat(result.standardOutput())
+                .as("soft and hard limit of the filter's own process")
+                .matches("Max core file size +1 +1 +bytes\\s*");
+    }
+
+    // Harm: on a machine whose administrator set the limit to zero no filter starts, and every
+    // message is held.
+    @Test
+    void aProcessThatMayHaveNoDumpAtAllKeepsItsOwnLimit() {
+        final List<String> bounded = List.of("/usr/bin/prlimit", "--data=1", "--", "/x/filter");
+
+        assertThat(
+                        InboundFilterRun.withoutDump(
+                                bounded,
+                                "Max core file size          0          0          bytes\n"))
+                .isEqualTo(bounded);
+        assertThat(InboundFilterRun.withoutDump(bounded, ""))
+                .containsExactly("/usr/bin/prlimit", "--data=1", "--core=1:1", "--", "/x/filter");
+    }
+
     @Test
     void whatATaskSendsStaysWithTheReason() {
         final MessageFiltering.Outcome outcome =

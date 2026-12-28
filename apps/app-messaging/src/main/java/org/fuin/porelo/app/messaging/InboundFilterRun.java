@@ -1,12 +1,15 @@
 package org.fuin.porelo.app.messaging;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.account.HelperEnvironment;
 import org.fuin.porelo.app.mailbox.Mailbox;
@@ -27,6 +30,16 @@ final class InboundFilterRun {
      * the largest size, each full of findings, take close to 1 GiB.
      */
     static final long PASS = 2L << 30;
+
+    /**
+     * The soft and the hard limit of a memory dump, in bytes, under which the kernel makes none. A
+     * limit of zero keeps it from writing a file, not from handing the dump to a crash reporter.
+     */
+    private static final String NO_DUMP = "--core=1:1";
+
+    private static final Path OWN_LIMITS = Path.of("/proc/self/limits");
+
+    private static final Pattern NO_CORE = Pattern.compile("(?m)^Max core file size +0 +0 ");
 
     private InboundFilterRun() {}
 
@@ -59,7 +72,8 @@ final class InboundFilterRun {
 
     /**
      * Returns the filter's command with the current trace, recorded under {@code porelo-} and the
-     * name of the adapter it is installed as, and behind a bound of memory.
+     * name of the adapter it is installed as, behind a bound of memory and without a memory dump,
+     * which would hold the text it checks.
      *
      * @param filter The filter's executable.
      * @param arguments The whole command.
@@ -70,12 +84,39 @@ final class InboundFilterRun {
     static Command traced(final Path filter, final List<String> arguments, final long bytes) {
         final List<String> bounded;
         try {
-            bounded = BoundedCommand.of(bytes, arguments);
+            bounded = withoutDump(BoundedCommand.of(bytes, arguments), ownLimits());
         } catch (final IOException ex) {
             throw new UncheckedIOException(ex.getMessage(), ex);
         }
         return HelperEnvironment.traced(
                 Command.of(bounded), "porelo-" + TransportDirectory.name(filter));
+    }
+
+    /**
+     * Adds the limit of a memory dump to a command behind a bound.
+     *
+     * @param bounded The command, with or without a bound.
+     * @param limits This process's own limits, as the kernel lists them.
+     * @return The command; as it is where nothing bounds it, and where this process may have no
+     *     dump at all: only root raises a hard limit, so the filter would not start.
+     */
+    static List<String> withoutDump(final List<String> bounded, final String limits) {
+        if (!BoundedCommand.isBounded(bounded) || NO_CORE.matcher(limits).find()) {
+            return bounded;
+        }
+        final List<String> words = new ArrayList<>(bounded);
+        // Behind the bound, which is always the first option.
+        words.add(2, NO_DUMP);
+        return List.copyOf(words);
+    }
+
+    /** Read as a stream: the kernel gives the file no size. Empty where it cannot be read. */
+    private static String ownLimits() {
+        try (InputStream limits = Files.newInputStream(OWN_LIMITS)) {
+            return new String(limits.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (final IOException ex) {
+            return "";
+        }
     }
 
     /**
