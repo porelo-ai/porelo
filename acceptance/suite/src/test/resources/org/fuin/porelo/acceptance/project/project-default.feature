@@ -73,10 +73,7 @@ Feature: Work starts without a project, in the project every machine has
             git --git-dir ~/claimant/.git/upstream.git for-each-ref --format='%(refname:short)' | sed 's/^/at the origin: /'
             git switch -q porelo/ownwork
             timeout 300 porelo task start ownnext --agent stub --attach shell --detach --clearance deny --no-input > "$base/next" 2>&1; echo "from the task's branch: exit $?"
-            tr '\n' ' ' < "$base/next" | tr -s ' ' | grep -o 'git merge porelo/ownwork' | sed 's/^/told: /'
-            porelo task list --json | python3 -c 'import json,sys; print(sum(1 for t in json.load(sys.stdin)["tasks"] if t["task"] == "ownnext"))' | sed 's/^/made of it: /'
-            git switch -q main && git merge -q porelo/ownwork
-            timeout 300 porelo task start ownnext --agent stub --attach shell --detach --clearance deny --no-input > "$base/next" 2>&1; echo "after the merge: exit $?"
+            [ "$(podman exec --user agent porelo-default_ownnext git -C /workspace rev-parse HEAD)" = "$(git rev-parse porelo/ownwork)" ] && echo "it starts at the commit checked out"
             podman exec --user agent porelo-default_ownnext tail -1 /workspace/README.md | sed 's/^/the next task holds: /'
             """
         Then its output contains "start exit 0"
@@ -88,11 +85,8 @@ Feature: Work starts without a project, in the project every machine has
         And its output contains "in the checkout: acceptance: work of a checkout"
         And its output contains "at the origin: main"
         And its output does not contain "at the origin: porelo/ownwork"
-        And its output contains "from the task's branch: exit "
-        And its output does not contain "from the task's branch: exit 0"
-        And its output contains "told: git merge porelo/ownwork"
-        And its output contains "made of it: 0"
-        And its output contains "after the merge: exit 0"
+        And its output contains "from the task's branch: exit 0"
+        And its output contains "it starts at the commit checked out"
         And its output contains "the next task holds: done by the agent"
 
     @first-start-answers

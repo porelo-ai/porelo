@@ -18,6 +18,7 @@ import org.fuin.porelo.core.project.BranchScheme;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.gate.GitGate;
 import org.jspecify.annotations.Nullable;
 
@@ -46,12 +47,21 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
      * @return Whether it does.
      */
     public boolean kept() {
-        return LANDED.equals(source) || PULL_REQUEST.equals(source);
+        return LANDED.equals(source) || PULL_REQUEST.equals(source) || tasksBranchCheckedOut();
     }
 
     /**
-     * Returns the ref of the mirror this base is read from: a landed one's and a pull request's are
-     * kept for the task itself.
+     * Tells whether the base is a task's branch the person's checkout stands on.
+     *
+     * @return Whether it is.
+     */
+    public boolean tasksBranchCheckedOut() {
+        return "CHECKOUT".equals(source) && branch.startsWith("porelo/");
+    }
+
+    /**
+     * Returns the ref of the mirror this base is read from: a landed one's, a pull request's and a
+     * task's branch checked out are kept for the task itself.
      *
      * @param task The task that starts from it.
      * @return The ref in full.
@@ -227,27 +237,32 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
     }
 
     /**
-     * Says why a start in a checkout that stands on a task's branch is refused.
+     * Says why an online start in a checkout that stands on a task's branch is refused: nothing of
+     * the checkout is taken for an online task, whose pushes go on unreviewed.
      *
+     * @param project The project, in the task's class.
      * @param base The branch the start would take.
-     * @return The words, or {@code null} for every other branch.
+     * @return The words, or {@code null} for every other branch and class.
      */
-    public static @Nullable String onATasksBranch(final @Nullable TaskBase base) {
+    public static @Nullable String onlineOnATasksBranch(
+            final Project project, final @Nullable TaskBase base) {
         if (base == null
-                || !"CHECKOUT".equals(base.source())
-                || !base.branch().startsWith("porelo/")) {
+                || !base.tasksBranchCheckedOut()
+                || project.securityClass() != SecurityClass.ONLINE) {
             return null;
         }
         return "your checkout stands on '"
                 + base.branch()
-                + "', a name the gate keeps for a task's work and never takes from a checkout: switch"
-                + " to another branch (git switch) and bring the work into it there (git merge "
+                + "', a task's branch, and an online task starts from what the repository's source"
+                + " holds: switch to another branch (git switch), bring the work into it there (git"
+                + " merge "
                 + base.branch()
-                + "), or name a branch the repository's source holds with --from";
+                + ") and publish it, or name a branch the source holds with --from";
     }
 
     /**
-     * Settles and verifies the branch after the mirror has refreshed, before a container exists.
+     * Settles and verifies the branch after the mirror has refreshed, before a container exists. A
+     * task's branch checked out is in no mirror: the start has the gate keep its commit.
      */
     public static @Nullable TaskBase select(
             PoreloContext context, Project project, Path mirror, @Nullable TaskBase requested) {
@@ -273,9 +288,12 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
             }
             chosen = new TaskBase(ref.substring("refs/heads/".length()), "DEFAULT");
         }
-        final String tasks = onATasksBranch(chosen);
-        if (tasks != null) {
-            throw new ProjectException(tasks);
+        final String online = onlineOnATasksBranch(project, chosen);
+        if (online != null) {
+            throw new ProjectException(online);
+        }
+        if (chosen.tasksBranchCheckedOut()) {
+            return chosen;
         }
         final var exists =
                 context.runner()
@@ -435,7 +453,7 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
         }
         return "this work starts on "
                 + base.substring(0, 12)
-                + ", landed work nobody accepted and not on the main branch; the review does not"
+                + ", work nobody accepted and not on the main branch; the review does not"
                 + " show it";
     }
 

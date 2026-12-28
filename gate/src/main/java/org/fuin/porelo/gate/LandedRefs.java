@@ -306,6 +306,29 @@ final class LandedRefs {
         access.gitIn("update-ref", GitGate.BASE + task, commit);
     }
 
+    /** Keeps what a checkout's branch holds as the base of a new task, never over another base. */
+    String keepCheckoutsBase(final String task, final Path checkout, final String branch) {
+        final String base = GitGate.BASE + task;
+        if (reader.commitAt(base) != null) {
+            throw new GateException("the task '" + task + "' has a base already");
+        }
+        // One fetch reads the branch and writes the base, so the ref is the only reading of it.
+        access.gitIn(
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "--no-write-fetch-head",
+                "--end-of-options",
+                checkout.toString(),
+                "refs/heads/" + branch + ":" + base);
+        final String kept = reader.commitAt(base);
+        if (kept == null) {
+            // git leaves out a branch whose history is cut, warns and exits 0.
+            throw new GateException("its history is cut; git fetch --unshallow brings the rest");
+        }
+        return kept;
+    }
+
     /** Takes a base back that a start kept, only while it is still the commit that start wrote. */
     void takeBackBase(final String task, final String commit) {
         final String ref = GitGate.BASE + task;

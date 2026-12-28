@@ -86,7 +86,8 @@ public final class SourceStart {
                 project,
                 repository,
                 reading,
-                checkout == null
+                // What the gate kept is all the start takes, whatever the branch holds by now.
+                checkout == null || base.kept()
                         ? null
                         : read(context, checkout, SourceInputs.branch(base.branch())),
                 checkout,

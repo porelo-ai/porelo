@@ -4,8 +4,8 @@ Feature: A bug is fixed in a checkout, guarded and online
 
     A person stands on a feature branch of a checkout whose origin is a bare repository on this machine. Guarded work
     comes back into that checkout as porelo/<task>, from the console and from the window alike, and the origin never
-    hears of it. Online work goes to the feature branch at the origin as it is pushed, and never over a commit that is
-    already there.
+    hears of it, and the next task builds on it from that branch. Online work goes to the feature branch at the origin
+    as it is pushed, and never over a commit that is already there.
 
     Scenario: guarded work is rejected, done again and brought back, online work lands on the branch and replaces nothing
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
@@ -28,7 +28,7 @@ Feature: A bug is fixed in a checkout, guarded and online
                 else
                     systemctl --user unset-environment SSH_AUTH_SOCK
                 fi
-                for each in bugfix bugwindow bugwinline bugonline bugnokey; do
+                for each in bugfix bugwindow bugnext bugnextwin bugwinline bugonline bugnokey; do
                     porelo task remove "porelo-default_$each" --force > /dev/null 2>&1
                 done
                 porelo project default list --json | python3 -c 'import json,sys; [print(e["name"]) for e in json.load(sys.stdin) if e["name"].startswith(sys.argv[1])]' "$(basename "$here")" \
@@ -37,7 +37,7 @@ Feature: A bug is fixed in a checkout, guarded and online
                 rm -rf "$base"
             }
             # Never over a task that was here before.
-            for each in bugfix bugwindow bugwinline bugonline bugnokey; do
+            for each in bugfix bugwindow bugnext bugnextwin bugwinline bugonline bugnokey; do
                 podman container exists "porelo-default_$each" && { echo "porelo-default_$each is there already"; rm -rf "$base"; exit 1; }
             done
             trap put_back EXIT
@@ -129,6 +129,56 @@ Feature: A bug is fixed in a checkout, guarded and online
             untouched | sed 's/^/still as it was: /'
             echo "pushes at the origin after the window: $(( $(pushes) - before ))"
 
+            # The next tasks start on the branch the console's work came back as.
+            git switch -q porelo/bugfix
+            timeout 300 porelo task start bugnext --agent stub --attach shell --detach --clearance deny --no-input > "$base/next" 2>&1; echo "start on the task's branch exit $?"
+            [ "$(head_of bugnext)" = "$second" ] && echo "it starts at the approved commit"
+            work bugnext "Hello, all" "Greet all"; echo "push on top exit $?"
+            next=$(waiting bugnext)
+            porelo gate review bugnext --project default --repository "$repo" 2> /dev/null | grep -c "Fix the greeting in English" | sed 's/^/the earlier work in its review: /'
+            porelo approve bugnext --yes --commit "$next" > "$base/approve" 2>&1; echo "approve on top exit $?"
+            [ -n "$next" ] && [ "$(git rev-parse porelo/bugnext)" = "$next" ] && [ "$(git rev-parse porelo/bugnext~1)" = "$second" ] && echo "it came back on a branch of its own"
+
+            { daemon_python; cat <<'PY'; } > "$base/nextwindow.py"
+            import subprocess, sys
+            checkout, repo = sys.argv[1:]
+            place = {"project": "default", "repository": repo}
+
+            def asked(call, parameters):
+                answer = daemon_ask(call, parameters)
+                if "error" in answer:
+                    sys.exit(call + ": " + json.dumps(answer))
+                return answer
+
+            def output(*command):
+                return subprocess.run(command, capture_output=True, text=True, check=True).stdout.strip()
+
+            def inside(script):
+                return output("podman", "exec", "--user", "agent", "porelo-default_bugnextwin", "sh", "-c", "cd /workspace && " + script)
+
+            stands = output("git", "-C", checkout, "rev-parse", "HEAD")
+            can = asked("TaskControl/CanStart", {**place, "agent": "stub", "task": "bugnextwin"})
+            print("can start on the task's branch:", can["outcome"], can["target"]["branch"])
+            for event, reply in daemon_stream("TaskControl/Start", {**place, "task": "bugnextwin", "agent": "stub",
+                                                                    "clearance": "deny", "keep": True}):
+                if event == "error":
+                    sys.exit("Start: " + json.dumps(reply))
+                if event != "more":
+                    print("window start on the task's branch:", reply.get("exitCode"), reply.get("baseBranch"),
+                          reply.get("baseSource"), reply.get("baseCommit") == stands)
+            print("its workspace stands there:", inside("git rev-parse HEAD") == stands)
+            inside("echo 'Hello, you' > greeting.txt && git add greeting.txt && git -c user.name=agent"
+                   " -c user.email=agent@localhost commit -q -m 'Greet you' && timeout 60 git push -q")
+            commit = asked("Gate/Review", {**place, "name": "bugnextwin"})["commit"]
+            approved = asked("Gate/Approve", {**place, "name": "bugnextwin", "commit": commit})
+            print("approved on top:", approved["branch"], output("git", "-C", checkout, "rev-parse", "porelo/bugnextwin") == commit,
+                  output("git", "-C", checkout, "rev-parse", "porelo/bugnextwin~1") == stands)
+            PY
+            timeout 900 python3 -I "$base/nextwindow.py" "$here" "$repo"; echo "next window exit $?"
+            [ "$(git symbolic-ref --short HEAD) $(git rev-parse HEAD)" = "porelo/bugfix $second" ] && echo "the earlier branch is where it was"
+            echo "pushes at the origin after the next tasks: $(( $(pushes) - before ))"
+            git switch -q "$branch"
+
             at_origin() { git --git-dir "$origin" rev-parse "refs/heads/$branch"; }
             ssh-keygen -q -t ed25519 -N '' -C "acceptance person" -f "$base/key"
             eval "$(ssh-agent -s)" > /dev/null && ssh-add -q "$base/key"
@@ -203,6 +253,19 @@ Feature: A bug is fixed in a checkout, guarded and online
         And its output contains "window exit 0"
         And its output contains "still as it was: yes"
         And its output contains "pushes at the origin after the window: 0"
+        And its output contains "start on the task's branch exit 0"
+        And its output contains "it starts at the approved commit"
+        And its output contains "push on top exit 0"
+        And its output contains "the earlier work in its review: 0"
+        And its output contains "approve on top exit 0"
+        And its output contains "it came back on a branch of its own"
+        And its output contains "can start on the task's branch: READY porelo/bugnextwin"
+        And its output contains "window start on the task's branch: 0 porelo/bugfix CHECKOUT True"
+        And its output contains "its workspace stands there: True"
+        And its output contains "approved on top: porelo/bugnextwin True True"
+        And its output contains "next window exit 0"
+        And its output contains "the earlier branch is where it was"
+        And its output contains "pushes at the origin after the next tasks: 0"
         And its output contains "can start online: READY FORGE True fix/greeting"
         And its output contains "window online start exit: 0"
         And its output contains "window online push exit 0"

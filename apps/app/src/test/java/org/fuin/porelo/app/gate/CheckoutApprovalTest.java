@@ -134,6 +134,35 @@ class CheckoutApprovalTest {
         assertThat(gate.pending()).as("brought back, so no longer waiting").isEmpty();
     }
 
+    // Harm: the earlier task's branch moves under the person, or its commits are shown as this
+    // task's.
+    @Test
+    void workBuiltOnATasksBranchCheckedOutComesBackOnABranchOfItsOwn() throws Exception {
+        git(checkout, "switch", "-q", "-c", "porelo/earlier");
+        git(checkout, "commit", "-q", "--allow-empty", "-m", "the earlier task's change");
+        final String earlier = git(checkout, "rev-parse", "HEAD");
+        gate.keepCheckoutsBase("next", checkout, "porelo/earlier");
+        new org.fuin.porelo.app.model.TaskBase("porelo/earlier", "CHECKOUT")
+                .writeForGate(gate.mirror(), "next");
+        final String work = agentPushes("next", "the next task's change");
+        final String against =
+                org.fuin.porelo.app.model.TaskBase.reviewAgainst(
+                        context, GateSupport.byName(context, DefaultProject.NAME), "next", gate);
+        assertThat(gate.log("next", against))
+                .as("what a review shows")
+                .contains("the next task's change")
+                .doesNotContain("the earlier task's change");
+        answers.add("y");
+
+        assertThat(approve("next", false)).as(err.toString()).isZero();
+
+        assertThat(git(checkout, "rev-parse", "porelo/next")).isEqualTo(work);
+        assertThat(git(checkout, "rev-parse", "porelo/next~1")).isEqualTo(earlier);
+        assertThat(git(checkout, "rev-parse", "porelo/earlier")).isEqualTo(earlier);
+        assertThat(git(checkout, "symbolic-ref", "--short", "HEAD")).isEqualTo("porelo/earlier");
+        assertThat(git(origin, "for-each-ref", "--format=%(refname)")).isEqualTo("refs/heads/main");
+    }
+
     @Test
     void afterNoNothingChangesAndTheWorkStillWaits() throws Exception {
         agentPushes("writer", "kept for later");

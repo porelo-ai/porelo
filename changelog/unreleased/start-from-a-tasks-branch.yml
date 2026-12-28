@@ -1,2 +1,2 @@
-title: "A start from a checkout that stands on a task's branch `porelo/<task>` is refused with the two ways on: bring the work into another branch, or name one with `--from`. `CanStart` says it before the start"
+title: "A start from a checkout that stands on a task's branch `porelo/<task>` builds on that branch's commit, from the command line and through the daemon alike; the new task's approved work goes to its own branch and the earlier one stays where it is, while an online start there is refused with the two ways on: bring the work into another branch and publish it, or name one with `--from`"
 type: fixed

@@ -1173,6 +1173,20 @@ public class GitGate {
     }
 
     /**
+     * Takes the commit a branch of the person's checkout stands at, once, as the base of a new task
+     * and for it alone. The branch itself never enters the mirror, whatever its name.
+     *
+     * @param task The new task, which has no base yet.
+     * @param checkout The checkout's top directory.
+     * @param branch The branch, without {@code refs/heads/}.
+     * @return The full commit the base holds.
+     * @throws GateException When the commit could not be taken whole, or the task has a base.
+     */
+    public String keepCheckoutsBase(final String task, final Path checkout, final String branch) {
+        return landedRefs.keepCheckoutsBase(task, checkout, branch);
+    }
+
+    /**
      * Takes a base back that {@link #keepBase} kept for a start that was refused after it, only
      * while it is still that commit.
      *

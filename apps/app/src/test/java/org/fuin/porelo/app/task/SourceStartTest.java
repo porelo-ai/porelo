@@ -124,21 +124,37 @@ class SourceStartTest {
                 .isEmpty();
     }
 
-    // Harm: a window offers the start, and it then ends in words that tell the person to publish.
+    // Harm: a window refuses a start that works.
     @Test
-    void theCheckRefusesACheckoutOnATasksBranchAndNoOther() throws Exception {
+    void theCheckTakesACheckoutOnATasksBranch() throws Exception {
         final Path checkout = checkoutWithLib();
         final DefaultProject.Entry own =
                 new DefaultAddition(DefaultAddition.Parts.of(context)).addCheckout(checkout, null);
         git(checkout, "switch", "-q", "-c", "porelo/earlier");
 
-        final StartCheck.Result refused = canStart(own);
-
-        assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.BRANCH_REFUSED);
-        assertThat(refused.detail()).contains("porelo/earlier").contains("git merge");
-
-        git(checkout, "switch", "-q", "-c", "porelo-notes");
         assertThat(canStart(own).outcome()).isNotEqualTo(StartCheck.Outcome.BRANCH_REFUSED);
+    }
+
+    // Harm: a start is refused over what was committed after the commit it took.
+    @Test
+    void aTasksBranchIsJudgedByTheCommitTheGateKeptAlone() throws IOException {
+        final Path checkout = checkoutWithLib();
+        git(checkout, "update-ref", "refs/porelo/base/next", "main^1");
+        git(checkout, "switch", "-q", "-c", "porelo/earlier");
+        final Project project = project(checkout.toString(), "guarded");
+
+        assertThat(
+                        SourceStart.of(
+                                        context,
+                                        project,
+                                        GateSupport.repository(project, "app"),
+                                        checkout,
+                                        new TaskBase("porelo/earlier", "CHECKOUT", checkout),
+                                        "refs/porelo/base/next",
+                                        "porelo/next",
+                                        false)
+                                .checks())
+                .isEmpty();
     }
 
     private StartCheck.Result canStart(final DefaultProject.Entry entry) {

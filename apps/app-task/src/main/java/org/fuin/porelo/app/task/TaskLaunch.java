@@ -77,6 +77,7 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.jspecify.annotations.Nullable;
 
@@ -4554,8 +4555,9 @@ public final class TaskLaunch {
                                                                 branchOf(
                                                                         project,
                                                                         at.repository(),
-                                                                        workspace.gate().mirror(),
-                                                                        base));
+                                                                        workspace.gate(),
+                                                                        base,
+                                                                        reporter.notices()));
                                         if (startingBranch != null) {
                                             workspace.startingFrom(startingBranch);
                                         }
@@ -7104,24 +7106,62 @@ public final class TaskLaunch {
             return TaskBase.checkedOut(context, own);
         }
         final String checkout = repository.upstream();
-        return asked != null
-                        || checkout == null
-                        || !WorkTarget.intoCheckout(context, project, repository)
-                ? asked
-                : TaskBase.requested(context, project, repository, Path.of(checkout), null);
+        if (asked != null || project.securityClass() == SecurityClass.ONLINE) {
+            return asked;
+        }
+        return checkout != null && WorkTarget.intoCheckout(context, project, repository)
+                ? TaskBase.requested(context, project, repository, Path.of(checkout), null)
+                : tasksBranchOf(project, repository);
+    }
+
+    /**
+     * Returns the task's branch the checkout stands on that a named project's repository is, for a
+     * start that says no branch: through the daemon it goes on there as one typed in the checkout
+     * does. {@code null} for every other branch, for which the project and its mirror decide.
+     */
+    private @Nullable TaskBase tasksBranchOf(
+            final Project project, final org.fuin.porelo.core.project.Repository repository) {
+        final String upstream = repository.upstream();
+        final Path place =
+                upstream != null
+                        ? org.fuin.porelo.gate.SourceInputs.isLocal(upstream)
+                                ? Path.of(upstream)
+                                : null
+                        : request.projectFile().toAbsolutePath().getParent();
+        if (place == null || !java.nio.file.Files.isDirectory(place)) {
+            return null;
+        }
+        final String branch = TaskBase.branchOf(context.runner(), place);
+        return branch != null && branch.startsWith("porelo/")
+                ? TaskBase.requested(context, project, repository, place, null)
+                : null;
+    }
+
+    /**
+     * Tells whether a start works at a pull request or another task's push, where the task's branch
+     * its checkout stands on is no part of its work. An online start there is refused as any other.
+     */
+    private boolean worksElsewhere(final Project project, final @Nullable TaskBase from) {
+        return from != null
+                && from.tasksBranchCheckedOut()
+                && project.securityClass() != SecurityClass.ONLINE
+                && ReviewerStart.reviewing(options.startParts().parts());
     }
 
     /** Settles the starting branch, which for an online task holds all its checkout's does. */
     private @Nullable TaskBase branchOf(
             final Project project,
             final org.fuin.porelo.core.project.Repository repository,
-            final Path mirror,
-            final @Nullable TaskBase asked) {
+            final org.fuin.porelo.gate.GitGate gate,
+            final @Nullable TaskBase asked,
+            final StartNotices notices) {
+        final Path mirror = gate.mirror();
         final boolean chooses = OnlineStart.choosesBranch(project, repository.name());
         final String named = request.branch();
         if (chooses && named == null && forgeBranch != null && !forgeBranch.startsWith("porelo/")) {
             OnlineStart.refuseDefaultBranch(context, mirror, forgeBranch);
         }
+        final TaskBase from = checkoutsBranch(project, repository, asked);
         final TaskBase chosen =
                 TaskBase.select(
                         context,
@@ -7133,12 +7173,44 @@ public final class TaskLaunch {
                                         && TaskBase.holds(context, mirror, named)
                                 // Its work can only be added to that branch, so it starts there.
                                 ? new TaskBase(named, TaskBase.BRANCH)
-                                : checkoutsBranch(project, repository, asked));
+                                : worksElsewhere(project, from) ? null : from);
+        if (chosen != null && chosen.tasksBranchCheckedOut()) {
+            keepCheckoutsBase(gate, chosen, notices);
+            return chosen;
+        }
         final Path checkout = OnlineStart.checkout(context, project, repository);
         if (chosen != null && checkout != null) {
             OnlineStart.requirePublished(context, checkout, mirror, chosen.branch());
         }
         return chosen;
+    }
+
+    /** Has the gate keep the commit of the task's branch the checkout stands on, or refuses. */
+    private void keepCheckoutsBase(
+            final org.fuin.porelo.gate.GitGate gate,
+            final TaskBase chosen,
+            final StartNotices notices) {
+        final Path checkout =
+                java.util.Objects.requireNonNull(
+                        chosen.checkout(), "a branch checked out has its checkout");
+        final String commit;
+        try {
+            commit = gate.keepCheckoutsBase(request.task(), checkout, chosen.branch());
+        } catch (final org.fuin.porelo.gate.GateException ex) {
+            throw new ProjectException(
+                    "the commit of '"
+                            + chosen.branch()
+                            + "' could not be taken from your checkout "
+                            + checkout
+                            + ": "
+                            + ex.getMessage());
+        }
+        undo.add(
+                () -> {
+                    if (!taskMade || forgotten) {
+                        takeBackBase(gate, request.task(), commit, notices);
+                    }
+                });
     }
 
     /**
@@ -7148,7 +7220,7 @@ public final class TaskLaunch {
      */
     private TaskBase reviewedFrom(final TaskBase chosen) {
         final org.fuin.porelo.app.model.StartParts.Changes changes = options.startParts().changes();
-        if (changes == null || chosen.kept()) {
+        if (changes == null || chosen.kept() && !chosen.tasksBranchCheckedOut()) {
             return chosen;
         }
         final String from = changes.pullRequest().branch();

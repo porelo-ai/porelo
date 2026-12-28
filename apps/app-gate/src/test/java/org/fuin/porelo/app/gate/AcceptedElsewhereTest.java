@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.util.List;
+import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
@@ -69,6 +70,27 @@ class AcceptedElsewhereTest {
                                 gate, GitGate.INCOMING + "c", List.of("", "../incoming/c", "a/..")))
                 .as("a name that is no task's is left out, and does not end the gate")
                 .isEmpty();
+    }
+
+    // Harm: no push is taken of a task started where the person added commits of their own.
+    @Test
+    void theCheckoutsBranchATaskStartedFromIsNotAskedItsSignature() throws Exception {
+        gate.keepBase("b", first);
+        new TaskBase("porelo/earlier", "CHECKOUT").writeForGate(mirror, "b");
+
+        assertThat(GateServeCommand.acceptedElsewhere(gate, B, List.of())).containsExactly(first);
+
+        // Harm: another task leaves the person's commits out as if somebody had accepted them.
+        assertThat(
+                        GateServeCommand.accepting(gate, "b", (old, commit) -> null)
+                                .judge(SignedArrivals.ZERO, second))
+                .isNull();
+        assertThat(gate.accepted(second)).isFalse();
+
+        gate.recordAccepted(first);
+        GateServeCommand.accepting(gate, "b", (old, commit) -> null)
+                .judge(SignedArrivals.ZERO, second);
+        assertThat(gate.accepted(second)).as("on work somebody accepted").isTrue();
     }
 
     @Test

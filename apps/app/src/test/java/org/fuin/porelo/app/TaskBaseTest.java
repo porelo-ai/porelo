@@ -13,6 +13,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.app.model.TaskState;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -178,37 +179,37 @@ class TaskBaseTest {
                 .hasMessageContaining("not in the mirror");
     }
 
-    // Harm: a person is told to publish a branch the gate never takes, and is stuck there.
+    // Harm: the task's work is reviewed against another branch once its record is read back.
     @Test
-    void aCheckoutOnATasksBranchIsToldTheTwoWaysOnAndStartsAfterTheMerge() throws Exception {
+    void aCheckoutOnATasksBranchStartsFromACommitKeptForTheTaskAlone() throws Exception {
         final Path checkout = checkout();
-        final Path mirror = dir.resolve("mirror.git");
-        git(dir, "clone", "-q", "--mirror", checkout.toString(), mirror.toString());
+        final Path mirror = checkoutMirror(checkout);
         git(checkout, "switch", "-q", "-c", "porelo/earlier");
         final Project project = project("");
         final PoreloContext context = context();
-        final TaskBase standing =
-                TaskBase.requested(context, project, project.ownRepository(), checkout, null);
 
-        assertThatThrownBy(() -> TaskBase.select(context, project, mirror, standing))
+        final TaskBase chosen =
+                TaskBase.select(
+                        context,
+                        project,
+                        mirror,
+                        TaskBase.requested(
+                                context, project, project.ownRepository(), checkout, null));
+
+        assertThat(chosen.branch()).isEqualTo("porelo/earlier");
+        assertThat(chosen.ref("next")).isEqualTo("refs/porelo/base/next");
+        assertThatThrownBy(
+                        () ->
+                                TaskBase.select(
+                                        context,
+                                        WorkTarget.online(project, "https://forge.example/app.git"),
+                                        mirror,
+                                        chosen))
+                .as("an online task, whose pushes nobody reviews")
                 .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("porelo/earlier")
-                .hasMessageContaining("git switch")
-                .hasMessageContaining("git merge porelo/earlier")
-                .hasMessageContaining("--from")
-                .hasMessageNotContaining("publish");
-
-        git(checkout, "switch", "-q", "develop");
-        git(checkout, "merge", "-q", "porelo/earlier");
-        assertThat(
-                        TaskBase.select(
-                                context,
-                                project,
-                                mirror,
-                                TaskBase.requested(
-                                        context, project, project.ownRepository(), checkout, null)))
-                .extracting(TaskBase::branch)
-                .isEqualTo("develop");
+                .hasMessageContaining("git merge porelo/earlier");
+        chosen.writeForGate(mirror, "next");
+        assertThat(TaskBase.waiting(mirror, "next").ref("next")).isEqualTo("refs/porelo/base/next");
     }
 
     @Test
@@ -238,8 +239,12 @@ class TaskBaseTest {
     }
 
     private Path checkoutMirror() throws Exception {
+        return checkoutMirror(checkout());
+    }
+
+    private Path checkoutMirror(final Path checkout) {
         final Path mirror = dir.resolve("mirror.git");
-        git(dir, "clone", "-q", "--mirror", checkout().toString(), mirror.toString());
+        git(dir, "clone", "-q", "--mirror", checkout.toString(), mirror.toString());
         return mirror;
     }
 

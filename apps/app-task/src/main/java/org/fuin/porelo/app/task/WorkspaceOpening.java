@@ -15,9 +15,9 @@ import org.jspecify.annotations.Nullable;
  * Opens the task's workspace behind its gate, certifies it can be signed, and settles and reads the
  * branch it starts from.
  *
- * <p>Of what it makes, the base kept for a start on landed work alone is taken back when a later
- * step refuses: the repository's mirror it brings up is kept and shared by every task of that
- * repository, and an earlier task's state at the gate is forgotten only to make room for this one.
+ * <p>Of what it makes, the base kept for this task alone is taken back when a later step refuses:
+ * the repository's mirror it brings up is kept and shared by every task of that repository, and an
+ * earlier task's state at the gate is forgotten only to make room for this one.
  */
 final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpened> {
 
@@ -237,7 +237,8 @@ final class WorkspaceOpening implements LaunchStep<WorkspaceToOpen, WorkspaceOpe
             final Path checkout = fromCheckout == null ? null : fromCheckout.checkout();
             if (fromCheckout != null
                     && checkout != null
-                    && "CHECKOUT".equals(fromCheckout.source())) {
+                    && "CHECKOUT".equals(fromCheckout.source())
+                    && !fromCheckout.kept()) {
                 final String behind =
                         ports.followedCheckout(workspace, checkout, fromCheckout.branch());
                 if (!behind.isEmpty()) {

@@ -10,6 +10,7 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HandIns;
+import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.WorkTarget;
@@ -924,7 +925,9 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
         return (old, commit) -> {
             final boolean judged = !SignedArrivals.ZERO.equals(old) && gate.accepted(old);
             final String refused = signatures.judge(judged ? old : SignedArrivals.ZERO, commit);
-            if (refused == null) {
+            final String own = refused == null ? checkoutsBase(gate, task) : null;
+            // What was left out unjudged below it is not accepted with it.
+            if (refused == null && (own == null || gate.accepted(own))) {
                 gate.recordAccepted(task, commit);
             }
             return refused;
@@ -932,9 +935,21 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
     }
 
     /**
+     * Returns the commit a task started from where the person's checkout stood on a task's branch.
+     * The person's own commits may be in it, which no task signs; the host took it itself.
+     */
+    private static @Nullable String checkoutsBase(final GitGate gate, final String task) {
+        final TaskBase base = TaskBase.waiting(gate.mirror(), task);
+        return base != null && base.tasksBranchCheckedOut()
+                ? gate.commitAt(GitGate.BASE + task)
+                : null;
+    }
+
+    /**
      * Returns the commits the served task brings without their being its own: its base, and where
      * the tasks it was started to read landed, each only when that very commit was accepted or is
-     * on the main branch; and the head of the pull request it goes on in, which the upstream holds.
+     * on the main branch; the head of the pull request it goes on in, which the upstream holds; and
+     * the base the host took from the person's checkout.
      *
      * @param gate The gate.
      * @param ref The ref the task pushes to.
@@ -958,8 +973,11 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                 .forEach(landed -> commits.add(landed.commit()));
         final GitGate.GoingOn goingOn = served == null ? null : gate.goingOn(served);
         final String head = goingOn == null ? null : goingOn.head();
+        final String own = served == null ? null : checkoutsBase(gate, served);
         return commits.stream()
-                .filter(commit -> commit.equals(head) || gate.accepted(commit))
+                .filter(
+                        commit ->
+                                commit.equals(head) || commit.equals(own) || gate.accepted(commit))
                 .toList();
     }
 }

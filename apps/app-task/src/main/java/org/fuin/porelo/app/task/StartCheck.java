@@ -585,7 +585,7 @@ public final class StartCheck {
                         settled);
         final Result rest =
                 needsRepository
-                        ? offATasksBranch(
+                        ? onlineOffATasksBranch(
                                 context,
                                 request,
                                 withBranch(
@@ -1739,10 +1739,10 @@ public final class StartCheck {
     }
 
     /**
-     * Returns the answer with the branch of the checkout judged, as the start takes it: one the
-     * gate keeps for a task's work is no branch to start from.
+     * Returns the answer with the branch of an online task's checkout judged, as the start takes
+     * it: a task's branch is none to start from.
      */
-    private static Result offATasksBranch(
+    private static Result onlineOffATasksBranch(
             final PoreloContext context, final StartCheckRequest request, final Result rest) {
         final Path file = request.projectFile();
         final String named = request.repository();
@@ -1762,11 +1762,9 @@ public final class StartCheck {
             final org.fuin.porelo.core.project.Project project = context.projectReader().read(file);
             final org.fuin.porelo.core.project.Repository repository =
                     GateSupport.repository(project, named);
-            final Path online = OnlineStart.checkout(context, project, repository);
-            final String checkout = online == null ? repository.upstream() : online.toString();
+            final Path checkout = OnlineStart.checkout(context, project, repository);
             final String task = request.taskName();
             if (checkout == null
-                    || online == null && !WorkTarget.intoCheckout(context, project, repository)
                     || task != null
                             && !task.isBlank()
                             && new TaskIdentities(context).lookup(task, project.name())
@@ -1774,11 +1772,7 @@ public final class StartCheck {
                 return rest;
             }
             refused =
-                    TaskBase.onATasksBranch(
-                            online != null
-                                    ? TaskBase.checkedOut(context, online)
-                                    : TaskBase.requested(
-                                            context, project, repository, Path.of(checkout), null));
+                    TaskBase.onlineOnATasksBranch(project, TaskBase.checkedOut(context, checkout));
         } catch (final org.fuin.porelo.core.project.ProjectException ex) {
             // The other checks and the start report their own refusals.
             return rest;

@@ -365,6 +365,18 @@ class WorkspaceOpeningTest {
         assertThat(seen).noneMatch(line -> line.startsWith("followed"));
     }
 
+    // Harm: the person is told the task starts from the mirror's commit, while it does not.
+    @Test
+    void aStartFromATasksBranchInTheCheckoutLeavesTheMirrorsBranchesAlone() {
+        opens = true;
+        requested = new TaskBase("porelo/earlier", "CHECKOUT", Path.of("checkout"));
+        startsFrom = requested;
+
+        open(true, null, new RecordedNotices());
+
+        assertThat(seen).contains("starting branch").noneMatch(line -> line.startsWith("followed"));
+    }
+
     @Test
     void aStartingBranchThatCannotBeStartedFromRefusesAsWrongUseAndReadsNoTree() {
         opens = true;

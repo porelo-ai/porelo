@@ -293,8 +293,10 @@ copy of the branch forward to your commit. Where that copy holds commits your ch
 you reset it since, or another checkout of the project moved it - or the two went different ways,
 it is never moved back: the start names both commits and starts from the gate's.
 
-A checkout that stands on a task's own branch, `porelo/<task>`, starts no task: switch to another branch and merge that
-work there, or name a branch with `--from`.
+A checkout that stands on a task's own branch, `porelo/<task>`, starts the next task from that branch's commit, so it
+builds on the earlier task's work. Its own approved work goes to a branch of its own; the one you stand on is not
+moved. An [online task](how-it-works-details.md#an-online-local-repository) is the exception: it takes nothing from
+your checkout, so merge the work into another branch and publish it, or name a branch with `--from`.
 
 - When the agent exits you get a shell in the workspace. `--attach shell` skips the agent;
   `-P "your prompt"` runs it without a terminal.

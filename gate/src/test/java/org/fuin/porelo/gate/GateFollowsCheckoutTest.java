@@ -1,6 +1,7 @@
 package org.fuin.porelo.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -103,6 +104,68 @@ class GateFollowsCheckoutTest {
 
         assertThat(gate.resolves("refs/heads/porelo/fix-1")).isFalse();
         assertThat(said).contains("porelo/fix-1").contains("--from");
+    }
+
+    // Harm: a checkout's branch replaces what the gate holds of a task, or a later move of it
+    // changes
+    // what a running task is reviewed against.
+    @Test
+    void aTaskBranchIsKeptAsTheNewTasksBaseAloneHoweverItMovesLater() {
+        final String first = head(checkout, "HEAD");
+        git(checkout, "switch", "-q", "-c", "porelo/fix-1");
+        git(checkout, "commit", "-q", "--allow-empty", "-m", "approved work");
+        final String standsOn = head(checkout, "HEAD");
+        final List<String> ofTheTask =
+                List.of(
+                        GitGate.INCOMING + "fix-1",
+                        GitGate.BASE + "fix-1",
+                        GitGate.LANDED + "fix-1/porelo/fix-1");
+        ofTheTask.forEach(ref -> git(mirror, "update-ref", ref, first));
+
+        assertThat(gate.keepCheckoutsBase("next", checkout, "porelo/fix-1")).isEqualTo(standsOn);
+
+        git(checkout, "commit", "-q", "--allow-empty", "-m", "a later commit");
+        assertThat(gate.keepCheckoutsBase("other", checkout, "porelo/fix-1"))
+                .as("another start, after the branch moved")
+                .isEqualTo(head(checkout, "HEAD"));
+        git(checkout, "switch", "-q", "main");
+        git(checkout, "branch", "-q", "-D", "porelo/fix-1");
+        assertThat(head(mirror, GitGate.BASE + "next")).isEqualTo(standsOn);
+        assertThat(ofTheTask).allMatch(ref -> first.equals(head(mirror, ref)));
+        assertThat(gate.branches()).containsOnlyKeys("main");
+    }
+
+    @Test
+    void aBaseATaskHasIsNeverReplacedFromACheckout() {
+        final String first = head(checkout, "HEAD");
+        gate.keepBase("next", first);
+        git(checkout, "switch", "-q", "-c", "porelo/fix-1");
+        git(checkout, "commit", "-q", "--allow-empty", "-m", "ahead of the base");
+
+        assertThatThrownBy(() -> gate.keepCheckoutsBase("next", checkout, "porelo/fix-1"))
+                .isInstanceOf(GateException.class);
+
+        assertThat(head(mirror, GitGate.BASE + "next")).isEqualTo(first);
+    }
+
+    // Harm: git exits 0 without the commit, and the task starts from none or from another.
+    @Test
+    void aBranchThatCannotBeTakenWholeIsRefusedAndLeavesNoBase() {
+        git(checkout, "commit", "-q", "--allow-empty", "-m", "second");
+        final Path cut = dir.resolve("cut");
+        git(dir, "clone", "-q", "--depth", "1", "file://" + checkout, cut.toString());
+        git(cut, "switch", "-q", "-c", "porelo/fix-1");
+        final GitGate empty =
+                new GitGate(runner, dir.resolve("empty.git"), GateMode.GATEKEEPING, null);
+        empty.initialize();
+
+        assertThatThrownBy(() -> empty.keepCheckoutsBase("next", cut, "porelo/fix-1"))
+                .isInstanceOf(GateException.class)
+                .hasMessageContaining("--unshallow");
+        assertThatThrownBy(() -> empty.keepCheckoutsBase("next", cut, "porelo/gone"))
+                .isInstanceOf(GateException.class);
+
+        assertThat(empty.resolves(GitGate.BASE + "next")).isFalse();
     }
 
     @Test
