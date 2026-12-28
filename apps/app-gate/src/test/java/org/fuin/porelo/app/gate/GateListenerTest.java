@@ -99,9 +99,10 @@ class GateListenerTest {
                 listener.close();
 
                 assertThat(carried.getInputStream().read()).as("the open one ends").isEqualTo(-1);
+                // Until its thread leaves accept, the system still takes a connection there.
+                assertThat(listener.endedWithin(Duration.ofSeconds(10))).isTrue();
                 assertThatThrownBy(() -> new Socket(LOOPBACK, listener.port()).close())
                         .isInstanceOf(ConnectException.class);
-                assertThat(listener.endedWithin(Duration.ofSeconds(10))).isTrue();
             }
         }
     }
