@@ -11,7 +11,7 @@ Feature: What leaves a task's network interface is stopped, whatever program run
         Given a project called "netheld-<program>" of class "guarded" whose project file also says:
             """
             egress:
-              domains: [salsa.debian.org]
+              domains: [fuinorg.jfrog.io]
             """
         And podman runs this account's containers with <program>
         When a task called "held" is started in "netheld-<program>" without an agent and left running
@@ -19,6 +19,9 @@ Feature: What leaves a task's network interface is stopped, whatever program run
             """
             podman inspect --format '{{.OCIRuntime}}' {task} | sed 's|.*/||; s/^/run by: /'
             events={state}/events.jsonl
+            # The address of the name the task declared: by itself it opens nothing.
+            bare=$(getent ahostsv4 fuinorg.jfrog.io | awk '{ print $1; exit }')
+            [ -n "$bare" ] || echo "this host finds no address of fuinorg.jfrog.io"
             # What the start's own probe tried is in the record too; nothing else may be.
             sleep 5
             python3 -I - "$events" {state}/probe-windows <<'PYTHON'
@@ -28,7 +31,7 @@ Feature: What leaves a task's network interface is stopped, whatever program run
             left = [line for line in lines if (line["destination"], str(line["port"])) not in tried]
             print("a quiet task's record: " + (json.dumps(left) if left else "empty"))
             PYTHON
-            reach() { podman exec --user agent {task} timeout 5 bash -c 'echo > /dev/tcp/1.1.1.1/443' 2>/dev/null; rc=$?
+            reach() { podman exec --user agent {task} timeout 5 bash -c "echo > /dev/tcp/$bare/443" 2>/dev/null; rc=$?
                 case $rc in 0) echo "$1: open" ;; 1|124) echo "$1: closed" ;; *) echo "$1: could not be tried ($rc)" ;; esac; }
             timeout 30 porelo shield subscribe --socket {state}/clearance.sock > "$HOME/asked.txt" 2>&1 & asking=$!
             sleep 2
@@ -36,18 +39,18 @@ Feature: What leaves a task's network interface is stopped, whatever program run
             reach "the first attempt"
             reach "the second attempt"
             sleep 2
-            grep -q '"destination":"1.1.1.1","port":443' "$events" && echo "the record names the address"
+            grep -q "\"destination\":\"$bare\",\"port\":443" "$events" && echo "the record names the address"
             daemon_python > "$HOME/answer.py"
             cat >> "$HOME/answer.py" <<'PYTHON'
             import sys
             asked = [json.loads(line) for line in open(sys.argv[2]) if line.startswith("{")]
             keys = [event["key"] for event in asked
-                    if event.get("destination") == "1.1.1.1" and event.get("key") and not event.get("verdict")]
+                    if event.get("destination") == sys.argv[3] and event.get("key") and not event.get("verdict")]
             print("questions about it: %d" % len(keys))
-            answer = daemon_ask("Clearance/Verdict", {"key": keys[0], "address": "1.1.1.1", "allow": True}, sys.argv[1])
+            answer = daemon_ask("Clearance/Verdict", {"key": keys[0], "address": sys.argv[3], "allow": True}, sys.argv[1])
             print("the answer was taken" if "error" not in answer else answer)
             PYTHON
-            python3 -I "$HOME/answer.py" {state}/clearance.sock "$HOME/asked.txt"
+            python3 -I "$HOME/answer.py" {state}/clearance.sock "$HOME/asked.txt" "$bare"
             sleep 2
             reach "after Allow"
             journalctl --user -t porelo-steps --since "@$since" -o cat --no-pager | grep -F " task="{task}" wait-clearance " > "$HOME/waits.txt"
@@ -56,7 +59,7 @@ Feature: What leaves a task's network interface is stopped, whatever program run
             kill "$asking" 2>/dev/null; rm -f "$HOME/asked.txt" "$HOME/answer.py"
             in_task() { podman exec --user agent {task} "$@"; }
             # Open once TLS with the host stands: how long its page takes is the host's own matter.
-            in_task curl -s -o /dev/null --max-time 20 -w '%{time_appconnect}' https://salsa.debian.org/ | grep -q '[1-9]' && echo "a declared name: open" || echo "a declared name: closed"
+            in_task curl -s -o /dev/null --max-time 20 -w '%{time_appconnect}' https://fuinorg.jfrog.io/ | grep -q '[1-9]' && echo "a declared name: open" || echo "a declared name: closed"
             in_task getent hosts example.org > /dev/null && echo "an undeclared name resolves" || echo "an undeclared name does not resolve"
             in_task curl -sk -o /dev/null --max-time 10 --resolve example.org:443:127.0.0.2 https://example.org/ \
                 && echo "an undeclared name: open" || echo "an undeclared name: closed"

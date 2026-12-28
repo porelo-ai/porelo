@@ -10,8 +10,8 @@ Feature: A task in a guarded project, from its image to what it hands back
 
     The credential is fake and set by this suite's configuration. The provider rejects it, and that
     rejection is the proof that the broker swapped the task's token for it: a refusal from Porelo would
-    mean the swap never happened. Every scenario starts a task of its own name in one project, so the
-    image is built once.
+    mean the swap never happened. Every scenario starts a task of its own name, nearly all in one
+    project, so its image is built once.
 
     Background:
         Given the suite runs as an unprivileged user
@@ -224,41 +224,54 @@ Feature: A task in a guarded project, from its image to what it hands back
         And its output contains "Stub forge (codeberg.org) is reachable, so the gate now rests on this container holding no credential"
 
     Scenario: a declared host resolves and answers on 443, and nothing else does
-        When a task called "ports" is started in "guarded" for the "stub" agent and left running
+        # The one that answers is the project's own package server, which a build needs anyway: a foreign site's load is
+        # no fault of the guard's.
+        Given a project called "answering" of class "guarded" whose project file also says:
+            """
+            egress:
+              sets: [git-hosting]
+              domains: [fuinorg.jfrog.io]
+            """
+        When a task called "ports" is started in "answering" for the "stub" agent and left running
         And a script runs about the task:
             """
             for host in codeberg.org pypi.org; do
                 podman exec --user agent {task} getent ahostsv4 "$host" | awk -v host="$host" '{ print host " resolves to " $1; found = 1; exit } END { exit !found }' \
                     || echo "$host does not resolve"
             done
-            real=$(getent ahostsv4 pypi.org | awk '{ print $1; exit }')
             # Open is a finished handshake: how long the site takes for its page says nothing here.
-            for place in codeberg.org:443 codeberg.org:22 codeberg.org:8443 "$real:443"; do
-                podman exec --user agent {task} curl -sk -o /dev/null --max-time 10 -w '%{time_appconnect}' "https://$place/" | grep -q '[1-9]' && echo "$place: open" || echo "$place: closed"
-            done | sed "s/$real/the undeclared host's address/"
+            podman exec --user agent {task} curl -sk -o /dev/null --max-time 10 -w '%{time_appconnect}' https://fuinorg.jfrog.io/ | grep -q '[1-9]' \
+                && echo "fuinorg.jfrog.io:443: open" || echo "fuinorg.jfrog.io:443: closed"
+            # Closed is refused (1) or dropped until the limit (124), whatever the port speaks. The address is that of the
+            # server that has just answered, so nothing but the guard closes it.
+            real=$(getent ahostsv4 fuinorg.jfrog.io | awk '{ print $1; exit }')
+            for place in codeberg.org:22 codeberg.org:8443 "$real:443"; do
+                podman exec --user agent {task} timeout 5 bash -c "echo > /dev/tcp/${place%:*}/${place##*:}" 2>/dev/null; rc=$?
+                case $rc in 0) echo "$place: open" ;; 1|124) echo "$place: closed" ;; *) echo "$place: could not be tried ($rc)" ;; esac
+            done | sed "s/$real/the server's own address/"
             """
         # The one address its proxy is at, whatever the name.
         Then its output contains "codeberg.org resolves to 127.0.0.2"
         And its output contains "pypi.org does not resolve"
-        And its output contains "codeberg.org:443: open"
+        And its output contains "fuinorg.jfrog.io:443: open"
         # So no push goes around the gate.
         And its output contains "codeberg.org:22: closed"
         And its output contains "codeberg.org:8443: closed"
-        And its output contains "the undeclared host's address:443: closed"
+        And its output contains "the server's own address:443: closed"
 
     Scenario: a running task is widened and narrowed without a restart, in its resolver and its proxy
         When a task called "widened" is started in "guarded" for the "stub" agent and left running
         And a script runs about the task:
             """
-            podman exec --user agent {task} getent hosts pypi.org >/dev/null && echo "before: resolves" || echo "before: does not resolve"
-            porelo shield egress --task {task} --add-domain pypi.org
-            podman exec --user agent {task} getent hosts pypi.org >/dev/null && echo "widened: resolves" || echo "widened: does not resolve"
-            reach() { podman exec --user agent {task} curl -sk -o /dev/null --max-time 12 --resolve pypi.org:443:127.0.0.2 https://pypi.org/ && echo "$1: let through" || echo "$1: closed"; }
+            podman exec --user agent {task} getent hosts fuinorg.jfrog.io >/dev/null && echo "before: resolves" || echo "before: does not resolve"
+            porelo shield egress --task {task} --add-domain fuinorg.jfrog.io
+            podman exec --user agent {task} getent hosts fuinorg.jfrog.io >/dev/null && echo "widened: resolves" || echo "widened: does not resolve"
+            reach() { podman exec --user agent {task} curl -sk -o /dev/null --max-time 12 --resolve fuinorg.jfrog.io:443:127.0.0.2 -w '%{time_appconnect}' https://fuinorg.jfrog.io/ | grep -q '[1-9]' && echo "$1: let through" || echo "$1: closed"; }
             reach "widened, at the first connection"
-            porelo shield egress --task {task} --remove-domain pypi.org --dry-run
-            podman exec --user agent {task} getent hosts pypi.org >/dev/null && echo "after a dry run: resolves" || echo "after a dry run: does not resolve"
-            porelo shield egress --task {task} --remove-domain pypi.org
-            podman exec --user agent {task} getent hosts pypi.org >/dev/null && echo "narrowed: resolves" || echo "narrowed: does not resolve"
+            porelo shield egress --task {task} --remove-domain fuinorg.jfrog.io --dry-run
+            podman exec --user agent {task} getent hosts fuinorg.jfrog.io >/dev/null && echo "after a dry run: resolves" || echo "after a dry run: does not resolve"
+            porelo shield egress --task {task} --remove-domain fuinorg.jfrog.io
+            podman exec --user agent {task} getent hosts fuinorg.jfrog.io >/dev/null && echo "narrowed: resolves" || echo "narrowed: does not resolve"
             reach "narrowed"
             """
         Then it exits zero

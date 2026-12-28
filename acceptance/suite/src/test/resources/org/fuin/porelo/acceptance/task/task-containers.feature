@@ -193,9 +193,10 @@ Feature: A build in a task starts the containers its project names
             for i in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.2; done
             port=$(cat "$work/port")
             address=$(ip -4 route get 1.1.1.1 | grep -o 'src [0-9.]*' | cut -d' ' -f2)
+            outside=$(getent ahostsv4 fuinorg.jfrog.io | awk '{ print $1; exit }')
             # Both answer this host, so a container that does not reach them is kept from them.
             timeout 10 bash -c "echo > /dev/tcp/$address/$port" && echo "from the host, the host answers"
-            timeout 10 bash -c 'echo > /dev/tcp/1.1.1.1/443' && echo "from the host, the address outside answers"
+            timeout 10 bash -c "echo > /dev/tcp/$outside/443" && echo "from the host, the address outside answers"
             podman exec --user agent {task} sh -c '
                 . /opt/container-builds/calls.sh
                 id=$(make looks "exec nc -lk -p 8000 -e true") && begin "$id"
@@ -204,8 +205,8 @@ Feature: A build in a task starts the containers its project names
                 tries "its own port" 127.0.0.1 8000
                 tries "the host" "$1" "$2"
                 tries "the host as its task reaches it" 169.254.1.2 "$2"
-                tries "an address outside" 1.1.1.1 443
-            ' sh "$address" "$port"
+                tries "an address outside" "$3" 443
+            ' sh "$address" "$port" "$outside"
             """
         Then its output contains "from the host, the host answers"
         And its output contains "from the host, the address outside answers"
