@@ -3030,6 +3030,15 @@ it started podman's pause process, and every call fails while that file is there
 as a failed task listing does. Porelo removes nothing of podman's, and a file that is a link, is not a process id or
 names a running process is not reported.
 
+The `image storage` line is `MISSING` when a default access list (`setfacl -d`) on the folder podman keeps its layers
+in lets the group or others write, as a list on the home folder is handed on when podman makes its storage. `/etc/porelo`
+in an image built there is then open to the agent, and every start is refused with `/etc/porelo can be written by the
+agent's user` or `is not root's alone`. It is `DEGRADED` when only a layer there has such a list, which may be of an image
+no task is made from. The line names the folder and the two steps that mend it:
+`podman unshare setfacl -R -k` on that storage with no container running, then `porelo task prepare --rebuild
+EVERYTHING` for each project, since an image keeps the rights it was built with. Porelo changes nothing there itself. A
+list that lets others only read is not reported.
+
 ### Message checks
 
 The `messages` line says whether this machine can carry its projects' messages. For each project that names a

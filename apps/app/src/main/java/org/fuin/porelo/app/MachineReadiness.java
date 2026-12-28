@@ -1740,6 +1740,7 @@ public final class MachineReadiness {
     private void machine(
             final java.util.function.Consumer<Probe> finished,
             final java.util.function.Supplier<Probe> leftovers) {
+        finished.accept(ImageStorage.of(context).probe());
         finished.accept(hookRegistration());
         finished.accept(rootlessNetwork());
         finished.accept(pasta(() -> org.fuin.porelo.wire.SystemProgram.find(PastaFloor.NAME)));

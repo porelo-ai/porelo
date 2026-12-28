@@ -1,5 +1,6 @@
 package org.fuin.porelo.runtime.container;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.runtime.StalePause;
@@ -34,6 +35,14 @@ public interface RuntimeHost {
      * @return For example {@code pasta}, or empty when it cannot be asked.
      */
     Optional<String> rootlessNetwork();
+
+    /**
+     * Returns the folder the runtime keeps the layers of its images and containers in, each in a
+     * folder of its own.
+     *
+     * @return The folder, or empty when it cannot be asked.
+     */
+    Optional<Path> layers();
 
     /**
      * Returns the whole command line that runs the runtime with these arguments, for a caller that

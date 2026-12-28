@@ -9,6 +9,8 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.VarHandle;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -30,6 +32,24 @@ import org.jspecify.annotations.Nullable;
 public final class DefaultAccessLists {
 
     private static final String NAME = "system.posix_acl_default";
+
+    /** The most bytes an attribute has on Linux. */
+    private static final int MOST_BYTES = 65_536;
+
+    /** The bytes of one entry of a list. */
+    private static final int ENTRY = 8;
+
+    /** The tag of the owning group's entry. */
+    private static final int GROUP = 0x04;
+
+    /** The tag of the entry that bounds every named account and group, and the owning one. */
+    private static final int MASK = 0x10;
+
+    /** The tag of everybody else's entry. */
+    private static final int OTHERS = 0x20;
+
+    /** The right to write, in an entry's rights. */
+    private static final int WRITE = 2;
 
     private static final int ENOENT = 2;
 
@@ -99,6 +119,62 @@ public final class DefaultAccessLists {
         } catch (final Throwable ex) {
             throw new HardeningException("lgetxattr could not be called", ex);
         }
+    }
+
+    /**
+     * Tells whether a folder hands on a list that lets others than the owner write: what is made in
+     * it is then open to them, whatever the umask.
+     *
+     * @param folder The folder; a link is not followed.
+     * @return False also where there is no list.
+     * @throws IOException If the system does not say.
+     */
+    public static boolean letsOthersWrite(final Path folder) throws IOException {
+        try (Arena arena = Arena.ofConfined()) {
+            final MemorySegment errno = arena.allocate(ERRNO_LAYOUT);
+            final MemorySegment list = arena.allocate(MOST_BYTES);
+            final long size =
+                    (long)
+                            Calls.GET.invokeExact(
+                                    errno,
+                                    arena.allocateFrom(folder.toString()),
+                                    arena.allocateFrom(NAME),
+                                    list,
+                                    (long) MOST_BYTES);
+            if (size < 0) {
+                none(errno, "read", folder);
+                return false;
+            }
+            return letsOthersWrite(list.asSlice(0, size).asByteBuffer());
+        } catch (final IOException ex) {
+            throw ex;
+        } catch (final Throwable ex) {
+            throw new HardeningException("lgetxattr could not be called", ex);
+        }
+    }
+
+    /**
+     * Reads a list as the kernel stores it: a version of four bytes, then for each entry its tag
+     * and rights, two bytes each, and an id of four. A mask, where there is one, takes the group's
+     * place in the mode of what is made, and bounds every named account and group.
+     */
+    private static boolean letsOthersWrite(final ByteBuffer list) {
+        list.order(ByteOrder.LITTLE_ENDIAN).position(Integer.BYTES);
+        int group = 0;
+        int others = 0;
+        int mask = -1;
+        while (list.remaining() >= ENTRY) {
+            final int tag = list.getShort();
+            final int rights = list.getShort();
+            list.getInt();
+            switch (tag) {
+                case GROUP -> group = rights;
+                case MASK -> mask = rights;
+                case OTHERS -> others = rights;
+                default -> {}
+            }
+        }
+        return (((mask < 0 ? group : mask) | others) & WRITE) != 0;
     }
 
     /**

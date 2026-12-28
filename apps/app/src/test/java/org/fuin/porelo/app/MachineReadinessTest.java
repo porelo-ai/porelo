@@ -74,6 +74,74 @@ class MachineReadinessTest {
                 .containsSequence("rootless network", "pasta");
     }
 
+    // Harm: every start is refused over an image's rights, and nothing names the list that made
+    // them.
+    @Test
+    void aListThatLetsOthersWriteInTheImagesStorageIsNamedWithItsRemedy() throws Exception {
+        final java.nio.file.Path layers =
+                java.nio.file.Files.createDirectories(dir.resolve("storage/overlay"));
+        AccessLists.openToAll(layers);
+
+        assertThat(imageStorage(layers))
+                .satisfies(
+                        probe -> {
+                            assertThat(probe.state()).isEqualTo(Probe.State.MISSING);
+                            assertThat(probe.detail())
+                                    .contains("default access list", layers.toString());
+                            assertThat(probe.action())
+                                    .contains(
+                                            "podman unshare setfacl -R -k " + layers,
+                                            "--rebuild EVERYTHING");
+                        });
+    }
+
+    @Test
+    void aLayerUnpackedUnderSuchAListIsNamedThoughTheListAboveIsGone() throws Exception {
+        final java.nio.file.Path layers = dir.resolve("storage/overlay");
+        final java.nio.file.Path files =
+                java.nio.file.Files.createDirectories(layers.resolve("0a1b/diff"));
+        AccessLists.openToAll(files);
+
+        final Probe probe = imageStorage(layers);
+
+        assertThat(probe.state())
+                .as("only an image made of it is refused")
+                .isEqualTo(Probe.State.DEGRADED);
+        assertThat(probe.detail()).contains(files.toString());
+    }
+
+    @Test
+    void aStorageWithoutSuchAListIsHealthy() throws Exception {
+        final java.nio.file.Path layers = dir.resolve("storage/overlay");
+        java.nio.file.Files.createDirectories(layers.resolve("0a1b/diff"));
+
+        assertThat(imageStorage(layers).state()).isEqualTo(Probe.State.OK);
+    }
+
+    /** What doctor says of the storage on a machine whose podman keeps its layers there. */
+    private Probe imageStorage(final java.nio.file.Path layers) {
+        final var context =
+                new PoreloContext(
+                                command ->
+                                        new CommandResult(
+                                                command,
+                                                0,
+                                                command.describe().contains("GraphRoot")
+                                                        ? layers + "\n"
+                                                        : "",
+                                                ""),
+                                new PoreloPaths(
+                                        org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
+                                        dir.resolve("bin")),
+                                arguments -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+        return new MachineReadiness(context)
+                .probes().stream()
+                        .filter(probe -> "image storage".equals(probe.name()))
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("no line on the image storage"));
+    }
+
     @Test
     void aRuntimeWithoutAHostLeavesTheNetworkAndTheStaleProcessOutAndSaysSo() {
         final org.fuin.porelo.runtime.recording.BareRuntime bare =

@@ -1,5 +1,6 @@
 package org.fuin.porelo.runtime.recording;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -36,6 +37,12 @@ final class RecordingHost implements RuntimeHost {
     public Optional<String> rootlessNetwork() {
         state.ask("rootlessNetwork");
         return Optional.ofNullable(state.rootlessNetwork);
+    }
+
+    @Override
+    public Optional<Path> layers() {
+        state.ask("layers");
+        return Optional.empty();
     }
 
     @Override

@@ -107,6 +107,13 @@ class PodmanTest {
     }
 
     @Test
+    void asksWherePodmanKeepsTheLayersOfItsImages() {
+        runner.answering("info", "/home/alice/storage/overlay\n");
+
+        assertThat(podman.layers()).contains(java.nio.file.Path.of("/home/alice/storage/overlay"));
+    }
+
+    @Test
     void asksHowPodmanConnectsARootlessContainer() {
 
         // Decides whether a task may start: podman ignores a pasta option under slirp4netns
@@ -117,6 +124,7 @@ class PodmanTest {
         final FakeCommandRunner silent = new FakeCommandRunner();
         silent.answering("info", "");
         assertThat(new Podman(silent).rootlessNetworkCmd()).isEmpty();
+        assertThat(new Podman(silent).layers()).isEmpty();
     }
 
     @Test

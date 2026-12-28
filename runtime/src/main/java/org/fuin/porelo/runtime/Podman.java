@@ -317,6 +317,11 @@ public class Podman
                     }
 
                     @Override
+                    public Optional<java.nio.file.Path> layers() {
+                        return podman.layers();
+                    }
+
+                    @Override
                     public List<String> commandLine(final List<String> arguments) {
                         return podman.arguments(arguments);
                     }
@@ -718,6 +723,25 @@ public class Podman
             return Optional.empty();
         }
         return Optional.of(result.trimmedOutput());
+    }
+
+    /**
+     * Returns the folder podman keeps the layers of its images and containers in, as its storage
+     * settings place it.
+     *
+     * @return The folder, or empty when podman cannot be asked or names none.
+     */
+    Optional<java.nio.file.Path> layers() {
+        final CommandResult result =
+                runner.run(
+                        podman(
+                                "info",
+                                "--format",
+                                "{{.Store.GraphRoot}}/{{.Store.GraphDriverName}}"));
+        final String said = result.trimmedOutput();
+        return result.successful() && said.startsWith("/") && said.lines().count() == 1
+                ? Optional.of(java.nio.file.Path.of(said))
+                : Optional.empty();
     }
 
     /**

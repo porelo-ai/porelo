@@ -300,6 +300,11 @@ public final class TestRuntimes {
         }
 
         @Override
+        public Optional<java.nio.file.Path> layers() {
+            return host.layers();
+        }
+
+        @Override
         public List<String> commandLine(final List<String> arguments) {
             return host.commandLine(arguments);
         }

@@ -11,6 +11,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Harm: a list on the folder above makes what Porelo keeps private readable by everybody. */
 class DefaultAccessListsTest {
@@ -92,6 +94,38 @@ class DefaultAccessListsTest {
 
         assertThat(DefaultAccessLists.on(dir.resolve("gone"))).as("a missing folder").isFalse();
         DefaultAccessLists.remove(dir.resolve("gone"));
+    }
+
+    // Harm: a list that opens what is made to others is passed over, or a harmless one blamed.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "u::rwx,g::rwx,o::rx | true",
+                "u::rwx,g::rx,o::rwx | true",
+                "u::rwx,g::rx,o::rx | false",
+                "u::rwx,g::-,o::- | false",
+                "u::rwx,u:1:rwx,g::rx,o::rx | true",
+                "u::rwx,u:1:rwx,g::rwx,m::rx,o::rx | false"
+            })
+    void aListLetsOthersWriteWhereWhatIsMadeInTheFolderIsOpenToThem(
+            final String list, final boolean open) throws Exception {
+        final Path folder = Files.createDirectory(dir.resolve("folder"));
+        run("setfacl", "-d", "-m", list, folder.toString());
+
+        run("mkdir", folder.resolve("made").toString());
+        assertThat(mode(folder.resolve("made")).matches(".{4}w.*|.{7}w."))
+                .as("the group or others may write in what the system made")
+                .isEqualTo(open);
+        assertThat(DefaultAccessLists.letsOthersWrite(folder)).isEqualTo(open);
+    }
+
+    @Test
+    void aFolderWithoutAListAndAMissingOneLetNobodyWrite() throws Exception {
+        final Path plain = Files.createDirectory(dir.resolve("plain"));
+
+        assertThat(DefaultAccessLists.letsOthersWrite(plain)).isFalse();
+        assertThat(DefaultAccessLists.letsOthersWrite(dir.resolve("gone"))).isFalse();
     }
 
     private static String mode(final Path path) throws Exception {
