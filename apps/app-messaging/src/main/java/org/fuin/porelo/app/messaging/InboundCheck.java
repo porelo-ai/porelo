@@ -68,6 +68,25 @@ public final class InboundCheck {
         this.limits = limits;
     }
 
+    private static final String NO_FILTER =
+            "it is from a peer this machine does not vouch for, and no message filter is"
+                    + " installed to check it";
+
+    private static final String NOT_CHECKED = "it is from an external peer and the filter ";
+
+    private static final String REFUSED = "the filter refused it on the way in";
+
+    /**
+     * Returns whether a reason a message was held for is this check's, and not one about who sent
+     * it or how much was sent.
+     *
+     * @param reason What the record says.
+     * @return Whether this check stopped it.
+     */
+    static boolean stopped(final String reason) {
+        return reason.equals(REFUSED) || reason.equals(NO_FILTER) || reason.startsWith(NOT_CHECKED);
+    }
+
     /**
      * Checks one message, if its peer is one whose messages are checked.
      *
@@ -91,8 +110,7 @@ public final class InboundCheck {
         // unchecked". Not knowing whether to trust somebody is not a reason to trust them, and An
         // omitted trust level already reads as external.
         if (filter == null) {
-            return "it is from a peer this machine does not vouch for, and no message filter is"
-                    + " installed to check it";
+            return NO_FILTER;
         }
 
         final String name = message.getFileName().toString();
@@ -105,10 +123,10 @@ public final class InboundCheck {
         try {
             result = runner.run(InboundFilterRun.command(filter, limits, mailbox.check()));
         } catch (final RuntimeException e) {
-            return "it is from an external peer and the filter could not be run: " + e.getMessage();
+            return NOT_CHECKED + "could not be run: " + e.getMessage();
         }
         if (!InboundFilterRun.ran(result)) {
-            return "it is from an external peer and the filter " + InboundFilterRun.stopped(result);
+            return NOT_CHECKED + InboundFilterRun.stopped(result);
         }
         if (Files.isRegularFile(mailbox.checkAccepted().resolve(name))) {
             InboundFilterRun.clear(mailbox);
@@ -117,9 +135,7 @@ public final class InboundCheck {
         final boolean unreadable = Files.isRegularFile(mailbox.checkError().resolve(name));
         keepTheAnswer(mailbox, name);
         InboundFilterRun.clear(mailbox);
-        return unreadable
-                ? "it is from an external peer and the filter could not read it"
-                : "the filter refused it on the way in";
+        return unreadable ? NOT_CHECKED + "could not read it" : REFUSED;
     }
 
     /**

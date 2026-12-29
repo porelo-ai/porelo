@@ -477,8 +477,8 @@ public final class MessageRelease {
 
     /** A released message's detail when it goes in, to this task, rather than out. */
     public static final String INWARD =
-            "it goes to this task at the next pass, which checks it as it checks every"
-                    + " arrival - one held for its signature is held again unless its sender's key is trusted";
+            "it goes to this task at the next pass, which checks again who sent it - one held for"
+                    + " its signature is held again unless its sender's key is trusted";
 
     /**
      * Returns which way a held message was going, from the last time the record held it.
@@ -497,6 +497,18 @@ public final class MessageRelease {
             }
         }
         return direction;
+    }
+
+    /** Returns why the record held a message on its way in last, or "" when it did not. */
+    private static String heldFor(final MessageRecord record, final String name)
+            throws IOException {
+        String reason = "";
+        for (final java.util.Map<String, Object> line : record.entries()) {
+            if (MessageRecord.HELD.equals(line.get("event")) && name.equals(line.get("message"))) {
+                reason = String.valueOf(line.get("detail"));
+            }
+        }
+        return reason;
     }
 
     private static String addressee(final Path message) throws IOException {
@@ -617,9 +629,13 @@ public final class MessageRelease {
         if (!refuse && MessageRecord.IN.equals(direction(mailbox, name))) {
             // Held on its way IN: released, it goes to this task, never out - it was turning
             // outgoing and held again as "this project may not address" its own task (found on
-            // 2026-09-30). Back into inbound, so the next pass delivers it and checks it as it
-            // checks every arrival: a message held for its signature is held again unless its
-            // sender's key is trusted.
+            // 2026-09-30). Back into inbound, so the next pass delivers it and checks who sent it
+            // as it does for every arrival: a message held for its signature is held again unless
+            // its sender's key is trusted. What the filter stopped it does not judge again.
+            final byte[] bytes = Files.readAllBytes(held);
+            final boolean judged =
+                    InboundCheck.stopped(heldFor(record, name))
+                            || ReleasedArrival.holds(mailbox, name, bytes);
             // Recorded first, under the pass's lock: no pass delivers it before the record names
             // who let it in.
             record.append(
@@ -633,7 +649,14 @@ public final class MessageRelease {
                     by);
             final Path inboundSignature = mailbox.inbound().resolve(name + ".sig");
             try {
-                signatureBeside(signature, inboundSignature);
+                if (judged) {
+                    ReleasedArrival.keep(mailbox, name, bytes);
+                }
+                // One already there is what an interrupted release moved: the delivery checks it
+                // against these bytes.
+                if (Files.isRegularFile(signature)) {
+                    signatureBeside(signature, inboundSignature);
+                }
                 Files.move(
                         held, mailbox.inbound().resolve(name), StandardCopyOption.REPLACE_EXISTING);
             } catch (final IOException | RuntimeException ex) {

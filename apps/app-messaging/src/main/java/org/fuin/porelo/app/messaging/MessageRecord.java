@@ -295,7 +295,8 @@ public final class MessageRecord {
      * Returns the ids of messages that were held for this agent, where their id could be read.
      *
      * <p>A held message is one the agent may still be handed, by a person's release: a second copy
-     * of it is the same message, and counted as seen it is not held a second time.
+     * of it is the same message, and counted as seen it is not held a second time. One a person
+     * released is held no longer, unless the release failed or it was held again.
      *
      * @return The ids, in the order they were held.
      * @throws IOException Reading failed.
@@ -303,10 +304,14 @@ public final class MessageRecord {
     public Set<String> held() throws IOException {
         final Set<String> ids = new LinkedHashSet<>();
         for (final Map<String, Object> line : lines()) {
-            if (HELD.equals(line.get("event"))
-                    && IN.equals(line.get("direction"))
-                    && !String.valueOf(line.get("id")).isBlank()) {
-                ids.add(String.valueOf(line.get("id")));
+            final String id = String.valueOf(line.get("id"));
+            if (!IN.equals(line.get("direction")) || id.isBlank()) {
+                continue;
+            }
+            if (HELD.equals(line.get("event")) || FAILED.equals(line.get("event"))) {
+                ids.add(id);
+            } else if (RELEASED.equals(line.get("event"))) {
+                ids.remove(id);
             }
         }
         return ids;

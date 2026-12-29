@@ -259,7 +259,7 @@ public final class MessageDelivery {
         final List<Repeat> duplicates = new ArrayList<>();
         final Set<String> already = new LinkedHashSet<>(seen);
         final java.util.Map<String, Integer> handedOver = new java.util.HashMap<>();
-        for (final Path message : arrived(mailbox.inbound())) {
+        for (final Path message : arrived(mailbox)) {
             final String name = message.getFileName().toString();
             final Path signature = mailbox.inbound().resolve(name + ".sig");
             final Path person = mailbox.inbound().resolve(name + PERSON_SUFFIX);
@@ -362,6 +362,7 @@ public final class MessageDelivery {
                 // nobody can act on, because the agent already has this exact message.
                 Files.delete(message);
                 Files.delete(signature);
+                ReleasedArrival.forget(mailbox, name);
                 duplicates.add(new Repeat(name, id));
                 continue;
             }
@@ -390,7 +391,11 @@ public final class MessageDelivery {
 
             // After attribution and after the repeat check: there is no point reading a message
             // nobody can attribute, and none in reading the same one twice.
-            final String refused = check == null ? "" : check.refuse(mailbox, message, peer.peer());
+            // A person who released these very bytes has decided: the filter is not asked again.
+            final String refused =
+                    check == null || ReleasedArrival.holds(mailbox, name, bytes)
+                            ? ""
+                            : check.refuse(mailbox, message, peer.peer());
             if (!refused.isEmpty()) {
                 hold(mailbox, message);
                 held.add(new Held(name, refused, id, peer.mark()));
@@ -417,6 +422,7 @@ public final class MessageDelivery {
                         mailbox.record().resolve(name + OwnerAttestation.SUFFIX),
                         StandardCopyOption.REPLACE_EXISTING);
             }
+            ReleasedArrival.forget(mailbox, name);
             delivered.add(new Delivered(name, id, peer.peer(), peer.mark()));
             handedOver.merge(peer.peer(), 1, Integer::sum);
         }
@@ -447,6 +453,11 @@ public final class MessageDelivery {
 
     private void hold(final Mailbox mailbox, final Path message) throws IOException {
         final String name = message.getFileName().toString();
+        // Another message under the name ends the release. The same one held again, for a full
+        // budget say, keeps it: the filter has judged it, and a person has read it.
+        if (!ReleasedArrival.holds(mailbox, name, Files.readAllBytes(message))) {
+            ReleasedArrival.forget(mailbox, name);
+        }
         // What a transport attested travels with the message it is about: an operator looking at a
         // held message needs to see why, and "the owner was somebody else" is only readable if the
         // file saying so is beside it.
@@ -461,14 +472,22 @@ public final class MessageDelivery {
         Signatures.moveBeside(message, mailbox.hold().resolve(name));
     }
 
-    private List<Path> arrived(final Path inbound) throws IOException {
+    private List<Path> arrived(final Mailbox mailbox) throws IOException {
+        final Path inbound = mailbox.inbound();
         if (!Files.isDirectory(inbound)) {
             return List.of();
         }
         try (Stream<Path> entries = Files.list(inbound)) {
             return entries.filter(Files::isRegularFile)
                     .filter(path -> path.getFileName().toString().endsWith(".json"))
-                    .sorted(Comparator.comparing(path -> path.getFileName().toString()))
+                    // A released one first: a second copy of it is the repeat, never the one a
+                    // person let in.
+                    .sorted(
+                            Comparator.comparing(
+                                            (Path path) ->
+                                                    !ReleasedArrival.any(
+                                                            mailbox, path.getFileName().toString()))
+                                    .thenComparing(path -> path.getFileName().toString()))
                     .toList();
         }
     }
