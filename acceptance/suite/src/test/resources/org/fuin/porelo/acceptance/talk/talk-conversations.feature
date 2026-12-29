@@ -18,11 +18,7 @@ Feature: The tasks of a conversation talk to each other, and to nobody else
         When a certified task called "outsider" is started in "plans" for the stub agent in the conversation "plan-two" and left running
         And a certified task called "reader" is started in "plans" for the stub agent in the conversation "plan-one" and left running
         And a certified task called "writer" is started in "plans" for the stub agent in the conversation "plan-one" and left running
-        # The daemon writes a task's card again once another joined, so the name comes a moment later.
-        Then within 120 seconds this script about the task exits zero:
-            """
-            podman exec --user agent {task} cat /run/porelo/mail/agent-card.json | grep -q reader
-            """
+        # Its card names the other task from the start: an agent that reads nobody there sends nothing.
         When a script runs "podman exec --user agent {task} cat /run/porelo/mail/agent-card.json" about the task
         Then its output contains "reader"
         And its output does not contain "outsider"

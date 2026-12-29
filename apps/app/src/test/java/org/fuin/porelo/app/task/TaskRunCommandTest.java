@@ -10767,6 +10767,63 @@ public class TaskRunCommandTest {
     }
 
     @Test
+    void aChatTaskSeesItsRoomAndPeersWhenItsAgentStarts(@TempDir Path dir) throws IOException {
+        // Harm: a task that thinks it has no chat never sends to the other tasks in it.
+        final PoreloContext context =
+                countingContext(dir).asking(shown -> "test-passphrase".toCharArray());
+        final String project = roomProject(context, dir);
+        final String sibling = "porelo-uc_api";
+        final String id = "a".repeat(64);
+        TaskIdentityFixture.running(context.paths(), sibling, "uc", "api", id);
+        recordInConversation(context.paths().tasks().containerState(sibling), "preview");
+        existing(sibling + "\tUp 2 minutes\t\t\tuc\tguarded\tuc\t\t" + id + "\tapi\n");
+        runner.answering("{{.State.Pid}}", RUNNING + " a1b2c3d4e5f6");
+        final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox("porelo-uc_shell"));
+        final List<String> cards = new ArrayList<>();
+        entering =
+                () -> {
+                    try {
+                        cards.add(Files.readString(mailbox.card()));
+                    } catch (IOException ex) {
+                        throw new java.io.UncheckedIOException(ex);
+                    }
+                };
+
+        final int code =
+                startAt(
+                        context,
+                        true,
+                        "--attach",
+                        "agent",
+                        "--agent",
+                        "preview",
+                        "--no-gate",
+                        "--conversation",
+                        "plan-1",
+                        "-p",
+                        project);
+
+        assertThat(code).as("the chat task starts its agent: %s", err).isZero();
+        assertThat(execCalls)
+                .as("the session starts the agent")
+                .singleElement()
+                .satisfies(
+                        arguments ->
+                                assertThat(String.join(" ", arguments))
+                                        .as("the attached session runs the agent")
+                                        .contains("/usr/local/bin/preview"));
+        assertThat(cards)
+                .as("the card the agent can read as its session starts")
+                .singleElement()
+                .satisfies(
+                        card ->
+                                assertThat(card)
+                                        .as("the task knows whom to talk to immediately")
+                                        .contains(
+                                                "\"room\":[\"Agent Shell\"]", "\"name\":\"api\""));
+    }
+
+    @Test
     void aNewTaskIsEnrolledInTheRoomUnderItsOwnNameWhateverAgentRunsIt(@TempDir Path dir)
             throws IOException {
         // Enrolled by its agent's name, a task named fix is "Agent Preview", and "Agent Fix:"

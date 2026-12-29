@@ -3957,6 +3957,7 @@ public final class TaskLaunch {
                             () -> wireBroker(container, reporter),
                             () -> settleEnvironment(agents, runner, container, reporter),
                             () -> certifyAndStart(runner, container, reporter),
+                            () -> cardOfTheChat(container),
                             () -> verifyEgressRules(runner, container, reporter),
                             () -> forwardNetwork(container),
                             () -> brokerReached(runner, container, reporter),
@@ -7927,6 +7928,21 @@ public final class TaskLaunch {
                 .orElse(new RecordedGate(false, java.util.Map.of()));
     }
 
+    /**
+     * Writes the card of a task in a chat again: the first one is written before the task's record
+     * names its chat, and an agent that reads no room and no peers in it sends nothing.
+     */
+    private java.util.Optional<StartResult> cardOfTheChat(final String container)
+            throws java.io.IOException {
+        if (request.conversation() != null) {
+            final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox(container));
+            if (mailbox.exists()) {
+                writeCard(mailbox, underway.project(), container);
+            }
+        }
+        return CARRY_ON;
+    }
+
     private void informed(final Project project, final String container, final boolean created)
             throws java.io.IOException {
         final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox(container));
@@ -7996,6 +8012,11 @@ public final class TaskLaunch {
         // After its record, which a new start writes before its mailbox: a removal forgets the
         // record before the mailbox goes, and what is left in it stays a reader's.
         ReadingTasks.mark(context, container);
+        writeCard(mailbox, project, container);
+    }
+
+    private void writeCard(final Mailbox mailbox, final Project project, final String container)
+            throws java.io.IOException {
         final MessageWatch watch = new MessageWatch(context, java.time.Duration.ZERO);
         MailboxGuide.write(
                 mailbox,
