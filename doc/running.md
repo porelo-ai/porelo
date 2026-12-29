@@ -447,7 +447,7 @@ view:
 ```
 
 1. Start a task. In a project you wrote on this machine, Porelo asks once whether the repository may have it.
-2. The agent starts the program on the task's screen by itself; its guide tells it to.
+2. The agent starts the program on the task's screen by itself; its guide tells it to, and to check its work there.
 3. A viewer that starts `porelo task view TASK --stdio`, here or over ssh, shows the screen. Mouse and keyboard work.
 
 You and the agent use the same screen. In detail: [a task's screen](running-details.md#a-tasks-screen).

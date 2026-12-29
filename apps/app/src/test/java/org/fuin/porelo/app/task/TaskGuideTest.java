@@ -66,10 +66,36 @@ class TaskGuideTest {
                 .contains("`$DISPLAY`")
                 .contains("stopped and brought back")
                 .doesNotContain("chromium");
-        assertThat(browser).startsWith(screen).contains("chromium http://localhost");
+        assertThat(browser).startsWith(without).contains("chromium http://localhost");
+    }
+
+    // Harm: an agent is sent to programs or to a call its task has not.
+    @Test
+    void namesTheScreensProgramsOnlyBesideAScreenAndShowOnlyWhereTheEndpointCarriesIt()
+            throws IOException {
+        final org.fuin.porelo.wire.ViewKind screen = org.fuin.porelo.wire.ViewKind.SCREEN;
+        final String shows = "call\n`Show` of this task's MCP endpoint";
+
+        assertThat(written(null, List.of("Show")))
+                .contains("- `Show`")
+                .doesNotContain("xdotool")
+                .doesNotContain("import -window")
+                .doesNotContain(shows);
+        assertThat(written(screen, List.of("Report")))
+                .contains("`import -window root /tmp/screen.png`")
+                .contains("`xdotool mousemove 200 150 click 1`")
+                .contains("`xdotool key Return`")
+                .contains("`xdotool type ")
+                .doesNotContain(shows);
+        assertThat(written(screen, List.of("Report", "Show"))).contains(shows);
     }
 
     private String written(final org.fuin.porelo.wire.ViewKind view) throws IOException {
+        return written(view, null);
+    }
+
+    private String written(final org.fuin.porelo.wire.ViewKind view, final List<String> methods)
+            throws IOException {
         final TaskGuide guide = new TaskGuide(paths(), TASK);
         TaskGuideText.write(
                 guide,
@@ -78,7 +104,7 @@ class TaskGuideTest {
                 null,
                 null,
                 List.of(),
-                null,
+                methods == null ? null : new TaskGuideText.Endpoint(TASK, methods, 1),
                 java.util.Map.of(),
                 List.of(),
                 view);

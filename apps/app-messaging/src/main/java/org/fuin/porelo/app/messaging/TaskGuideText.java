@@ -376,6 +376,44 @@ public final class TaskGuideText {
                         : "");
     }
 
+    /**
+     * The part of a task with a virtual screen on seeing and driving it itself.
+     *
+     * @param view What the screen holds, or {@code null} for a task without one.
+     * @param endpoint The task's endpoint, or {@code null} for none.
+     * @return Markdown, empty without a screen.
+     */
+    static String drivingPart(
+            final org.fuin.porelo.wire.@org.jspecify.annotations.Nullable ViewKind view,
+            final @org.jspecify.annotations.Nullable Endpoint endpoint) {
+        if (view == null) {
+            return "";
+        }
+        return """
+
+                ## Seeing and using the screen yourself
+
+                Check your program on the screen yourself before you say that your work is done: look at it,
+                use it, and look again.
+
+                - A picture of the screen: `import -window root /tmp/screen.png`
+                - A click at 200,150 from the top left: `xdotool mousemove 200 150 click 1`
+                - A key: `xdotool key Return`
+                - A text: `xdotool type "some text"`
+
+                Write a picture to `/tmp` or to a folder of the workspace git ignores, so that none is
+                committed. A person may click and type at the same time, on the same screen: take a new
+                picture before you act on an old one.
+                """
+                + (endpoint != null && endpoint.methods().contains("Show")
+                        ? """
+
+                          To show the person a picture, write it to an ignored folder of the workspace and call
+                          `Show` of this task's MCP endpoint with it.
+                          """
+                        : "");
+    }
+
     /** The part of a task's MCP endpoint. */
     private static String endpointPart(final Endpoint endpoint) {
         final StringBuilder part =
@@ -755,6 +793,7 @@ public final class TaskGuideText {
                 text(mailbox, values, reading, result, given, endpoint)
                         + serversPart(servers)
                         + viewPart(view)
+                        + drivingPart(view, endpoint)
                         + trailersPart(trailers);
         final Path file = guide.file();
         if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
