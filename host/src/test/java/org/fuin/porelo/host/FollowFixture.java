@@ -23,6 +23,10 @@ final class FollowFixture {
     final Map<String, Long> accounts = new TreeMap<>();
     final Set<String> peopleGroup = new TreeSet<>();
     final Set<String> adminsGroup = new TreeSet<>();
+
+    /** The groups a host with virtual machines has beside, each with its members. */
+    final Map<String, Set<String>> machineGroups = new TreeMap<>();
+
     boolean adminsGroupMade;
     final Map<Object, Integer> groupOwners = new HashMap<>();
     final Map<String, Map<String, Object>> rules = new TreeMap<>();
@@ -610,6 +614,17 @@ final class FollowFixture {
                 0, HostJson.write(fields("reasons", now, "changed", !now.equals(before))) + "\n");
     }
 
+    /** The lines of {@link #machineGroups}, numbered from 2002 in the order of their names. */
+    private String machineGroups() {
+        final StringBuilder lines = new StringBuilder();
+        int gid = 2002;
+        for (var group : machineGroups.entrySet()) {
+            lines.append(group.getKey() + ":x:" + gid++ + ":")
+                    .append(String.join(",", group.getValue()) + "\n");
+        }
+        return lines.toString();
+    }
+
     private HostPrograms.Result command(
             List<String> argv, byte[] input, Map<String, String> env, Duration timeout)
             throws IOException {
@@ -639,7 +654,8 @@ final class FollowFixture {
                                                 + ":x:2001:"
                                                 + String.join(",", adminsGroup)
                                                 + "\n"
-                                        : ""));
+                                        : "")
+                                + machineGroups());
             }
             if (argv.size() > 2) {
                 final String login = argv.getLast();
@@ -722,6 +738,11 @@ final class FollowFixture {
         if (name.equals("usermod")) {
             if (argv.contains("--groups")) {
                 peopleGroup.add(argv.getLast());
+                for (String group : argv.get(argv.indexOf("--groups") + 1).split(",")) {
+                    if (machineGroups.containsKey(group)) {
+                        machineGroups.get(group).add(argv.getLast());
+                    }
+                }
             }
             if (argv.contains("--add-subuids") || argv.contains("--add-subgids")) {
                 final String kind = argv.contains("--add-subuids") ? "subuid" : "subgid";
@@ -748,6 +769,10 @@ final class FollowFixture {
         }
         if (name.equals("groupadd") && argv.getLast().equals(HostStatusView.ADMINS)) {
             adminsGroupMade = true;
+            return new HostPrograms.Result(0, "");
+        }
+        if (name.equals("gpasswd") && machineGroups.containsKey(argv.getLast())) {
+            machineGroups.get(argv.getLast()).remove(argv.get(2));
             return new HostPrograms.Result(0, "");
         }
         if (name.equals("gpasswd")) {

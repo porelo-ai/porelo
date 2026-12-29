@@ -1,0 +1,2 @@
+title: On a host, Porelo no longer puts people into the group libvirt and takes it from everybody it admitted, also where an administrator added them by hand, since the group reaches other accounts' files; a session already running keeps it until it is restarted, which waits for the person's running tasks
+type: security

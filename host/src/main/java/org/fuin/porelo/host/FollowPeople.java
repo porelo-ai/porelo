@@ -499,7 +499,7 @@ final class FollowPeople {
             c.command(List.of("groupadd", "--system", "porelo-people"));
         }
         final List<String> names = new ArrayList<>();
-        for (String group : List.of("kvm", "libvirt", "porelo-people")) {
+        for (String group : List.of("kvm", "porelo-people")) {
             if (groups.contains(group)) {
                 names.add(group);
             }
@@ -1352,6 +1352,9 @@ final class FollowPeople {
         }
     }
 
+    /** Whoever is in it reads and changes files of other accounts through the system's libvirt. */
+    private static final String LIBVIRT = "libvirt";
+
     private void groups() throws IOException {
         final var persons = records();
         final Set<String> desired = new TreeSet<>();
@@ -1363,6 +1366,7 @@ final class FollowPeople {
                 });
         final String groups = c.command(List.of("getent", "group"));
         final Set<String> names = new HashSet<>(), current = new TreeSet<>();
+        final Set<String> machines = new TreeSet<>();
         for (String line : groups.lines().toList()) {
             final String[] row = line.split(":", -1);
             if (row.length != 4) {
@@ -1372,6 +1376,14 @@ final class FollowPeople {
             if (row[0].equals("porelo-people") && !row[3].isEmpty()) {
                 current.addAll(List.of(row[3].split(",")));
             }
+            if (row[0].equals(LIBVIRT) && !row[3].isEmpty()) {
+                machines.addAll(List.of(row[3].split(",")));
+            }
+        }
+        // Everybody with a record, a locked person too: their account comes back by itself.
+        machines.retainAll(persons.keySet());
+        for (String login : machines) {
+            c.command(List.of("gpasswd", "--delete", login, LIBVIRT));
         }
         for (String login : current) {
             if (!desired.contains(login)) {
@@ -1469,12 +1481,7 @@ final class FollowPeople {
         if (shown.exitCode() != 0 || !pid.matches("[1-9][0-9]*")) {
             return;
         }
-        final String gid =
-                groups.lines()
-                        .filter(line -> line.startsWith("porelo-people:"))
-                        .map(line -> line.split(":")[2])
-                        .findFirst()
-                        .orElse("");
+        final String people = gid(groups, "porelo-people"), libvirt = gid(groups, LIBVIRT);
         final Path status = c.path("/proc/" + pid + "/status");
         final String text;
         try (var stream = Files.newInputStream(status)) {
@@ -1487,7 +1494,16 @@ final class FollowPeople {
             return;
         }
         final var held = text.lines().filter(line -> line.startsWith("Groups:")).findFirst();
-        if (held.isEmpty() || List.of(held.get().split("\\s+")).contains(gid)) {
+        if (held.isEmpty()) {
+            return;
+        }
+        final List<String> gids = List.of(held.get().split("\\s+"));
+        final String why;
+        if (!gids.contains(people)) {
+            why = " lacks porelo-people";
+        } else if (!libvirt.isEmpty() && gids.contains(libvirt)) {
+            why = " still holds " + LIBVIRT;
+        } else {
             return;
         }
         try {
@@ -1500,7 +1516,8 @@ final class FollowPeople {
                 c.err.println(
                         "porelo-host: porelod of "
                                 + login
-                                + " lacks porelo-people until their tasks end; the follow after that restarts it");
+                                + why
+                                + " until their tasks end; the follow after that restarts it");
                 return;
             }
             if (conmon.exitCode() != 1) {
@@ -1513,9 +1530,19 @@ final class FollowPeople {
             c.err.println(
                     "porelo-host: porelod of "
                             + login
-                            + " lacks porelo-people and was not restarted ("
+                            + why
+                            + " and was not restarted ("
                             + ex.getMessage()
                             + ")");
         }
+    }
+
+    /** The group's id, or nothing where the host has no such group. */
+    private static String gid(String groups, String name) {
+        return groups.lines()
+                .filter(line -> line.startsWith(name + ":"))
+                .map(line -> line.split(":")[2])
+                .findFirst()
+                .orElse("");
     }
 }

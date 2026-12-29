@@ -163,6 +163,18 @@ anybody has proved who they are.
   the file when it starts.
 - A refused configuration or a failed reload keeps nobody from an account: the follow finishes, says why and ends 69.
 
+## The groups a person is in
+
+A person the follow admits is in `porelo-people` and, where the host has it, in `kvm`. They are never in `libvirt`:
+whoever is in it has the system's libvirt, which works as root, read and change files of any other account.
+
+- Each follow takes `libvirt` from everybody with a person record, a locked person too, also where an administrator of the
+  host added them by hand. An account without such a record keeps it.
+- A session keeps the groups it started with. The follow restarts the service manager of a person whose manager still
+  holds `libvirt`, and while a task of theirs runs it waits for the first follow after it. An open SSH session keeps the
+  group until it ends.
+- The VM pool runs as root and needs nobody in the group.
+
 ## Root's person maintenance
 
 | Command | Purpose |

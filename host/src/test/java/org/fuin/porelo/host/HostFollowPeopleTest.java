@@ -547,4 +547,92 @@ class HostFollowPeopleTest {
         assertThat(f.read("/etc/porelo-host/people/bob.conf")).contains("locked=true");
         assertThat(f.peopleGroup).doesNotContain("bob");
     }
+
+    private void virtualMachines(final String... inLibvirt) {
+        f.machineGroups.put("kvm", new java.util.TreeSet<>(List.of("bob")));
+        f.machineGroups.put("libvirt", new java.util.TreeSet<>(List.of(inLibvirt)));
+    }
+
+    // Harm: through the system's libvirt a person reads and changes files of other accounts.
+    @Test
+    void aNewPersonIsNotPutIntoLibvirt() throws Exception {
+        virtualMachines();
+        Files.delete(f.path("/etc/porelo-host/people/bob.conf"));
+        f.accounts.remove("bob");
+        f.peopleGroup.remove("bob");
+        f.machineGroups.get("kvm").clear();
+
+        f.run();
+
+        assertThat(f.commands)
+                .as("not even until the follow settles the groups: their manager starts before")
+                .noneMatch(
+                        argv ->
+                                argv.contains("--groups")
+                                        && argv.stream().anyMatch(a -> a.contains("libvirt")));
+        assertThat(f.machineGroups.get("libvirt")).as("libvirt").isEmpty();
+        assertThat(f.machineGroups.get("kvm")).as("kvm, as before").containsExactly("bob");
+        assertThat(f.peopleGroup).as("porelo-people, as before").contains("bob");
+    }
+
+    @Test
+    void oneFollowTakesLibvirtFromEverybodyAdmittedAndFromNobodyElse() throws Exception {
+        f.run();
+        virtualMachines("alice", "bob", "operator");
+        remove();
+
+        f.run();
+
+        locked("bob");
+        assertThat(f.machineGroups.get("libvirt"))
+                .as("a locked person too; an account that is not Porelo's stays")
+                .containsExactly("operator");
+        assertThat(f.machineGroups.get("kvm")).as("kvm, untouched").containsExactly("bob");
+    }
+
+    /** Bob's service manager runs with these groups, and his tasks as pgrep says. */
+    private void managerOfBob(final String groups, final int pgrep) throws Exception {
+        f.write("/proc/4242/status", "Name:\tsystemd\nGroups:\t" + groups + "\n");
+        final String unit = "user@" + f.accounts.get("bob") + ".service";
+        f.override =
+                argv -> {
+                    if (argv.contains("--property=MainPID") && argv.getLast().equals(unit)) {
+                        return new HostPrograms.Result(0, "4242\n");
+                    }
+                    return argv.contains("conmon") ? new HostPrograms.Result(pgrep, "") : null;
+                };
+    }
+
+    private boolean restartedBob() {
+        return f.commands.stream()
+                .anyMatch(
+                        argv ->
+                                argv.contains("restart")
+                                        && argv.getLast()
+                                                .equals(
+                                                        "user@"
+                                                                + f.accounts.get("bob")
+                                                                + ".service"));
+    }
+
+    // Harm: the group is gone from the list, and everything the person's manager starts keeps it.
+    @Test
+    void aManagerThatStillHoldsLibvirtIsRestartedOnceNoTaskRuns() throws Exception {
+        f.run();
+        virtualMachines("bob");
+        managerOfBob("2000 2002 2003", 0);
+        f.commands.clear();
+        f.run();
+        assertThat(restartedBob()).as("a task of his runs").isFalse();
+        assertThat(f.journal.toString()).contains("bob", "libvirt");
+
+        managerOfBob("2000 2002 2003", 1);
+        f.run();
+        assertThat(restartedBob()).as("no task of his runs any more").isTrue();
+
+        managerOfBob("2000 2002", 1);
+        f.commands.clear();
+        f.run();
+        assertThat(restartedBob()).as("the new manager is without it").isFalse();
+    }
 }

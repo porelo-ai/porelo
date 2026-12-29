@@ -67,9 +67,6 @@ class ContainerNameShapeTest {
                             "host/src/main/java/org/fuin/porelo/host/PushJudgement.java",
                             "a pusher, whose forge identity is 'porelo-<login>'"),
                     Map.entry(
-                            "host/src/main/java/org/fuin/porelo/host/FollowPeople.java",
-                            "the line 'porelo-people:' a host answers with"),
-                    Map.entry(
                             "host/src/main/java/org/fuin/porelo/host/FollowProjects.java",
                             "the line 'porelo-host: ' a host answers with"),
                     Map.entry(
