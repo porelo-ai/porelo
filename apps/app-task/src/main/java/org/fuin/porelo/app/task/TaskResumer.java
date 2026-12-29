@@ -16,6 +16,7 @@ import org.fuin.porelo.app.model.SourceBuilds;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;
+import org.fuin.porelo.app.signing.SigningShim;
 import org.fuin.porelo.app.task.TaskControl.Outcome;
 import org.fuin.porelo.app.task.TaskControl.Resumed;
 import org.fuin.porelo.app.taskstate.HelperEndings;
@@ -255,6 +256,18 @@ final class TaskResumer {
                 null,
                 logs,
                 List.of(java.util.Objects.requireNonNullElse(said, "runtime did not answer")));
+    }
+
+    /**
+     * Puts back the program a certified task's git signs with, which its container mounts: a
+     * restart of the machine empties the runtime directory, and an earlier start may have left it
+     * without, or half written: it is made executable last.
+     */
+    private void signingPutBack(final Path state) throws IOException {
+        if (Files.isRegularFile(state.resolve(TaskState.CERTIFIERS))
+                && !Files.isExecutable(state.resolve(SigningShim.FILE))) {
+            SigningShim.prepare(state, context.limits());
+        }
     }
 
     /**
@@ -761,6 +774,18 @@ final class TaskResumer {
             if (lost != null) {
                 return lost;
             }
+        }
+
+        try {
+            signingPutBack(state);
+        } catch (IOException ex) {
+            return new Resumed(
+                    Outcome.HELPERS_INCOMPLETE,
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    logs,
+                    List.of("could not put back the program that signs its commits: " + ex));
         }
 
         final List<String> problems = new ArrayList<>();

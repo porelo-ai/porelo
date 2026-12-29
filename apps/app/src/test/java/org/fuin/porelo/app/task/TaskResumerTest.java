@@ -1754,6 +1754,36 @@ class TaskResumerTest {
                 .isEqualTo(TaskControl.Outcome.PREDATES_RESTART);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"folder gone", "file gone", "half written"})
+    void aCertifiedTaskComesBackWithTheProgramThatSignsItsCommits(final String left)
+            throws Exception {
+        // Harm: the container mounts it, so without it no start after the machine's restart works.
+        final PoreloContext context = task("Exited (0)");
+        final Path state = context.paths().tasks().containerState(CONTAINER);
+        Files.writeString(
+                state.resolve(org.fuin.porelo.app.model.TaskState.CERTIFIERS), "a certifier\n");
+        if ("folder gone".equals(left)) {
+            new org.fuin.porelo.app.model.TaskState(context).save(CONTAINER);
+            TaskRecordArchive.deleteTree(state);
+        } else if ("half written".equals(left)) {
+            Files.writeString(
+                    state.resolve(org.fuin.porelo.app.signing.SigningShim.FILE), "#!/bin/");
+        }
+
+        comesUp();
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome())
+                .as("%s", resumed.problems())
+                .isEqualTo(TaskControl.Outcome.RESUMED);
+        assertThat(state.resolve(org.fuin.porelo.app.signing.SigningShim.FILE))
+                .as("what the container mounts")
+                .isExecutable()
+                .hasContent(org.fuin.porelo.app.signing.SigningShim.text(context.limits()));
+    }
+
     @Test
     void aSavedWatcherOfTodaysFormResumesWithEveryValueReplaced() throws Exception {
         final PoreloContext base = task("Exited (0)");
