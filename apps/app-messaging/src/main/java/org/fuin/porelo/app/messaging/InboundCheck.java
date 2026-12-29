@@ -48,6 +48,11 @@ public final class InboundCheck {
     private final Mail mail;
 
     private final LimitFactors limits;
+    private String cause = "";
+
+    String cause() {
+        return cause;
+    }
 
     /**
      * Constructor.
@@ -74,7 +79,7 @@ public final class InboundCheck {
 
     private static final String NOT_CHECKED = "it is from an external peer and the filter ";
 
-    private static final String REFUSED = "the filter refused it on the way in";
+    static final String REFUSED = "the filter refused it on the way in";
 
     /**
      * Returns whether a reason a message was held for is this check's, and not one about who sent
@@ -85,6 +90,14 @@ public final class InboundCheck {
      */
     static boolean stopped(final String reason) {
         return reason.equals(REFUSED) || reason.equals(NO_FILTER) || reason.startsWith(NOT_CHECKED);
+    }
+
+    static boolean stopped(final java.util.Map<String, Object> line) {
+        final String reason = String.valueOf(line.getOrDefault("detail", ""));
+        if (line.get("cause") instanceof String cause) {
+            return "filter".equals(cause) || (cause.isEmpty() && stopped(reason));
+        }
+        return stopped(reason);
     }
 
     /**
@@ -98,6 +111,7 @@ public final class InboundCheck {
      */
     public String refuse(final Mailbox mailbox, final Path message, final String peer)
             throws IOException {
+        cause = "";
         final Mail.Peer known = mail.peer(peer);
         if (known != null && !known.external()) {
             // Vouched, and a vouched peer's machine has already done this.
@@ -135,11 +149,12 @@ public final class InboundCheck {
         final boolean unreadable = Files.isRegularFile(mailbox.checkError().resolve(name));
         keepTheAnswer(mailbox, name);
         InboundFilterRun.clear(mailbox);
+        cause = unreadable ? "" : "filter";
         return unreadable ? NOT_CHECKED + "could not read it" : REFUSED;
     }
 
     /**
-     * Keeps the filter's own answer beside the message that is about to be held.
+     * Keeps the filter's own answer to the message that is about to be held.
      *
      * <p>It is never sent - it would tell an unvouched sender what this machine looks for - but it
      * is the only record of why, and an operator deciding whether to release the message needs it.
@@ -153,13 +168,19 @@ public final class InboundCheck {
         if (!Files.isDirectory(mailbox.checkFeedback())) {
             return;
         }
+        final Path kept = MessageLookup.arrivalAnswers(mailbox);
+        mailbox.ensure(kept);
+        // An earlier message of the same name had its own answers.
+        for (final Path earlier : MessageLookup.answersTo(mailbox, name)) {
+            Files.delete(earlier);
+        }
         try (Stream<Path> answers = Files.list(mailbox.checkFeedback())) {
             int number = 0;
             for (final Path answer : answers.filter(Files::isRegularFile).sorted().toList()) {
                 number++;
                 Files.move(
                         answer,
-                        mailbox.hold().resolve(name + ".refusal-" + number + ".json"),
+                        kept.resolve(name + ".refusal-" + number + ".json"),
                         StandardCopyOption.REPLACE_EXISTING);
             }
         }

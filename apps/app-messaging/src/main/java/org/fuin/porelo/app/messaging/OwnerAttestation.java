@@ -32,6 +32,20 @@ import org.fuin.porelo.core.project.Mail;
  * it.
  */
 public final class OwnerAttestation {
+    private static final String MISSING_OWNER =
+            "the transport that carried it says it attests who owned it, and it did not";
+    private static final String UNREADABLE_OWNER =
+            "what the transport said about its owner cannot be read: '%s'";
+    private static final String UNKNOWN_OWNER =
+            "it is signed for '%s', which this project does not list, so there is nothing to check its owner against";
+    private static final String WRONG_OWNER =
+            "it was written by the user '%s' (uid %s), and '%s' is registered as the user '%s'";
+
+    static boolean legacyRefusal(final String detail) {
+        return MISSING_OWNER.equals(detail)
+                || java.util.List.of(UNREADABLE_OWNER, UNKNOWN_OWNER, WRONG_OWNER).stream()
+                        .anyMatch(t -> MessageRead.matches(detail, t));
+    }
 
     /** What a transport writes beside a message whose owner it saw. */
     public static final String SUFFIX = ".owner";
@@ -66,9 +80,7 @@ public final class OwnerAttestation {
         if (!Files.isRegularFile(attestation)) {
             // Absent is a fault only where it was promised. A transport that promised nothing owes
             // nothing, and a message it carried is judged by its signature alone.
-            return attesting
-                    ? "the transport that carried it says it attests who owned it, and it did not"
-                    : "";
+            return attesting ? MISSING_OWNER : "";
         }
         // Present, so read - whoever put it there and whatever was promised. Checking it can only
         // ever hold a message, never admit one, so there is no way to gain trust by volunteering a
@@ -77,28 +89,17 @@ public final class OwnerAttestation {
         final String said = Files.readString(attestation, StandardCharsets.UTF_8).strip();
         final String[] parts = said.split("\\s+");
         if (parts.length != 2 || parts[0].isBlank() || parts[1].isBlank()) {
-            return "what the transport said about its owner cannot be read: '" + said + "'";
+            return UNREADABLE_OWNER.formatted(said);
         }
         final Mail.Peer known = mail.peer(peer);
         if (known == null) {
             // Attribution let it through because a key vouched for it; the project still has to say
             // who that peer is before an owner can be compared with anything.
-            return "it is signed for '"
-                    + peer
-                    + "', which this project does not list, so there is"
-                    + " nothing to check its owner against";
+            return UNKNOWN_OWNER.formatted(peer);
         }
         final String expected = known.destination();
         if (!expected.equals(parts[1])) {
-            return "it was written by the user '"
-                    + parts[1]
-                    + "' (uid "
-                    + parts[0]
-                    + "), and '"
-                    + peer
-                    + "' is registered as the user '"
-                    + expected
-                    + "'";
+            return WRONG_OWNER.formatted(parts[1], parts[0], peer, expected);
         }
         return "";
     }

@@ -101,6 +101,12 @@ public class TalkHeldCommand implements Callable<Integer>, PoreloFactory.Context
         entry.put("kind", held.kind());
         entry.put("at", held.at());
         entry.put("reason", held.reason());
+        entry.put("cause", held.cause());
+        entry.put(
+                "explanations",
+                held.explanations().stream()
+                        .map(org.fuin.porelo.contracts.daemon.messaging.HeldExplanation::toDocument)
+                        .toList());
         entry.put("direction", held.direction());
         entry.put("mark", held.mark());
         return entry;

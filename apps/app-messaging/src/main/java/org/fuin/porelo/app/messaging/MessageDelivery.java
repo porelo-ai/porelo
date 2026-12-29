@@ -33,6 +33,11 @@ import org.jspecify.annotations.Nullable;
  * deleting it instead would hide that somebody tried.
  */
 public final class MessageDelivery {
+    static final String WRONG_NAME = "it says it is from %s, and it is signed by %s";
+    static final String NO_SIGNATURE = "it arrived without a signature";
+    static final String BAD_SIGNATURE = "its signature cannot be read";
+    static final String MISMATCH_SIGNATURE =
+            "its signature does not match the message it arrived with";
 
     /**
      * Beside a person's words a transport handed over: who wrote them, by the name they joined
@@ -99,8 +104,13 @@ public final class MessageDelivery {
      * @param id Its id, or empty when it was held before its id could be read.
      * @param mark This machine's own verdict on its sender, {@code unsigned}, {@code unverified} or
      *     "": never what the message says of itself.
+     * @param cause The decision that holds it, or an empty string.
      */
-    public record Held(String message, String reason, String id, String mark) {
+    public record Held(String message, String reason, String id, String mark, String cause) {
+
+        public Held(final String message, final String reason, final String id, final String mark) {
+            this(message, reason, id, mark, "");
+        }
 
         /**
          * Constructor for a message held with no verdict on its sender.
@@ -295,7 +305,7 @@ public final class MessageDelivery {
             }
             if (!Files.isRegularFile(signature)) {
                 hold(mailbox, message);
-                held.add(new Held(name, "it arrived without a signature", "", TrustMark.UNSIGNED));
+                held.add(new Held(name, NO_SIGNATURE, "", TrustMark.UNSIGNED, "outside"));
                 continue;
             }
             final byte[] bytes = Files.readAllBytes(message);
@@ -303,17 +313,12 @@ public final class MessageDelivery {
             final byte[] signer = SshSignature.signerOf(armored);
             if (signer == null) {
                 hold(mailbox, message);
-                held.add(new Held(name, "its signature cannot be read", "", TrustMark.UNSIGNED));
+                held.add(new Held(name, BAD_SIGNATURE, "", TrustMark.UNSIGNED, "outside"));
                 continue;
             }
             if (!SshSignature.verify(bytes, armored, signer, MessageIntake.NAMESPACE)) {
                 hold(mailbox, message);
-                held.add(
-                        new Held(
-                                name,
-                                "its signature does not match the message it arrived with",
-                                "",
-                                TrustMark.UNSIGNED));
+                held.add(new Held(name, MISMATCH_SIGNATURE, "", TrustMark.UNSIGNED, "outside"));
                 continue;
             }
             // When this pass takes it, by this machine's clock: never a time the sender wrote.
@@ -325,7 +330,7 @@ public final class MessageDelivery {
             }
             if (!peer.believed()) {
                 hold(mailbox, message);
-                held.add(new Held(name, peer.refusal(), "", peer.mark()));
+                held.add(new Held(name, peer.refusal(), "", peer.mark(), "outside"));
                 continue;
             }
             // The agent reads who wrote a message from its metadata, which the sender wrote: a
@@ -336,12 +341,11 @@ public final class MessageDelivery {
                 held.add(
                         new Held(
                                 name,
-                                "it says it is from "
-                                        + from.replaceAll("\\p{Cntrl}", "?")
-                                        + ", and it is signed by "
-                                        + peer.peer(),
+                                WRONG_NAME.formatted(
+                                        from.replaceAll("\\p{Cntrl}", "?"), peer.peer()),
                                 "",
-                                peer.mark()));
+                                peer.mark(),
+                                "outside"));
                 continue;
             }
 
@@ -373,7 +377,7 @@ public final class MessageDelivery {
                     attested == null ? "" : attested.refuse(mailbox, message, peer.peer());
             if (!owner.isEmpty()) {
                 hold(mailbox, message);
-                held.add(new Held(name, owner, id, peer.mark()));
+                held.add(new Held(name, owner, id, peer.mark(), "outside"));
                 continue;
             }
 
@@ -398,7 +402,13 @@ public final class MessageDelivery {
                             : check.refuse(mailbox, message, peer.peer());
             if (!refused.isEmpty()) {
                 hold(mailbox, message);
-                held.add(new Held(name, refused, id, peer.mark()));
+                held.add(
+                        new Held(
+                                name,
+                                refused,
+                                id,
+                                peer.mark(),
+                                check == null ? "" : check.cause()));
                 continue;
             }
 

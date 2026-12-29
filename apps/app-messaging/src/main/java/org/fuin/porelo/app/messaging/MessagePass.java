@@ -197,7 +197,8 @@ public final class MessagePass {
                                         "",
                                         held.reason(),
                                         MessageRecord.OUT,
-                                        held.mark()));
+                                        held.mark(),
+                                        held.cause()));
         // Asked here as the dispatch asks it: an unsigned message never reaches the dispatch.
         intake.reading(readers.readsAnothersWork(mailbox.root().getFileName().toString()));
         final List<String> taken = intake.take(mailbox);
@@ -250,7 +251,8 @@ public final class MessagePass {
                         "",
                         stuck.reason(),
                         MessageRecord.OUT,
-                        MessageRead.joined(record.markOf(stuck.message()), sending));
+                        MessageRead.joined(record.markOf(stuck.message()), sending),
+                        stuck.cause());
                 // The sender is told the moment it is held, not when somebody gets round to the
                 // hold list: an agent with no answer waits forever or sends the same thing again.
                 new HostBounce()
@@ -269,7 +271,8 @@ public final class MessagePass {
                         "",
                         refused.reason(),
                         MessageRecord.OUT,
-                        MessageRead.joined(record.markOf(refused.message()), sending));
+                        MessageRead.joined(record.markOf(refused.message()), sending),
+                        refused.cause());
             }
             final TransportSend send = new TransportSend(runner, transports, acting, marks, limits);
             // A project with no peer and no conversation asks no transport anything, whatever a
@@ -315,7 +318,8 @@ public final class MessagePass {
                             "",
                             stuck.reason(),
                             MessageRecord.OUT,
-                            MessageRead.joined(record.markOf(stuck.message()), sending));
+                            MessageRead.joined(record.markOf(stuck.message()), sending),
+                            stuck.cause());
                     // A permanent transport failure is final, so the answer says so rather than
                     // leaving the agent to believe its message is still on its way.
                     new HostBounce()
@@ -375,7 +379,8 @@ public final class MessagePass {
                     "",
                     stuck.reason(),
                     MessageRecord.IN,
-                    stuck.mark());
+                    stuck.mark(),
+                    stuck.cause());
         }
         for (final MessageDelivery.Repeat repeat : delivered.duplicates()) {
             record.append(

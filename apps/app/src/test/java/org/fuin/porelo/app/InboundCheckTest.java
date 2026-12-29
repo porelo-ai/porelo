@@ -203,7 +203,7 @@ class InboundCheckTest {
         new InboundCheck(refusing, filter, mail, org.fuin.porelo.wire.LimitFactors.DEFAULT)
                 .refuse(mailbox, mailbox.inbound().resolve("m-1.json"), "ops");
 
-        assertThat(mailbox.hold().resolve("m-1.json.refusal-1.json")).exists();
+        assertThat(mailbox.record().resolve("arrival-answers/m-1.json.refusal-1.json")).exists();
         assertThat(mailbox.checkFeedback()).as("and nothing is left to be sent").isEmptyDirectory();
     }
 

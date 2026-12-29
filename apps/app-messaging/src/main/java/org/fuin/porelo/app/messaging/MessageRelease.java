@@ -103,7 +103,7 @@ public final class MessageRelease {
     }
 
     /**
-     * Gives a refusal the person's own words, which the sender is told with it.
+     * Gives a refusal the person's own words, which the local task is told with it.
      *
      * @param said What the person said, or {@code null}.
      * @return This.
@@ -123,7 +123,7 @@ public final class MessageRelease {
         /** It is on its way again. */
         RELEASED,
 
-        /** It will not be sent, and the sender has been told. */
+        /** It will not be delivered, and the local task has been told. */
         REFUSED,
 
         /** Nothing held is called that. */
@@ -154,7 +154,7 @@ public final class MessageRelease {
         /** It was held from a task outside the transport's conversation; start the task again. */
         NOT_IN_CONVERSATION,
 
-        /** A person refused it for good, and the sender was told. */
+        /** A person refused it for good, and the local task was told. */
         REFUSED_BEFORE,
 
         /** The filter could not check it at all. */
@@ -306,7 +306,7 @@ public final class MessageRelease {
                                     Outcome.NOT_DELIVERABLE,
                                     file,
                                     MessageFile.id(one.file()),
-                                    "a person refused it for good, and the sender was told",
+                                    "a person refused it for good, and the local task was told",
                                     NotDeliverable.REFUSED_BEFORE);
             case UNCHECKED ->
                     new Result(
@@ -499,16 +499,16 @@ public final class MessageRelease {
         return direction;
     }
 
-    /** Returns why the record held a message on its way in last, or "" when it did not. */
-    private static String heldFor(final MessageRecord record, final String name)
+    /** Returns whether the last hold was the inbound check's. */
+    private static boolean stoppedByCheck(final MessageRecord record, final String name)
             throws IOException {
-        String reason = "";
-        for (final java.util.Map<String, Object> line : record.entries()) {
+        java.util.Map<String, Object> held = java.util.Map.of();
+        for (final var line : record.entries()) {
             if (MessageRecord.HELD.equals(line.get("event")) && name.equals(line.get("message"))) {
-                reason = String.valueOf(line.get("detail"));
+                held = line;
             }
         }
-        return reason;
+        return InboundCheck.stopped(held);
     }
 
     private static String addressee(final Path message) throws IOException {
@@ -555,7 +555,7 @@ public final class MessageRelease {
     }
 
     /**
-     * Finishes a refusal that was recorded but never moved: the sender's answer, if none was
+     * Finishes a refusal that was recorded but never moved: the local task's answer, if none was
      * written, and the move to {@code rejected/}. The refusal's line is there already; no second
      * one is written.
      */
@@ -564,7 +564,7 @@ public final class MessageRelease {
         final String messageId = MessageFile.id(held);
         mailbox.ensure(mailbox.rejected());
         if (MessageLookup.poreloAnswer(mailbox, messageId).isEmpty()) {
-            new HostBounce().write(mailbox, held, refusedBy("a person refused to send it"), true);
+            tellRefusal(mailbox, held);
         }
         // An interrupted refusal may have moved the signature already: it is kept where it went.
         final Path signature = mailbox.hold().resolve(name + ".sig");
@@ -576,6 +576,16 @@ public final class MessageRelease {
         }
         Files.move(held, mailbox.rejected().resolve(name), StandardCopyOption.REPLACE_EXISTING);
         return new Result(Outcome.REFUSED, name, messageId);
+    }
+
+    private void tellRefusal(final Mailbox mailbox, final Path message) throws IOException {
+        final HostBounce bounce = new HostBounce();
+        if (MessageRecord.IN.equals(direction(mailbox, message.getFileName().toString()))) {
+            bounce.writeArrivalRefusal(
+                    mailbox, message, refusedBy("a person refused a message addressed to you"));
+        } else {
+            bounce.write(mailbox, message, refusedBy("a person refused to send it"), true);
+        }
     }
 
     /** Moves a signature back beside its message, when it went ahead and the message did not. */
@@ -626,7 +636,8 @@ public final class MessageRelease {
         final String messageId = MessageFile.id(held);
         final Path signature = mailbox.hold().resolve(name + ".sig");
         final MessageRecord record = new MessageRecord(mailbox);
-        if (!refuse && MessageRecord.IN.equals(direction(mailbox, name))) {
+        final boolean inward = MessageRecord.IN.equals(direction(mailbox, name));
+        if (!refuse && inward) {
             // Held on its way IN: released, it goes to this task, never out - it was turning
             // outgoing and held again as "this project may not address" its own task (found on
             // 2026-09-30). Back into inbound, so the next pass delivers it and checks who sent it
@@ -634,8 +645,7 @@ public final class MessageRelease {
             // its sender's key is trusted. What the filter stopped it does not judge again.
             final byte[] bytes = Files.readAllBytes(held);
             final boolean judged =
-                    InboundCheck.stopped(heldFor(record, name))
-                            || ReleasedArrival.holds(mailbox, name, bytes);
+                    stoppedByCheck(record, name) || ReleasedArrival.holds(mailbox, name, bytes);
             // Recorded first, under the pass's lock: no pass delivers it before the record names
             // who let it in.
             record.append(
@@ -686,14 +696,19 @@ public final class MessageRelease {
                 name,
                 messageId,
                 "",
-                refuse ? "a person refused to send it" : "a person released it to be sent",
+                refuse
+                        ? inward
+                                ? "a person refused a message addressed to this task"
+                                : "a person refused to send it"
+                        : "a person released it to be sent",
                 refuse ? "" : MessageRecord.OUT,
                 record.markOf(name),
                 by);
         if (refuse) {
             // Written before the message moves: an answer that exists for a message still in 'hold'
-            // is a repeat at worst, and a message gone with no answer is a sender left waiting.
-            new HostBounce().write(mailbox, held, refusedBy("a person refused to send it"), true);
+            // is a repeat at worst, and a message gone with no answer leaves the local task
+            // waiting.
+            tellRefusal(mailbox, held);
         }
         final Path targetSignature = target.resolve(name + ".sig");
         final Path marker = target.resolve(name + MessageDispatch.RELEASED_SUFFIX);

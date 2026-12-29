@@ -189,7 +189,7 @@ public final class MessageRecord {
             final String direction,
             final String mark)
             throws IOException {
-        append(event, message, id, peer, detail, direction, mark, null);
+        append(event, message, id, peer, detail, direction, mark, (Caller) null);
     }
 
     /**
@@ -216,6 +216,34 @@ public final class MessageRecord {
             final String mark,
             final @Nullable Caller by)
             throws IOException {
+        append(event, message, id, peer, detail, direction, mark, null, by);
+    }
+
+    /** Appends a held line with its structured cause. */
+    public void append(
+            final String event,
+            final String message,
+            final String id,
+            final String peer,
+            final String detail,
+            final String direction,
+            final String mark,
+            final String cause)
+            throws IOException {
+        append(event, message, id, peer, detail, direction, mark, cause, null);
+    }
+
+    private void append(
+            final String event,
+            final String message,
+            final String id,
+            final String peer,
+            final String detail,
+            final String direction,
+            final String mark,
+            final @Nullable String cause,
+            final @Nullable Caller by)
+            throws IOException {
         final String named = by == null ? "" : EventLog.by(by);
         // Read and written under one lock: the daemon's pass and a command at the terminal wrote at
         // once, both read the same last hash, and the record then said it had been changed when
@@ -227,7 +255,7 @@ public final class MessageRecord {
         FileLocks.holdingInside(
                 file.resolveSibling(".record.lock"),
                 () -> {
-                    appendHeld(event, message, id, peer, detail, direction, mark, named);
+                    appendHeld(event, message, id, peer, detail, direction, mark, named, cause);
                     return Boolean.TRUE;
                 });
     }
@@ -240,7 +268,8 @@ public final class MessageRecord {
             final String detail,
             final String direction,
             final String mark,
-            final String by)
+            final String by,
+            final @Nullable String cause)
             throws IOException {
         final String previous = lastHash();
         final Map<String, Object> line = new LinkedHashMap<>();
@@ -259,11 +288,17 @@ public final class MessageRecord {
         if (!by.isEmpty()) {
             line.put("by", by);
         }
+        if (cause != null) {
+            line.put("cause", cause);
+        }
         line.put("schema", SCHEMA);
         line.put("previous", previous);
         line.put(
                 "hash",
-                named(previous, List.of(event, message, id, peer, detail, direction, mark, by)));
+                named(
+                        previous,
+                        List.of(event, message, id, peer, detail, direction, mark, by),
+                        cause));
         Files.writeString(
                 file,
                 Json.write(line) + System.lineSeparator(),
@@ -381,11 +416,17 @@ public final class MessageRecord {
         int number = 0;
         for (final Map<String, Object> line : lines()) {
             number++;
+            if (line.containsKey("cause") && !(line.get("cause") instanceof String)) {
+                return number;
+            }
             final Object schema = line.get("schema");
             final String direction = line.get("direction") instanceof String text ? text : "";
             final String mark = line.get("mark") instanceof String text ? text : "";
             final String expected;
             if (schema == null) {
+                if (line.containsKey("cause")) {
+                    return number;
+                }
                 // Written before fields were hashed by name, and never with a caller.
                 expected =
                         line.containsKey("by")
@@ -411,7 +452,8 @@ public final class MessageRecord {
                                         String.valueOf(line.get("detail")),
                                         direction,
                                         mark,
-                                        line.get("by") instanceof String by ? by : ""));
+                                        line.get("by") instanceof String by ? by : ""),
+                                line.get("cause") instanceof String cause ? cause : null);
             } else {
                 return number;
             }
@@ -497,11 +539,16 @@ public final class MessageRecord {
      * The hash of a line of {@link #SCHEMA}: the schema and every field under its name, empty or
      * not, so a value can never be read as another field's.
      */
-    private static String named(final String previous, final List<String> values) {
+    private static String named(
+            final String previous, final List<String> values, final @Nullable String cause) {
         final List<String> fields = new ArrayList<>(List.of("schema", String.valueOf(SCHEMA)));
         for (int i = 0; i < NAMES.size(); i++) {
             fields.add(NAMES.get(i));
             fields.add(values.get(i));
+        }
+        if (cause != null) {
+            fields.add("cause");
+            fields.add(cause);
         }
         return HashChain.link(previous, fields);
     }

@@ -103,6 +103,9 @@ class ReleasedArrivalTest {
         arrive("m-1.json", "{\"messageId\":\"m-1\"}", sender);
         pass();
         assertThat(mailbox.hold().resolve("m-1.json")).as("stopped first").exists();
+        assertThat(new org.fuin.porelo.app.messaging.MessageRead().read(mailbox, "m-1").cause())
+                .isEqualTo("filter");
+        assertThat(new MessageRecord(mailbox).firstBrokenLine()).isZero();
         release("m-1");
     }
 

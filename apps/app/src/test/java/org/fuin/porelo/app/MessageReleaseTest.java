@@ -16,6 +16,8 @@ import org.fuin.porelo.app.messaging.PersonNote;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Test for {@link MessageRelease}. */
 class MessageReleaseTest {
@@ -154,17 +156,108 @@ class MessageReleaseTest {
                 .toList();
     }
 
-    /** The answers waiting for the sender, written whole. */
+    /** The answers waiting for the local task, written whole. */
     private static long answers(final Mailbox mailbox) throws IOException {
         try (java.util.stream.Stream<Path> files = Files.list(mailbox.feedback())) {
             return files.filter(file -> !file.getFileName().toString().startsWith(".")).count();
         }
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {MessageRecord.IN, MessageRecord.OUT})
+    void a_persons_refusal_tells_the_local_task_which_way_the_message_was_going(
+            final String direction, @TempDir final Path dir) throws IOException {
+        final Mailbox mailbox = heldForRefusal(dir, direction);
+
+        final MessageRelease.Result result =
+                new MessageRelease().because("keep it here").decide(mailbox, "m-1", true, PERSON);
+
+        assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.REFUSED);
+        assertThat(lines(mailbox, MessageRecord.REFUSED))
+                .singleElement()
+                .extracting(line -> line.get("detail"))
+                .isEqualTo(
+                        MessageRecord.IN.equals(direction)
+                                ? "a person refused a message addressed to this task"
+                                : "a person refused to send it");
+        assertRefusalNotice(mailbox, direction);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {MessageRecord.IN, MessageRecord.OUT})
+    void finishing_a_recorded_refusal_tells_the_local_task_which_way_the_message_was_going(
+            final String direction, @TempDir final Path dir) throws IOException {
+        final Mailbox mailbox = heldForRefusal(dir, direction);
+        new MessageRecord(mailbox)
+                .append(MessageRecord.REFUSED, "m-1.json", "m-1", "", "refused", "", "", PERSON);
+
+        final MessageRelease.Result result =
+                new MessageRelease().because("keep it here").decide(mailbox, "m-1", true, PERSON);
+
+        assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.REFUSED);
+        assertThat(lines(mailbox, MessageRecord.REFUSED)).hasSize(1);
+        assertRefusalNotice(mailbox, direction);
+    }
+
+    private Mailbox heldForRefusal(final Path dir, final String direction) throws IOException {
+        final Mailbox mailbox =
+                held(dir, "m-1.json", "{\"messageId\":\"m-1\",\"contextId\":\"conversation\"}");
+        new MessageRecord(mailbox)
+                .append(MessageRecord.HELD, "m-1.json", "m-1", "", "held", direction);
+        return mailbox;
+    }
+
+    private static void assertRefusalNotice(final Mailbox mailbox, final String direction)
+            throws IOException {
+        assertThat(mailbox.rejected().resolve("m-1.json")).isRegularFile();
+        assertThat(mailbox.rejected().resolve("m-1.json"))
+                .hasContent("{\"messageId\":\"m-1\",\"contextId\":\"conversation\"}");
+        assertThat(mailbox.rejected().resolve("m-1.json.sig"))
+                .hasContent("-----BEGIN SSH SIGNATURE-----");
+        assertThat(mailbox.hold()).isEmptyDirectory();
+        assertThat(mailbox.accepted()).isEmptyDirectory();
+        assertThat(mailbox.inbound().resolve("m-1.json")).doesNotExist();
+        assertThat(mailbox.sent()).isEmptyDirectory();
+        assertThat(mailbox.root().resolve("queue")).doesNotExist();
+        assertThat(new BounceDelivery().deliver(mailbox)).hasSize(1);
+        final Path notice;
+        try (java.util.stream.Stream<Path> files = Files.list(mailbox.inboxNew())) {
+            notice = files.toList().getFirst();
+        }
+        final java.util.Map<?, ?> answer =
+                (java.util.Map<?, ?>)
+                        org.fuin.porelo.contracts.base.Json.parse(Files.readString(notice));
+        assertThat(answer.get("contextId")).isEqualTo("conversation");
+        final java.util.List<?> parts = (java.util.List<?>) answer.get("parts");
+        final java.util.Map<?, ?> text = (java.util.Map<?, ?>) parts.getFirst();
+        final java.util.Map<?, ?> data =
+                (java.util.Map<?, ?>) ((java.util.Map<?, ?>) parts.get(1)).get("data");
+        assertThat(data.get("verdict")).isEqualTo("refused");
+        assertThat(((java.util.Map<?, ?>) data.get("tool")).get("name")).isEqualTo("porelo");
+        final String expected =
+                MessageRecord.IN.equals(direction)
+                        ? "a person refused a message addressed to you. They said: keep it here"
+                        : "a person refused to send it. They said: keep it here";
+        assertThat(text.get("text")).isEqualTo(expected);
+        assertThat(data.get("reason")).isEqualTo(expected);
+        if (MessageRecord.IN.equals(direction)) {
+            assertThat(data.containsKey("rejectedMessageId")).isFalse();
+            assertThat(data.get("messageId")).isEqualTo("m-1");
+            assertThat(answer.containsKey("metadata")).isFalse();
+        } else {
+            assertThat(data.get("rejectedMessageId")).isEqualTo("m-1");
+            assertThat(((java.util.Map<?, ?>) answer.get("metadata")).get("inReplyToMessageId"))
+                    .isEqualTo("m-1");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {MessageRecord.IN, MessageRecord.OUT})
     void an_interrupted_refusal_is_finished_by_the_next_with_no_second_answer_or_line(
-            @TempDir final Path dir) throws IOException {
+            final String direction, @TempDir final Path dir) throws IOException {
         final Mailbox mailbox = held(dir, "m-6.json", "{\"messageId\":\"m-6\"}");
+        new MessageRecord(mailbox)
+                .append(MessageRecord.HELD, "m-6.json", "m-6", "", "held", direction);
         final Path inTheWay = mailbox.rejected().resolve("m-6.json");
         Files.createDirectories(inTheWay.resolve("in-the-way"));
         org.assertj.core.api.Assertions.assertThatThrownBy(
@@ -172,13 +265,15 @@ class MessageReleaseTest {
                 .isInstanceOf(IOException.class);
         Files.delete(inTheWay.resolve("in-the-way"));
         Files.delete(inTheWay);
+        assertThat(new BounceDelivery().deliver(mailbox)).hasSize(1);
 
         final MessageRelease.Result finished = release.decide(mailbox, "m-6", true, PERSON);
 
         assertThat(finished.outcome()).isEqualTo(MessageRelease.Outcome.REFUSED);
         assertThat(mailbox.rejected().resolve("m-6.json")).isRegularFile();
         assertThat(mailbox.hold().resolve("m-6.json")).doesNotExist();
-        assertThat(answers(mailbox)).as("the sender was told once").isEqualTo(1);
+        assertThat(answers(mailbox)).as("the local task was told once").isZero();
+        assertThat(new BounceDelivery().deliver(mailbox)).as("no second notice").isEmpty();
         assertThat(lines(mailbox, MessageRecord.REFUSED)).as("one refusal, one line").hasSize(1);
     }
 

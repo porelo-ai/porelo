@@ -183,6 +183,10 @@ class MessageDispatchTest {
                 atOwnWork(NO_REVIEW, NO_SUBMISSIONS, NO_TASKS)
                         .dispatch(mailbox, mail, undecided(mailbox));
 
+        assertThat(outcome.held())
+                .singleElement()
+                .extracting(MessageDelivery.Held::cause)
+                .isEqualTo("every-message");
         assertThat(outcome.queued()).isEmpty();
         assertThat(outcome.held())
                 .singleElement()
@@ -331,6 +335,10 @@ class MessageDispatchTest {
                 atOwnWork(NO_REVIEW, NO_SUBMISSIONS, NO_TASKS)
                         .dispatch(mailbox, mail, allowing(mailbox));
 
+        assertThat(outcome.held())
+                .singleElement()
+                .extracting(MessageDelivery.Held::cause)
+                .isEqualTo("filter");
         assertThat(outcome.queued()).isEmpty();
         assertThat(outcome.held())
                 .singleElement()

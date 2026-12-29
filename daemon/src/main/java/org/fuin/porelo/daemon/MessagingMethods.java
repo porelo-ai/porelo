@@ -317,6 +317,8 @@ final class MessagingMethods implements MessagingServer {
                 held.at(),
                 held.text(),
                 held.reason(),
+                held.cause(),
+                held.explanations(),
                 held.direction(),
                 held.mark());
     }
@@ -347,6 +349,8 @@ final class MessagingMethods implements MessagingServer {
                                 held.kind(),
                                 held.at(),
                                 held.reason(),
+                                held.cause(),
+                                held.explanations(),
                                 held.direction(),
                                 held.mark()));
             }

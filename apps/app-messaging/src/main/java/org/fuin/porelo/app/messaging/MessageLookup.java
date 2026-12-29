@@ -29,6 +29,7 @@ import org.fuin.porelo.contracts.messaging.filter.Verdict;
  * without content.
  */
 public final class MessageLookup {
+    static final String FILTER_FINDING = "the filter would have refused it: ";
 
     /** Where a message stands. */
     enum Standing {
@@ -45,7 +46,7 @@ public final class MessageLookup {
          */
         REFUSED_BY_PORELO,
 
-        /** Refused for good by a person. Final: the sender was told. */
+        /** Refused for good by a person. Final: the local task was told. */
         REFUSED_BY_PERSON,
 
         /** The filter could not check it at all. Readable, never deliverable. */
@@ -177,6 +178,34 @@ public final class MessageLookup {
     }
 
     /**
+     * Returns where the host keeps what the filter answered to a message on its way in. Never
+     * beside the message: a sender names its files as it likes, one like an answer too.
+     *
+     * @param mailbox The task's mailbox.
+     * @return Directory.
+     */
+    static Path arrivalAnswers(final Mailbox mailbox) {
+        return mailbox.record().resolve("arrival-answers");
+    }
+
+    /**
+     * Returns the filter's answers to one message on its way in.
+     *
+     * @param mailbox The task's mailbox.
+     * @param name The message's file name.
+     * @return The files, by name.
+     * @throws IOException Listing failed.
+     */
+    static List<Path> answersTo(final Mailbox mailbox, final String name) throws IOException {
+        final java.util.regex.Pattern named =
+                java.util.regex.Pattern.compile(
+                        java.util.regex.Pattern.quote(name) + "\\.refusal-\\d+\\.json");
+        return messages(arrivalAnswers(mailbox)).stream()
+                .filter(file -> named.matcher(file.getFileName().toString()).matches())
+                .toList();
+    }
+
+    /**
      * Says whether a message may leave, from the filter's answer to it as the host keeps it.
      *
      * <p><strong>Fail closed</strong> (2026-10-04): an answer that is missing - a filter defect, a
@@ -294,7 +323,7 @@ public final class MessageLookup {
                                 .filter(excerpt -> !excerpt.isEmpty())
                                 .toList();
         final String rule = said.decidingRule();
-        return "the filter would have refused it: "
+        return FILTER_FINDING
                 + (rule == null ? "a rule" : rule)
                 + (excerpts.isEmpty() ? "" : " (" + String.join(", ", excerpts) + ")");
     }
@@ -304,7 +333,11 @@ public final class MessageLookup {
             final FilterAnswer answer, final String id, final boolean porelo) {
         return switch (answer) {
             case FilterAnswer.Judged(var said) -> !porelo && id.equals(said.rejectedMessageId());
-            case FilterAnswer.Own(var data) -> porelo && id.equals(data.get(REJECTED));
+            case FilterAnswer.Own(var data) ->
+                    porelo
+                            && (id.equals(data.get(REJECTED))
+                                    || ("refused".equals(data.get("verdict"))
+                                            && id.equals(data.get("messageId"))));
             // Its words are the filter's all the same, and the person is shown them.
             case FilterAnswer.Unreadable unreadable ->
                     !porelo && id.equals(unreadable.data().get(REJECTED));
@@ -378,7 +411,7 @@ public final class MessageLookup {
         }
     }
 
-    private static List<Path> messages(final Path directory) throws IOException {
+    static List<Path> messages(final Path directory) throws IOException {
         if (!Files.isDirectory(directory)) {
             return List.of();
         }

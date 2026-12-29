@@ -130,6 +130,8 @@ class TalkHeldCommandTest {
                         "kind",
                         "at",
                         "reason",
+                        "cause",
+                        "explanations",
                         "direction",
                         "mark")
                 .containsEntry("message", "m-1.json")
@@ -137,9 +139,11 @@ class TalkHeldCommandTest {
                 .containsEntry("id", "m-1")
                 .containsEntry("role", "ROLE_AGENT")
                 .containsEntry("peer", "reviewer")
+                .containsEntry("cause", "")
                 .containsEntry("reason", "held for a person")
                 .containsEntry("direction", "out")
                 .containsEntry("mark", "unsigned");
+        assertThat((java.util.List<?>) entry.get("explanations")).hasSize(1);
         assertThat(entry.get("kind")).isInstanceOf(String.class);
         assertThat(entry.get("at")).isInstanceOf(String.class);
     }

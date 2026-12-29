@@ -64,8 +64,7 @@ public final class UnsentMessages {
         }
         try (Stream<Path> files = Files.list(folder)) {
             return files.map(file -> file.getFileName().toString())
-                    // Beside a held message lies what its filter said of it.
-                    .anyMatch(name -> name.endsWith(".json") && !name.contains(".refusal-"));
+                    .anyMatch(name -> name.endsWith(".json"));
         } catch (final java.io.UncheckedIOException ex) {
             throw ex.getCause();
         }

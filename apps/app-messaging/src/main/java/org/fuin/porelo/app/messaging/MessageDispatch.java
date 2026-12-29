@@ -238,13 +238,18 @@ public final class MessageDispatch {
             // Last, and after the peer is known to exist: a person's decision is about a peer, and
             // "held" is a different answer from "this project may not address that name".
             final Path released = mailbox.accepted().resolve(name + RELEASED_SUFFIX);
+            final Moderation.Waiting decision = moderation.waiting(addressed.get(0));
             final String waiting =
                     Files.isRegularFile(released) && !moderation.refuses(addressed.get(0))
                             ? ""
-                            : moderation.whyNotNow(addressed.get(0));
+                            : decision.reason();
             if (!waiting.isEmpty()) {
+                final String cause =
+                        MessageRead.filterFound(mailbox, MessageFile.id(message))
+                                ? "filter"
+                                : decision.cause();
                 hold(mailbox, message, name);
-                held.add(new MessageDelivery.Held(name, waiting));
+                held.add(new MessageDelivery.Held(name, waiting, "", "", cause));
                 continue;
             }
             // And what the filter flagged, though it let it through because it only reports: only
@@ -255,8 +260,10 @@ public final class MessageDispatch {
                             ? ""
                             : MessageLookup.heldBack(mailbox, MessageFile.id(message));
             if (!flagged.isEmpty()) {
+                final String cause =
+                        MessageRead.filterFound(mailbox, MessageFile.id(message)) ? "filter" : "";
                 hold(mailbox, message, name);
-                held.add(new MessageDelivery.Held(name, flagged));
+                held.add(new MessageDelivery.Held(name, flagged, "", "", cause));
                 continue;
             }
             final String full =
@@ -313,8 +320,10 @@ public final class MessageDispatch {
                         ? ""
                         : MessageLookup.heldBack(mailbox, MessageFile.id(message));
         if (!flagged.isEmpty()) {
+            final String cause =
+                    MessageRead.filterFound(mailbox, MessageFile.id(message)) ? "filter" : "";
             hold(mailbox, message, name);
-            held.add(new MessageDelivery.Held(name, flagged));
+            held.add(new MessageDelivery.Held(name, flagged, "", "", cause));
             return;
         }
         final Object parsed;

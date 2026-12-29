@@ -451,6 +451,7 @@ class ModuleRelationsTest {
                                     "apps/app-messaging",
                                     "porelo-app-messaging",
                                     "porelo-contracts-base",
+                                    "porelo-contracts-daemon",
                                     "porelo-contracts-http",
                                     "porelo-contracts-messaging",
                                     "porelo-app-account",

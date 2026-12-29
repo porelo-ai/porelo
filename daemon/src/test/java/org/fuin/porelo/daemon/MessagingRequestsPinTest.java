@@ -476,6 +476,8 @@ class MessagingRequestsPinTest {
                                     "at",
                                     "text",
                                     "reason",
+                                    "cause",
+                                    "explanations",
                                     "direction",
                                     "mark");
                     assertThat(call(client, "ReadHeld", Map.of("task", TASK, "id", "m-2")))

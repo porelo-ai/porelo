@@ -18,7 +18,7 @@ import org.fuin.porelo.app.mailbox.MessageFile;
 import org.fuin.porelo.contracts.base.Json;
 
 /**
- * Tells a task, in its own inbox, that something it sent did not go out.
+ * Tells a task, in its own inbox, that a message it sent or was to receive was stopped.
  *
  * <p>The filter already answers what it refuses. This is for the refusals the filter never sees: a
  * peer a person has held, a mode that says nothing leaves unread, a transport that gave up for
@@ -51,6 +51,31 @@ public final class HostBounce {
     public String write(
             final Mailbox mailbox, final Path message, final String reason, final boolean settled)
             throws IOException {
+        return write(mailbox, message, reason, settled, true);
+    }
+
+    /**
+     * Tells the receiver that a person refused an arrival. Its id names the arriving message, never
+     * a rejected message of the receiver's own or a reply to one.
+     *
+     * @param mailbox The receiving task's mailbox.
+     * @param message The arrival a person refused.
+     * @param reason Why it was refused.
+     * @return The file name written.
+     * @throws IOException Writing failed.
+     */
+    public String writeArrivalRefusal(
+            final Mailbox mailbox, final Path message, final String reason) throws IOException {
+        return write(mailbox, message, reason, true, false);
+    }
+
+    private String write(
+            final Mailbox mailbox,
+            final Path message,
+            final String reason,
+            final boolean settled,
+            final boolean sending)
+            throws IOException {
         final Instant now = Instant.now();
         final String id = "porelo-" + UUID.randomUUID();
         final Map<String, Object> data = new LinkedHashMap<>();
@@ -60,7 +85,7 @@ public final class HostBounce {
         data.put("tool", new LinkedHashMap<>(Map.of("name", TOOL)));
         final String about = idOf(message);
         if (!about.isEmpty()) {
-            data.put(settled ? "rejectedMessageId" : "messageId", about);
+            data.put(settled && sending ? "rejectedMessageId" : "messageId", about);
         }
 
         final List<Object> parts = new ArrayList<>();
@@ -74,7 +99,7 @@ public final class HostBounce {
             answer.put("contextId", context);
         }
         answer.put("parts", parts);
-        if (!about.isEmpty()) {
+        if (sending && !about.isEmpty()) {
             answer.put("metadata", new LinkedHashMap<>(Map.of("inReplyToMessageId", about)));
         }
 

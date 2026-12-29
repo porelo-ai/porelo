@@ -99,6 +99,8 @@ class MessageReadTest {
                                 read.at(),
                                 java.util.List.of(),
                                 read.reason(),
+                                read.cause(),
+                                read.explanations(),
                                 read.direction(),
                                 read.mark()));
     }
@@ -406,12 +408,8 @@ class MessageReadTest {
 
         final String reason = new MessageRead().read(mailbox, "m-1").reason();
 
-        // The person at the hold was not told the filter would have refused it.
-        assertThat(reason)
-                .startsWith("held for a person: the mode for reviewer is prompt")
-                .contains("the filter would have refused it: ENCODING/BASE64")
-                .contains("RnFq****")
-                .doesNotContain("RnFqZWN0UGF5bG9hZA");
+        assertThat(reason).isEqualTo("Your message was accepted...");
+        assertThat(new MessageRead().read(mailbox, "m-1").cause()).isEqualTo("filter");
     }
 
     @Test

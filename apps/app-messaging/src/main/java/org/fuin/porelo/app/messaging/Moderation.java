@@ -41,6 +41,26 @@ import org.fuin.porelo.wire.Directories;
  * host, never inside one: a task must not be able to change how closely it is watched.
  */
 public final class Moderation {
+    static final String HELD_REASON = "everything for %s is held until a person releases it";
+    static final String PROMPT_REASON = "it waits for a person to release it";
+
+    static String heldReason(final String name) {
+        return HELD_REASON.formatted(name);
+    }
+
+    record Waiting(String reason, String cause) {}
+
+    Waiting waiting(final String name) throws IOException {
+        final Peer peer = peer(name);
+        if (peer.held()) {
+            return new Waiting(heldReason(name), "every-message");
+        }
+        return switch (peer.mode()) {
+            case "allow", "off" -> new Waiting("", "");
+            case "deny" -> new Waiting("messages to " + name + " are refused", "");
+            default -> new Waiting(PROMPT_REASON, "every-message");
+        };
+    }
 
     /** The modes a peer can be in, the same four {@code clearance} has. */
     public static final Set<String> MODES = Mail.MODES;
@@ -188,15 +208,7 @@ public final class Moderation {
      * @throws IOException Reading failed.
      */
     public String whyNotNow(final String name) throws IOException {
-        final Peer peer = peer(name);
-        if (peer.held()) {
-            return "everything for " + name + " is held until a person releases it";
-        }
-        return switch (peer.mode()) {
-            case "allow", "off" -> "";
-            case "deny" -> "messages to " + name + " are refused";
-            default -> "it waits for a person to release it";
-        };
+        return waiting(name).reason();
     }
 
     /**

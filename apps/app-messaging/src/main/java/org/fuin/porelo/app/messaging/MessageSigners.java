@@ -30,6 +30,21 @@ import org.jspecify.annotations.Nullable;
  * key, as its commits are judged.
  */
 public final class MessageSigners implements MessageDelivery.Signers {
+    private static final String BAD_KEY = "it is signed by a key that is not a task's Ed25519 key";
+    private static final String NO_CERTIFICATE =
+            "it is signed by key %s, and no certificate is kept for it";
+    private static final String NO_TASK =
+            "it is signed by key %s, which is certified for no one task";
+    private static final String NO_CERTIFIER =
+            "it is signed by key %s, certified by %s, which is no certifier of %s";
+    private static final String EXPIRED =
+            "it is signed by key %s, whose certificate is valid from %s to %s, and it arrived at %s";
+
+    static boolean legacyRefusal(final String detail) {
+        return BAD_KEY.equals(detail)
+                || java.util.List.of(NO_CERTIFICATE, NO_TASK, NO_CERTIFIER, EXPIRED).stream()
+                        .anyMatch(t -> MessageRead.matches(detail, t));
+    }
 
     /** The project of a task that has none. */
     public static final String NO_PROJECT = "default";
@@ -370,7 +385,7 @@ public final class MessageSigners implements MessageDelivery.Signers {
         try {
             fingerprint = PersonCard.fingerprint(line);
         } catch (CardException ex) {
-            return Traced.refused("it is signed by a key that is not a task's Ed25519 key");
+            return Traced.refused(BAD_KEY);
         }
         final SshCertificate certificate;
         try {
@@ -381,14 +396,12 @@ public final class MessageSigners implements MessageDelivery.Signers {
                             ex.getMessage(), "Host refusals have a diagnostic"));
         }
         if (certificate == null || !certificate.key().equals(line)) {
-            return Traced.refused(
-                    "it is signed by key " + fingerprint + ", and no certificate is kept for it");
+            return Traced.refused(NO_CERTIFICATE.formatted(fingerprint));
         }
         final String principal =
                 certificate.principals().size() == 1 ? certificate.principals().getFirst() : "";
         if (!oneTask(principal)) {
-            return Traced.refused(
-                    "it is signed by key " + fingerprint + ", which is certified for no one task");
+            return Traced.refused(NO_TASK.formatted(fingerprint));
         }
         final String[] parts = principal.split(":", -1);
         final List<String> trusted = certifiers();
@@ -402,23 +415,16 @@ public final class MessageSigners implements MessageDelivery.Signers {
         }
         if (!trusted.contains(certificate.signer())) {
             return Traced.refused(
-                    "it is signed by key "
-                            + fingerprint
-                            + ", certified by "
-                            + PersonCard.fingerprint(certificate.signer())
-                            + ", which is no certifier of "
-                            + project);
+                    NO_CERTIFIER.formatted(
+                            fingerprint, PersonCard.fingerprint(certificate.signer()), project));
         }
         if (!certificate.validAt(arrived)) {
             return Traced.refused(
-                    "it is signed by key "
-                            + fingerprint
-                            + ", whose certificate is valid from "
-                            + certificate.validAfter()
-                            + " to "
-                            + certificate.validBefore()
-                            + ", and it arrived at "
-                            + arrived);
+                    EXPIRED.formatted(
+                            fingerprint,
+                            certificate.validAfter(),
+                            certificate.validBefore(),
+                            arrived));
         }
         // The receiver's own verdict on the sending project, never what the message says of it.
         return new Traced(
