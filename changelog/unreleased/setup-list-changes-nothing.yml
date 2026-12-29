@@ -1,0 +1,2 @@
+title: "`porelo-setup.sh --list` changes nothing on the machine: it no longer installs the base packages or adds the package source before it lists"
+type: fixed

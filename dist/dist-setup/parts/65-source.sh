@@ -19,8 +19,8 @@ add_source() {
             # Checked before it is trusted: the fingerprint is written here, apart from the server the
             # key comes from, so a changed key on that server is refused rather than installed.
             # A keyring of its own for reading it, so root's ~/.gnupg is neither made nor touched.
-            KEY_FILE=$(mktemp)
-            KEY_HOME=$(mktemp -d)
+            KEY_FILE=$(mktemp /run/porelo-setup.XXXXXX)
+            KEY_HOME=$(mktemp -d /run/porelo-setup.XXXXXX)
             curl -fsSL --connect-timeout 30 --max-time 300 --retry 5 --retry-connrefused \
                 "$BASE/api/security/keypair/porelo-packages/public" -o "$KEY_FILE"
             if ! gpg --homedir "$KEY_HOME" --show-keys --with-colons "$KEY_FILE" 2>/dev/null |

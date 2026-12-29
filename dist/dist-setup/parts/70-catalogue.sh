@@ -1,4 +1,45 @@
 # shellcheck shell=sh
+# Lets the package manager read this system's package source and Porelo's in a throwaway folder, for a list that
+# changes nothing: no source, key or package list of the machine. What is read there is only printed; what is
+# installed later comes through the source this script adds, with its key.
+read_aside() {
+    ASIDE=$(mktemp -d /var/tmp/porelo-setup.XXXXXX)
+    trap 'rm -rf "$ASIDE"' 0
+    if [ "$FAMILY" = apt ]; then
+        mkdir -p "$ASIDE/conf" "$ASIDE/sources" "$ASIDE/lists/partial" "$ASIDE/cache/archives/partial"
+        for file in /etc/apt/apt.conf.d/* /etc/apt/apt.conf; do
+            [ ! -f "$file" ] || cp "$file" "$ASIDE/conf/"
+        done
+        for file in /etc/apt/sources.list.d/*; do
+            [ ! -f "$file" ] || [ "${file##*/}" = porelo.list ] || cp "$file" "$ASIDE/sources/"
+        done
+        echo "deb [trusted=yes] $BASE/porelo-dist-deb $DISTRIBUTION main" >"$ASIDE/sources/porelo.list"
+        # The main file is read after all parts, so it holds. Programs other packages hang on an update would
+        # change the machine.
+        cat >"$ASIDE/last.conf" <<ASIDE_LAST
+Dir::Etc::sourceparts "$ASIDE/sources";
+Dir::State::lists "$ASIDE/lists";
+Dir::Cache "$ASIDE/cache";
+APT::Sandbox::User "root";
+#clear Binary;
+#clear APT::Update::Pre-Invoke;
+#clear APT::Update::Post-Invoke;
+#clear APT::Update::Post-Invoke-Success;
+ASIDE_LAST
+        note "read for this list alone, so without checking the signature; an install checks it"
+        printf 'Dir::Etc::parts "%s";\nDir::Etc::main "%s";\n' "$ASIDE/conf" "$ASIDE/last.conf" >"$ASIDE/apt.conf"
+        APT_CONFIG="$ASIDE/apt.conf"
+        export APT_CONFIG
+    else
+        dnf() {
+            command dnf --noplugins "--setopt=cachedir=$ASIDE/cache" "--setopt=system_cachedir=$ASIDE/cache" \
+                "--setopt=persistdir=$ASIDE/persist" "--setopt=logdir=$ASIDE" \
+                "--repofrompath=porelo-aside,$BASE/porelo-dist-rpm/$DISTRIBUTION" \
+                --setopt=porelo-aside.gpgcheck=0 "$@"
+        }
+    fi
+}
+
 # Every published agent package declares 'Provides: porelo-agent' - the test stub deliberately not, so it is
 # never offered - every transport 'porelo-transport' and every
 # homeserver a transport's conversation runs on 'porelo-homeserver', so
@@ -12,6 +53,8 @@
 # read from is the mechanism, and the daemon's Installable method answers the same way.
 catalogue() {
     if [ "$FAMILY" = apt ]; then
+        # apt only warns where a source cannot be reached.
+        ls "$ASIDE/lists/"*porelo-dist-deb* >/dev/null 2>&1 || return 1
         for virtual in porelo-agent porelo-transport porelo-homeserver; do
             kind=${virtual#porelo-}
             apt-cache showpkg "$virtual" 2>/dev/null |
@@ -34,8 +77,11 @@ catalogue() {
     else
         for virtual in porelo-agent porelo-transport porelo-homeserver; do
             kind=${virtual#porelo-}
-            dnf repoquery --qf '%{name}|%{version}-%{release}|%{summary}' \
-                --whatprovides "$virtual" 2>/dev/null | sort -u |
+            # Fedora's dnf ends no line by itself, AlmaLinux' adds one more; the newest of each name alone.
+            offered="$(dnf -q repoquery --latest-limit=1 --qf '%{name}|%{version}-%{release}|%{summary}\n' \
+                --whatprovides "$virtual")" || return 1
+            printf '%s\n' "$offered" |
+                LC_ALL=C sort -t '|' -k 1,1 -k 2,2Vr | awk -F '|' 'NF && !seen[$1]++' |
                 while IFS='|' read -r name version summary; do
                     [ -n "$name" ] || continue
                     state=available
@@ -50,7 +96,7 @@ catalogue() {
 # a program parses must not change when a column is widened.
 catalogue_json() {
     printf '{"packages":['
-    catalogue | awk -F'|' '
+    printf '%s\n' "$found" | awk -F'|' '
         function escape(text) {
             gsub(/\\/, "\\\\", text); gsub(/"/, "\\\"", text); return text
         }
@@ -64,17 +110,20 @@ catalogue_json() {
 }
 
 list_catalogue() {
+    found="$(catalogue)" || {
+        echo "porelo-setup: Porelo's packages cannot be read, so what there is to install is not known" >&2
+        exit 5
+    }
     if [ "$JSON" = yes ]; then
         # The object alone on the real stdout; everything else went to stderr from the start, so
         # a caller parses what it reads without stripping anything.
         catalogue_json >&3
-        [ -n "$(catalogue)" ] || echo "nothing yet - no package in this repository declares that" \
+        [ -n "$found" ] || echo "nothing yet - no package in this repository declares that" \
             " it provides an agent or a transport." >&2
         exit 0
     fi
     say "what this machine could install"
     printf '   %-34s %-11s %-10s %s\n' PACKAGE KIND STATE DESCRIPTION
-    found="$(catalogue)"
     if [ -n "$found" ]; then
         printf '%s\n' "$found" | while IFS='|' read -r name kind state version description; do
             printf '   %-34s %-11s %-10s %s\n' "$name" "$kind" "$state" "$description"

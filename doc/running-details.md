@@ -33,7 +33,8 @@ See the example in [What it does, as root](running.md#what-it-does-as-root).
 
 - **Configures Porelo's package repository** and installs Porelo, the message filter, and every package
   `--with` names. `--list` says what there is to choose from: agents, transports and homeservers.
-  `--list --json` says it as one JSON object, for a program.
+  `--list --json` says it as one JSON object, for a program. It changes nothing: the package lists are read in a
+  throwaway folder, which takes up to half a minute.
 - **Creates the account tasks run as**, `agents` by default (`--user` names another; one that is there is taken as it
   is), with **linger**, so its user services survive a logout, and with **subuid and subgid ranges**, without which
   rootless podman cannot map a container's users. These are where a hand-made account usually goes wrong. A range is

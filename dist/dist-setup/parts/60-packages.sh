@@ -18,7 +18,11 @@ require_podman() {
             refresh_lists
             OFFERED="$(LC_ALL=C apt-cache policy podman | sed -n 's/^ *Candidate: *//p')"
         else
-            OFFERED="$(dnf -q repoquery --latest-limit=1 --queryformat '%{version}' podman 2>/dev/null | tail -1)"
+            OFFERED="$(dnf -q repoquery --latest-limit=1 --queryformat '%{version}\n' podman)" || {
+                echo "porelo-setup: the package sources cannot be read; what is wrong stands above" >&2
+                exit 5
+            }
+            OFFERED="$(printf '%s\n' "$OFFERED" | sed '/^$/d' | tail -1)"
         fi
         # An epoch ('1:5.4.2') and a Debian revision ('5.4.2+ds1-2') both come after or before the major.
         OFFERED_MAJOR="$(printf '%s' "${OFFERED#*:}" | sed -n 's/^\([0-9][0-9]*\).*/\1/p')"

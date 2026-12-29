@@ -95,6 +95,119 @@ class SetupScriptRecordTest {
     }
 
     @Test
+    void theListLeavesTheMachineAsItWas() throws Exception {
+        final String packages = Files.readString(machine.resolve("packages"));
+        machine.program(
+                "apt-get",
+                "echo \"apt-get $*\" >> '"
+                        + machine.resolve("called")
+                        + "'\nl=\"${APT_CONFIG%/*}\"; : > \"$l/lists/x_porelo-dist-deb_Release\"; { echo \"TMPDIR=$TMPDIR.\"; cat \"$APT_CONFIG\" \"$l/last.conf\"; } >> '"
+                        + machine.resolve("settings")
+                        + "'\n");
+        Files.createDirectories(machine.resolve("var/tmp"));
+        Files.createDirectories(machine.resolve("etc/apt/sources.list.d"));
+        machine.write("etc/apt/sources.list.d/own.sources", "URIs: https://example.org\n");
+
+        assertThat(machine.run("--list", "--json")).as(machine.err()).isZero();
+
+        assertThat(machine.out()).isEqualTo("{\"packages\":[]}\n");
+        assertThat(machine.called().lines())
+                .isNotEmpty()
+                .allMatch(line -> line.endsWith("update -qq"));
+        final String aside = Files.readString(machine.resolve("settings"));
+        assertThat(aside)
+                .contains(
+                        "TMPDIR=.",
+                        "Dir::Etc::main \"" + machine.resolve("var/tmp"),
+                        "Dir::State::lists \"" + machine.resolve("var/tmp"),
+                        "Dir::Etc::sourceparts \"" + machine.resolve("var/tmp"),
+                        "Dir::Cache \"" + machine.resolve("var/tmp"),
+                        "#clear Binary;");
+        assertThat(machine.resolve("packages")).hasContent(packages);
+        assertThat(machine.resolve("porelo.list")).doesNotExist();
+        assertThat(machine.resolve("porelo.gpg")).doesNotExist();
+        assertThat(machine.resolve("record")).doesNotExist();
+        assertThat(machine.resolve("var/tmp"))
+                .as("the throwaway folder is gone")
+                .isEmptyDirectory();
+    }
+
+    /**
+     * Fedora's dnf writes the format as it stands, AlmaLinux' ends each entry with a line of its
+     * own.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"fedora", "almalinux"})
+    void theListNamesEachPackageOnceWithItsNewestVersion(final String system) throws Exception {
+        Files.createDirectories(machine.resolve("var/tmp"));
+        machine.write("etc/os-release", "ID=" + system + "\nID_LIKE=fedora\nPRETTY_NAME=x\n");
+        machine.program("rpm", "exit 1\n");
+        machine.program(
+                "dnf",
+                """
+                end=%s
+                newest=no format=
+                while [ $# -gt 0 ]; do
+                    case "$1" in
+                    --latest-limit=1) newest=yes ;;
+                    --qf | --queryformat) format=$2; shift ;;
+                    esac
+                    asked=$1
+                    shift
+                done
+                case "$asked" in
+                podman) echo 5.4; exit 0 ;;
+                porelo-agent) names='agent-a agent-b' ;;
+                *) exit 0 ;;
+                esac
+                for name in $names; do
+                    for version in 1.0-9 1.0-10; do
+                        [ "$newest" = no ] || [ "$version" = 1.0-10 ] || continue
+                        printf "$(printf '%%s' "$format" | sed "s/%%{name}/$name/; s/%%{version}-%%{release}/$version/; s/%%{summary}/Says $name/")$end"
+                    done
+                done
+                """
+                        .formatted(system.equals("fedora") ? "" : "'\\n'"));
+
+        assertThat(machine.run("--list", "--json")).as(machine.err()).isZero();
+
+        assertThat(machine.out())
+                .isEqualTo(
+                        "{\"packages\":[{\"name\":\"agent-a\",\"kind\":\"agent\",\"description\":\"Says"
+                                + " agent-a\",\"installed\":false,\"version\":\"1.0-10\"},{\"name\":\"agent-b\","
+                                + "\"kind\":\"agent\",\"description\":\"Says agent-b\",\"installed\":false,"
+                                + "\"version\":\"1.0-10\"}]}\n");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"debian", "fedora"})
+    void aListThatCannotBeReadIsNoEmptyOne(final String system) throws Exception {
+        Files.createDirectories(machine.resolve("var/tmp"));
+        machine.write("etc/os-release", "ID=" + system + "\nPRETTY_NAME=x\n");
+        // As apt does, which only warns.
+        machine.program("apt-get", "exit 0\n");
+        machine.program(
+                "dnf", "case \"$*\" in *podman*) echo 5.4 ;; *repoquery*) exit 42 ;; esac\n");
+
+        assertThat(machine.run("--list", "--json")).isEqualTo(5);
+
+        assertThat(machine.out()).isEmpty();
+        assertThat(machine.err()).contains("Porelo's packages cannot be read");
+    }
+
+    @Test
+    void sourcesThatCannotBeReadAreNotCalledASystemWithoutPodman() throws Exception {
+        machine.write("etc/os-release", "ID=fedora\nPRETTY_NAME=x\n");
+        machine.program("dnf", "echo 'marker: no answer' >&2; exit 1\n");
+
+        assertThat(machine.run("--without", "porelo", "--user", "anna")).isEqualTo(5);
+
+        assertThat(machine.err())
+                .contains("marker: no answer", "the package sources cannot be read")
+                .doesNotContain("offers podman");
+    }
+
+    @Test
     void aRangeOfIdsLeavesOutAnAccountOnlyADirectoryKnows() throws Exception {
         machine.write("directory", "ldap-far:x:100005:1::/home/ldap-far:/bin/sh\n");
 

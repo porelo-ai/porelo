@@ -195,11 +195,13 @@ final class StoodInMachine {
                                 .replace(
                                         "/etc/apt/sources.list.d/porelo.list",
                                         machine + "/porelo.list")
+                                .replace("/etc/apt/", machine + "/etc/apt/")
                                 .replace("/etc/sub", machine + "/etc/sub")
                                 .replace("/etc/passwd", machine + "/etc/passwd")
                                 .replace("/etc/group", machine + "/etc/group")
                                 .replace("/run/systemd/system", machine + "/systemd")
                                 .replace("/run/porelo-setup.", machine + "/lists.")
+                                .replace("/var/tmp/", machine + "/var/tmp/")
                                 .replace(
                                         "HOST_SETTINGS=/etc/porelo-host",
                                         "HOST_SETTINGS=" + machine + "/host")

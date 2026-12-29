@@ -131,8 +131,9 @@ public final class InstallablePackages {
                             lines(
                                             "dnf",
                                             "repoquery",
+                                            "--latest-limit=1",
                                             "--qf",
-                                            "%{name}",
+                                            "%{name}\\n",
                                             "--whatprovides",
                                             virtualName)
                                     .stream()
@@ -165,7 +166,13 @@ public final class InstallablePackages {
         } else if (has("rpm")) {
             installed = run("rpm", "-q", name).exitCode() == 0;
             for (final String line :
-                    lines("dnf", "repoquery", "--qf", "%{version}-%{release}|%{summary}", name)) {
+                    lines(
+                            "dnf",
+                            "repoquery",
+                            "--latest-limit=1",
+                            "--qf",
+                            "%{version}-%{release}|%{summary}\\n",
+                            name)) {
                 final int bar = line.indexOf('|');
                 if (bar > 0) {
                     version = version.isBlank() ? line.substring(0, bar).strip() : version;

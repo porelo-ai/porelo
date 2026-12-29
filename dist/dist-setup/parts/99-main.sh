@@ -13,6 +13,8 @@ main() {
     refuse_unknown_system
     choose_channel
     require_root
+    # Whoever owns the caller's folder could swap what is read there as root.
+    unset TMPDIR
     if [ "$TAKE_OFF" = yes ]; then
         take_off
         exit 0
@@ -25,14 +27,17 @@ main() {
     fi
     require_systemd
     choose_package_manager
+    if [ "$LIST" = yes ]; then
+        read_aside
+        SHOW=no
+        require_podman
+        list_catalogue
+        exit 0
+    fi
     require_podman
     open_record
     install_parts
     add_source
-    if [ "$LIST" = yes ]; then
-        list_catalogue
-        exit 0
-    fi
     if [ "$PORELO_WANTED" = yes ]; then
         install_porelo
     fi
