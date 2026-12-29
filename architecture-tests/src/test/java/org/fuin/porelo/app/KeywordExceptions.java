@@ -215,10 +215,6 @@ final class KeywordExceptions {
                             "CI and build environment: GitHub Actions' own variable names and the project's metadata",
                             "github"),
                     outside(
-                            "acceptance/legs/src/test/java/org/fuin/porelo/legs/LegTimeLimitTest.java",
-                            "CI and build environment: GitHub Actions' own variable names and the project's metadata",
-                            "github"),
-                    outside(
                             "apps/app-task/src/main/java/org/fuin/porelo/app/task/PullRequestPins.java",
                             "main code's own literal that names a forge host, adapter or data it works with",
                             "forgejo",

@@ -392,7 +392,7 @@ public final class Leg {
                         1,
                         order.providerOverride());
         try (Lease lease = beside.rented(() -> machines.acquire(spec));
-                Stopping stopping = Stopping.on(lease)) {
+                Stopping stopping = Stopping.on(lease, Main.TIME_LIMIT)) {
             beside.goOn();
             lease.awaitSsh();
 

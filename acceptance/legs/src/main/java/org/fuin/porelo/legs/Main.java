@@ -29,9 +29,9 @@ public final class Main {
     static final String SSH_KEY = "HETZNER_SSH";
 
     /**
-     * How long a leg holds its machine: the limit of build.yml's step that runs the leg, so the
-     * machine's expiry label outlasts the step and the hourly sweep of everyone's servers does not
-     * delete it while its suite still runs.
+     * How long a leg may take from the moment its machine is there, after which it ends itself. The
+     * machine's expiry label rests on it too, so the hourly sweep of everyone's servers does not
+     * delete a machine whose suite still runs. The workflow's step is longer by the wait for one.
      */
     static final Duration TIME_LIMIT = Duration.ofMinutes(100);
 
