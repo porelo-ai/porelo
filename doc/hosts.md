@@ -168,6 +168,7 @@ anybody has proved who they are.
 | Command | Purpose |
 |---|---|
 | `/usr/sbin/porelo-host person purge <login>` | Purge the explicitly named, eligible person. |
+| `person purge <login> --server-taken-off` | Purge a person without the seven days, as this server is [taken off whole](#people-of-a-server-that-is-taken-off). |
 | `person restore-runtime` | Repair admitted people's runtimes for `up`. |
 
 Both require the real root uid and hold the follow's exclusive `forge.conf` lock. They use root's checked
@@ -193,6 +194,25 @@ Commands acting for their caller still use only `SUDO_USER`, checking `SUDO_UID`
   requires the same locked, absent and due state.
 - A pending lock must finish first. An incomplete organization membership inventory refuses purge.
 - Root, system and unrecorded accounts cannot be purged.
+
+### People of a server that is taken off
+
+`person purge <login> --server-taken-off` leaves out the seven days, and only them. It is one step of taking
+porelo-host off, before the forge and the homeserver go; the follow never uses it. In place of the wait it asks for
+what is true only of a server nobody works on any more, and with anything missing it changes nothing:
+
+- nobody is a member of any project, neither in the applied organization nor in a person's record, a locked or pending
+  one included;
+- every commit on this host's forge, under any ref and not on `main` alone, is at its project's central forge;
+- the person's own account answers `porelo setup --uninstall --json` and names nothing that blocks. A locked account is
+  asked as it is: it is not opened and its manager is not started. Where it gives no answer so, the purge is refused.
+
+It asks the account once more after the person is locked and their tasks are stopped, before the vault is cleared. Where
+something blocks then, or no answer comes, the purge is refused, nothing of the account is removed, and the person stays
+locked.
+
+Being a host administrator alone holds nobody back: such a person need not be locked, and is purged like the others.
+A purge that broke off is run again with the same command, also once the account is gone.
 
 ### Purge sequence and failure
 

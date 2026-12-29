@@ -42,6 +42,7 @@ class PodmanImagesTest extends TaskImagesContract {
                     ImageSettings.LABEL + "\"}} " + name,
                     (recorded == null ? "<no value>" : recorded.json()) + "\n");
             machine.answering("rmi --force " + name, "");
+            machine.answering("rmi " + name, "");
         }
         listed.append("<none>\n");
         machine.failing("image exists", 1, "");
@@ -74,6 +75,44 @@ class PodmanImagesTest extends TaskImagesContract {
                 "localhost/porelo/uc\nlocalhost/porelo/porelo-login\ndocker.io/library/ubuntu\n<none>\n");
 
         assertThat(podman.list()).containsExactly("porelo/uc", "porelo/porelo-login");
+    }
+
+    // Harm: an account's data is removed while its images could not even be listed.
+    @Test
+    void imagesThatCannotBeListedOrReadAreNotNoImages() {
+        runner.answering("org.fuin.porelo.recipe\"}} porelo/uc", "r1\n")
+                .answering("org.fuin.porelo.recipe\"}} porelo/old", "<no value>\n")
+                .answering("images", "localhost/porelo/uc\nlocalhost/porelo/old\n");
+        assertThat(podman.recipes())
+                .isEqualTo(
+                        java.util.Map.of(
+                                "porelo/uc",
+                                java.util.Optional.of("r1"),
+                                "porelo/old",
+                                java.util.Optional.empty()));
+
+        final FakeCommandRunner unread = new FakeCommandRunner();
+        unread.failing("org.fuin.porelo.recipe", 125, "cannot read storage")
+                .answering("images", "localhost/porelo/uc\n");
+        assertThatThrownBy(() -> new PodmanImages(unread).recipes())
+                .hasMessageContaining("cannot read storage");
+
+        final FakeCommandRunner unlisted = new FakeCommandRunner();
+        unlisted.failing("images", 125, "cannot open storage");
+        assertThatThrownBy(() -> new PodmanImages(unlisted).recipes())
+                .hasMessageContaining("cannot open storage");
+    }
+
+    // Harm: a container of the person's goes with an image of Porelo's.
+    @Test
+    void anImageAContainerUsesIsRemovedOnlyByForce() {
+        // As podman answers: forced, it takes the container too.
+        runner.answering("rmi --force porelo/uc", "")
+                .answering("rmi -f porelo/uc", "")
+                .failing("rmi porelo/uc", 2, "image is in use by a container");
+
+        assertThat(podman.removeUnused("porelo/uc")).isFalse();
+        assertThat(podman.remove("porelo/uc")).isTrue();
     }
 
     @Test

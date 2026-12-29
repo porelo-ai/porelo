@@ -658,4 +658,68 @@ class PendingReviewReaderTest extends GitGateFixture {
                 .isInstanceOf(GateException.class)
                 .hasMessageContaining("No upstream");
     }
+
+    @Test
+    void whatWaitsForAReleaseIsCountedWithoutWhatABranchHasOrThisGateSentOn() throws IOException {
+        final GitGate gate = gate(GateMode.GATEKEEPING, null);
+        final String tree = object("tree", "");
+        final String main = commit(tree, null);
+        final String one = commit(tree, main);
+        final String two = commit(tree, one);
+        incoming("waits", two);
+        incoming("kept" + GitGate.RESCUED, one);
+        incoming("sent", two);
+        incoming("blob", object("blob", "no commit"));
+
+        assertThat(gate.unreleased())
+                .containsExactlyInAnyOrder(
+                        new GitGate.Unreleased("waits", 3L),
+                        new GitGate.Unreleased("kept", 2L),
+                        new GitGate.Unreleased("sent", 3L),
+                        new GitGate.Unreleased("blob", null));
+
+        git(root, "--git-dir", mirror.toString(), "update-ref", "refs/heads/main", main);
+        git(root, "--git-dir", mirror.toString(), "update-ref", GitGate.FORWARDED + "sent/x", one);
+        assertThat(gate.unreleased())
+                .containsExactlyInAnyOrder(
+                        new GitGate.Unreleased("waits", 1L),
+                        new GitGate.Unreleased("sent", 1L),
+                        new GitGate.Unreleased("blob", null));
+    }
+
+    // Harm: the only copy of work whose push never arrived is taken for delivered and removed.
+    @Test
+    void aPushThatEndedAtItsLimitCountsAsSentOnlyOnceTheUpstreamTookIt() throws IOException {
+        final GitGate gate = gate(GateMode.GATEKEEPING, null);
+        final String one = commit(object("tree", ""), null);
+        incoming("late", one);
+        final String sent = GitGate.FORWARDED + "late/" + "a".repeat(40);
+        final var waits = new GitGate.Unreleased("late", 1L);
+
+        ref(sent + "-stalled/" + one, one);
+        assertThat(gate.unreleased()).as("the push stalled").containsExactly(waits);
+        ref(sent + "-made", one);
+        assertThat(gate.unreleased()).as("to a branch it was to make").containsExactly(waits);
+
+        ref(sent, one);
+        assertThat(gate.unreleased()).as("the upstream took it").isEmpty();
+
+        incoming("x-stalled", one);
+        ref(GitGate.FORWARDED + "x-stalled/" + "a".repeat(40), one);
+        assertThat(gate.unreleased()).as("a task of such a name").isEmpty();
+    }
+
+    private void ref(final String name, final String commit) {
+        git(root, "--git-dir", mirror.toString(), "update-ref", name, commit);
+    }
+
+    private String commit(final String tree, final String parent) {
+        final var arguments =
+                new java.util.ArrayList<>(
+                        List.of("--git-dir", mirror.toString(), "commit-tree", tree, "-m", "x"));
+        if (parent != null) {
+            arguments.addAll(List.of("-p", parent));
+        }
+        return git(root, arguments.toArray(String[]::new)).standardOutput().strip();
+    }
 }

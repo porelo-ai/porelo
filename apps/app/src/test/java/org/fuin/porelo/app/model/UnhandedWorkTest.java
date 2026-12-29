@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -242,6 +243,31 @@ class UnhandedWorkTest {
         assertThat(UnhandedWork.read(state).readable()).isFalse();
         wrote(state, "{not json");
         assertThat(UnhandedWork.read(state).readable()).isFalse();
+        wrote(state, "{\"version\":1,\"changedFiles\":0}");
+        assertThat(UnhandedWork.read(state).readable()).as("a count that is not there").isFalse();
+    }
+
+    // Harm: a broken count is cut to zero, and the task's work is removed as if there were none.
+    @Test
+    void refusesACountThatIsNoWholeNumberInRange(@TempDir Path state) throws IOException {
+        for (final String count :
+                List.of("-1", "0.5", "0.0", "1e3", "4294967296", "2147483648", "\"0\"", "null")) {
+            for (final String note :
+                    List.of(
+                            "{\"version\":1,\"changedFiles\":%s,\"unpushedCommits\":0}",
+                            "{\"version\":1,\"changedFiles\":0,\"unpushedCommits\":%s}")) {
+                wrote(state, note.formatted(count));
+                assertThat(UnhandedWork.read(state).readable()).as(note, count).isFalse();
+            }
+        }
+        for (final String version : List.of("1.0", "1.5", "4294967297", "\"1\"")) {
+            wrote(state, "{\"version\":" + version + ",\"changedFiles\":0,\"unpushedCommits\":0}");
+            assertThat(UnhandedWork.read(state).readable()).as("version %s", version).isFalse();
+        }
+        wrote(state, "99999999999 commits");
+        assertThat(UnhandedWork.read(state).readable()).as("an older note").isFalse();
+        wrote(state, "{\"version\":1,\"changedFiles\":2147483647,\"unpushedCommits\":0}");
+        assertThat(UnhandedWork.read(state).changedFiles()).isEqualTo(Integer.MAX_VALUE);
     }
 
     @Test

@@ -604,13 +604,14 @@ You want to prepare your account to run tasks.
 Prepare the machine itself as described in [running Porelo](running.md#preparing-a-machine).
 
 ```
-porelo setup [--hooks-only] [--uninstall]
+porelo setup [--hooks-only] [--uninstall [--json]]
 porelo setup --organization ADDRESS [--forge-adapter NAME] [--replace] [--ask-token|--token-from-keepassxc FILE] [--json]
 porelo setup [--organization-checkout PATH] [--project-checkout PROJECT=PATH]... [--json]
 ```
 
 - `--hooks-only`: register the container hooks.
-- `--uninstall`: remove the hooks.
+- `--uninstall`: take Porelo off this account, with its vault, tasks and copies of projects, unless something blocks it;
+  with `--json`, only say what blocks that and what is lost.
 - `--organization ADDRESS`: use an organization; `--replace` replaces the one configured here.
 - `--forge-adapter NAME`: name the adapter of the organization’s forge, where several installed ones fit its address.
 - `--ask-token`: type the forge's token for the first read of the organization; it is kept nowhere.

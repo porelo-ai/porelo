@@ -120,6 +120,12 @@ public abstract class TaskImagesContract {
     }
 
     @Test
+    void removesAnImageNoContainerUses() {
+        assertThat(machine().removeUnused("porelo/uc")).isTrue();
+        assertThat(machine().removeUnused("porelo/gone")).isFalse();
+    }
+
+    @Test
     void buildsAProjectsImageUnderItsOwnName(@TempDir Path context) {
         final String image =
                 machine().build(PROJECT, context, ImageLayers.none(), Rebuild.CACHED, line -> {});

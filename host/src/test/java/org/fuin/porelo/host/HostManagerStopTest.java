@@ -201,7 +201,7 @@ class HostManagerStopTest {
                     }
                     recorded.accept(argv);
                 };
-        assertThatThrownBy(() -> new FollowPeople(f.context()).purge("bob"))
+        assertThatThrownBy(() -> new FollowPeople(f.context()).purge("bob", false))
                 .isInstanceOf(HostRefusal.class)
                 .hasMessageContaining("the user manager of bob is still active");
         assertThat(bounds)

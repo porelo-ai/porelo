@@ -81,6 +81,8 @@ The form of a line is in the [setup contract](https://github.com/porelo-ai/porel
 | 4 | not running as root |
 | 5 | a check failed, and the machine is not usable as it stands; or the record of what was added cannot be trusted |
 | 6 | systemd is not running, which Porelo needs; nothing was changed |
+| 7 | something blocks taking Porelo off; nothing was changed |
+| 8 | taking Porelo off would do something else than what `--shown` names; nothing was changed |
 | 75 | another change of this machine still ran after 15 minutes; nothing was changed, try again later |
 
 It waits up to five minutes for the package manager's lock, and asks a server that does not answer again.
@@ -99,14 +101,45 @@ too, which has `supported` false.
 ```
 
 - **What cannot be read is left out, never told as "no".** Sizes are in bytes; `freeDisk` is that of the file system the
-  homes lie on.
+  home of the first account Porelo runs for lies on, or `/home` where it runs for none.
 - **`supported` says that the script knows how to prepare this system**, not that every package it needs is offered.
 - **`accounts` names each account that has a uid from 1000 on, lingers, and has a folder `.local/share/porelo` or
   `.config/porelo` in its home.** Where a home cannot be read, as another account's without root, the whole member is
   left out. An empty list says that Porelo runs for no account.
 - **`vault` says whether the account's vault file is there**; the file is never opened. It is left out where it cannot be
   read, where a link leads to what belongs to another account, and where the account's shell or service files set
-  `PORELO_VAULT` or `XDG_DATA_HOME`.
+  `PORELO_VAULT` or `XDG_DATA_HOME` or name an `EnvironmentFile`. Without root it is told for the caller's own account
+  alone.
+
+### Taking Porelo off
+
+`sudo sh porelo-setup.sh --take-off --show` prints one line of JSON and changes nothing: what blocks, what is lost for
+good, what goes, what stays and why, and what could be undone beside it. `--take-off` alone makes that answer anew and
+then takes Porelo off, unless something blocks. The [setup contract](https://github.com/porelo-ai/porelo-contracts/blob/main/doc/setup.md)
+names every entry.
+
+- **It blocks** while a task runs, commits were not pushed or wait for a release, another account uses Porelo too, or a
+  part cannot say what it holds. A home that is not the account's alone, because another account's home or a mounted
+  disk lies in it, counts as such a part.
+- **With several accounts**, take them off one by one with `--only-account <name>`. With one left, `--take-off` takes
+  the rest too.
+- **The order:** what porelo-host set up, Porelo in each account, linger, ranges and the accounts the script made, the
+  package source, the packages, the record last. A run that broke off says what is left and is run again. The packages
+  take the script along; where removing them fails or the run is ended, it puts itself back at `/usr/share/porelo/setup/porelo-setup.sh`.
+- **An account's part is looked at, not believed:** where one of Porelo's folders is still in its home afterwards, the
+  run names it and ends, before any package goes.
+- **An account the script made goes with its home.** One that stood before stays with the person's own files; Porelo's
+  vault, settings, copies of projects and tasks in it are gone. Podman's folder `.local/share/containers` stays and is
+  named, since nothing says who had it made.
+- **A package goes** when the record names it, or when it is Porelo's own, and nothing that stays needs it.
+- **Without a record** only Porelo's own packages and its package source go; the rest is named and stays. A source file
+  that is neither in the record nor has Porelo's own content stays too.
+- **What porelo-host set up is taken off by porelo-host alone**; with `--only-account` it stays and is named so.
+- **An account whose processes still run after they were stopped stays**, and the run says so and ends.
+- Start it from a login of an account that stays, since a session ends with its account.
+- `--shown <sha256>` goes on only while the answer is still the one that was shown: the SHA-256 of that line without
+  its line feed. A program that shows the answer to a person always gives it.
+- The lock file `/var/lib/porelo/added.lock` stays.
 
 ### Then, as each user: `porelo setup`
 
@@ -121,6 +154,33 @@ porelo setup
 It registers podman's hooks, starts the daemon and creates the vault (see
 [the command reference](commands.md#setup)). The script's exit code says its steps ran; only
 `porelo doctor` can say the machine works.
+
+### Taking Porelo off an account
+
+`porelo setup --uninstall` takes off what belongs to one account and leaves the machine as it is. Look first at what
+blocks and what would be lost, with [`--json`](commands-details.md#setup). It asks nothing, and what it removes cannot be
+brought back.
+
+It holds the locks every start and every push that is passed on take, and asks again what blocks. Then these go:
+
+1. the daemon: it is stopped and no longer starts with the account;
+2. what the kernel's keyring holds of the vault;
+3. the hooks and podman's drop-in;
+4. the containers of Porelo's tasks and sign-ins, and the images Porelo built;
+5. Porelo's folders below `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME`, `$XDG_RUNTIME_DIR` and `$XDG_STATE_HOME`: the vault, the
+   settings, the copies of projects, the agents you installed yourself, and what tasks said and printed.
+
+These stay:
+
+- your own containers and images. An image of Porelo's that a container of yours uses stays with it, and so does one
+  without the mark Porelo's builds leave; both are named.
+- your own files, the checkouts Porelo made for you in your home among them;
+- a vault outside these folders: one `PORELO_VAULT` names, or the one `vault.bin` links to;
+- a homeserver of your own account. `porelo clear` takes it off, so run that first;
+- the packages, which your package manager removes.
+
+A folder that is a link, or one of another account, is not followed: it stops the run before anything goes. So
+does a daemon that systemd did not start and that still answers: stop it first.
 
 ## The daemon
 

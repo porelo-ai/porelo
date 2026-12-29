@@ -61,7 +61,9 @@ final class StoodInMachine {
                 root
                         + "echo \"$*\" >> \"$R/called\"\n"
                         + "case \"$*\" in *update*) exit 0 ;; esac\n"
-                        + "case \"$*\" in *purge*) [ ! -e \"$R/purge-fails\" ] || exit 100\n"
+                        + "case \"$*\" in *purge*) rm -rf \"$R/usr/share/porelo\"\n"
+                        + "[ ! -e \"$R/purge-ends-by\" ] || kill -\"$(cat \"$R/purge-ends-by\")\" \"$PPID\"\n"
+                        + "[ ! -e \"$R/purge-fails\" ] || exit 100\n"
                         + "for each; do sed -i \"/^$each\\$/d\" \"$R/packages\"; done; exit 0 ;; esac\n"
                         + "[ ! -e \"$R/apt-fails\" ] || { echo 'E: no such package' >&2; exit 100; }\n"
                         + "new=\n"
@@ -132,7 +134,10 @@ final class StoodInMachine {
                         + "rm -r \"$R/home/${2:?}\"\n"
                         + "sed -i \"/^$2:/d\" \"$R/etc/passwd\" \"$R/etc/subuid\" \"$R/etc/subgid\"\n");
         program("systemctl", "exit 0\n");
-        program("pgrep", "exit 1\n");
+        // Not on every system, so the script must do without it.
+        program("pgrep", "exit 127\n");
+        Files.createDirectories(machine.resolve("processes/1"));
+        write("processes/1/status", "Name:\tinit\nState:\tS (sleeping)\nUid:\t0\t0\t0\t0\n");
         // A package 'keeps-<name>' that is there and not among those named needs <name>.
         program(
                 "dpkg",
@@ -141,7 +146,13 @@ final class StoodInMachine {
                         + "for each; do case $each in --*) continue ;; esac\n"
                         + "if grep -qx \"keeps-$each\" \"$R/packages\"; then bad=1\n"
                         + "echo \"dpkg: dependency problems prevent removal of $each:\"\n"
-                        + "echo \" keeps-$each depends on $each.\"; fi; done; exit $bad\n");
+                        + "echo \" keeps-$each depends on $each.\"\n"
+                        + "echo \"dpkg: error processing package $each (--purge):\"\n"
+                        + "echo ' dependency problems - not removing'; fi\n"
+                        + "if grep -qx \"$each\" \"$R/protected\"; then bad=1\n"
+                        + "echo \"dpkg: error processing package $each (--purge):\"\n"
+                        + "echo ' this is a protected package; it should not be removed'; fi\n"
+                        + "done; exit $bad\n");
         // Runs what an account runs, as whoever runs the tests.
         program("runuser", "shift 3\nexec \"$@\"\n");
         programAt(
@@ -158,6 +169,7 @@ final class StoodInMachine {
         write("mounts", "");
         // Accounts only a directory service knows, which no file of the machine names.
         write("directory", "");
+        write("protected", "");
     }
 
     /** What the last run wrote on standard output. */
@@ -198,6 +210,9 @@ final class StoodInMachine {
                                 .replace("/etc/apt/", machine + "/etc/apt/")
                                 .replace("/etc/sub", machine + "/etc/sub")
                                 .replace("/etc/passwd", machine + "/etc/passwd")
+                                .replace(
+                                        "PROCESS_FOLDERS=/proc",
+                                        "PROCESS_FOLDERS=" + machine + "/processes")
                                 .replace("/etc/group", machine + "/etc/group")
                                 .replace("/run/systemd/system", machine + "/systemd")
                                 .replace("/run/porelo-setup.", machine + "/lists.")
@@ -221,6 +236,15 @@ final class StoodInMachine {
                                 .replace(
                                         "OWN_CGROUP=/proc/self/cgroup",
                                         "OWN_CGROUP=" + machine + "/cgroup")
+                                .replace(
+                                        "OWN_PLACE=/usr/share",
+                                        "OWN_PLACE=" + machine + "/usr/share")
+                                .replace(
+                                        "RUNTIME_FOLDERS=/run/user",
+                                        "RUNTIME_FOLDERS=" + machine + "/run-user")
+                                .replace(
+                                        "HOST_ACCOUNTS=/var/lib/porelo-host/accounts",
+                                        "HOST_ACCOUNTS=" + machine + "/host-accounts")
                                 .replace("/var/lib/systemd/linger", machine + "/linger")
                                 .replace("/var/spool/porelo", machine + "/spool")
                                 .replace(
@@ -247,6 +271,7 @@ final class StoodInMachine {
     }
 
     void write(final String path, final String text) throws IOException {
+        Files.createDirectories(machine.resolve(path).getParent());
         Files.writeString(machine.resolve(path), text);
     }
 

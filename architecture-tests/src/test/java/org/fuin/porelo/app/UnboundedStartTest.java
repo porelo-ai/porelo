@@ -139,6 +139,7 @@ class UnboundedStartTest {
                     Map.entry(file("apps/app-vault", "app/vault/HostForgeTokenCommand"), HOST),
                     Map.entry(
                             file("apps/app-identity", "app/identity/IdentityProposeCommand"), GIT),
+                    Map.entry(file("apps/app", "app/AccountRemoval"), SYSTEM),
                     Map.entry(file("apps/app", "app/DaemonHardening"), SYSTEM),
                     Map.entry(file("apps/app", "app/InstallablePackages"), SYSTEM),
                     Map.entry(file("apps/app", "app/SetupCommand"), SYSTEM),

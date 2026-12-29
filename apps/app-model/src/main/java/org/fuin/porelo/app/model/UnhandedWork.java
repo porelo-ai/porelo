@@ -219,24 +219,35 @@ public final class UnhandedWork {
 
     private static Held fromJson(String content) {
         try {
-            if (!(org.fuin.porelo.contracts.base.Json.parse(content)
+            if (!(org.fuin.porelo.contracts.base.Json.parseNumberTypes(content)
                     instanceof java.util.Map<?, ?> map)) {
                 return Held.unknown();
             }
-            if (!(map.get("version") instanceof Number version) || version.intValue() != VERSION) {
+            if (count(map.get("version")) != VERSION) {
                 // A note from a later Porelo. Refusing to guess is what the sidecar does for the
                 // same reason: a misread answer here decides whether work is destroyed.
                 return Held.unknown();
             }
-            final int changed =
-                    map.get("changedFiles") instanceof Number number ? number.intValue() : 0;
-            final int commits =
-                    map.get("unpushedCommits") instanceof Number number ? number.intValue() : 0;
+            final int changed = count(map.get("changedFiles"));
+            final int commits = count(map.get("unpushedCommits"));
+            if (changed < 0 || commits < 0) {
+                // A count that is not there is no zero: nobody knows what the task holds.
+                return Held.unknown();
+            }
             final Object asOf = map.get("asOf");
             return new Held(true, changed, commits, asOf == null ? null : String.valueOf(asOf));
         } catch (RuntimeException ex) {
             return Held.unknown();
         }
+    }
+
+    /** Returns a whole number that is not negative and that an int holds; else -1. */
+    private static int count(final @Nullable Object value) {
+        return value instanceof java.math.BigInteger number
+                        && number.signum() >= 0
+                        && number.bitLength() < Integer.SIZE
+                ? number.intValue()
+                : -1;
     }
 
     private static Held legacy(String content, @Nullable String asOf) {
@@ -253,11 +264,15 @@ public final class UnhandedWork {
         if (!anyCommits && !anyChanged) {
             return Held.unknown();
         }
-        return new Held(
-                true,
-                anyChanged ? Integer.parseInt(changed.group(1)) : 0,
-                anyCommits ? Integer.parseInt(commits.group(1)) : 0,
-                asOf);
+        try {
+            return new Held(
+                    true,
+                    anyChanged ? Integer.parseInt(changed.group(1)) : 0,
+                    anyCommits ? Integer.parseInt(commits.group(1)) : 0,
+                    asOf);
+        } catch (NumberFormatException ex) {
+            return Held.unknown();
+        }
     }
 
     /**

@@ -101,7 +101,7 @@ look_below() { # home uid path-below
 # Whether a home holds a real folder with Porelo's settings or data, in HOLDS: yes, no, or unknown.
 look_for_porelo() { # home uid
     HOLDS=no
-    for folder in .local/share/porelo .config/porelo; do
+    for folder in .local/share/porelo .config/porelo ${ALSO_HOLDS:-}; do
         look_below "$1" "$2" "$folder"
         if [ "$THERE" = unknown ]; then
             HOLDS=unknown

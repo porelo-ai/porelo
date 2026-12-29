@@ -208,6 +208,58 @@ class HostStartsTest {
         assertThat(f.path(HostStarts.DOWN_FILE)).doesNotExist();
     }
 
+    // Harm: a purge that broke off leaves the person expired, and Porelo can never be taken off
+    // again.
+    @Test
+    void aHoldGetsPastAPersonWhosePurgeBrokeOffAndLeavesThemExpired() throws Exception {
+        record("bob", "", true, true);
+        final String unit = "user@" + f.accounts.get("bob") + ".service";
+        final java.util.concurrent.atomic.AtomicBoolean expired =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        f.before =
+                argv -> {
+                    if (argv.contains("--expiredate") && argv.contains("bob")) {
+                        expired.set(argv.contains("1"));
+                    }
+                };
+        f.override =
+                argv ->
+                        expired.get() && argv.contains("start") && argv.contains(unit)
+                                ? new HostPrograms.Result(1, "", "Job for " + unit + " failed.\n")
+                                : null;
+
+        final var answer = run("starts", "hold");
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(f.commands)
+                .as("their tasks are ended")
+                .anyMatch(a -> a.contains("bob") && a.contains("stop") && a.contains("--all"));
+        assertThat(expired).as("nothing of theirs can start afterwards").isTrue();
+        assertThat(f.holds.get("bob")).contains("down");
+    }
+
+    // Harm: a manager that does not start is refused without a word on which one, or why.
+    @Test
+    void aManagerThatDoesNotStartIsNamedWithWhatWasSaid() throws Exception {
+        final String unit = "user@" + f.accounts.get("alice") + ".service";
+        f.override =
+                argv ->
+                        argv.contains("start") && argv.contains(unit)
+                                ? new HostPrograms.Result(1, "", "Job for " + unit + " failed.\n")
+                                : null;
+
+        final var answer = run("starts", "hold");
+
+        assertThat(answer.code()).isEqualTo(1);
+        assertThat(answer.err())
+                .contains(
+                        "alice: systemctl start "
+                                + unit
+                                + " failed (exit 1): Job for "
+                                + unit
+                                + " failed.");
+    }
+
     // Only a read-back hold permits a manager to start, and the person's rewrite is repaired.
     @Test
     void aHoldStopsOnlyReadBackPersonsAndRestoresTheirHoldBeforeStoppingTheManager()

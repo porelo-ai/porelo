@@ -128,9 +128,11 @@ final class HostRevocations {
      *
      * @param user The person.
      * @param account The person's account.
-     * @param locking Whether this is the lock step's stop: the account's expiry is lifted for it
-     *     and set again after, and the hold set again is {@value HostStarts#LOCK}; otherwise the
-     *     hold set again is what is due, {@value HostStarts#DOWN} while the host is down.
+     * @param locking Whether this is the lock step's stop: the hold set again is {@value
+     *     HostStarts#LOCK}; otherwise it is what is due, {@value HostStarts#DOWN} while the host is
+     *     down.
+     * @param expired Whether the account is expired, or is to be: the expiry is lifted for the stop
+     *     and set again after, since nobody expired has a manager started.
      * @param errors Where each failed step is added.
      * @return Whether a step after the stop failed: setting the expiry again, disabling linger,
      *     stopping the manager or waiting until the person's state is as before: the manager
@@ -141,6 +143,7 @@ final class HostRevocations {
             String user,
             ProjectRuntime.Account account,
             boolean locking,
+            boolean expired,
             List<HostRefusal> errors) {
         final int[] after = {0};
         attempt(
@@ -149,7 +152,7 @@ final class HostRevocations {
                     if (!runtime.available("porelo")) {
                         return;
                     }
-                    if (locking) {
+                    if (expired) {
                         runtime.require(
                                 "runuser", "env", "porelo", "usermod", "systemctl", "loginctl");
                     } else {
@@ -158,7 +161,7 @@ final class HostRevocations {
                     final boolean runtimeAbsent =
                             !Files.exists(runtimeDirectory(account), LinkOption.NOFOLLOW_LINKS);
                     try {
-                        if (locking) {
+                        if (expired) {
                             runtime.command(List.of("usermod", "--expiredate", "", user));
                         }
                         // Kept up by linger while the tasks stop: a person without a session
@@ -183,7 +186,7 @@ final class HostRevocations {
                         }
                     } finally {
                         final int failures = errors.size();
-                        if (locking) {
+                        if (expired) {
                             attempt(
                                     errors,
                                     () -> local(List.of("usermod", "--expiredate", "1", user)));
@@ -299,7 +302,7 @@ final class HostRevocations {
                 new HostRecords.Person(record.members(), localRemoved, true, record.lockedOn()));
         attempt(errors, () -> files.writePerson(user, localRemoved, true));
         attempt(errors, () -> runtime.lock(user, () -> files.removeDelivery(user, runtime)));
-        if (account != null && localRemoved && stopHeld(user, account, true, errors)) {
+        if (account != null && localRemoved && stopHeld(user, account, true, true, errors)) {
             records.put(
                     user, new HostRecords.Person(record.members(), false, true, record.lockedOn()));
             attempt(errors, () -> files.writePerson(user, false, true));

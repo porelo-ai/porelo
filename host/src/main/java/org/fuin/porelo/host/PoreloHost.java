@@ -521,6 +521,14 @@ public final class PoreloHost implements Callable<Integer> {
         @CommandLine.Parameters(index = "0", paramLabel = "<login>")
         private String login;
 
+        @CommandLine.Option(
+                names = "--server-taken-off",
+                description =
+                        "Without the seven days, as a server is taken off whole: only while nobody"
+                                + " but host administrators is a member, all work is at its central"
+                                + " forge, and the person's account holds nothing that blocks.")
+        private boolean serverTakenOff;
+
         @CommandLine.Spec private CommandLine.Model.CommandSpec spec;
 
         PersonPurge(PoreloHost host) {
@@ -530,7 +538,8 @@ public final class PoreloHost implements Callable<Integer> {
         /** Answers only after the explicit target's purge completes. */
         @Override
         public Integer call() throws IOException {
-            final var answer = host.people(spec.commandLine().getErr()).purge(login);
+            final var answer =
+                    host.people(spec.commandLine().getErr()).purge(login, serverTakenOff);
             spec.commandLine().getOut().println(HostJson.write(answer));
             return 0;
         }

@@ -1,6 +1,7 @@
 package org.fuin.porelo.runtime.container;
 
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -123,6 +124,24 @@ public interface TaskImages {
      * @return {@code true} if something was removed.
      */
     boolean remove(String image);
+
+    /**
+     * Returns every image Porelo built, as {@link #list} and {@link #recipe} say it, but fails
+     * where the runtime does not answer: for a caller that removes what the images rest on.
+     *
+     * @return Each image's name with the recipe it records, or empty when it records none.
+     * @throws RuntimeException When the images cannot be listed or one cannot be read.
+     */
+    Map<String, Optional<String>> recipes();
+
+    /**
+     * Removes an image no container was made from; {@link #remove} takes such containers with it.
+     *
+     * @param image Image name.
+     * @return {@code true} if it was removed; {@code false} leaves it and its containers as they
+     *     were.
+     */
+    boolean removeUnused(String image);
 
     /**
      * Lists the images Porelo built.

@@ -589,6 +589,27 @@ public class GitGate {
     }
 
     /**
+     * Work of one task that waits for a release.
+     *
+     * @param task The task's name, that of the task it was rescued from for rescued work.
+     * @param commits How many commits it holds that were sent nowhere, or {@code null} for a push
+     *     that is no commit.
+     */
+    public record Unreleased(String task, @Nullable Long commits) {}
+
+    /**
+     * Returns what waits for a release with its number of commits, for a caller about to remove the
+     * mirror. Unlike {@link #pending()} it fails where git could not read a ref, and leaves out a
+     * push whose every commit a branch has or this gate sent on.
+     *
+     * @return The waiting work.
+     * @throws GateException When the mirror cannot be read whole.
+     */
+    public List<Unreleased> unreleased() {
+        return reader.unreleased();
+    }
+
+    /**
      * Returns the pending pushes with the information needed to judge them, oldest first.
      *
      * <p>Ordered by age rather than by name, because the oldest is the one most likely to have been

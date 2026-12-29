@@ -185,7 +185,7 @@ read_options() {
     # With --json, stdout is reserved for the one object a program parses, so everything a person
     # would read moves to stderr. File descriptor 3 stays pointed at the real stdout, and only the
     # JSON is written there.
-    if [ "$JSON" = yes ]; then
+    if [ "$JSON" = yes ] || [ "$TAKE_OFF" = yes ]; then
         exec 3>&1 1>&2
     else
         exec 3>&1
@@ -218,6 +218,8 @@ refuse_unfit_options() {
         unfit="--list, --inspect, --take-off and --close-server exclude each other"
     elif [ "$TAKE_OFF" = no ] && [ -n "$ONLY_ACCOUNT$UNDO$SHOWN" ]; then
         unfit="--only-account, --shown and --undo belong to --take-off"
+    elif [ -n "$ONLY_ACCOUNT" ] && [ -n "$UNDO" ]; then
+        unfit="--undo concerns the whole machine, which --only-account leaves as it is"
     elif [ "$PORELO_WANTED" = no ] && [ -n "$WITH" ]; then
         unfit="--with installs what needs porelo, which --without porelo leaves out"
     fi

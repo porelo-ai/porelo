@@ -316,7 +316,7 @@ public record WorkTarget(
      * @param push The push's name.
      * @return Whether it did; {@code false} for a record that cannot be read, whose work is shown.
      */
-    static boolean passesOn(final Path mirror, final String push) {
+    public static boolean passesOn(final Path mirror, final String push) {
         try {
             final WorkTarget kept = waiting(mirror, push);
             return kept != null && kept.securityClass() == SecurityClass.ONLINE;

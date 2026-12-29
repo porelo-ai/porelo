@@ -526,8 +526,19 @@ final class ProjectRuntime {
         try {
             final HostPrograms.Result result =
                     commands.run(arguments, new byte[0], PERSON_ENV, limits().machines(COMMAND));
-            return checkedResult(
-                    Path.of(arguments.getFirst()).getFileName().toString(), result, accepted);
+            final String name = Path.of(arguments.getFirst()).getFileName().toString();
+            if (!name.equals("systemctl")) {
+                return checkedResult(name, result, accepted);
+            }
+            // Of a unit that does not start, the call and what systemd said are the way to why.
+            try {
+                return checkedResult(
+                        name + " " + String.join(" ", arguments.subList(1, arguments.size())),
+                        result,
+                        accepted);
+            } catch (HostRefusal ex) {
+                throw new HostRefusal(ex.exitCode(), ex.getMessage() + result.words());
+            }
         } catch (IOException ex) {
             throw incomplete(Path.of(arguments.getFirst()).getFileName().toString(), ex);
         }

@@ -3,12 +3,15 @@ package org.fuin.porelo.runtime.recording;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.runtime.ContainerException;
 import org.fuin.porelo.runtime.ImageLayers;
 import org.fuin.porelo.runtime.ImageSettings;
 import org.fuin.porelo.runtime.container.ImageProgress;
@@ -135,6 +138,16 @@ public final class RecordingImages implements TaskImages {
         return state.images.remove(held.name) != null;
     }
 
+    @Override
+    public boolean removeUnused(final String image) {
+        state.ask("removeUnused " + image);
+        final RecordingRuntime.Image held = image(image);
+        if (held == null || HeldTasks.all(state).stream().anyMatch(task -> madeFrom(task, held))) {
+            return false;
+        }
+        return state.images.remove(held.name) != null;
+    }
+
     /** Tells whether a container was made from an image, by the image's id or its name. */
     private static boolean madeFrom(
             final RecordingRuntime.Task task, final RecordingRuntime.Image image) {
@@ -147,6 +160,17 @@ public final class RecordingImages implements TaskImages {
         final Set<String> names = new LinkedHashSet<>();
         state.images.keySet().stream().filter(name -> name.startsWith(PORELO)).forEach(names::add);
         return names;
+    }
+
+    @Override
+    public Map<String, Optional<String>> recipes() {
+        final String refused = state.refusing.get("recipes");
+        if (refused != null) {
+            throw new ContainerException(refused);
+        }
+        final Map<String, Optional<String>> recipes = new LinkedHashMap<>();
+        list().forEach(name -> recipes.put(name, recipe(name)));
+        return recipes;
     }
 
     @Override

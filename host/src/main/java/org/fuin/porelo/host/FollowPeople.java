@@ -3,6 +3,7 @@ package org.fuin.porelo.host;
 import static org.fuin.porelo.host.HostJson.*;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -29,11 +30,17 @@ final class FollowPeople {
     /** {@code getent passwd}, for all accounts or one. */
     private static final Duration LOOKUP = Duration.ofSeconds(10);
 
-    /** One account command: ssh-keygen, loginctl, systemctl or pgrep. */
+    /** One account command: ssh-keygen, loginctl, systemctl, pgrep or kill. */
     private static final Duration COMMAND = Duration.ofSeconds(60);
 
     /** How often a manager still active before userdel is stopped again. */
     private static final int MANAGER_STOPS = 2;
+
+    /** How long the processes a purged person left may take to be gone once they were ended. */
+    private static final Duration PROCESSES_GONE = Duration.ofSeconds(10);
+
+    /** How often it is looked again whether they are. */
+    private static final Duration PROCESSES_POLL = Duration.ofMillis(200);
 
     private final FollowContext c;
     private final ProjectRecords records;
@@ -412,7 +419,7 @@ final class FollowPeople {
                             false);
                     if (day != null
                             && !LocalDate.now(c.clock).isBefore(LocalDate.parse(day).plusDays(7))) {
-                        purge(login);
+                        purge(login, false);
                     }
                 } else {
                     final String full =
@@ -938,12 +945,32 @@ final class FollowPeople {
                                     org.fuin.porelo.wire.LimitFactors.OPTION,
                                     c.runtime.limits().line()));
             argv.addAll(List.of("expel", login));
-            if (c.as("porelo-matrix", argv, input).exitCode() != 0) {
-                throw new HostRefusal(69, "the transport could not expel the person");
+            final var expelled = c.as("porelo-matrix", argv, input);
+            if (expelled.exitCode() != 0) {
+                throw new HostRefusal(
+                        69,
+                        "the transport could not expel the person (exit "
+                                + expelled.exitCode()
+                                + ")"
+                                + said(expelled, input));
             }
         } finally {
             java.util.Arrays.fill(input, (byte) 0);
         }
+    }
+
+    /** The transport's own words, unless they hold the token it was given. */
+    private static String said(HostPrograms.Result result, byte[] input) throws IOException {
+        final String token =
+                string(
+                        object(
+                                        object(parse(new String(input, StandardCharsets.UTF_8)))
+                                                .get("secrets"))
+                                .get("PORELO_MATRIX_ADMIN_TOKEN"));
+        if (result.error().contains(token)) {
+            return "; its words are withheld, since they hold the administrator's token";
+        }
+        return result.words();
     }
 
     private static byte[] administrator(FollowContext c) throws IOException {
@@ -963,8 +990,15 @@ final class FollowPeople {
                 .getBytes(StandardCharsets.UTF_8);
     }
 
-    void purge(String login) throws IOException {
-        purgePreflight(login);
+    /**
+     * Purges a person.
+     *
+     * @param login The person.
+     * @param serverTakenOff Whether the server is taken off whole: what is asked then stands in for
+     *     the seven days' wait.
+     */
+    void purge(String login, boolean serverTakenOff) throws IOException {
+        purgePreflight(login, serverTakenOff);
         final var record =
                 java.util.Objects.requireNonNull(
                         records().get(login), "Only a recorded person can be purged");
@@ -1000,6 +1034,13 @@ final class FollowPeople {
                         if (stopped.exitCode() != 0) {
                             throw new HostRefusal(69, "porelo task stop failed");
                         }
+                        if (serverTakenOff) {
+                            // Before the lock a task could go on: only now nothing new begins.
+                            nothingBlocks(
+                                    login,
+                                    "the person stays locked, and nothing of the account was"
+                                            + " removed; run the purge again");
+                        }
                         final var clear =
                                 c.as(
                                         login,
@@ -1025,6 +1066,8 @@ final class FollowPeople {
                 }
                 c.runtime.stopManager(account.uid());
                 stopped(login, account.uid());
+                processesEnded(login, account.uid());
+                nothingMounted(login, "the person stays locked; run the purge again");
                 c.command(List.of("userdel", "--remove", login));
                 deleted = true;
             } finally {
@@ -1058,7 +1101,7 @@ final class FollowPeople {
         c.files.delete(records.person(login));
     }
 
-    private void purgePreflight(String login) throws IOException {
+    private void purgePreflight(String login, boolean serverTakenOff) throws IOException {
         final var states = new HostRecords(c.host).read();
         final Long uid = accounts().get(login);
         if (login.equals("root")
@@ -1071,28 +1114,117 @@ final class FollowPeople {
         if (state == null) {
             throw new HostRefusal(65, "the person is unknown to the people records");
         }
-        if (!state.members().isEmpty()) {
+        final boolean administrator =
+                serverTakenOff && state.members().equals(HostPeople.ADMINISTRATOR);
+        if (!state.members().isEmpty() && !administrator) {
             throw new HostRefusal(65, "the person is still listed in the host's people records");
         }
-        if (!state.locked() && !state.pending()) {
+        if (!state.locked() && !state.pending() && !administrator) {
             throw new HostRefusal(65, "the person must be locked before purge");
         }
         final var day = state.lockedOn();
-        if (day == null || LocalDate.now(c.clock).isBefore(day.plusDays(7))) {
+        if (serverTakenOff) {
+            HostPeople.noMembers(c, states);
+        } else if (day == null || LocalDate.now(c.clock).isBefore(day.plusDays(7))) {
             throw new HostRefusal(65, "the person's seven-day purge is not due");
+        } else {
+            HostPeople.unlisted(c, login);
         }
-        HostPeople.unlisted(c, login);
         for (String kind : List.of("subuid", "subgid")) {
             ranges(kind);
             c.host.check(c.path("/etc/" + kind), 73, true, false, -1);
         }
         c.runtime.require("gpasswd");
         if (uid != null) {
-            c.runtime.require("loginctl", "usermod", "systemctl", "userdel");
+            c.runtime.require("loginctl", "usermod", "systemctl", "userdel", "pgrep", "kill");
             if (c.runtime.available("porelo")) {
                 c.runtime.require("runuser", "env");
             }
+            nothingMounted(login, "nothing was changed");
         }
+        if (serverTakenOff) {
+            new ProjectGiveBack(c.files, c.runtime)
+                    .checkEveryRef(c.setting("/etc/porelo-host/forge.conf", "account"));
+            // An account that is gone already is one a purge that broke off had asked.
+            if (uid != null) {
+                nothingBlocks(login, "nothing was changed");
+            }
+        }
+    }
+
+    /**
+     * Asks the person's own account what blocks taking Porelo off it, as that account. A locked one
+     * is asked as it is: it is not opened and its manager is not started, so where it cannot answer
+     * so, the purge is refused.
+     */
+    /**
+     * What the account says of itself. Nothing of somebody locked runs, and podman then has no
+     * folder to answer from: it is lent for the question, which starts nothing of the account.
+     */
+    private HostPrograms.Result asked(String login) throws IOException {
+        final var question = List.of("porelo", "setup", "--uninstall", "--json");
+        final long uid = c.runtime.required(login).uid();
+        if (Files.isDirectory(c.path("/run/user/" + uid))) {
+            return c.as(login, question, new byte[0]);
+        }
+        final String folder = "user-runtime-dir@" + uid + ".service";
+        c.command(List.of("systemctl", "start", folder));
+        try {
+            return c.as(login, question, new byte[0]);
+        } finally {
+            c.command(List.of("systemctl", "stop", folder));
+        }
+    }
+
+    private void nothingBlocks(String login, String then) throws IOException {
+        if (!c.runtime.available("porelo")) {
+            throw unanswered(login, then);
+        }
+        final HostPrograms.Result answer = asked(login);
+        final List<?> blocks;
+        try {
+            final var said = object(parse(answer.output()));
+            blocks = array(said.get("blocks"));
+            for (String part : List.of("lost", "goes", "stays", "undo")) {
+                array(said.get(part));
+            }
+            if (answer.exitCode() != 0 || !BigInteger.ONE.equals(said.get("v"))) {
+                throw unanswered(login, then);
+            }
+        } catch (IllegalArgumentException ex) {
+            throw unanswered(login, then);
+        }
+        if (!blocks.isEmpty()) {
+            throw new HostRefusal(
+                    65,
+                    "the account of "
+                            + login
+                            + " still holds what must not be lost: "
+                            + blocks.stream()
+                                    .map(FollowPeople::kind)
+                                    .distinct()
+                                    .collect(java.util.stream.Collectors.joining(", "))
+                            + "; "
+                            + then);
+        }
+    }
+
+    /** What an entry the account answered is, as a word that cannot carry more than one. */
+    private static String kind(@Nullable Object entry) {
+        return entry instanceof Map<?, ?> row
+                        && row.get("kind") instanceof String kind
+                        && kind.matches("[a-z-]{1,32}")
+                ? kind
+                : "unknown";
+    }
+
+    private static HostRefusal unanswered(String login, String then) {
+        return new HostRefusal(
+                69,
+                "the account of "
+                        + login
+                        + " did not say what blocks taking Porelo off it; "
+                        + then);
     }
 
     private void finishCleanup(String login, long uid) throws IOException {
@@ -1136,6 +1268,87 @@ final class FollowPeople {
                                 + " after its stop; the purge is tried again later");
             }
             c.runtime.stopManager(uid);
+        }
+    }
+
+    /**
+     * Ends what still runs under a person's uid, and waits until nothing does: userdel refuses a
+     * person with processes left. Their manager's stop ends only what is below it, and podman's
+     * pause process stands in the session the purge was called from. Bounded by {@link
+     * #PROCESSES_GONE}.
+     */
+    private void processesEnded(String login, long uid) throws IOException {
+        final var limits = c.runtime.limits();
+        final long until = System.nanoTime() + limits.machines(PROCESSES_GONE).toNanos();
+        while (true) {
+            final var left =
+                    c.run(
+                            List.of("pgrep", "-l", "-U", String.valueOf(uid)),
+                            new byte[0],
+                            limits.machines(COMMAND));
+            if (left.exitCode() == 1) {
+                return;
+            }
+            if (left.exitCode() != 0) {
+                throw new HostRefusal(69, "pgrep failed (exit " + left.exitCode() + ")");
+            }
+            if (System.nanoTime() >= until) {
+                throw new HostRefusal(
+                        69,
+                        "processes of "
+                                + login
+                                + " did not end: "
+                                + FollowContext.printable(
+                                        String.join(", ", left.output().lines().limit(10).toList()))
+                                + "; run the purge again");
+            }
+            // Not pkill, which on some systems is pgrep under another name, lost where a program is
+            // started by its resolved path.
+            final List<String> kill = new ArrayList<>(List.of("kill", "-KILL"));
+            left.output()
+                    .lines()
+                    .map(line -> line.split(" ", 2)[0])
+                    .filter(pid -> pid.matches("[1-9][0-9]*"))
+                    .forEach(kill::add);
+            // Its answer says nothing: one may have ended by itself. The next look decides.
+            c.run(kill, new byte[0], limits.machines(COMMAND));
+            try {
+                Thread.sleep(limits.polling(PROCESSES_POLL));
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new HostRefusal(
+                        69, "interrupted while waiting for the processes of " + login + " to end");
+            }
+        }
+    }
+
+    /**
+     * Refuses while anything is mounted at or below the person's home: userdel deletes what it
+     * finds there, on another file system too, and that need not be the person's.
+     */
+    private void nothingMounted(String login, String then) throws IOException {
+        final String named = c.runtime.required(login).home();
+        final Path home = c.path(named);
+        final Set<String> homes = new TreeSet<>(Set.of(named));
+        if (Files.exists(home)) {
+            // What is mounted is listed by its real path.
+            homes.add(home.toRealPath().toString());
+        }
+        final List<String> mounted =
+                Files.readAllLines(c.path("/proc/self/mountinfo"), StandardCharsets.ISO_8859_1)
+                        .stream()
+                        .map(line -> line.split(" ")[4])
+                        .filter(at -> homes.stream().anyMatch(h -> (at + "/").startsWith(h + "/")))
+                        .toList();
+        if (!mounted.isEmpty()) {
+            throw new HostRefusal(
+                    65,
+                    "something is mounted in the home of "
+                            + login
+                            + " and would be deleted with it: "
+                            + FollowContext.printable(String.join(", ", mounted))
+                            + "; "
+                            + then);
         }
     }
 

@@ -43,6 +43,18 @@ You want to finish setup for the account that will run tasks.
 
 See [setup](commands.md#setup).
 
+## Taking Porelo off
+
+You want to take Porelo off a machine again.
+
+1. Look first: `sudo sh /usr/share/porelo/setup/porelo-setup.sh --take-off --show`. It changes nothing and names what
+   blocks, what is lost, what goes and what stays.
+2. Settle what blocks: stop running tasks, and push, release or reject commits.
+3. Run `sudo sh /usr/share/porelo/setup/porelo-setup.sh --take-off`.
+
+Where several accounts use Porelo, add `--only-account <name>` to take off one of them.
+See [taking Porelo off](running-details.md#taking-porelo-off).
+
 ## The daemon
 
 You want to check the daemon's build or run it by hand.

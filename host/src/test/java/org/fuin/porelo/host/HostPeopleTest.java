@@ -459,7 +459,17 @@ class HostPeopleTest {
     // Harm: missing teardown dependencies must not leave a partly revoked person.
     @ParameterizedTest
     @ValueSource(
-            strings = {"gpasswd", "loginctl", "usermod", "systemctl", "userdel", "runuser", "env"})
+            strings = {
+                "gpasswd",
+                "loginctl",
+                "usermod",
+                "systemctl",
+                "userdel",
+                "pgrep",
+                "kill",
+                "runuser",
+                "env"
+            })
     void purgePreflightsItsRequiredPrograms(String program) throws Exception {
         due();
         f.missing.add(program);
@@ -551,10 +561,10 @@ class HostPeopleTest {
         assertThat(f.commands.subList(0, clearing))
                 .as("task stop precedes vault clear")
                 .anyMatch(a -> a.contains("task") && a.contains("--all"));
-        assertThat(f.commands.get(f.commands.size() - 3))
+        assertThat(f.commands.get(f.commands.size() - 5))
                 .as("manager ends synchronously before userdel")
                 .contains("systemctl", "stop");
-        assertThat(f.commands.get(f.commands.size() - 2))
+        assertThat(f.commands.get(f.commands.size() - 4))
                 .as("and is seen inactive before it")
                 .contains("systemctl", "is-active");
         assertThat(f.commands.getLast())
@@ -729,7 +739,16 @@ class HostPeopleTest {
         due();
         f.accounts.remove("bob");
         f.missing.addAll(
-                List.of("loginctl", "usermod", "systemctl", "userdel", "porelo", "runuser", "env"));
+                List.of(
+                        "loginctl",
+                        "usermod",
+                        "systemctl",
+                        "userdel",
+                        "pgrep",
+                        "kill",
+                        "porelo",
+                        "runuser",
+                        "env"));
         final var answer = purge();
         assertThat(answer.code()).as(answer.err()).isZero();
         assertThat(f.path("/etc/porelo-host/people/bob.conf"))
@@ -746,10 +765,94 @@ class HostPeopleTest {
                                         || a.contains("gpasswd"));
     }
 
+    // Harm: podman's pause process stands in the caller's session, outlives the person's manager,
+    // and userdel refuses the account for good.
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void whatThePersonLeftRunningOutsideTheirManagerIsEndedBeforeUserdel(final boolean ends)
+            throws Exception {
+        due();
+        final long bob = f.accounts.get("bob");
+        final var left = new java.util.concurrent.atomic.AtomicBoolean();
+        f.override =
+                argv -> {
+                    if (argv.contains("vault") && argv.contains("clear")) {
+                        left.set(true);
+                    }
+                    if (argv.getFirst().endsWith("pgrep") && left.get()) {
+                        assertThat(argv).endsWith("-U", String.valueOf(bob));
+                        return new HostPrograms.Result(0, "4711 catatonit\n");
+                    }
+                    if (argv.getFirst().endsWith("kill")) {
+                        assertThat(argv).endsWith("-KILL", "4711");
+                        left.set(!ends);
+                        return new HostPrograms.Result(0, "");
+                    }
+                    if (argv.getFirst().endsWith("userdel") && left.get()) {
+                        return new HostPrograms.Result(8, "");
+                    }
+                    return null;
+                };
+
+        final var answer = purge();
+
+        if (ends) {
+            assertThat(answer.code()).as(answer.err()).isZero();
+            assertThat(f.accounts).doesNotContainKey("bob");
+            return;
+        }
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err())
+                .contains("processes of bob did not end: 4711 catatonit; run the purge again");
+        assertThat(f.commands).noneMatch(a -> a.getFirst().endsWith("userdel"));
+        assertThat(f.accounts).containsKey("bob");
+        assertThat(f.read("/etc/porelo-host/people/bob.conf"))
+                .contains("locked=true\n", "lock=pending\n");
+    }
+
+    // Harm: files on a drive mounted in the person's home are deleted with the home.
+    @ParameterizedTest
+    @CsvSource({"/home/bob/disk,false", "/home/bob,false", "/home/bob/disk,true"})
+    void aHomeWithSomethingMountedInItIsNotDeleted(final String at, final boolean meanwhile)
+            throws Exception {
+        due();
+        final String mount = "40 25 0:40 / " + at + " rw - ext4 /dev/y rw\n";
+        if (meanwhile) {
+            f.before =
+                    argv -> {
+                        if (argv.contains("vault") && argv.contains("clear")) {
+                            try {
+                                f.write("/proc/self/mountinfo", mount);
+                            } catch (final java.io.IOException ex) {
+                                throw new java.io.UncheckedIOException(ex);
+                            }
+                        }
+                    };
+        } else {
+            f.write("/proc/self/mountinfo", mount);
+        }
+
+        final var answer = purge();
+
+        assertThat(answer.code()).as(answer.err()).isEqualTo(65);
+        assertThat(answer.err()).contains("mounted in the home of bob", ": " + at + "; ");
+        assertThat(f.commands).noneMatch(a -> a.getFirst().endsWith("userdel"));
+        assertThat(f.accounts).containsKey("bob");
+        if (!meanwhile) {
+            assertThat(f.commands).noneMatch(a -> a.contains("clear"));
+        }
+
+        f.before = argv -> {};
+        f.write("/proc/self/mountinfo", "25 1 0:23 / / rw - ext4 /dev/x rw\n");
+        final var again = purge();
+        assertThat(again.code()).as(again.err()).isZero();
+    }
+
     // Harm: an optional missing Porelo must not skip manager stop or OS account deletion.
     @Test
     void purgeWithoutPoreloStillStopsTheManagerBeforeDeleting() throws Exception {
         due();
+        final long bob = f.accounts.get("bob");
         f.missing.add("porelo");
         f.override =
                 argv -> argv.contains("terminate-user") ? new HostPrograms.Result(1, "") : null;
@@ -758,12 +861,15 @@ class HostPeopleTest {
         assertThat(f.commands)
                 .as("missing Porelo runs no person cleanup")
                 .noneMatch(a -> a.contains("runuser"));
-        assertThat(f.commands.get(f.commands.size() - 3))
+        assertThat(f.commands.get(f.commands.size() - 5))
                 .as("manager stop remains mandatory")
                 .contains("systemctl", "stop");
-        assertThat(f.commands.get(f.commands.size() - 2))
+        assertThat(f.commands.get(f.commands.size() - 4))
                 .as("and is seen inactive before userdel")
                 .contains("systemctl", "is-active");
+        assertThat(f.commands.get(f.commands.size() - 3))
+                .as("and nothing of the person runs")
+                .contains("-U", String.valueOf(bob));
         assertThat(f.commands.getLast())
                 .as("logind's already-gone result does not block userdel")
                 .containsExactly("userdel", "--remove", "bob");
@@ -843,5 +949,252 @@ class HostPeopleTest {
         assertThat(f.commands)
                 .as("whatever was kept prevents deletion")
                 .noneMatch(a -> a.contains("userdel"));
+    }
+
+    private static final String NOTHING_BLOCKS =
+            "{\"v\":1,\"blocks\":[],\"lost\":[{\"kind\":\"vault\",\"account\":\"bob\"}],"
+                    + "\"goes\":[],\"stays\":[],\"undo\":[]}\n";
+
+    /** What the person's account answers when it is asked what blocks. */
+    private HostPrograms.Result half = new HostPrograms.Result(0, NOTHING_BLOCKS);
+
+    private static boolean asks(List<String> argv) {
+        return argv.contains("--uninstall") && argv.contains("--json");
+    }
+
+    /** A server about to be taken off: one project, at its central forge, and Alice alone left. */
+    private void lastDays() throws Exception {
+        due();
+        f.migrated();
+        f.project.localCommits = f.project.centralCommits = "a".repeat(40) + "\n";
+        record("bob", "", true, "2026-11-03", false);
+        record("charlie", "", true, "2026-11-03", false);
+        final var state = f.applied();
+        state.put("admins", List.of(fields("login", "alice")));
+        state.put("projects", List.of(fields("project", "alpha", "members", List.of())));
+        f.write(FollowFixture.ORG + "applied.json", write(state));
+        f.override = argv -> asks(argv) ? half : null;
+    }
+
+    private HostReadFixture.Answer purgeTakenOff(String login) {
+        return run("person", "purge", login, "--server-taken-off");
+    }
+
+    /** The empty folder a locked account's podman needs to answer, for the question alone. */
+    private static boolean lends(List<String> call) {
+        return call.getLast().startsWith("user-runtime-dir@");
+    }
+
+    private static boolean changes(List<String> call) {
+        return Set.of("usermod", "userdel", "loginctl", "systemctl", "gpasswd", "pkill")
+                                .contains(Path.of(call.getFirst()).getFileName().toString())
+                        && !lends(call)
+                || call.contains("vault")
+                || call.contains("--all") && call.contains("task")
+                || call.contains("expel")
+                || call.contains("hold-starts");
+    }
+
+    // Harm: taking a server off waits seven days for each person, or shortens the wait of a person
+    // on a server that goes on.
+    @Test
+    void aServerTakenOffPurgesAPersonOneDayAfterTheirLastMembership() throws Exception {
+        lastDays();
+        refused(purge(), 65, "due");
+        f.commands.clear();
+
+        final var answer = purgeTakenOff("bob");
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(f.accounts).containsKeys("alice", "charlie").doesNotContainKey("bob");
+        assertThat(f.path("/etc/porelo-host/people/bob.conf")).doesNotExist();
+        assertThat(f.read("/etc/subuid")).isEqualTo("other:100000:65536\n");
+        assertThat(new HostRecords(f.host).purged()).containsExactly("bob");
+        final var asked = f.commands.stream().filter(HostPeopleTest::asks).toList();
+        assertThat(asked).as("the account is asked twice, as itself").hasSize(2);
+        assertThat(asked).allSatisfy(a -> assertThat(a).containsSequence("runuser", "-u", "bob"));
+        assertThat(f.commands.subList(0, f.commands.indexOf(asked.getFirst())))
+                .as("a locked account is neither opened nor its manager started to ask it")
+                .noneMatch(HostPeopleTest::changes);
+        assertThat(f.commands.stream().filter(a -> lends(a) || asks(a)).limit(3).toList())
+                .as("podman of a locked account answers only with its folder there")
+                .satisfiesExactly(
+                        start -> assertThat(lends(start) && start.contains("start")).isTrue(),
+                        question -> assertThat(asks(question)).isTrue(),
+                        stop -> assertThat(lends(stop) && stop.contains("stop")).isTrue());
+    }
+
+    // Harm: work, a membership or a running task is lost with a server that is taken off.
+    @ParameterizedTest
+    @CsvSource({
+        "member,65,charlie is still a member",
+        "locked-member,65,charlie is still a member",
+        "listed,65,still lists members of alpha",
+        "inventory,65,organization",
+        "unlocked,65,must be locked",
+        "main,65,not at central",
+        "other-ref,65,alpha/code",
+        "central-silent,65,cannot-say",
+        "local-unreadable,69,invalid commit set",
+        "task,65,must not be lost: task",
+        "commits,65,must not be lost: commits",
+        "unpushed,65,must not be lost: unpushed",
+        "unknown-kind,65,must not be lost: unknown",
+        "half-fails,69,did not say",
+        "half-silent,69,did not say",
+        "half-malformed,69,did not say",
+        "half-without-blocks,69,did not say",
+        "half-other-version,69,did not say",
+        "half-fractional-version,69,did not say",
+        "half-huge-version,69,did not say",
+        "half-without-lost,69,did not say",
+        "half-without-goes,69,did not say",
+        "half-without-stays,69,did not say",
+        "half-without-undo,69,did not say",
+        "half-lost-no-array,69,did not say",
+        "no-porelo,69,did not say"
+    })
+    void aServerTakenOffRefusesAPurgeThatWouldLoseSomething(String why, int code, String words)
+            throws Exception {
+        lastDays();
+        switch (why) {
+            case "member" -> record("charlie", "member=alpha developer\n", false, null, false);
+            case "locked-member" ->
+                    record("charlie", "member=alpha developer\n", true, "2026-11-03", true);
+            case "listed" -> {
+                final var state = f.applied();
+                state.put(
+                        "projects",
+                        List.of(
+                                fields(
+                                        "project",
+                                        "alpha",
+                                        "members",
+                                        List.of(fields("login", "charlie", "locked", true)))));
+                f.write(FollowFixture.ORG + "applied.json", write(state));
+            }
+            case "inventory" -> {
+                final var state = f.applied();
+                state.put("project_refusals", fields("beta", "invalid members"));
+                f.write(FollowFixture.ORG + "applied.json", write(state));
+            }
+            case "unlocked" -> record("bob", "", false, null, false);
+            case "main" -> f.project.localMain = "b".repeat(40);
+            case "other-ref" -> f.project.localCommits += "b".repeat(40) + "\n";
+            case "central-silent" -> f.project.gitFailure = 1;
+            case "local-unreadable" -> f.project.localCommits = "no commit\n";
+            case "task", "commits", "unpushed", "unknown-kind" ->
+                    half =
+                            new HostPrograms.Result(
+                                    0,
+                                    "{\"v\":1,\"blocks\":[{\"kind\":\""
+                                            + (why.equals("unknown-kind") ? "A b" : why)
+                                            + "\",\"account\":\"bob\"}],\"lost\":[],\"goes\":[],"
+                                            + "\"stays\":[],\"undo\":[]}\n");
+            case "half-fails" -> half = new HostPrograms.Result(69, NOTHING_BLOCKS);
+            case "half-silent" -> half = new HostPrograms.Result(0, "");
+            case "half-malformed" -> half = new HostPrograms.Result(0, "ready\n");
+            case "half-without-blocks" -> half = new HostPrograms.Result(0, "{\"v\":1}\n");
+            case "half-other-version" -> half = said("\"v\":1", "\"v\":2");
+            case "half-fractional-version" -> half = said("\"v\":1", "\"v\":1.5");
+            case "half-huge-version" -> half = said("\"v\":1", "\"v\":18446744073709551617");
+            case "half-without-lost" -> half = said("\"lost\"", "\"other\"");
+            case "half-without-goes" -> half = said("\"goes\"", "\"other\"");
+            case "half-without-stays" -> half = said("\"stays\"", "\"other\"");
+            case "half-without-undo" -> half = said("\"undo\"", "\"other\"");
+            case "half-lost-no-array" -> half = said("\"goes\":[]", "\"goes\":{}");
+            case "no-porelo" -> f.missing.add("porelo");
+            default -> throw new AssertionError(why);
+        }
+        final String before = f.read("/etc/porelo-host/people/bob.conf");
+
+        refused(purgeTakenOff("bob"), code, words);
+
+        assertThat(f.read("/etc/porelo-host/people/bob.conf")).isEqualTo(before);
+        assertThat(f.commands).as("nothing is changed").noneMatch(HostPeopleTest::changes);
+    }
+
+    /** The answer that nothing blocks, with one part of it another. */
+    private static HostPrograms.Result said(final String part, final String instead) {
+        assertThat(NOTHING_BLOCKS).contains(part);
+        return new HostPrograms.Result(0, NOTHING_BLOCKS.replace(part, instead));
+    }
+
+    // Harm: work a task wrote between the question and the lock is deleted with the home.
+    @ParameterizedTest
+    @CsvSource({"blocks,65,must not be lost: unpushed", "silent,69,did not say"})
+    void aServerTakenOffAsksAgainOnceThePersonIsLockedAndTheirTasksStand(
+            String then, int code, String words) throws Exception {
+        lastDays();
+        final HostPrograms.Result later =
+                then.equals("silent")
+                        ? new HostPrograms.Result(69, "")
+                        : said(
+                                "\"blocks\":[]",
+                                "\"blocks\":[{\"kind\":\"unpushed\",\"account\":\"alice\"}]");
+        f.override =
+                argv -> {
+                    if (argv.contains("task") && argv.contains("--all")) {
+                        half = later;
+                    }
+                    return asks(argv) ? half : null;
+                };
+
+        final var refused = purgeTakenOff("alice");
+
+        assertThat(refused.code()).as(refused.err()).isEqualTo(code);
+        assertThat(refused.err()).contains(words).contains("the person stays locked");
+        assertThat(f.accounts).containsKey("alice");
+        assertThat(f.commands)
+                .noneMatch(a -> a.contains("vault") && a.contains("clear"))
+                .noneMatch(a -> a.getFirst().endsWith("userdel"));
+        assertThat(f.read("/etc/porelo-host/people/alice.conf"))
+                .contains("locked=true\n", "lock=pending\n");
+        assertThat(f.commands.stream().map(HostPeopleTest::shortName).toList())
+                .as("the account is shut again")
+                .containsSubsequence(
+                        List.of("usermod", "--expiredate", "", "alice"),
+                        List.of("usermod", "--expiredate", "1", "alice"));
+
+        half = new HostPrograms.Result(0, NOTHING_BLOCKS);
+        f.override = argv -> asks(argv) ? half : null;
+        final var again = purgeTakenOff("alice");
+        assertThat(again.code()).as(again.err()).isZero();
+        assertThat(f.accounts).doesNotContainKey("alice");
+    }
+
+    // Harm: the last administrator, whom nobody can lock, keeps a server from being taken off.
+    @Test
+    void aServerTakenOffPurgesItsHostAdministratorToo() throws Exception {
+        lastDays();
+        final var kept = run("person", "purge", "alice");
+        assertThat(kept.code()).as(kept.err()).isEqualTo(65);
+        assertThat(f.accounts).containsKey("alice");
+
+        final var answer = purgeTakenOff("alice");
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(f.accounts).containsKey("bob").doesNotContainKey("alice");
+    }
+
+    // Harm: a purge that broke off can never be finished, since the account that would answer is
+    // gone or half cleared.
+    @Test
+    void anEarlyPurgeThatBrokeOffIsRunAgain() throws Exception {
+        lastDays();
+        f.override =
+                argv ->
+                        asks(argv)
+                                ? half
+                                : argv.getFirst().endsWith("userdel")
+                                        ? new HostPrograms.Result(8, "")
+                                        : null;
+        refused(purgeTakenOff("bob"), 69, "userdel");
+
+        f.override = argv -> asks(argv) ? new HostPrograms.Result(69, "") : null;
+        f.accounts.remove("bob");
+        final var answer = purgeTakenOff("bob");
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(f.path("/etc/porelo-host/people/bob.conf")).doesNotExist();
     }
 }

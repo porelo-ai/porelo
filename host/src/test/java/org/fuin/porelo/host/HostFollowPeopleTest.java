@@ -436,6 +436,36 @@ class HostFollowPeopleTest {
                 .containsEntry("projects", List.of("alpha"));
     }
 
+    // Harm: a person cannot be purged, and nobody learns from the transport why; or its words show
+    // the homeserver administrator's token.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void aFailedExpulsionSaysWhatTheTransportSaid(final boolean token) throws Exception {
+        f.accounts.put("porelo-matrix", f.accounts.get("alice"));
+        f.run();
+        remove();
+        f.run();
+        f.now = f.now.plusSeconds(7 * 86400);
+        f.override =
+                argv ->
+                        argv.contains("expel")
+                                ? new HostPrograms.Result(
+                                        3,
+                                        "",
+                                        "the homeserver answered 503\n"
+                                                + (token ? "matrix-private-token" : "")
+                                                + "\n")
+                                : null;
+
+        assertThatThrownBy(f::run)
+                .hasMessageContaining("could not expel the person (exit 3)")
+                .hasMessageContaining(
+                        token
+                                ? "its words are withheld, since they hold"
+                                : ": the homeserver answered 503")
+                .hasMessageNotContaining("matrix-private-token");
+    }
+
     @Test
     void aFailedExpulsionKeepsTheLockedRecordUntilTheNextPurge() throws Exception {
         f.accounts.put("porelo-matrix", f.accounts.get("alice"));

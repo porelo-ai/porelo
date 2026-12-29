@@ -319,19 +319,18 @@ See [what a task can reach](reach.md) for clearance prompts and network bounds.
 
 You want to remove Porelo from your account and machine.
 
-1. Check `porelo gate pending` for work you still need.
-2. Stop the daemon and remove your account's setup:
+1. See what blocks it and what would be lost: `porelo setup --uninstall --json`.
+2. Take Porelo off your account. This removes your vault, tasks and copies of projects for good:
 
 ```
-systemctl --user disable --now porelod
 porelo setup --uninstall
 ```
 
 3. Remove the packages with your package manager: `sudo apt purge porelo 'porelo-agent-*'` on Debian and Ubuntu,
    or `sudo dnf remove porelo 'porelo-agent-*'` on Fedora and RHEL 10.
 
-Setup names the files it removes. Your vault, mirrors, placed projects, and agents you installed yourself remain.
-See [what remains](getting-started-details.md#removing-porelo) before deleting those files.
+Nothing is removed while a task runs or work waits. See
+[what goes and what remains](getting-started-details.md#removing-porelo).
 
 ## Snapshots
 

@@ -48,7 +48,12 @@ public class SetupCommand implements Callable<Integer>, PoreloFactory.ContextAwa
     /** The user service the package installs. */
     static final String DAEMON = "porelod";
 
-    @Option(names = "--uninstall", description = "Removes the hook descriptors again.")
+    @Option(
+            names = "--uninstall",
+            description =
+                    "Takes Porelo off this account: the daemon, the hooks, the vault, the settings,"
+                            + " the copies of projects and the tasks. Changes nothing while"
+                            + " something blocks it.")
     private boolean uninstall;
 
     @Option(
@@ -80,21 +85,15 @@ public class SetupCommand implements Callable<Integer>, PoreloFactory.ContextAwa
 
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
-        final HookInstaller installer = context.hooks();
+        if (uninstall && organization.json()) {
+            return takeOffAnswer(out, err);
+        }
 
         if (uninstall) {
-            // One line per file, the same shape as installing. The count-and-one-directory form
-            // this replaced named the hooks directory for all of them, and the drop-in is not in it
-            // - so the one file somebody is most likely to go looking for by hand was the one
-            // reported in the wrong place.
-            final java.util.List<java.nio.file.Path> removed = installer.uninstall();
-            removed.forEach(file -> out.println("removed   " + file));
-            if (removed.isEmpty()) {
-                out.println("nothing   there was nothing of ours to remove");
-            }
-            out.flush();
-            return 0;
+            return takeOff(out, err);
         }
+
+        final HookInstaller installer = context.hooks();
 
         if (!installer.binariesPresent()) {
             err.println(
@@ -141,6 +140,54 @@ public class SetupCommand implements Callable<Integer>, PoreloFactory.ContextAwa
                             + (vault ? "" : (missing.isEmpty() ? ": " : "; ") + "no vault")
                             + ". 'porelo doctor' says what to do about each.");
         }
+        out.flush();
+        return 0;
+    }
+
+    /** Takes Porelo off this account, or names what blocks that. */
+    private int takeOff(final PrintWriter out, final PrintWriter err) {
+        final java.util.List<org.fuin.porelo.contracts.daemon.setup.Blocking> blocks;
+        try {
+            blocks = new AccountRemoval(AccountRemoval.Parts.of(context), out).run();
+        } catch (java.io.IOException | RuntimeException ex) {
+            out.flush();
+            err.println(
+                    "porelo: Porelo is not wholly taken off this account; once this is settled, run"
+                            + " 'porelo setup --uninstall' again: "
+                            + ex.getMessage());
+            err.flush();
+            return 69;
+        }
+        out.flush();
+        if (blocks.isEmpty()) {
+            return 0;
+        }
+        err.println("porelo: nothing was taken off, since this account still holds:");
+        for (final var each : blocks) {
+            err.println("  " + org.fuin.porelo.contracts.base.Json.write(each.toDocument()));
+        }
+        err.flush();
+        return 7;
+    }
+
+    /** Prints the whole answer on one line, or nothing where the account cannot be read whole. */
+    private int takeOffAnswer(final PrintWriter out, final PrintWriter err) {
+        final String answer;
+        try {
+            answer =
+                    org.fuin.porelo.contracts.base.Json.write(
+                            new AccountTakeOff(AccountTakeOff.Parts.of(context))
+                                    .answer()
+                                    .toDocument());
+        } catch (java.io.IOException | RuntimeException ex) {
+            err.println(
+                    "porelo: what this account holds cannot be read whole, so nothing is said of"
+                            + " it: "
+                            + ex.getMessage());
+            err.flush();
+            return 69;
+        }
+        out.print(answer + "\n");
         out.flush();
         return 0;
     }

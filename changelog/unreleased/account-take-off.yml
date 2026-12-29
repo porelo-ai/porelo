@@ -1,0 +1,2 @@
+title: "`porelo setup --uninstall` takes all of Porelo off this account, with the daemon, the vault, the settings, the copies of projects and the tasks, unless something blocks it; it removed only the hooks before"
+type: changed

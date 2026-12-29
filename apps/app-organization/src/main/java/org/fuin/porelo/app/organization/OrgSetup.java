@@ -64,7 +64,11 @@ public final class OrgSetup {
                             + " address.")
     private @Nullable String forgeAdapter;
 
-    @Option(names = "--json", description = "Answers an organization's set-up as JSON.")
+    @Option(
+            names = "--json",
+            description =
+                    "Answers an organization's set-up as JSON; with --uninstall, says what blocks"
+                            + " taking Porelo off this account and what is lost, and changes nothing.")
     private boolean json;
 
     @Mixin final GivenToken given = new GivenToken();
@@ -89,6 +93,15 @@ public final class OrgSetup {
                 || given.named()
                 || organizationCheckout != null
                 || !projectCheckouts.isEmpty();
+    }
+
+    /**
+     * Returns whether the answer is one for a program.
+     *
+     * @return Whether {@code --json} was given.
+     */
+    public boolean json() {
+        return json;
     }
 
     /**

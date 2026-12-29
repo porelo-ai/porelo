@@ -2866,7 +2866,7 @@ for it. Omitting `agent` asks only the provider.
 ## setup
 
 ```
-porelo setup [--hooks-only] [--uninstall]
+porelo setup [--hooks-only] [--uninstall [--json]]
 porelo setup --organization ADDRESS [--forge-adapter NAME] [--replace] [--ask-token|--token-from-keepassxc FILE] [--json]
 porelo setup [--organization-checkout PATH] [--project-checkout PROJECT=PATH]... [--json]
 ```
@@ -2886,8 +2886,27 @@ Makes this account ready. Each step runs only if needed, so running it again is 
   same two commands in the same order, and the daemon's answer to a start check carries them whole as
   `loginCommand` and `importCommand`.
 
-It ends by saying whether the account is ready. `--hooks-only` registers only the hooks;
-`--uninstall` removes them.
+It ends by saying whether the account is ready. `--hooks-only` registers only the hooks.
+
+`--uninstall` takes Porelo off this account, for good and without asking:
+[what goes and what stays](running-details.md#taking-porelo-off-an-account). While something blocks it, it changes
+nothing, names each on standard error as `--json` does, and ends with 7. Where something cannot be read or removed it
+says why and ends with 69; run it again then, and it goes on. It ends with 0 once Porelo is off the account.
+
+`--uninstall --json` changes nothing. It prints one line that says what blocks taking Porelo off this account and what
+would be lost, for the setup script, which joins the answers of a machine. It works while the daemon is stopped and the
+vault is locked, and ends with 0 also where something blocks:
+
+- `task`: a task runs, or its start or removal is unfinished.
+- `commits`: commits wait for a release, also of a task that is gone.
+- `unpushed`: a stopped task holds commits it never pushed or changed files, or nobody knows what it holds. This rests
+  on the note of the task's last stop: a missing or broken note blocks too. The count is there only where the note names
+  commits.
+- `lost` names the vault where its file lies in one of Porelo's folders, the settings, the copies of projects and what tasks said and printed, each only where it is
+  there.
+
+Where anything cannot be read whole, such as a mirror, a folder that is a link or one of another account, it prints no
+answer, says why and ends with 69.
 
 With `--organization`, it points this machine at an organization once that answers. If your
 ssh-agent lists the key of one person the forge vouches for, it keeps that person's card here, so

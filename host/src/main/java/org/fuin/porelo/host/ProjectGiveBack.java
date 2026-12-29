@@ -17,6 +17,24 @@ final class ProjectGiveBack {
         keys = new ProjectReadKeys(files, runtime);
     }
 
+    /** Refuses while any commit of any project, under whatever ref, is not at central. */
+    void checkEveryRef(String account) throws IOException {
+        final List<String> faults = new ArrayList<>();
+        for (Object project : HostJson.array(check(account).get("projects"))) {
+            final String name = HostJson.string(project);
+            for (String repository : keys.unpushed(account, name)) {
+                faults.add(name + "/" + repository);
+            }
+        }
+        if (!faults.isEmpty()) {
+            throw new HostRefusal(
+                    65,
+                    "commits on this host's forge are not at central: "
+                            + String.join("; ", faults)
+                            + "; bring them to central first");
+        }
+    }
+
     Map<String, @Nullable Object> check(String account) throws IOException {
         final Path directory = files.etc.resolve("projects");
         files.directory(directory, true, true);

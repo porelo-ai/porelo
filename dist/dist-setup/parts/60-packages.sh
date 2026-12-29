@@ -38,24 +38,23 @@ require_podman() {
 # How packages are installed here, and what an install leaves out beside it.
 INSTALL=
 INSTALL_CHOICE=
+# What rootless podman needs and a minimal image leaves out: uidmap, slirp4netns, passt, fuse-overlayfs and
+# crun. podman itself, catatonit and acl are named too, so that the base is whole without the porelo package.
+BASE_PACKAGES=
 choose_package_manager() {
     if [ "$FAMILY" = apt ]; then
         export DEBIAN_FRONTEND=noninteractive
         INSTALL="apt-get -o DPkg::Lock::Timeout=300 -o Acquire::Retries=5 install -y -qq"
+        BASE_PACKAGES="ca-certificates curl gnupg uidmap slirp4netns passt fuse-overlayfs crun podman catatonit acl"
     else
         INSTALL="dnf install -y -q"
+        BASE_PACKAGES="ca-certificates curl gnupg2 shadow-utils slirp4netns passt fuse-overlayfs crun podman catatonit acl"
     fi
 }
 
 install_parts() {
     say "the packages Porelo shells out to"
-    if [ "$FAMILY" = apt ]; then
-        refresh_lists
-        # uidmap, slirp4netns, passt, fuse-overlayfs and crun are what rootless podman needs and what
-        # a minimal image leaves out. podman itself, catatonit and acl are named too, so that the base is
-        # whole without the porelo package.
-        ensure packages ca-certificates curl gnupg uidmap slirp4netns passt fuse-overlayfs crun podman catatonit acl
-    else
-        ensure packages ca-certificates curl gnupg2 shadow-utils slirp4netns passt fuse-overlayfs crun podman catatonit acl
-    fi
+    [ "$FAMILY" != apt ] || refresh_lists
+    # shellcheck disable=SC2086
+    ensure packages $BASE_PACKAGES
 }

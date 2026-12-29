@@ -40,7 +40,9 @@ is_installed() { # package
 # package manager names one of a foreign architecture.
 installed_names() {
     if [ "$FAMILY" = apt ]; then
-        dpkg-query -W -f='${db:Status-Abbrev}|${Package}|${Architecture}\n' |
+        # Kept first: a pipe would lose that the question failed, and nothing would seem installed.
+        all_names=$(dpkg-query -W -f='${db:Status-Abbrev}|${Package}|${Architecture}\n') || return 1
+        printf '%s\n' "$all_names" |
             awk -F'|' 'substr($1, 2, 1) == "i" { print $2; print $2 ":" $3 }'
     else
         rpm -qa --qf '%{NAME}\n'

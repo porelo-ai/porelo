@@ -165,6 +165,7 @@ final class FollowFixture {
             accounts.put(login, login.equals("forge") ? uid : uid + accounts.size() + 1);
         }
         write("/etc/login.defs", "UID_MIN 1000\n");
+        write("/proc/self/mountinfo", "25 1 0:23 / / rw - ext4 /dev/x rw\n");
         write("/etc/subuid", "");
         write("/etc/subgid", "");
         write("/etc/porelo-host/forge.conf", "host=build-host\naccount=\npeople=9\n");
@@ -767,6 +768,9 @@ final class FollowFixture {
                     argv.getLast(),
                     accounts.values().stream().mapToLong(Long::longValue).max().orElse(1000) + 1);
             return new HostPrograms.Result(0, "");
+        }
+        if (name.equals("pgrep") && argv.contains("-U")) {
+            return new HostPrograms.Result(1, "");
         }
         if (name.equals("userdel")) {
             accounts.remove(argv.getLast());

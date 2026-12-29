@@ -9,8 +9,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -508,6 +510,11 @@ final class PodmanImages implements TaskImages {
         return settings.runner().run(settings.podman("rmi", "--force", image)).successful();
     }
 
+    @Override
+    public boolean removeUnused(final String image) {
+        return settings.runner().run(settings.podman("rmi", image)).successful();
+    }
+
     /**
      * Lists the project images Porelo has built, by name.
      *
@@ -519,9 +526,24 @@ final class PodmanImages implements TaskImages {
      */
     @Override
     public Set<String> list() {
-        return settings.runner()
-                .run(settings.podman("images", "--format", "{{.Repository}}"))
-                .standardOutput()
+        return names(settings.runner().run(listing()));
+    }
+
+    @Override
+    public Map<String, Optional<String>> recipes() {
+        final Map<String, Optional<String>> recipes = new LinkedHashMap<>();
+        for (final String image : names(settings.listing(listing()))) {
+            recipes.put(image, recipe(settings.runner().run(inspection(image)).orFail()));
+        }
+        return recipes;
+    }
+
+    private Command listing() {
+        return settings.podman("images", "--format", "{{.Repository}}");
+    }
+
+    private static Set<String> names(final CommandResult listed) {
+        return listed.standardOutput()
                 .lines()
                 .map(String::strip)
                 // podman names an image it built here 'localhost/porelo/<project>'. Kept only when
@@ -544,18 +566,20 @@ final class PodmanImages implements TaskImages {
      */
     @Override
     public Optional<String> recipe(final String image) {
-        final CommandResult result =
-                settings.runner()
-                        .run(
-                                settings.podman(
-                                        "image",
-                                        "inspect",
-                                        "--format",
-                                        "{{index .Labels \"org.fuin.porelo.recipe\"}}",
-                                        image));
-        if (!result.successful()) {
-            return Optional.empty();
-        }
+        final CommandResult result = settings.runner().run(inspection(image));
+        return result.successful() ? recipe(result) : Optional.empty();
+    }
+
+    private Command inspection(final String image) {
+        return settings.podman(
+                "image",
+                "inspect",
+                "--format",
+                "{{index .Labels \"org.fuin.porelo.recipe\"}}",
+                image);
+    }
+
+    private static Optional<String> recipe(final CommandResult result) {
         final String label = result.trimmedOutput();
         // podman prints "<no value>" for a label an image does not carry.
         return label.isBlank() || label.startsWith("<") ? Optional.empty() : Optional.of(label);

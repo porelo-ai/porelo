@@ -76,6 +76,14 @@ final class HostPrograms {
             this(exitCode, output, "");
         }
 
+        /** What the program said of its failure, to go on a refusal: its own words in one line. */
+        String words() {
+            final String said = FollowContext.printable(error).strip().replaceAll(" {2,}", " ");
+            return said.isEmpty()
+                    ? ""
+                    : ": " + (said.length() > 500 ? said.substring(0, 500) + " ..." : said);
+        }
+
         @Override
         public String toString() {
             return "Result[exitCode=" + exitCode + ", output withheld]";

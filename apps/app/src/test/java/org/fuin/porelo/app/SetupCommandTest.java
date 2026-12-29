@@ -29,9 +29,11 @@ class SetupCommandTest {
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
-                                "XDG_CONFIG_HOME".equals(name)
-                                        ? dir.resolve("config").toString()
-                                        : null,
+                                switch (name) {
+                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    default -> null;
+                                },
                         dir);
         final PoreloPaths paths = new PoreloPaths(xdg, dir.resolve("bin"));
         if (withBinaries) {

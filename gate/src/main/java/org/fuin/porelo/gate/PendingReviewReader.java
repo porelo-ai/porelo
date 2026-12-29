@@ -167,6 +167,67 @@ final class PendingReviewReader {
         return name == null || !passedOn.test(name);
     }
 
+    /** Returns what waits with its number of commits, failing where git could not say it whole. */
+    List<GitGate.Unreleased> unreleased() {
+        final List<GitGate.Unreleased> found = new ArrayList<>();
+        whole(
+                        "for-each-ref",
+                        "--format=%(refname)\t%(objecttype)\t%(*objecttype)",
+                        GitGate.INCOMING,
+                        GitGate.RESCUES)
+                .lines()
+                .map(line -> line.split("\t", -1))
+                .filter(fields -> waits(fields[0]))
+                .forEach(
+                        fields -> {
+                            final boolean commits =
+                                    "commit".equals(fields[1]) || "commit".equals(fields[2]);
+                            final Long count = commits ? unreleasedIn(fields[0]) : null;
+                            if (count == null || count > 0) {
+                                found.add(new GitGate.Unreleased(taskOf(fields[0]), count));
+                            }
+                        });
+        return List.copyOf(found);
+    }
+
+    /**
+     * How many commits a ref holds that no branch has and that no upstream is known to have. A push
+     * that ended at its limit leaves its commit under two names of its own, though the upstream may
+     * never have taken it.
+     */
+    private Long unreleasedIn(final String ref) {
+        return Long.valueOf(
+                whole(
+                                "rev-list",
+                                "--count",
+                                ref,
+                                "--not",
+                                "--branches",
+                                "--exclude=" + GitGate.FORWARDED + "*/*-stalled/*",
+                                "--exclude=" + GitGate.FORWARDED + "*/*-made",
+                                "--glob=" + GitGate.FORWARDED,
+                                "--glob=" + GitGate.LANDED)
+                        .strip());
+    }
+
+    private static String taskOf(final String ref) {
+        return ref.substring(
+                (ref.startsWith(GitGate.RESCUES) ? GitGate.RESCUES : GitGate.INCOMING).length());
+    }
+
+    /** What git prints; a warning, as of a ref it leaves out for being broken, is a failure. */
+    private String whole(final String... arguments) {
+        final CommandResult result = held().gitIn(arguments);
+        if (!result.standardError().isBlank()) {
+            throw new GateException(
+                    "what waits in "
+                            + mirror
+                            + " cannot be read: "
+                            + result.standardError().strip());
+        }
+        return result.standardOutput();
+    }
+
     /** Returns the pending pushes with the information needed to judge them, oldest first. */
     List<PendingPush> pendingDetail() {
         try {

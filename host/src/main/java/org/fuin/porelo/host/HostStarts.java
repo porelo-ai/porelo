@@ -364,7 +364,8 @@ final class HostStarts {
             return 1;
         }
         try (following) {
-            final List<String> held = new ArrayList<>();
+            // Each with whether a lock or a purge of theirs broke off, which leaves them expired.
+            final Map<String, Boolean> held = new java.util.LinkedHashMap<>();
             final int written =
                     timed(
                             "hold",
@@ -385,7 +386,7 @@ final class HostStarts {
                                             Set.of(),
                                             out,
                                             err)) {
-                                        held.add(entry.getKey());
+                                        held.put(entry.getKey(), record.pending());
                                     } else {
                                         failed = true;
                                     }
@@ -405,15 +406,16 @@ final class HostStarts {
      *
      * @return Whether every stop succeeded.
      */
-    private boolean stopHeld(List<String> held, PrintWriter err) {
+    private boolean stopHeld(Map<String, Boolean> held, PrintWriter err) {
         final var revocations = new HostRevocations(files, runtime);
         boolean stopped = true;
-        for (String login : held) {
+        for (var entry : held.entrySet()) {
+            final String login = entry.getKey();
             final List<HostRefusal> errors = new ArrayList<>();
             try {
                 final var account = runtime.find(login);
                 if (account != null) {
-                    revocations.stopHeld(login, account, false, errors);
+                    revocations.stopHeld(login, account, false, entry.getValue(), errors);
                 }
             } catch (HostRefusal error) {
                 errors.add(error);

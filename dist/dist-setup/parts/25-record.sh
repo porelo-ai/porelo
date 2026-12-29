@@ -82,12 +82,14 @@ open_record() {
         }
     fi
     check_record
-    drop_lines_without_their_thing
+    # Taking off may still end without a change, so it does this at its end.
+    [ "$TAKE_OFF" = yes ] || drop_lines_without_their_thing
 }
 
 # What is there of all the record can name, each as its line says it, from the kind on.
 things_there() {
-    installed_names | sed 's/.*/"package","name":"&"/' || return 1
+    names_there=$(installed_names) || return 1
+    printf '%s\n' "$names_there" | sed 's/.*/"package","name":"&"/' || return 1
     awk -F: '{ print "\"account\",\"name\":\"" $1 "\",\"uid\":" $3 }' /etc/passwd || return 1
     for ids in uid gid; do
         [ -e "/etc/sub$ids" ] || continue
@@ -112,9 +114,11 @@ drop_lines_without_their_thing() {
     kept="$RECORD.new"
     rm -f "$kept" "$kept.there"
     things_there >"$kept.there" || record_refused "what is on this machine cannot be listed"
-    (umask 022 && LC_ALL=C awk '
+    (umask 022 && LC_ALL=C awk -v packages="$([ "$TAKE_OFF" = no ] || echo 1)" '
         FILENAME == ARGV[1] { there[$0] = 1; next }
-        !index($0, "{\"v\":1,\"by\":\"porelo-setup\",") { print; next }
+        # The packages of both writers are taken off here, so both their lines go.
+        !index($0, "{\"v\":1,\"by\":\"porelo-setup\",") &&
+            !(packages && index($0, "\"kind\":\"package\"")) { print; next }
         {
             thing = substr($0, index($0, "\"kind\":") + 7)
             sub(/}$/, "", thing)

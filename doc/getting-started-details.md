@@ -428,20 +428,16 @@ does not ask again what you already answered. The full picture is in
 
 ## Removing Porelo
 
-`systemctl --user disable --now porelod` stops the daemon. `porelo setup --uninstall` removes the hook descriptors and podman drop-in from
-your home, naming each file. No package can remove them, so removing the package first leaves
-them pointing at binaries that are gone. Package removal commands:
+`porelo setup --uninstall` stops the daemon and removes the hooks, the vault, the settings, the copies of projects and
+the tasks from your account: [what goes and what stays](running-details.md#taking-porelo-off-an-account). It does nothing
+while a task runs, a push waits for your review or a stopped task holds work. To keep the vault, copy `vault.bin` from
+`$XDG_DATA_HOME/porelo/` first; nothing brings it back.
+
+No package can remove what lies in your home, so run it before you remove the package. Package removal commands:
 
 - Debian and Ubuntu: `sudo apt purge porelo 'porelo-agent-*'`
 
 - Fedora and RHEL 10: `sudo dnf remove porelo 'porelo-agent-*'`
-
-**What is left is yours**, and the packages do not remove it: the vault
-(`$XDG_DATA_HOME/porelo/vault.bin`, not recoverable; `porelo vault clear` removes it before you
-uninstall), the mirrors (`$XDG_DATA_HOME/porelo/mirrors/`), the placed projects
-(`$XDG_DATA_HOME/porelo/projects/`) and agents you installed yourself
-(`$XDG_DATA_HOME/porelo/adapters/`). **Check the mirrors first:** an unreviewed push exists only
-there, and `porelo gate pending` still answers while the package is installed.
 
 ## Snapshots
 

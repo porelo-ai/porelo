@@ -177,14 +177,7 @@ final class ProjectReadKeys {
                                 + name
                                 + " has no confirmed read key for its central address");
             }
-            final HostPrograms.Result local = runtime.inventory(account, project, name);
-            if (local.exitCode() != 0) {
-                throw new HostRefusal(
-                        69,
-                        "the local forge could not list all commits of " + project + "/" + name);
-            }
-            final Set<String> commits = commits(local.output());
-            commits.removeAll(centralCommits(manifest.directory(), item));
+            final Set<String> commits = unpushed(account, project, manifest.directory(), item);
             if (!commits.isEmpty()) {
                 missing.put(name, List.copyOf(commits));
             }
@@ -194,6 +187,36 @@ final class ProjectReadKeys {
                     project + " has unpushed commits in " + String.join(", ", missing.keySet()),
                     missing);
         }
+    }
+
+    /** The commits under any ref of the local copy that no ref at the central forge reaches. */
+    private Set<String> unpushed(
+            String account, String project, Path directory, Map<String, @Nullable Object> item)
+            throws IOException {
+        final HostPrograms.Result local = runtime.inventory(account, project, name(item));
+        if (local.exitCode() != 0) {
+            throw new HostRefusal(
+                    69,
+                    "the local forge could not list all commits of " + project + "/" + name(item));
+        }
+        final Set<String> commits = commits(local.output());
+        commits.removeAll(centralCommits(directory, item));
+        return commits;
+    }
+
+    /**
+     * Returns the repositories of a project with a commit that is not at the central forge, under
+     * whatever ref; {@link #centralState} compares main alone.
+     */
+    List<String> unpushed(String account, String project) throws IOException {
+        final Manifest manifest = manifest(project);
+        final List<String> names = new ArrayList<>();
+        for (Map<String, @Nullable Object> item : manifest.entries()) {
+            if (!unpushed(account, project, manifest.directory(), item).isEmpty()) {
+                names.add(name(item));
+            }
+        }
+        return names;
     }
 
     static final class Unpushed extends RuntimeException {
