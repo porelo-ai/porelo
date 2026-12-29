@@ -87,8 +87,23 @@ public final class ProjectFile implements ProjectFiles {
      */
     @Override
     public Read read(final String address, final List<SigningKey> keys) throws IOException {
+        return read(address, keys, (read, copy) -> {});
+    }
+
+    @Override
+    public Read read(final String address, final List<SigningKey> keys, final Placement placement)
+            throws IOException {
         try (TreeRepository clone = TreeRepository.fetch(address, runner, access)) {
-            return judged(clone, keys, address);
+            final Read read = judged(clone, keys, address);
+            if (READ.equals(read.state())) {
+                try {
+                    placement.place(read, clone::copyTo);
+                } catch (final CommandException ex) {
+                    // A local placement failure must not retry the upstream fetch.
+                    throw new IOException("the project checkout could not be placed", ex);
+                }
+            }
+            return read;
         } catch (OrganizationUnreachable ex) {
             return Read.cannotSay(ex.cause());
         } catch (CommandException ex) {

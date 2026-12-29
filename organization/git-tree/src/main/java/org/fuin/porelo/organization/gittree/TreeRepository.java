@@ -53,6 +53,9 @@ final class TreeRepository implements AutoCloseable {
     /** What git says of a repository that lacks the branch: it was reached, and holds nothing. */
     private static final Pattern NO_BRANCH = Pattern.compile("couldn't find remote ref");
 
+    /** Where a checkout keeps the commit it was last filled up to. */
+    private static final String PLACED = "refs/remotes/origin/main";
+
     /** What git and ssh-keygen say when a signature could not be made, as against anything else. */
     private static final Pattern NOT_SIGNED =
             Pattern.compile(
@@ -502,7 +505,6 @@ final class TreeRepository implements AutoCloseable {
                             "-q",
                             "--no-tags",
                             "--no-recurse-submodules",
-                            "--no-write-fetch-head",
                             "--update-shallow",
                             "--",
                             address,
@@ -519,6 +521,61 @@ final class TreeRepository implements AutoCloseable {
                         lease.lent());
             }
         }
+    }
+
+    /**
+     * Transfers main into an initialized checkout using a self-contained bundle: no configuration,
+     * alternates or hard links come over. FETCH_HEAD keeps the upstream's address rather than the
+     * scratch directory's temporary name.
+     */
+    void copyTo(final Path checkout) throws IOException {
+        final Path metadata = checkout.toAbsolutePath().resolve(".git");
+        if (!Files.isDirectory(metadata)) {
+            // Git would look for a repository around the scratch directory instead.
+            throw new IOException("not an initialized checkout: " + checkout);
+        }
+        final TreeRepository destination = new TreeRepository(scratch, metadata, runner);
+        // Only what is new, as a fetch brings it: the whole history each time would pile up.
+        if (!moved(destination, checkout, destination.placed())
+                && !moved(destination, checkout, null)) {
+            throw new IOException("the revision judged cannot be copied into " + checkout);
+        }
+        if (!destination.git("update-ref", PLACED, tip()).successful()) {
+            throw new IOException("the revision judged cannot be named in " + checkout);
+        }
+        Files.copy(
+                repository.resolve("FETCH_HEAD"),
+                metadata.resolve("FETCH_HEAD"),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private @Nullable String placed() {
+        final CommandResult at = git("rev-parse", "--verify", "-q", PLACED + "^{commit}");
+        return at.successful() ? at.standardOutput().strip() : null;
+    }
+
+    private boolean moved(
+            final TreeRepository destination, final Path checkout, final @Nullable String since)
+            throws IOException {
+        if (tip().equals(since)) {
+            return true;
+        }
+        final Path bundle = scratch.resolve("checkout.bundle");
+        final List<String> arguments =
+                new ArrayList<>(List.of("bundle", "create", bundle.toString(), BRANCH));
+        if (since != null) {
+            if (!git("cat-file", "-e", "--end-of-options", since + "^{commit}").successful()) {
+                return false;
+            }
+            arguments.add("^" + since);
+        }
+        if (!git(arguments.toArray(String[]::new)).successful()) {
+            if (since != null) {
+                return false;
+            }
+            throw new IOException("the revision judged cannot be bundled for " + checkout);
+        }
+        return destination.git("bundle", "unbundle", bundle.toString()).successful();
     }
 
     /** Whether what git wrote says the repository is not there, in any forge's words. */

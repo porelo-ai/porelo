@@ -856,15 +856,14 @@ class ProjectTakingTest {
     void a_start_on_a_host_fetches_through_its_gate_with_the_persons_token() throws Exception {
         hostFile("", "", gate(SECRET));
         helperGivesToken(SECRET);
-        helperGivesToken(SECRET);
 
         taking().taken("demo");
 
         assertThat(ProjectSource.resolve(context, "demo").outcome())
                 .isEqualTo(ProjectSource.Outcome.ORGANIZATION);
         assertThat(asked)
-                .as("through sudo, for each fetch")
-                .containsOnly(
+                .as("one token for the one fetch of the project repository")
+                .containsExactly(
                         List.of(
                                 HostForgeLending.SUDO.toString(),
                                 "-n",
@@ -886,12 +885,12 @@ class ProjectTakingTest {
         hostFile("", "", gate(SECRET));
         helperGivesToken("taken-back-by-a-push");
         helperGivesToken(SECRET);
-        helperGivesToken(SECRET);
 
         taking().taken("demo");
 
         assertThat(ProjectSource.resolve(context, "demo").outcome())
                 .isEqualTo(ProjectSource.Outcome.ORGANIZATION);
+        assertThat(asked).as("one fresh token for each of the two fetch attempts").hasSize(2);
     }
 
     @Test

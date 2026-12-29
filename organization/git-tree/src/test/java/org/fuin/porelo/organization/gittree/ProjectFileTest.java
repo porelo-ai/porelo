@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -182,6 +183,385 @@ class ProjectFileTest {
     @FunctionalInterface
     private interface ThrowingWrite {
         void run() throws IOException;
+    }
+
+    @Test
+    void aPlacedCheckoutMatchesAnIndependentFetchAndOwnsItsObjects() throws Exception {
+        final String first = git("rev-parse", "HEAD");
+        git("branch", "other");
+        git("tag", "kept-away");
+        Files.writeString(repo.resolve(".gitattributes"), "* text eol=crlf ident\n");
+        Files.writeString(repo.resolve("run"), "#!/bin/sh\necho '$Id$'\n");
+        git("config", "core.fileMode", "false");
+        git("add", "run");
+        git("update-index", "--chmod=+x", "run");
+        final String tip = commit("project.yml", TEXT + "# $Id$\n", "alice");
+        final Path expected = initializedCheckout("independent");
+        checkoutGit(
+                expected,
+                "fetch",
+                "-q",
+                "--no-tags",
+                "--",
+                repo.toString(),
+                "+refs/heads/main:refs/remotes/origin/main");
+        finishCheckout(expected, tip);
+        final Path actual = initializedCheckout("placed");
+        final List<Path> scratch = new ArrayList<>();
+        final List<Command> upstream = new ArrayList<>();
+        final ProjectFile placing =
+                new ProjectFile(
+                        new OpeningRunner(
+                                runner,
+                                command -> {
+                                    final CommandResult result = runner.run(command);
+                                    if (command.arguments().contains("fetch")) {
+                                        upstream.add(command);
+                                        final Path temporary =
+                                                java.util.Objects.requireNonNull(
+                                                        command.workingDirectory());
+                                        scratch.add(temporary);
+                                        // A copy must transfer objects alone, never this local
+                                        // configuration.
+                                        checkoutGit(
+                                                temporary,
+                                                "--git-dir="
+                                                        + temporary.resolve("organization.git"),
+                                                "config",
+                                                "porelo.scratch",
+                                                "sentinel");
+                                    }
+                                    return result;
+                                }),
+                        FetchAccess.NONE,
+                        CommitSigning.agent(""),
+                        dir.resolve("placement-memory"));
+
+        final ProjectFile.Read read =
+                placing.read(
+                        repo.toString(),
+                        rows(),
+                        (judged, copy) -> {
+                            copy.fill(actual);
+                            finishCheckout(
+                                    actual, java.util.Objects.requireNonNull(judged.revision()));
+                        });
+
+        assertThat(read.state()).isEqualTo(ProjectFile.READ);
+        assertThat(upstream).hasSize(1);
+        assertThat(scratch).isNotEmpty().allSatisfy(path -> assertThat(path).doesNotExist());
+        assertThat(checkoutState(actual)).isEqualTo(checkoutState(expected));
+        assertThat(checkoutGit(actual, "ls-files", "--stage", "run")).startsWith("100755 ");
+        assertThat(actual.resolve("project.yml"))
+                .hasBinaryContent(Files.readAllBytes(expected.resolve("project.yml")));
+        assertThat(actual.resolve("run"))
+                .hasBinaryContent(Files.readAllBytes(expected.resolve("run")));
+        assertThat(Files.isExecutable(actual.resolve("run")))
+                .isEqualTo(Files.isExecutable(expected.resolve("run")));
+        assertThat(actual.resolve(".git/FETCH_HEAD"))
+                .hasContent(Files.readString(expected.resolve(".git/FETCH_HEAD")));
+        assertThat(actual.resolve(".git/objects/info/alternates")).doesNotExist();
+        assertThat(actual.resolve(".git/shallow")).doesNotExist();
+        assertThat(checkoutGit(actual, "rev-list", "--count", "main")).isEqualTo("2");
+        assertThat(checkoutGit(actual, "cat-file", "-t", first)).isEqualTo("commit");
+        checkoutGit(actual, "fsck", "--full");
+        if (actual.getFileSystem().supportedFileAttributeViews().contains("unix")) {
+            try (var objects = Files.walk(actual.resolve(".git/objects"))) {
+                for (final Path object : objects.filter(Files::isRegularFile).toList()) {
+                    assertThat(Files.getAttribute(object, "unix:nlink")).isEqualTo(1);
+                }
+            }
+        }
+        final String later = commit("notes", "later\n", "carol");
+        for (final Path checkout : List.of(actual, expected)) {
+            checkoutGit(
+                    checkout,
+                    "fetch",
+                    "-q",
+                    "--no-tags",
+                    "--",
+                    repo.toString(),
+                    "+refs/heads/main:refs/remotes/origin/main");
+            assertThat(checkoutGit(checkout, "rev-parse", "refs/remotes/origin/main"))
+                    .isEqualTo(later);
+            assertThat(checkoutGit(checkout, "rev-parse", "HEAD")).isEqualTo(tip);
+        }
+    }
+
+    @Test
+    void aCheckoutFilledAgainTakesOnlyWhatIsNew() throws Exception {
+        // Harm: each start would keep the project's whole history once more, until the disk is
+        // full.
+        final String first = commit("large", "x".repeat(4096) + "\n", "carol");
+        final Path placed = initializedCheckout("placed");
+        final ProjectFile placing =
+                new ProjectFile(
+                        runner,
+                        FetchAccess.NONE,
+                        CommitSigning.agent(""),
+                        dir.resolve("placement-memory"));
+        placing.read(repo.toString(), rows(), (judged, copy) -> copy.fill(placed));
+        final java.util.Set<Path> before = packs(placed);
+        placing.read(repo.toString(), rows(), (judged, copy) -> copy.fill(placed));
+        assertThat(packs(placed)).as("nothing new, nothing kept").isEqualTo(before);
+
+        final String later = commit("notes", "later\n", "carol");
+        placing.read(repo.toString(), rows(), (judged, copy) -> copy.fill(placed));
+
+        final List<Path> added = packs(placed).stream().filter(p -> !before.contains(p)).toList();
+        assertThat(added).hasSize(1);
+        assertThat(checkoutGit(placed, "verify-pack", "-v", added.getFirst().toString()))
+                .contains(later)
+                .doesNotContain(first);
+        assertThat(checkoutGit(placed, "rev-parse", "refs/remotes/origin/main")).isEqualTo(later);
+        checkoutGit(placed, "fsck", "--full");
+    }
+
+    @Test
+    void aFolderThatIsNoCheckoutIsNotFilled() throws Exception {
+        final Path none = Files.createDirectory(dir.resolve("none"));
+        assertThatThrownBy(
+                        () ->
+                                new ProjectFile(
+                                                runner,
+                                                FetchAccess.NONE,
+                                                CommitSigning.agent(""),
+                                                dir.resolve("placement-memory"))
+                                        .read(
+                                                repo.toString(),
+                                                rows(),
+                                                (judged, copy) -> copy.fill(none)))
+                .isInstanceOf(java.io.IOException.class)
+                .hasMessageContaining("not an initialized checkout");
+    }
+
+    private static java.util.Set<Path> packs(final Path checkout) throws java.io.IOException {
+        try (var files = Files.list(checkout.resolve(".git/objects/pack"))) {
+            return files.filter(p -> p.toString().endsWith(".pack"))
+                    .collect(java.util.stream.Collectors.toSet());
+        }
+    }
+
+    @Test
+    void anExistingCheckoutKeepsItsRemoteUpstreamAndHooksSettings() throws Exception {
+        final Path actual = initializedCheckout("placed");
+        final Path expected = initializedCheckout("independent");
+        final String first = git("rev-parse", "HEAD");
+        for (final Path checkout : List.of(actual, expected)) {
+            checkoutGit(
+                    checkout,
+                    "fetch",
+                    "-q",
+                    "--no-tags",
+                    "--",
+                    repo.toString(),
+                    "+refs/heads/main:refs/remotes/origin/main");
+            finishCheckout(checkout, first);
+            checkoutGit(checkout, "config", "remote.origin.url", repo.toString());
+            checkoutGit(
+                    checkout,
+                    "config",
+                    "remote.origin.fetch",
+                    "+refs/heads/*:refs/remotes/origin/*");
+            checkoutGit(checkout, "config", "branch.main.remote", "origin");
+            checkoutGit(checkout, "config", "branch.main.merge", "refs/heads/main");
+            checkoutGit(checkout, "config", "core.hooksPath", "hooks-kept-here");
+            checkoutGit(checkout, "tag", "local");
+            Files.writeString(checkout.resolve("project.yml"), "dirty\n");
+            Files.writeString(checkout.resolve("untracked"), "left behind\n");
+        }
+        final String configuration = checkoutGit(actual, "config", "--local", "--list");
+        final String tip = commit("notes", "a later start\n", "carol");
+
+        file().read(
+                        repo.toString(),
+                        rows(),
+                        (judged, copy) -> {
+                            copy.fill(actual);
+                            finishCheckout(
+                                    actual, java.util.Objects.requireNonNull(judged.revision()));
+                        });
+        checkoutGit(
+                expected,
+                "fetch",
+                "-q",
+                "--no-tags",
+                "--",
+                repo.toString(),
+                "+refs/heads/main:refs/remotes/origin/main");
+        finishCheckout(expected, tip);
+
+        assertThat(checkoutState(actual)).isEqualTo(checkoutState(expected));
+        assertThat(checkoutGit(actual, "config", "--local", "--list")).isEqualTo(configuration);
+        assertThat(checkoutGit(actual, "rev-parse", "@{upstream}")).isEqualTo(tip);
+        assertThat(actual.resolve("project.yml")).hasContent(TEXT);
+        assertThat(actual.resolve("notes")).hasContent("a later start\n");
+        assertThat(actual.resolve("untracked")).doesNotExist();
+    }
+
+    @Test
+    void aCommitBetweenJudgingAndPlacingStaysOutsideTheCheckout() throws Exception {
+        final String tip = git("rev-parse", "HEAD");
+        final Path checkout = initializedCheckout("placed");
+        final List<String> arrived = new ArrayList<>();
+
+        final ProjectFile.Read read =
+                file().read(
+                                repo.toString(),
+                                rows(),
+                                (judged, copy) -> {
+                                    arrived.add(
+                                            commit("notes", "arrived after judging\n", "carol"));
+                                    copy.fill(checkout);
+                                    finishCheckout(
+                                            checkout,
+                                            java.util.Objects.requireNonNull(judged.revision()));
+                                });
+
+        assertThat(read.revision()).isEqualTo(tip);
+        assertThat(checkoutGit(checkout, "rev-parse", "HEAD")).isEqualTo(tip);
+        assertThat(checkoutGit(checkout, "rev-parse", "refs/remotes/origin/main")).isEqualTo(tip);
+        assertThat(checkout.resolve("notes")).doesNotExist();
+        final Path independent = initializedCheckout("independent");
+        checkoutGit(
+                independent,
+                "fetch",
+                "-q",
+                "--no-tags",
+                "--",
+                repo.toString(),
+                "+refs/heads/main:refs/remotes/origin/main");
+        finishCheckout(independent, tip);
+        assertThat(checkoutGit(independent, "rev-parse", "HEAD")).isEqualTo(tip);
+        assertThat(checkoutGit(independent, "rev-parse", "refs/remotes/origin/main"))
+                .isEqualTo(arrived.getFirst());
+    }
+
+    @Test
+    void aRefusedFileNeverPlacesAndAPlacementFailureRemovesTheScratchCopy() throws Exception {
+        final Path checkout = dir.resolve("never-placed");
+        final ProjectFile.Read refused =
+                file().read(
+                                repo.toString(),
+                                List.of(row("carol", "admin")),
+                                (judged, copy) -> {
+                                    throw new AssertionError("a refused file must not place");
+                                });
+        assertThat(refused.state()).isEqualTo(ProjectFile.REFUSED);
+        assertThat(checkout).doesNotExist();
+        final Path partial = initializedCheckout("partial");
+        final List<Path> scratch = new ArrayList<>();
+        final ProjectFile failing =
+                new ProjectFile(
+                        new OpeningRunner(
+                                runner,
+                                command -> {
+                                    if (command.arguments().contains("fetch")
+                                            && command.arguments().contains(repo.toString())) {
+                                        scratch.add(
+                                                java.util.Objects.requireNonNull(
+                                                        command.workingDirectory()));
+                                    }
+                                    return runner.run(command);
+                                }),
+                        FetchAccess.NONE,
+                        CommitSigning.agent(""),
+                        dir.resolve("failing-memory"));
+
+        assertThatThrownBy(
+                        () ->
+                                failing.read(
+                                        repo.toString(),
+                                        rows(),
+                                        (judged, copy) -> {
+                                            copy.fill(partial);
+                                            throw new IOException("placement failed");
+                                        }))
+                .isInstanceOf(IOException.class)
+                .hasMessage("placement failed");
+
+        assertThat(scratch).isNotEmpty().allSatisfy(path -> assertThat(path).doesNotExist());
+        // A failed checkout retains its initialized repository, as a separate fetch does.
+        assertThat(partial.resolve(".git")).isDirectory();
+        assertThat(checkoutGit(partial, "rev-parse", "refs/remotes/origin/main"))
+                .isEqualTo(git("rev-parse", "HEAD"));
+        checkoutGit(partial, "fsck", "--full");
+        final Path independent = initializedCheckout("independent-failure");
+        checkoutGit(
+                independent,
+                "fetch",
+                "-q",
+                "--no-tags",
+                "--",
+                repo.toString(),
+                "+refs/heads/main:refs/remotes/origin/main");
+        assertThat(checkoutState(partial)).isEqualTo(checkoutState(independent));
+    }
+
+    @Test
+    void aLocalCommandFailureIsNotReportedAsAnUnreachableUpstream() throws Exception {
+        final Command command = Command.of("git", "checkout");
+        final CommandException failed =
+                new CommandException(command, new IOException("local failure"));
+
+        assertThatThrownBy(
+                        () ->
+                                file().read(
+                                                repo.toString(),
+                                                rows(),
+                                                (judged, copy) -> {
+                                                    throw failed;
+                                                }))
+                .isInstanceOf(IOException.class)
+                .hasCause(failed);
+    }
+
+    private Path initializedCheckout(final String name) throws IOException {
+        final Path checkout = Files.createDirectory(dir.resolve(name));
+        final Path template = Files.createDirectory(dir.resolve(name + "-template"));
+        checkoutGit(checkout, "init", "-q", "--template=" + template, ".");
+        Files.createDirectories(checkout.resolve(".git/info"));
+        Files.writeString(
+                checkout.resolve(".git/info/attributes"),
+                "* -text -ident -working-tree-encoding -filter\n");
+        return checkout;
+    }
+
+    private void finishCheckout(final Path checkout, final String revision) {
+        checkoutGit(checkout, "checkout", "-q", "-f", "-B", "main", revision);
+        checkoutGit(checkout, "clean", "-qfdx");
+    }
+
+    private String checkoutGit(final Path checkout, final String... arguments) {
+        final List<String> all =
+                new ArrayList<>(
+                        List.of(
+                                "git",
+                                "--no-replace-objects",
+                                "-c",
+                                "core.hooksPath=/dev/null",
+                                "-c",
+                                "core.fsmonitor=false"));
+        all.addAll(List.of(arguments));
+        return runner.runOrFail(
+                        Command.of(all)
+                                .in(checkout)
+                                .withChosenEnvironment(
+                                        TreeRepository.environment(
+                                                org.fuin.porelo.wire.HostSystem.current(),
+                                                System::getenv,
+                                                dir)))
+                .trimmedOutput();
+    }
+
+    private List<String> checkoutState(final Path checkout) throws IOException {
+        return List.of(
+                checkoutGit(checkout, "show-ref"),
+                checkoutGit(checkout, "symbolic-ref", "HEAD"),
+                checkoutGit(checkout, "config", "--local", "--list"),
+                checkoutGit(checkout, "ls-files", "--stage"),
+                checkoutGit(checkout, "status", "--porcelain"),
+                Files.readString(checkout.resolve(".git/info/attributes")));
     }
 
     @Test

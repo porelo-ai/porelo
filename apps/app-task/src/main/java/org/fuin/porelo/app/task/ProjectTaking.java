@@ -40,13 +40,9 @@ import org.jspecify.annotations.Nullable;
  * stays as the last start placed it.
  *
  * <p><strong>The clone stands at the revision judged, never at the tip.</strong> A push between the
- * judging and the fetch changes nothing here.
+ * judging and placing changes nothing here.
  */
 public final class ProjectTaking {
-
-    private static final String MAIN = "refs/heads/main";
-
-    private static final String KEPT = "refs/remotes/origin/main";
 
     /** Why a start does not go on. */
     public static final class Refused extends Exception {
@@ -306,19 +302,27 @@ public final class ProjectTaking {
                 FileLocks.holding(
                         context.paths().projects().organizationCloneLock(name),
                         () -> {
-                            ProjectFiles.Read judged = file.read(from, questionKeys(keys));
+                            // Before the checkout is filled: a record nobody can read stops here.
+                            final OrganizationProjects.Placed before = projects.find(name);
+                            was.set(before == null ? null : before.revision());
+                            final ProjectFiles.Placement placement =
+                                    (judged, copy) -> {
+                                        final String revision = judged.revision();
+                                        if (revision != null && namesItself(judged, name)) {
+                                            fill(clone, revision, copy);
+                                        }
+                                    };
+                            ProjectFiles.Read judged =
+                                    file.read(from, questionKeys(keys), placement);
                             for (int left = tries - 1;
                                     left > 0 && ProjectFiles.CANNOT_SAY.equals(judged.state());
                                     left--) {
-                                judged = file.read(from, questionKeys(keys));
+                                judged = file.read(from, questionKeys(keys), placement);
                             }
                             final String revision = judged.revision();
-                            final OrganizationProjects.Placed before = projects.find(name);
-                            was.set(before == null ? null : before.revision());
                             if (ProjectFiles.READ.equals(judged.state())
                                     && revision != null
                                     && namesItself(judged, name)) {
-                                fill(clone, from, revision, fetching, tries);
                                 // Under the lock, in the order they were placed; before the
                                 // record, so a crash between them repeats a line and loses none.
                                 applied(name, address, judged, was.get());
@@ -409,12 +413,7 @@ public final class ProjectTaking {
         return project != null && name.equals(project.name());
     }
 
-    private void fill(
-            final Path clone,
-            final String from,
-            final String revision,
-            final FetchAccess fetching,
-            final int tries)
+    private void fill(final Path clone, final String revision, final ProjectFiles.Copy copy)
             throws IOException {
         if (!Files.isDirectory(clone.resolve(".git"))) {
             final Path template = Files.createTempDirectory("porelo-empty-template-");
@@ -430,26 +429,12 @@ public final class ProjectTaking {
         final Path attributes = clone.resolve(".git/info/attributes");
         org.fuin.porelo.wire.Directories.create(attributes.getParent());
         Files.writeString(attributes, "* -text -ident -working-tree-encoding -filter\n");
-        CommandResult fetched = fetch(clone, from, fetching);
-        for (int left = tries - 1; left > 0 && !fetched.successful(); left--) {
-            fetched = fetch(clone, from, fetching);
-        }
-        if (!fetched.successful()
-                || !run(clone, Map.of(), List.of("cat-file", "-e", revision + "^{commit}"))
-                        .successful()) {
-            throw new IOException("the revision judged cannot be fetched into " + clone);
+        copy.fill(clone);
+        if (!run(clone, Map.of(), List.of("cat-file", "-e", revision + "^{commit}")).successful()) {
+            throw new IOException("the revision judged cannot be copied into " + clone);
         }
         git(clone, Map.of(), "checkout", "-q", "-f", "-B", "main", revision);
         git(clone, Map.of(), "clean", "-qfdx");
-    }
-
-    private CommandResult fetch(final Path clone, final String from, final FetchAccess fetching) {
-        try (FetchAccess.Lease lease = fetching.lend(from)) {
-            final List<String> arguments = new ArrayList<>(lease.arguments());
-            arguments.addAll(
-                    List.of("fetch", "-q", "--no-tags", "--", from, "+" + MAIN + ":" + KEPT));
-            return run(clone, lease.environment(), arguments);
-        }
     }
 
     private void git(

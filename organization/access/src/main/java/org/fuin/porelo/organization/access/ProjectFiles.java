@@ -131,6 +131,44 @@ public interface ProjectFiles {
      */
     Read read(String address, List<SigningKey> keys) throws IOException;
 
+    /** Transfers the fetched objects and main ref into an initialized checkout. */
+    @FunctionalInterface
+    interface Copy {
+        /**
+         * Fills the checkout without contacting the upstream or borrowing objects.
+         *
+         * @param checkout The initialized checkout's top directory.
+         * @throws IOException When the objects cannot be placed.
+         */
+        void fill(Path checkout) throws IOException;
+    }
+
+    /** Places an accepted read while its fetched repository is still open. */
+    @FunctionalInterface
+    interface Placement {
+        /**
+         * Uses the accepted read and its repository before the scratch copy is removed.
+         *
+         * @param read The accepted file.
+         * @param copy How to fill a checkout from exactly that repository; valid only here.
+         * @throws IOException When the checkout or its record cannot be placed.
+         */
+        void place(Read read, Copy copy) throws IOException;
+    }
+
+    /**
+     * Reads the file and lets the caller place an accepted read from the same fetched copy. Refused
+     * and unreachable reads never call the placement. Closing the fetched copy also happens when
+     * placement fails.
+     *
+     * @param address The project repository.
+     * @param keys The project's signing keys.
+     * @param placement What to do with an accepted file and its fetched objects.
+     * @return What was found.
+     * @throws IOException When reading or placement fails.
+     */
+    Read read(String address, List<SigningKey> keys, Placement placement) throws IOException;
+
     /**
      * Reads the file for an admin who may sign it anew. It changes nothing in the repository, and
      * on this machine what every read does: a file that reads is remembered as accepted.
