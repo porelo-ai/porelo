@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.ReadTimings;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.SnippetFiles;
@@ -151,6 +152,24 @@ public final class ProjectFile implements ProjectFiles {
      * remembers anything of it, since the keys it was judged with are that name's.
      */
     private static Read judged(
+            final TreeRepository clone,
+            final List<SigningKey> keys,
+            final @Nullable ProjectFile guard,
+            final String address,
+            final @Nullable String names)
+            throws IOException {
+        final Read answer =
+                ReadTimings.measure(
+                        ReadTimings.Phase.CHECK,
+                        () -> readChecked(clone, keys, guard, address, names));
+        ReadTimings.result(
+                READ.equals(answer.state())
+                        ? ReadTimings.Result.CHECKED
+                        : ReadTimings.Result.REFUSED);
+        return answer;
+    }
+
+    private static Read readChecked(
             final TreeRepository clone,
             final List<SigningKey> keys,
             final @Nullable ProjectFile guard,
@@ -440,7 +459,12 @@ public final class ProjectFile implements ProjectFiles {
 
     /** Takes a step on the floor under a lock this JVM and every other process here take. */
     private <T> @Nullable T locked(final FloorStep<T> step) throws IOException {
-        FLOOR.lock();
+        ReadTimings.measure(
+                ReadTimings.Phase.WAIT,
+                () -> {
+                    FLOOR.lock();
+                    return Boolean.TRUE;
+                });
         try {
             Files.createDirectories(memory);
             try (java.nio.channels.FileChannel channel =
@@ -449,7 +473,8 @@ public final class ProjectFile implements ProjectFiles {
                                     java.nio.file.StandardOpenOption.CREATE,
                                     java.nio.file.StandardOpenOption.WRITE,
                                     LinkOption.NOFOLLOW_LINKS);
-                    java.nio.channels.FileLock ignored = channel.lock()) {
+                    java.nio.channels.FileLock ignored =
+                            ReadTimings.measure(ReadTimings.Phase.WAIT, channel::lock)) {
                 return step.take();
             }
         } finally {
@@ -521,7 +546,9 @@ public final class ProjectFile implements ProjectFiles {
     }
 
     private static Project parsed(final String text, final SnippetFiles snippets) {
-        return ProjectReader.read(new StringReader(text), PATH, snippets);
+        return ReadTimings.measure(
+                ReadTimings.Phase.READ,
+                () -> ProjectReader.read(new StringReader(text), PATH, snippets));
     }
 
     /** Reads what the file names from that commit: the caller's directory has no part in it. */

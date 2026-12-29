@@ -28,6 +28,46 @@ class StepLogTest {
             new StepLog("porelo", 42, lines::add, Clock.fixed(NOW, ZoneOffset.UTC), nanos::get);
 
     @Test
+    void aReadWritesOneSummaryWithFixedResultsAndAllDurations() {
+        log.read(
+                new ReadTimings.Summary(
+                        "project show",
+                        3,
+                        5,
+                        7,
+                        11,
+                        26,
+                        0,
+                        java.util.Set.of(ReadTimings.Result.REFUSED, ReadTimings.Result.KEPT)));
+
+        assertThat(lines)
+                .singleElement()
+                .asString()
+                .endsWith(
+                        "porelo[42] read=1 command=\"project show\" wait_ns=3 fetch_ns=5 check_ns=7 read_ns=11"
+                                + " total_ns=26 outcome=success exit=0 results=kept,refused");
+    }
+
+    @Test
+    void aReadCannotForgeAJournalFieldWithItsCommandName() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                log.read(
+                                        new ReadTimings.Summary(
+                                                "org\nPRIORITY=0",
+                                                0,
+                                                0,
+                                                0,
+                                                0,
+                                                0,
+                                                1,
+                                                java.util.Set.of())))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(lines).isEmpty();
+    }
+
+    @Test
     void aStepWritesOneLineAtItsBeginningAndOneAtItsEnd() {
         final StepLog.Step step = log.started(StepLog.Name.START_IMAGE, () -> "porelo-p_work");
         // Past the end of the clock's range, which a monotonic clock may cross.

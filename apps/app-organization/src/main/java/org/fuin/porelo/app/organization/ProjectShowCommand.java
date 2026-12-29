@@ -13,6 +13,7 @@ import java.util.function.Function;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.OrganizationAccess;
+import org.fuin.porelo.core.process.ReadTimings;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
@@ -314,7 +315,11 @@ public class ProjectShowCommand extends OrgReading {
     private Map<String, @Nullable Object> local(final String file, final AccountContext machine) {
         final Project read;
         try {
-            read = machine.projectReader().read(Path.of(file));
+            read =
+                    ReadTimings.measure(
+                            ReadTimings.Phase.READ,
+                            () -> machine.projectReader().read(Path.of(file)));
+            ReadTimings.result(ReadTimings.Result.LOCAL);
         } catch (RuntimeException ex) {
             // What the reader says quotes the file, and the file is this person's own.
             throw new Refused(

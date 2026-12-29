@@ -1,0 +1,2 @@
+title: The step log says for each command that reads an organization or a project's file how long it waited for another read, fetched, checked and read, and how the read ended
+type: added

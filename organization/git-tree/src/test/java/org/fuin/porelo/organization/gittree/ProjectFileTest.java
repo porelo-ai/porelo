@@ -574,6 +574,37 @@ class ProjectFileTest {
     }
 
     @Test
+    void aCheckedProjectMeasuresItsFetchCheckReadAndFloorWaitWithoutLoggingItsData() {
+        final List<String> logged = new ArrayList<>();
+        try (var journal =
+                org.fuin.porelo.core.process.StepLog.install(
+                        org.fuin.porelo.core.process.StepLog.of("porelo", logged::add))) {
+            org.fuin.porelo.core.process.ReadTimings.command(
+                    () -> {
+                        try {
+                            assertThat(read().state()).isEqualTo(ProjectFile.READ);
+                            return 0;
+                        } catch (IOException ex) {
+                            throw new java.io.UncheckedIOException(ex);
+                        }
+                    });
+        }
+
+        assertThat(logged)
+                .singleElement()
+                .asString()
+                .contains("results=checked", "outcome=success exit=0")
+                .doesNotContain(repo.toString(), "alice", "git@", key("alice"));
+        for (final String phase : List.of("wait", "fetch", "check", "read")) {
+            final var field =
+                    java.util.regex.Pattern.compile("\\b" + phase + "_ns=(\\d+)")
+                            .matcher(logged.getFirst());
+            assertThat(field.find()).as(phase).isTrue();
+            assertThat(Long.parseLong(field.group(1))).as(phase).isPositive();
+        }
+    }
+
+    @Test
     void anotherFileByADeveloperLeavesTheAdminsProjectFileRead() throws Exception {
         final String tip = commit("notes.txt", "by a developer", "carol");
 

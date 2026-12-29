@@ -267,6 +267,23 @@ public final class StepLog {
         }
     }
 
+    /** A read has one summary, written to the same destination as the other steps. */
+    void read(final ReadTimings.Summary summary) {
+        if (!summary.command().matches("[a-z0-9][a-z0-9-]*( [a-z0-9][a-z0-9-]*)*")) {
+            throw new IllegalArgumentException("not a fixed command name");
+        }
+        final Consumer<String> to = lines;
+        if (to != null) {
+            to.accept(
+                    TIME.format(clock.instant())
+                            + prefix
+                            + "read="
+                            + number.incrementAndGet()
+                            + " "
+                            + summary.fields());
+        }
+    }
+
     /** A step that has begun. */
     public final class Step {
 

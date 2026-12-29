@@ -91,7 +91,7 @@ public final class RunningTelemetry {
      * @return The same, under the trace that is current now.
      */
     public static Runnable carried(final Runnable work) {
-        return current().carried(work);
+        return current().carried(ReadTimings.carried(work));
     }
 
     /**

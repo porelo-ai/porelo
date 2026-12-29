@@ -9,8 +9,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.core.process.ReadTimings;
 import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.core.process.ServedTask;
+import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.telemetry.Telemetry;
 import org.fuin.porelo.telemetry.TelemetryInMemory;
 import org.fuin.porelo.telemetry.TelemetryInMemory.FinishedSpan;
@@ -39,6 +41,8 @@ class CommandTelemetryTest {
     private int opened;
 
     private Ending ends = Ending.NON_ZERO;
+
+    private boolean reading;
 
     private enum Ending {
         WELL,
@@ -120,6 +124,24 @@ class CommandTelemetryTest {
         assertThat(telemetry.measures().getFirst().attributes())
                 .containsEntry("process.exit.code", 0L)
                 .doesNotContainKey("error.type");
+    }
+
+    @Test
+    void allReadsOfOneCommandProduceOneSummaryAndTheNextCommandStartsEmpty() {
+        final List<String> logged = new ArrayList<>();
+        try (var journal = StepLog.install(StepLog.of("porelo", logged::add))) {
+            reading = true;
+            ends = Ending.WELL;
+            assertThat(line("project", "show").execute("project", "show", "marker-value")).isZero();
+            assertThat(logged)
+                    .singleElement()
+                    .asString()
+                    .contains("command=\"project show\"", "outcome=success exit=0")
+                    .doesNotContain("marker-value");
+            reading = false;
+            assertThat(line("project", "list").execute("project", "list")).isZero();
+            assertThat(logged).hasSize(1);
+        }
     }
 
     @ParameterizedTest
@@ -240,6 +262,10 @@ class CommandTelemetryTest {
                                 () -> {
                                     traces.add(String.valueOf(RunningTelemetry.trace()));
                                     tasks.add(String.valueOf(ServedTask.trace()));
+                                    if (reading) {
+                                        ReadTimings.measure(ReadTimings.Phase.CHECK, () -> null);
+                                        ReadTimings.measure(ReadTimings.Phase.READ, () -> null);
+                                    }
                                     return switch (ends) {
                                         case WELL -> 0;
                                         case NON_ZERO -> 3;

@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
+import org.fuin.porelo.core.process.ReadTimings;
 import org.fuin.porelo.wire.OwnerOnlyPaths;
 
 /** Serializes the whole read transaction, so a late old fetch cannot undo a newer trust record. */
@@ -26,12 +27,17 @@ final class TreeReadLock {
         final Path directory = state.toAbsolutePath().normalize();
         final Path path = directory.resolve("read.lock");
         final ReentrantLock local = HELD.computeIfAbsent(path, ignored -> new ReentrantLock());
-        try {
-            local.lockInterruptibly();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new IOException("the organization read was interrupted", ex);
-        }
+        ReadTimings.measure(
+                ReadTimings.Phase.WAIT,
+                () -> {
+                    try {
+                        local.lockInterruptibly();
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("the organization read was interrupted", ex);
+                    }
+                    return Boolean.TRUE;
+                });
         try {
             GitTreeStore.closed(directory);
             OwnerOnlyPaths.close(directory);
@@ -43,7 +49,7 @@ final class TreeReadLock {
             try (FileChannel channel =
                             FileChannel.open(
                                     path, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
-                    FileLock held = channel.lock()) {
+                    FileLock held = ReadTimings.measure(ReadTimings.Phase.WAIT, channel::lock)) {
                 return read.run();
             }
         } finally {

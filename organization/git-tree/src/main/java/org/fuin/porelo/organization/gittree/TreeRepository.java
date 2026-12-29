@@ -20,6 +20,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.ReadTimings;
 import org.fuin.porelo.core.process.WindowsSsh;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -390,11 +391,18 @@ final class TreeRepository implements AutoCloseable {
     static TreeRepository fetch(
             final String address, final CommandRunner runner, final FetchAccess access)
             throws IOException {
+        return ReadTimings.measure(ReadTimings.Phase.FETCH, () -> fetched(address, runner, access));
+    }
+
+    private static TreeRepository fetched(
+            final String address, final CommandRunner runner, final FetchAccess access)
+            throws IOException {
         final TreeRepository clone = new TreeRepository(scratch(runner), runner);
         try {
             clone.fill(address, access);
             return clone;
         } catch (IOException | RuntimeException ex) {
+            ReadTimings.result(ReadTimings.Result.UNREACHABLE);
             clone.close();
             throw ex;
         }
@@ -402,6 +410,13 @@ final class TreeRepository implements AutoCloseable {
 
     /** Fetches the repository's declared default branch, rather than the organization's main. */
     static TreeRepository fetchDefault(
+            final String address, final CommandRunner runner, final FetchAccess access)
+            throws IOException {
+        return ReadTimings.measure(
+                ReadTimings.Phase.FETCH, () -> fetchedDefault(address, runner, access));
+    }
+
+    private static TreeRepository fetchedDefault(
             final String address, final CommandRunner runner, final FetchAccess access)
             throws IOException {
         final TreeRepository clone = new TreeRepository(scratch(runner), runner);
@@ -431,6 +446,7 @@ final class TreeRepository implements AutoCloseable {
             clone.fill(address, access);
             return clone;
         } catch (IOException | RuntimeException ex) {
+            ReadTimings.result(ReadTimings.Result.UNREACHABLE);
             clone.close();
             throw ex;
         }
@@ -798,6 +814,10 @@ final class TreeRepository implements AutoCloseable {
      * @throws CardException When it is too large, or no UTF-8 text.
      */
     String text(final String object) {
+        return ReadTimings.measure(ReadTimings.Phase.READ, () -> readText(object));
+    }
+
+    private String readText(final String object) {
         final String text =
                 new String(
                         objects.file(object, LIMIT)

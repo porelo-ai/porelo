@@ -9,6 +9,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.app.cli.PoreloVersion;
 import org.fuin.porelo.core.process.ProgramSpan;
+import org.fuin.porelo.core.process.ReadTimings;
 import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.core.process.ServedTask;
 import org.fuin.porelo.telemetry.Span;
@@ -143,7 +144,7 @@ final class CommandTelemetry {
             try (Span span = telemetry.span(name).start()) {
                 span.put(COMMAND, name);
                 try {
-                    final int code = command.get();
+                    final int code = ReadTimings.command(name, command);
                     span.put(EXIT_CODE, code);
                     measured.put(EXIT_CODE, code);
                     if (code != 0) {

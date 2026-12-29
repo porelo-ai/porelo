@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.core.process.ReadTimings;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.OrganizationException;
@@ -274,6 +275,13 @@ public final class GitTreeStore implements KeptStore {
      */
     @Override
     public Optional<Checked> lastChecked() throws IOException {
+        final Optional<Checked> last =
+                ReadTimings.measure(ReadTimings.Phase.READ, this::readLastChecked);
+        if (last.isPresent()) ReadTimings.result(ReadTimings.Result.KEPT);
+        return last;
+    }
+
+    private Optional<Checked> readLastChecked() throws IOException {
         final List<String> warnings = new ArrayList<>();
         final TreeRecord kept = kept(warnings);
         return kept == null
@@ -301,6 +309,42 @@ public final class GitTreeStore implements KeptStore {
     }
 
     private OrganizationQuestions walkLocked(
+            final IdentitySource identities,
+            final @Nullable String revision,
+            final Opening opening,
+            final Current current,
+            final boolean keepIncomplete,
+            final @Nullable Replacing replacing)
+            throws IOException {
+        return logged(
+                () -> checked(identities, revision, opening, current, keepIncomplete, replacing));
+    }
+
+    private static OrganizationQuestions logged(
+            final ReadTimings.Work<OrganizationQuestions, IOException> check) throws IOException {
+        try {
+            final OrganizationQuestions answer =
+                    ReadTimings.measure(ReadTimings.Phase.CHECK, check);
+            result(answer);
+            return answer;
+        } catch (OrganizationQuestions.Refused ex) {
+            ReadTimings.result(ReadTimings.Result.REFUSED);
+            throw ex;
+        } catch (OrganizationUnreachable ex) {
+            ReadTimings.result(ReadTimings.Result.UNREACHABLE);
+            throw ex;
+        }
+    }
+
+    private static void result(OrganizationQuestions answer) {
+        ReadTimings.result(
+                answer.whole() && answer.waiting().isEmpty()
+                        ? ReadTimings.Result.CHECKED
+                        : ReadTimings.Result.INCOMPLETE);
+        if (!answer.getRefusals().isEmpty()) ReadTimings.result(ReadTimings.Result.REFUSED);
+    }
+
+    private OrganizationQuestions checked(
             final IdentitySource identities,
             final @Nullable String revision,
             final Opening opening,
@@ -374,6 +418,15 @@ public final class GitTreeStore implements KeptStore {
     }
 
     private OrganizationQuestions fetchForLocked(
+            final IdentitySource identities,
+            final String host,
+            final Set<String> pin,
+            final String since)
+            throws IOException {
+        return logged(() -> checkedFor(identities, host, pin, since));
+    }
+
+    private OrganizationQuestions checkedFor(
             final IdentitySource identities,
             final String host,
             final Set<String> pin,
