@@ -135,6 +135,13 @@ interface AgentRunPorts {
      */
     @Nullable String held();
 
+    /**
+     * Takes no stop of the task from here on: the run begins, and the ordinary stop ends it.
+     *
+     * @throws org.fuin.porelo.core.process.CalledOff When a stop called this start off before.
+     */
+    void settleStart();
+
     /** Releases the reservation of the task's name. */
     void releaseReservation();
 

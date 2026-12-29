@@ -1,0 +1,2 @@
+title: Stop in the window ends a task that is still being started, instead of being refused with "choose another task name"; where a start at a terminal still holds the task, the refusal says that it is still being started
+type: fixed

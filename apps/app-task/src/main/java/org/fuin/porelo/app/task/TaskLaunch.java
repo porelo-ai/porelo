@@ -73,6 +73,7 @@ import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.AuthorizationsNeeded;
 import org.fuin.porelo.app.vault.CredentialChoice;
 import org.fuin.porelo.app.vault.HostFollow;
+import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.project.Project;
@@ -403,6 +404,15 @@ public final class TaskLaunch {
 
     /** The reservation of the task's name, until the task is made or the reservation freed. */
     private TaskReservations.@Nullable Lease reservation;
+
+    /** Whether a stop of the task called this start off. */
+    private boolean stopped;
+
+    /** The task this start reserved last, for the answer when a stop calls it off. */
+    private String reservedContainer = "";
+
+    /** The project of the task this start reserved last. */
+    private String reservedProject = "";
 
     /** The refusal of a start whose container name another task holds, or {@code null}. */
     private TaskReservations.@Nullable ContainerNameTaken nameTaken;
@@ -1203,9 +1213,31 @@ public final class TaskLaunch {
      *     to be created.
      */
     public @Nullable LaunchExisting startExisting(final StartNotices notices, boolean goingIn) {
-        final BringBackOutcome outcome =
-                new TaskBringBack(launchParts(), context, request, bringBackPorts())
-                        .bringBack(notices, goingIn);
+        stopped = false;
+        final BringBackOutcome outcome;
+        try {
+            outcome =
+                    new TaskBringBack(launchParts(), context, request, bringBackPorts())
+                            .bringBack(notices, goingIn);
+            endIfStopped();
+        } catch (RuntimeException ex) {
+            if (!settledByStop()) {
+                throw ex;
+            }
+            return notBroughtBack(notices);
+        }
+        return stopped ? notBroughtBack(notices) : answered(outcome);
+    }
+
+    /** Lets go of a task whose bringing back a stop called off, which then stops it. */
+    private LaunchExisting notBroughtBack(final StartNotices notices) {
+        releaseReservation();
+        final StartResult.Failed ended = saidStopped(notices);
+        return new LaunchExisting(
+                reservedContainer, reservedProject, ended.exitCode(), null, ended.reason());
+    }
+
+    private static @Nullable LaunchExisting answered(final BringBackOutcome outcome) {
         return outcome instanceof BringBackOutcome.Answered answered
                 ? new LaunchExisting(
                         answered.container(),
@@ -1330,6 +1362,12 @@ public final class TaskLaunch {
             @Override
             public @Nullable String held() {
                 return TaskLaunch.this.held();
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public void settleStart() {
+                TaskLaunch.this.settleStart();
             }
 
             /** {@inheritDoc} */
@@ -2183,6 +2221,9 @@ public final class TaskLaunch {
                 context.vault().exists() && context.recordedId(container) == null, true, err);
         enrolling = false;
         forgotten = false;
+        stopped = false;
+        reservedContainer = container;
+        reservedProject = project.name();
         reservation =
                 new TaskReservations(context).start(project.name(), request.task(), container);
     }
@@ -2418,7 +2459,44 @@ public final class TaskLaunch {
         }
     }
 
+    /**
+     * Lets no stop of the task interrupt this start any more: before it cleans up, which an
+     * interrupt would cut short, and before it hands its task over.
+     *
+     * @return Whether a stop called this start off.
+     */
+    private boolean settledByStop() {
+        final TaskReservations.Lease held = reservation;
+        if (held != null && held.settle()) {
+            stopped = true;
+        }
+        return stopped;
+    }
+
+    /** Ends a start here that a stop of its task called off, where no wait heard the interrupt. */
+    private void endIfStopped() {
+        final TaskReservations.Lease held = reservation;
+        if (held != null && held.calledOff()) {
+            throw new CalledOff(null);
+        }
+    }
+
+    /** Takes no stop from here on, and ends the start when one called it off before. */
+    private void settleStart() {
+        if (settledByStop()) {
+            throw new CalledOff(null);
+        }
+    }
+
+    /** How a start ends that a stop of its task called off. */
+    private StartResult.Failed stoppedWhileStarting() {
+        return new StartResult.Failed(
+                StartRefusal.START_FAILED,
+                java.util.List.of(request.task() + " was stopped while it was being started"));
+    }
+
     private void releaseLease() {
+        settledByStop();
         final TaskReservations.Lease held = reservation;
         reservation = null;
         if (held != null) {
@@ -2457,6 +2535,7 @@ public final class TaskLaunch {
 
     private StartResult launched(final StartNotices notices, final AfterStart after) {
         undo = new LaunchUndo();
+        stopped = false;
         credentialRefusal = null;
         callerKeyUsed = null;
         noCertifiedKey = null;
@@ -2474,7 +2553,7 @@ public final class TaskLaunch {
         final NoticeWriter err = NoticeWriter.of(fed, Notice.Stream.ERR);
         try {
             final LaunchReporter reporter = new LaunchReporter(fed, out, err);
-            final StartResult result = launchSteps(reporter, after);
+            final StartResult result = launchUnlessStopped(reporter, after);
             // A start that failed once it made something said its end before its clean-up.
             if (!reporter.endSaid()) {
                 fed.ended(result);
@@ -2551,6 +2630,7 @@ public final class TaskLaunch {
             steps.finish(70);
             throw ex;
         } finally {
+            settledByStop();
             // An error no catch above takes, or one that ended no stage; before the clean-up,
             // whose time is not the step's.
             steps.unlogged();
@@ -2622,6 +2702,24 @@ public final class TaskLaunch {
         return LaunchReporter.reported(err, steps);
     }
 
+    /** Launches, and answers a start that a stop called off as that, whatever broke off in it. */
+    private StartResult launchUnlessStopped(final LaunchReporter reporter, final AfterStart after)
+            throws java.io.IOException {
+        final StartResult result;
+        try {
+            result = launchSteps(reporter, after);
+        } catch (java.io.IOException | RuntimeException ex) {
+            if (!settledByStop()) {
+                throw ex;
+            }
+            steps.canceled();
+            return stoppedWhileStarting();
+        }
+        return !(result instanceof StartResult.Started) && settledByStop()
+                ? stoppedWhileStarting()
+                : result;
+    }
+
     private StartResult launchSteps(final LaunchReporter reporter, final AfterStart after)
             throws java.io.IOException {
         underway = new Underway();
@@ -2684,6 +2782,7 @@ public final class TaskLaunch {
                         this::refusedByMachine,
                         this::settleToolSettings);
         for (final EarlyStep step : inOrder) {
+            endIfStopped();
             final java.util.Optional<StartResult> ended = step.take(reporter);
             if (ended.isPresent()) {
                 return ended;
@@ -3868,11 +3967,14 @@ public final class TaskLaunch {
                             () -> keepForReboot(container, reporter),
                             () -> beginRunAtPlace(runner, container, reporter));
             for (final AgentStep step : inOrder) {
+                endIfStopped();
                 final java.util.Optional<StartResult> ended = step.take();
                 if (ended.isPresent()) {
                     return ended.orElseThrow();
                 }
             }
+            // From here a stop waits until the task is handed over, and then stops it as any.
+            settleStart();
 
             // The task is up. What happens next - run the agent to completion, attach a terminal,
             // or simply say so - is the caller's, and it happens inside this scope on purpose: the
@@ -4046,6 +4148,8 @@ public final class TaskLaunch {
                 yield CARRY_ON;
             }
             case NetworkBlockCheck.Checked.Refused refused -> {
+                // Before the rollback, which gives an interrupt it met back once it is done.
+                settledByStop();
                 // Removed, never kept: this start made the task, and nobody worked in it.
                 cleanup.removeOnRefusal();
                 yield java.util.Optional.of(
@@ -4119,16 +4223,17 @@ public final class TaskLaunch {
     /**
      * Says how a start that made something ended, and then cleans up what it made.
      *
-     * @param result How it ended.
+     * @param refused How it ended, unless a stop called it off.
      * @param keep Whether the task is left as it is.
-     * @return {@code result}, whose exit code a clean-up that fails keeps.
+     * @return How it ended, whose exit code a clean-up that fails keeps.
      */
     private StartResult cleanedUpAfter(
             final TaskRunner runner,
             final String container,
             final LaunchReporter reporter,
-            final StartResult result,
+            final StartResult refused,
             final boolean keep) {
+        final StartResult result = settledByStop() ? stoppedWhileStarting() : refused;
         reporter.endNow(result);
         // Before the clean-up, whose time is not the step's.
         steps.logEnded();
@@ -5916,6 +6021,7 @@ public final class TaskLaunch {
                                     /** {@inheritDoc} */
                                     @Override
                                     public void cleanUp(final int code) {
+                                        settledByStop();
                                         cleanup.cleanUp(container, code, false, notices);
                                     }
                                 })
@@ -6174,7 +6280,8 @@ public final class TaskLaunch {
             String container,
             java.util.function.@Nullable BiConsumer<InstalledAgent, String> rendered,
             StartNotices notices) {
-        return agentRun.runAgentInExisting(container, rendered, notices);
+        return ranUnlessStopped(
+                () -> agentRun.runAgentInExisting(container, rendered, notices), notices);
     }
 
     /**
@@ -6208,7 +6315,29 @@ public final class TaskLaunch {
             String container,
             java.util.function.@Nullable BiConsumer<InstalledAgent, String> rendered,
             StartNotices notices) {
-        return agentRun.runAgentFromInbox(container, rendered, notices);
+        return ranUnlessStopped(
+                () -> agentRun.runAgentFromInbox(container, rendered, notices), notices);
+    }
+
+    /** Runs the agent of a task brought back; a stop before its run began is the start's end. */
+    private StartResult ranUnlessStopped(
+            final java.util.function.Supplier<StartResult> run, final StartNotices notices) {
+        final StartResult result;
+        try {
+            result = run.get();
+        } catch (RuntimeException ex) {
+            if (!stopped || agentRun.runBegun()) {
+                throw ex;
+            }
+            return saidStopped(notices);
+        }
+        return stopped && !agentRun.runBegun() ? saidStopped(notices) : result;
+    }
+
+    private StartResult.Failed saidStopped(final StartNotices notices) {
+        final StartResult.Failed ended = stoppedWhileStarting();
+        notices.ended(ended);
+        return ended;
     }
 
     /**
@@ -7714,6 +7843,7 @@ public final class TaskLaunch {
      * @return The run's code, or 70 when a run that succeeded could not be removed.
      */
     public int promptEnded(final String container, final int code, final StartNotices notices) {
+        settledByStop();
         final String run = uncleaned;
         uncleaned = null;
         cleanUpFailed = false;

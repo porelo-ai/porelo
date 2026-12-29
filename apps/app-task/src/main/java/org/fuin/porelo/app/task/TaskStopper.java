@@ -77,6 +77,100 @@ final class TaskStopper {
         return stop(container, false, false, false);
     }
 
+    /** How long a start that was called off may take to clean up what it made. */
+    static final java.time.Duration START_END_WAIT = java.time.Duration.ofSeconds(60);
+
+    /**
+     * Stops a task as {@link #stop(String)} does. A start of it this process serves is called off
+     * first and waited for, without the lock on the account's names; its clean-up is the start's
+     * own, and this stop then ends what that start left, never what another start made since.
+     *
+     * @param container Container name.
+     * @param ended Told what happened to the task itself, before another start can take its name.
+     * @return What happened; {@link Outcome#STILL_RUNNING} when the start did not end in time, or
+     *     could not let go of the task.
+     */
+    Stopped stopStarting(final String container, final java.util.function.Consumer<Stopped> ended) {
+        return stopStarting(container, ended, context.limits().machines(START_END_WAIT));
+    }
+
+    /** As the other, waiting for the start's end as long as given. */
+    Stopped stopStarting(
+            final String container,
+            final java.util.function.Consumer<Stopped> ended,
+            final java.time.Duration limit) {
+        final var reservations = new TaskReservations(context);
+        TaskReservations.ServedStart start = null;
+        try {
+            start =
+                    ContainerName.isTask(container)
+                            ? reservations.callOffStart(container).orElse(null)
+                            : null;
+            if (start == null) {
+                return stop(container, false, false, false, ended);
+            }
+            if (!start.awaitEnd(limit)) {
+                return stillStarting(
+                        container
+                                + " was still being started, and its start has not ended within "
+                                + limit.toSeconds()
+                                + " seconds of being told to; stop it again");
+            }
+            final TaskReservations.ServedStart over = start;
+            // As before every stop, outside the lock; a start called off has no agent to ask.
+            final TaskSession.Asked answer =
+                    start.calledOff() ? null : new TaskSession(context).askAttached(container);
+            return reservations
+                    .mutateLeft(
+                            container,
+                            over,
+                            () -> {
+                                final Stopped stopped = stopLeft(container, over, answer);
+                                ended.accept(stopped);
+                                return stopped;
+                            })
+                    .orElseGet(TaskStopper::startEnded);
+        } catch (final TaskReservations.ContainerNameTaken ex) {
+            if (start == null || start.letGo()) {
+                throw ex;
+            }
+            return stillStarting(
+                    container + " may still run: its start ended but could not let go of it");
+        } catch (final IOException ex) {
+            throw new java.io.UncheckedIOException("Cannot stop a task that was starting", ex);
+        } catch (final InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new org.fuin.porelo.core.process.CalledOff(ex);
+        }
+    }
+
+    /** Stops what a start left; its own clean-up may have taken the task away whole. */
+    private Stopped stopLeft(
+            final String container,
+            final TaskReservations.ServedStart start,
+            final TaskSession.@Nullable Asked answer)
+            throws IOException {
+        Stopped stopped;
+        try {
+            stopped = stopClaimed(container, false, false, false, null, null, answer);
+        } catch (final org.fuin.porelo.runtime.NotATaskException ex) {
+            stopped = refused(Outcome.NOT_A_TASK, null);
+        }
+        return start.calledOff()
+                        && (stopped.outcome() == Outcome.NOT_A_TASK
+                                || stopped.outcome() == Outcome.NOTHING_TO_STOP)
+                ? startEnded()
+                : stopped;
+    }
+
+    private static Stopped stillStarting(final String detail) {
+        return new Stopped(Outcome.STILL_RUNNING, null, null, false, 0, List.of(), null, detail, 0);
+    }
+
+    private static Stopped startEnded() {
+        return new Stopped(Outcome.STOPPED, null, null, false, 0, List.of(), null, null, 0);
+    }
+
     /**
      * Stops a task as {@link #stop(String)} does, and does {@code first} just before, only when
      * this stop is the one that stops it running: under the task's reservation, so a stop that came
@@ -295,12 +389,20 @@ final class TaskStopper {
      * @return What happened.
      */
     private Stopped stop(String container, boolean purge, boolean rescue, boolean force) {
+        return stop(container, purge, rescue, force, stopped -> {});
+    }
 
+    private Stopped stop(
+            String container,
+            boolean purge,
+            boolean rescue,
+            boolean force,
+            java.util.function.Consumer<Stopped> ended) {
         if (!ContainerName.isTask(container)) {
             return new Stopped(Outcome.NOT_A_TASK, null, null, false, 0, List.of(), null, null, 0);
         }
         try {
-            return stopRecorded(container, purge, rescue, force, null, null);
+            return stopRecorded(container, purge, rescue, force, null, null, ended);
         } catch (org.fuin.porelo.runtime.NotATaskException ex) {
             // Named like a task, no record of it: one never made here, or removed already. Not a
             // failure - the same answer as for a name of no task at all, and nothing done to a
@@ -434,6 +536,18 @@ final class TaskStopper {
             boolean force,
             @Nullable ContainerState before,
             @Nullable Runnable first) {
+        return stopRecorded(container, purge, rescue, force, before, first, stopped -> {});
+    }
+
+    /** As the other; what happened is told while no other start can take the name yet. */
+    private Stopped stopRecorded(
+            String container,
+            boolean purge,
+            boolean rescue,
+            boolean force,
+            @Nullable ContainerState before,
+            @Nullable Runnable first,
+            java.util.function.Consumer<Stopped> ended) {
         try {
             final var reservations = new TaskReservations(context);
             // Before the lock, which every start, stop and removal of the account waits for. Not
@@ -445,7 +559,12 @@ final class TaskStopper {
                             ? new TaskSession(context).askAttached(container)
                             : null;
             final TaskReservations.Operation<Stopped> stop =
-                    () -> stopClaimed(container, purge, rescue, force, before, first, answer);
+                    () -> {
+                        final Stopped stopped =
+                                stopClaimed(container, purge, rescue, force, before, first, answer);
+                        ended.accept(stopped);
+                        return stopped;
+                    };
             return before == null
                     ? reservations.mutate(container, stop)
                     : reservations.mutateRecorded(container, stop);

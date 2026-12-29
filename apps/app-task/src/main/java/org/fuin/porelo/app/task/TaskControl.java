@@ -403,6 +403,19 @@ public final class TaskControl {
     }
 
     /**
+     * Stops a task as {@link #stop(String)} does, and calls off a start of it this process serves
+     * first: for whoever asks for the stop, never for what stops a task by itself.
+     *
+     * @param container Container name.
+     * @param ended Told what happened to the task itself, before another start can take its name;
+     *     not told when another start has it by now, or nothing was left to stop.
+     * @return What happened.
+     */
+    public Stopped stopStarting(String container, java.util.function.Consumer<Stopped> ended) {
+        return stopper().stopStarting(container, ended);
+    }
+
+    /**
      * Stops a task as {@link #stop(String)} does, and does {@code first} just before, only when
      * this stop is the one that stops it running; see {@link TaskStopper#stopRunning}.
      *

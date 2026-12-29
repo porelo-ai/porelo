@@ -145,6 +145,52 @@ class CertifiedAheadStartTest {
                 .isNotNull();
     }
 
+    // Harm: a stop while the task is prepared uses up a key a person certified.
+    @Test
+    void aStartStoppedOnceItDrewItsKeyGivesTheKeyBack() throws Exception {
+        machine(1);
+        final String name = stock.left("p", PURPOSE).get(0).name();
+        final List<java.util.concurrent.CompletableFuture<TaskControl.Stopped>> stops =
+                new ArrayList<>();
+        final TaskLaunch launch =
+                launchWith(
+                        PURPOSE,
+                        null,
+                        KEY,
+                        step -> {
+                            if (stops.isEmpty() && leftDuring.getLast() == 0) {
+                                stops.add(
+                                        java.util.concurrent.CompletableFuture.supplyAsync(
+                                                () ->
+                                                        new TaskControl(context)
+                                                                .stopStarting(
+                                                                        "porelo-p_" + name,
+                                                                        stopped -> {})));
+                                final long until = System.nanoTime() + 30_000_000_000L;
+                                while (!Thread.currentThread().isInterrupted()
+                                        && System.nanoTime() < until) {
+                                    Thread.onSpinWait();
+                                }
+                            }
+                        });
+
+        final StartResult result = launch(launch);
+
+        assertThat(StartLines.lines(result))
+                .containsExactly("porelo: " + name + " was stopped while it was being started");
+        assertThat(Thread.interrupted()).isFalse();
+        assertThat(stops.getFirst().get(60, java.util.concurrent.TimeUnit.SECONDS).outcome())
+                .isEqualTo(TaskControl.Outcome.STOPPED);
+        assertThat(stock.left("p", PURPOSE))
+                .extracting(KeyStock.Left::name)
+                .as("the key is in its stock again")
+                .containsExactly(name);
+        assertThat(heldByTasks()).as("and no task keeps a copy").isEmpty();
+        assertThat(new CallerKeyClaims(context).claim("p", KEY, "porelo-p-other"))
+                .as("the claim was freed")
+                .isNotNull();
+    }
+
     // Harm: each try at an image that can never start uses up a key a person certified.
     @Test
     void aStartRefusedForAnImageOfAnotherProcessorSpendsNoKeyAndLeavesNothing() throws Exception {

@@ -52,6 +52,9 @@ final class ClaimFile {
      * @param pid The holding process, or 0 when none holds it.
      * @param started The holding process's start, or "" when none holds it.
      * @param branch The branch its work goes to, or {@code null} while none is claimed.
+     * @param begun Which start of the task was the last one, or "" before any. Every start gives a
+     *     value of its own, also one that brings the same task back; what only keeps a running
+     *     task's helpers leaves it.
      */
     record Claim(
             String project,
@@ -62,7 +65,8 @@ final class ClaimFile {
             String id,
             long pid,
             String started,
-            @Nullable Branch branch) {
+            @Nullable Branch branch,
+            String begun) {
 
         /**
          * A claim of a name alone.
@@ -85,7 +89,7 @@ final class ClaimFile {
                 String id,
                 long pid,
                 String started) {
-            this(project, task, container, attempt, stage, id, pid, started, null);
+            this(project, task, container, attempt, stage, id, pid, started, null, "");
         }
 
         /**
@@ -95,7 +99,8 @@ final class ClaimFile {
          * @return A copy.
          */
         Claim on(Branch claimed) {
-            return new Claim(project, task, container, attempt, stage, id, pid, started, claimed);
+            return new Claim(
+                    project, task, container, attempt, stage, id, pid, started, claimed, begun);
         }
 
         /**
@@ -117,7 +122,19 @@ final class ClaimFile {
          * @return A copy.
          */
         Claim held(long holder, String start) {
-            return new Claim(project, task, container, attempt, stage, id, holder, start, branch);
+            return new Claim(
+                    project, task, container, attempt, stage, id, holder, start, branch, begun);
+        }
+
+        /**
+         * Returns this claim taken by another start.
+         *
+         * @param start The start's own value.
+         * @return A copy.
+         */
+        Claim begun(String start) {
+            return new Claim(
+                    project, task, container, attempt, stage, id, pid, started, branch, start);
         }
 
         /**
@@ -290,7 +307,8 @@ final class ClaimFile {
                                         text(map, "repository"),
                                         text(map, "branch"),
                                         map.containsKey("address") ? text(map, "address") : "")
-                                : null);
+                                : null,
+                        map.containsKey("begun") ? text(map, "begun") : "");
         final boolean unknown =
                 result.stage() == Stage.RETIRED
                         && result.project().isEmpty()
@@ -356,6 +374,9 @@ final class ClaimFile {
             map.put("id", value.id());
             map.put("pid", Long.toString(value.pid()));
             map.put("started", value.started());
+            if (!value.begun().isEmpty()) {
+                map.put("begun", value.begun());
+            }
             final Branch branch = value.branch();
             if (branch != null) {
                 map.put("repository", branch.repository());

@@ -270,7 +270,8 @@ class ReservationQueriesTest {
                         started,
                         repository == null
                                 ? null
-                                : new ClaimFile.Branch(repository, "porelo/marker", "")),
+                                : new ClaimFile.Branch(repository, "porelo/marker", ""),
+                        ""),
                 false);
     }
 }

@@ -336,8 +336,13 @@ final class TaskLifecycleMethods {
             final TaskControl control, final ReviewParts reviews, final String task) {
         // Stops and keeps. What used to be Stop(purge:) is Remove, because one verb
         // that destroys depending on a flag is one people press without reading.
-        final TaskControl.Stopped result = control.stop(task);
-        ended(reviews, task, result);
+        final var run = reviews.runs().of(task);
+        final TaskControl.Stopped result =
+                control.stopStarting(task, stopped -> ended(reviews, task, stopped));
+        if (result.outcome() == TaskControl.Outcome.STOPPED) {
+            // Where another start has the name by now, only the run of the one that was stopped.
+            run.ifPresent(over -> reviews.runs().end(task, over));
+        }
         return StopAnswer.builder()
                 .outcome(result.outcome().name())
                 .helpers(result.helpers())

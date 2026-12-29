@@ -90,7 +90,7 @@ final class ContainersKeeping {
             return;
         }
         // While it is held no resume starts a server whose containers would be ended too.
-        try (var reservation = new TaskReservations(context).resume(container).orElse(null)) {
+        try (var reservation = new TaskReservations(context).keep(container).orElse(null)) {
             final String process = killed(container);
             if (process == null) {
                 return;

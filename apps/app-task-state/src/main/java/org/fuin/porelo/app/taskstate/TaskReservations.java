@@ -8,11 +8,15 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -155,6 +159,21 @@ public final class TaskReservations {
             this.blocking = blocking;
         }
 
+        /** A task that cannot be changed because a start holds it until it is prepared. */
+        private static ContainerNameTaken starting(final Claim claim) {
+            return new ContainerNameTaken(
+                    "task "
+                            + claim.container()
+                            + " is still being started; try again once its start has ended",
+                    claim.container(),
+                    claim.project(),
+                    claim.task(),
+                    claim.project().isEmpty() ? null : claim.project(),
+                    claim.task().isEmpty() ? null : claim.task(),
+                    false,
+                    null);
+        }
+
         private static String message(
                 String container,
                 @Nullable String ownerProject,
@@ -243,6 +262,121 @@ public final class TaskReservations {
         T run() throws IOException;
     }
 
+    /**
+     * A start this process serves, from its claim of the task's name until it lets go of it, so
+     * that a stop of the task can call it off.
+     *
+     * <p>It is called off as any work is, by an interrupt of its thread. The start takes none from
+     * {@link #settle()} on: neither its clean-up nor the run it hands over to ever meets one.
+     */
+    public static final class ServedStart {
+
+        /** The start that holds each name now, by its claim's file. */
+        private static final Map<Path, ServedStart> SERVED = new ConcurrentHashMap<>();
+
+        private final Path claim;
+
+        /** What its claim says of it, which no other start's does. */
+        private final String begun;
+
+        private final Thread thread = Thread.currentThread();
+
+        private final CountDownLatch over = new CountDownLatch(1);
+
+        private boolean settled;
+
+        private boolean calledOff;
+
+        private volatile boolean letGo;
+
+        private ServedStart(final Path claim, final String begun) {
+            this.claim = claim;
+            this.begun = begun;
+        }
+
+        /** Records the calling thread's start as the one that holds a name; under the name lock. */
+        static ServedStart begin(final Path claim, final String begun) {
+            final ServedStart start = new ServedStart(claim, begun);
+            SERVED.put(claim, start);
+            return start;
+        }
+
+        /** Returns the start this process serves for a claim, or {@code null}. */
+        static @Nullable ServedStart of(final Path claim) {
+            return SERVED.get(claim);
+        }
+
+        /** Interrupts the start, unless it settled already or was called off before. */
+        synchronized void callOff() {
+            if (!settled && !calledOff) {
+                calledOff = true;
+                thread.interrupt();
+            }
+        }
+
+        /**
+         * Says whether a stop called the start off.
+         *
+         * @return Whether it did.
+         */
+        public synchronized boolean calledOff() {
+            return calledOff;
+        }
+
+        /**
+         * Takes no stop from here on, and ends the interrupt of one that came first. Called by the
+         * start's own thread before it cleans up and before it hands its task over.
+         *
+         * @return Whether a stop called the start off.
+         */
+        synchronized boolean settle() {
+            if (!settled) {
+                settled = true;
+                if (calledOff) {
+                    Thread.interrupted();
+                }
+            }
+            return calledOff;
+        }
+
+        /** What its claim says of it, which no other start's does. */
+        String begun() {
+            return begun;
+        }
+
+        /**
+         * Says whether the start let go of the name, which one that ended may have failed to do.
+         *
+         * @return Whether it did.
+         */
+        public boolean letGo() {
+            return letGo;
+        }
+
+        /**
+         * The start is over.
+         *
+         * @param released Whether it let go of the name.
+         */
+        void end(final boolean released) {
+            settle();
+            letGo = released;
+            SERVED.remove(claim, this);
+            over.countDown();
+        }
+
+        /**
+         * Waits until the start is over; never called with the name lock held.
+         *
+         * @param limit How long at most.
+         * @return Whether it is.
+         * @throws InterruptedException When the waiting thread is interrupted.
+         */
+        public boolean awaitEnd(final Duration limit) throws InterruptedException {
+            return over.await(limit.toNanos(), TimeUnit.NANOSECONDS);
+        }
+    }
+
     /** The caller owns this attempt until it finishes or fails. */
     public final class Lease implements AutoCloseable {
         private final String container;
@@ -250,6 +384,9 @@ public final class TaskReservations {
         private final boolean made;
         private final boolean ours;
         private boolean closed;
+
+        /** The start that holds this lease, or {@code null} for what only brings a task back. */
+        private @Nullable ServedStart served;
 
         private Lease(Claim claim, boolean made, boolean ours) {
             container = claim.container();
@@ -261,6 +398,34 @@ public final class TaskReservations {
 
         public String attempt() {
             return attempt;
+        }
+
+        /**
+         * Lets no stop of the task interrupt this start any more, and ends the interrupt of one
+         * that did: called on the start's thread before it cleans up or hands its task over.
+         *
+         * @return Whether a stop called this start off.
+         */
+        public boolean settle() {
+            final ServedStart start = served;
+            return start != null && start.settle();
+        }
+
+        /**
+         * Says whether a stop of the task called this start off.
+         *
+         * @return Whether it did.
+         */
+        public boolean calledOff() {
+            final ServedStart start = served;
+            return start != null && start.calledOff();
+        }
+
+        private void ended(final boolean released) {
+            final ServedStart start = served;
+            if (start != null) {
+                start.end(released);
+            }
         }
 
         /**
@@ -292,6 +457,8 @@ public final class TaskReservations {
          */
         public boolean withdraw() throws IOException {
             if (!ours || closed) return false;
+            // A stop that comes now would break off the wait for the name lock.
+            settle();
             return locked(
                     () -> {
                         final Claim old = claims.read(container, "", "");
@@ -318,6 +485,7 @@ public final class TaskReservations {
                         // meet another start's claim on the freed name.
                         closed = true;
                         OWNED.get().remove(claims.claimKey(container), attempt);
+                        ended(true);
                         return Boolean.TRUE;
                     });
         }
@@ -375,7 +543,8 @@ public final class TaskReservations {
                                         id,
                                         old.pid(),
                                         old.started(),
-                                        old.branch()),
+                                        old.branch(),
+                                        old.begun()),
                                 true);
                         return Boolean.TRUE;
                     });
@@ -384,18 +553,23 @@ public final class TaskReservations {
         @Override
         public void close() throws IOException {
             if (closed) return;
+            // A stop that comes now would break off the wait for the name lock.
+            settle();
+            boolean released = false;
             try {
-                locked(
-                        () -> {
-                            final Claim old = claims.required(container);
-                            if (!old.attempt().equals(attempt))
-                                throw new IOException("Task attempt changed: " + container);
-                            claims.write(old.held(0, ""), true);
-                            return Boolean.TRUE;
-                        });
+                released =
+                        locked(
+                                () -> {
+                                    final Claim old = claims.required(container);
+                                    if (!old.attempt().equals(attempt))
+                                        throw new IOException("Task attempt changed: " + container);
+                                    claims.write(old.held(0, ""), true);
+                                    return Boolean.TRUE;
+                                });
             } finally {
                 closed = true;
                 OWNED.get().remove(claims.claimKey(container), attempt);
+                ended(released);
             }
         }
     }
@@ -403,7 +577,10 @@ public final class TaskReservations {
     /** Claims a fresh name, or continues exactly the supplied attempt. */
     public Lease reserve(String project, String task, String container, String attempt)
             throws IOException {
-        return locked(() -> reserveLocked(project, task, container, attempt));
+        return locked(
+                () ->
+                        reserveLocked(
+                                project, task, container, attempt, UUID.randomUUID().toString()));
     }
 
     /** Refuses a held name before credential preflight without claiming a free name. */
@@ -417,8 +594,78 @@ public final class TaskReservations {
                 });
     }
 
-    /** Recovers a dead or finished holder's original attempt; a new attempt never replaces it. */
+    /**
+     * Claims the name for a start of this thread, which a stop of the task may call off until the
+     * lease settles. Recovers a dead or finished holder's original attempt; a new attempt never
+     * replaces it.
+     */
     public Lease start(String project, String task, String container) throws IOException {
+        return locked(
+                () -> {
+                    final String begun = UUID.randomUUID().toString();
+                    final Lease lease = recover(project, task, container, begun);
+                    lease.served = ServedStart.begin(claims.claimKey(container), begun);
+                    return lease;
+                });
+    }
+
+    /**
+     * Calls off the start of a task this process serves, where one holds the name now. Decided
+     * under the name lock, which a start takes to claim a name and to let go of it, so it never
+     * reaches another start than that one.
+     *
+     * @param container The task's actual name.
+     * @return The start, called off unless it was handing its task over already; empty when no
+     *     start of this process but the caller's own holds the name.
+     * @throws IOException When the claim cannot be read.
+     */
+    public java.util.Optional<ServedStart> callOffStart(String container) throws IOException {
+        return locked(
+                () -> {
+                    final Claim held = claims.read(container, "", "");
+                    final Path key = claims.claimKey(container);
+                    final ServedStart start = ServedStart.of(key);
+                    if (held == null
+                            || start == null
+                            || !held.live()
+                            || held.attempt().equals(OWNED.get().get(key))) {
+                        return java.util.Optional.empty();
+                    }
+                    start.callOff();
+                    return java.util.Optional.of(start);
+                });
+    }
+
+    /**
+     * Does something to the task a start of this process left, as {@link #mutate} does, but only
+     * while the name is still that start's: decided under the name lock, where no other start can
+     * take it meanwhile.
+     *
+     * @param <T> What is answered.
+     * @param container The task's actual name.
+     * @param start The start, which is over.
+     * @param action What is done.
+     * @return What was answered; empty, with nothing done, when nothing is left under the name or
+     *     another start holds it or held it since, even one that brought the same task back.
+     * @throws ContainerNameTaken When the start could not let go of the name.
+     * @throws IOException When the claim cannot be read or written.
+     */
+    public <T> java.util.Optional<T> mutateLeft(
+            String container, ServedStart start, Operation<T> action) throws IOException {
+        return locked(
+                () -> {
+                    final Claim now = claims.read(container, "", "");
+                    if (now == null
+                            || now.stage() == Stage.RETIRED
+                            || !now.begun().equals(start.begun())) {
+                        return java.util.Optional.empty();
+                    }
+                    return java.util.Optional.of(mutate(container, action));
+                });
+    }
+
+    private Lease recover(String project, String task, String container, @Nullable String begun)
+            throws IOException {
         return locked(
                 () -> {
                     final Claim previous = claims.read(container, project, task);
@@ -430,11 +677,14 @@ public final class TaskReservations {
                                             && previous.owner(project, task)
                                             && previous.stage() != Stage.RETIRED
                                     ? previous.attempt()
-                                    : UUID.randomUUID().toString());
+                                    : UUID.randomUUID().toString(),
+                            begun);
                 });
     }
 
-    private Lease reserveLocked(String project, String task, String container, String attempt)
+    /** Claims the name for the start named, or leaves the claim's own where none is given. */
+    private Lease reserveLocked(
+            String project, String task, String container, String attempt, @Nullable String begun)
             throws IOException {
         if (!project.matches(org.fuin.porelo.core.project.Project.NAME_PATTERN)
                 || !task.matches(org.fuin.porelo.core.project.Project.TASK_NAME_PATTERN)
@@ -473,14 +723,15 @@ public final class TaskReservations {
                 }
                 final Claim fresh =
                         new Claim(
-                                project,
-                                task,
-                                container,
-                                attempt,
-                                Stage.RESERVED,
-                                "",
-                                ProcessHandle.current().pid(),
-                                processStart());
+                                        project,
+                                        task,
+                                        container,
+                                        attempt,
+                                        Stage.RESERVED,
+                                        "",
+                                        ProcessHandle.current().pid(),
+                                        processStart())
+                                .begun(begun == null ? "" : begun);
                 if (context.vault().exists()) {
                     final var opener = context.opener();
                     if (opener.isEmpty())
@@ -515,7 +766,8 @@ public final class TaskReservations {
                             recorded == null ? old.id() : recorded,
                             ProcessHandle.current().pid(),
                             processStart(),
-                            old.branch());
+                            old.branch(),
+                            begun == null ? old.begun() : begun);
             claims.write(next, true);
             // A recorded id survived reconcile only with its container listed under it.
             return new Lease(next, recorded != null, false);
@@ -575,14 +827,15 @@ public final class TaskReservations {
         }
         final Claim fresh =
                 new Claim(
-                        project,
-                        task,
-                        container,
-                        attempt,
-                        verified == null ? Stage.RESERVED : Stage.CREATED,
-                        verified == null ? "" : verified.recordedId(),
-                        ProcessHandle.current().pid(),
-                        processStart());
+                                project,
+                                task,
+                                container,
+                                attempt,
+                                verified == null ? Stage.RESERVED : Stage.CREATED,
+                                verified == null ? "" : verified.recordedId(),
+                                ProcessHandle.current().pid(),
+                                processStart())
+                        .begun(begun == null ? "" : begun);
         // The claim is published under the vault lock too, so its pruning census cannot miss it.
         if (verified == null && context.vault().exists()) {
             final var opener = context.opener();
@@ -819,7 +1072,7 @@ public final class TaskReservations {
                     if (old != null
                             && old.live()
                             && !old.attempt().equals(OWNED.get().get(claims.claimKey(container)))) {
-                        throw taken(old.project(), old.task(), container, old);
+                        throw ContainerNameTaken.starting(old);
                     }
                     if (old != null) {
                         final String id = scan.recorded(old);
@@ -835,7 +1088,8 @@ public final class TaskReservations {
                                             id,
                                             old.pid(),
                                             old.started(),
-                                            old.branch());
+                                            old.branch(),
+                                            old.begun());
                             claims.write(old, true);
                         }
                     }
@@ -1016,6 +1270,23 @@ public final class TaskReservations {
 
     /** Resumes reuse their original attempt, including from task attach and machine restart. */
     public java.util.Optional<Lease> resume(String container) throws IOException {
+        return heldBy(container, UUID.randomUUID().toString());
+    }
+
+    /**
+     * Holds a running task's name while its helpers are kept, as {@link #resume} does, but is no
+     * start of the task: a stop that waits for one still finds what that start left.
+     *
+     * @param container The task's actual name.
+     * @return The lease; empty when the caller holds the name already, or nothing is under it.
+     * @throws IOException When the claim cannot be read or written.
+     */
+    public java.util.Optional<Lease> keep(String container) throws IOException {
+        return heldBy(container, null);
+    }
+
+    private java.util.Optional<Lease> heldBy(String container, @Nullable String begun)
+            throws IOException {
         return locked(
                 () -> {
                     final Claim old = claims.read(container, "", "");
@@ -1031,7 +1302,7 @@ public final class TaskReservations {
                             if (old.live() || old.project().isEmpty() || old.task().isEmpty())
                                 throw taken(old.project(), old.task(), container, old);
                             return java.util.Optional.of(
-                                    start(old.project(), old.task(), container));
+                                    recover(old.project(), old.task(), container, begun));
                         }
                         if (result instanceof TaskIdentities.Refused refused
                                 && refused.reason() != TaskIdentities.Reason.MISSING) {
@@ -1041,7 +1312,7 @@ public final class TaskReservations {
                     }
                     final TaskIdentity identity = found.identity();
                     return java.util.Optional.of(
-                            start(identity.project(), identity.task(), container));
+                            recover(identity.project(), identity.task(), container, begun));
                 });
     }
 

@@ -29,6 +29,16 @@ public final class HeldRuns implements CurrentRuns {
         runs.put(Objects.requireNonNull(task, "task"), Objects.requireNonNull(run, "run"));
     }
 
+    /**
+     * Ends one run of a task, and never a later one.
+     *
+     * @param task The task.
+     * @param run The run that is over.
+     */
+    public void end(final String task, final Run run) {
+        runs.remove(Objects.requireNonNull(task, "task"), Objects.requireNonNull(run, "run"));
+    }
+
     @Override
     public void end(final String task) {
         runs.remove(Objects.requireNonNull(task, "task"));

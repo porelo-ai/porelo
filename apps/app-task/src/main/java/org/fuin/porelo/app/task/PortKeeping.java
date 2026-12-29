@@ -162,7 +162,7 @@ final class PortKeeping implements AutoCloseable {
     /** Does a step while no stop, removal or resume of the task goes on, if it still runs. */
     private void reserved(final String container, final Step step) throws IOException {
         // Its own reservation alone: the account's lock would hold every other task's start.
-        try (var reservation = new TaskReservations(context).resume(container).orElse(null)) {
+        try (var reservation = new TaskReservations(context).keep(container).orElse(null)) {
             if (runs(container)) {
                 step.run();
             }

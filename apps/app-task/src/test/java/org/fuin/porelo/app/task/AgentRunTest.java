@@ -530,6 +530,9 @@ class AgentRunTest {
         }
 
         @Override
+        public void settleStart() {}
+
+        @Override
         public void releaseReservation() {
             released++;
         }

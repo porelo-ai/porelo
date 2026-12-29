@@ -1093,7 +1093,7 @@ final class TaskResumer {
     @Nullable SessionRefusal sessionRefused(final String container) {
         final Path state = context.paths().tasks().containerState(container);
         final Path lock = TaskLifecycle.resumeLock(state, container);
-        try (var reservation = new TaskReservations(context).resume(container).orElse(null)) {
+        try (var reservation = new TaskReservations(context).keep(container).orElse(null)) {
             return FileLocks.holding(
                             lock,
                             () -> {

@@ -302,6 +302,8 @@ final class AgentRun {
             return new StartResult.Refused(
                     StartRefusal.STARTS_HELD, java.util.List.of(heldNow), false);
         }
+        // One decision with a stop of the task: it calls this start off, or it ends the run.
+        ports.settleStart();
         // Begun: its log is this run's and its limit open, so a start from now on finds it running.
         this.runBegun = true;
         ports.runBegins().run();

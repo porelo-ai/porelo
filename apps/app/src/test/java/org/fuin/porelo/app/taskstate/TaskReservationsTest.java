@@ -55,6 +55,198 @@ class TaskReservationsTest {
                 .withEnforcement(org.fuin.porelo.app.testsupport.RulesLoadedAsPrepared::of);
     }
 
+    // Harm: a stop that comes late ends the next start of the name, or a start that handed over.
+    @Test
+    void aStopReachesOnlyTheStartThatHoldsTheNameNowAndHasNotSettled() throws Exception {
+        final TaskReservations reservations = new TaskReservations(context());
+        final TaskReservations.ServedStart first;
+        try (var lease = reservations.start("web", "x", "porelo-web-x")) {
+            assertThat(reservations.callOffStart("porelo-web-x"))
+                    .as("the start's own clean-up stops it too")
+                    .isEmpty();
+            assertThat(lease.settle()).as("nobody called it off").isFalse();
+            first = calledOffElsewhere(reservations, "porelo-web-x").orElseThrow();
+            assertThat(first.calledOff()).as("it was handing its task over").isFalse();
+            assertThat(Thread.currentThread().isInterrupted()).isFalse();
+        }
+        assertThat(first.awaitEnd(java.time.Duration.ZERO)).isTrue();
+        assertThat(calledOffElsewhere(reservations, "porelo-web-x")).isEmpty();
+
+        try (var next = reservations.start("web", "x", "porelo-web-x");
+                var other = reservations.start("api", "x", "porelo-api-x")) {
+            first.callOff();
+            assertThat(next.calledOff()).isFalse();
+            assertThat(Thread.currentThread().isInterrupted()).isFalse();
+
+            calledOffElsewhere(reservations, "porelo-web-x");
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            assertThat(next.settle()).isTrue();
+            assertThat(Thread.currentThread().isInterrupted()).as("ended with it").isFalse();
+            assertThat(other.calledOff()).as("another project's task of the name").isFalse();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    // Harm: a stop is told to choose another task name while a terminal starts the task.
+    @Test
+    void aStopOfATaskThatAnotherProcessStartsSaysThatItIsStillBeingStarted() throws Exception {
+        final TaskReservations reservations = new TaskReservations(context());
+        // As a claim of another process: live, and none of the starts this one serves.
+        try (var lease =
+                reservations.reserve("web", "x", "porelo-web-x", UUID.randomUUID().toString())) {
+            assertThat(calledOffElsewhere(reservations, "porelo-web-x")).isEmpty();
+            assertThatThrownBy(
+                            () ->
+                                    elsewhere(
+                                            () ->
+                                                    reservations.mutate(
+                                                            "porelo-web-x", () -> Boolean.TRUE)))
+                    .hasRootCauseInstanceOf(TaskReservations.ContainerNameTaken.class)
+                    .hasRootCauseMessage(
+                            "task porelo-web-x is still being started; try again once its start"
+                                    + " has ended");
+        }
+    }
+
+    // Harm: Stop says that the task is stopped while its container runs on.
+    @Test
+    void aStopOfAStartThatCouldNotLetGoOfTheNameSaysThatTheTaskMayStillRun() throws Exception {
+        final TaskReservations reservations = new TaskReservations(context());
+        final CountDownLatch held = new CountDownLatch(1);
+        final var start =
+                new java.util.concurrent.FutureTask<Void>(
+                        () -> {
+                            final var lease = reservations.start("web", "x", "porelo-web-x");
+                            held.countDown();
+                            assertThatThrownBy(() -> new CountDownLatch(1).await())
+                                    .isInstanceOf(InterruptedException.class);
+                            lease.settle();
+                            final Path claim = reservations.claim("porelo-web-x");
+                            return reservations.locked(
+                                    () -> {
+                                        final byte[] live = Files.readAllBytes(claim);
+                                        Files.writeString(claim, "{");
+                                        assertThatThrownBy(lease::close)
+                                                .isInstanceOf(Exception.class);
+                                        Files.write(claim, live);
+                                        return null;
+                                    });
+                        });
+        Thread.ofPlatform().start(start);
+        assertThat(held.await(60, TimeUnit.SECONDS)).isTrue();
+        final List<TaskControl.Stopped> told = new java.util.ArrayList<>();
+
+        final TaskControl.Stopped stopped =
+                new TaskControl(context()).stopStarting("porelo-web-x", told::add);
+
+        start.get(60, TimeUnit.SECONDS);
+        assertThat(stopped.outcome()).isEqualTo(TaskControl.Outcome.STILL_RUNNING);
+        assertThat(stopped.detail()).contains("may still run", "could not let go of it");
+        assertThat(told).isEmpty();
+    }
+
+    // Harm: a later start's task is stopped, since the first one's release was written but failed.
+    @Test
+    void aStopLeavesALaterStartAloneThoughTheFirstOnesReleaseEndedInAFault() throws Exception {
+        leavesTheLaterStartAlone(
+                (reservations, lease, claim) -> {
+                    final String live = Files.readString(claim);
+                    Files.writeString(claim, "{");
+                    assertThatThrownBy(lease::close).isInstanceOf(Exception.class);
+                    Files.writeString(
+                            claim,
+                            live.replaceAll("\"pid\": ?\"[0-9]+\"", "\"pid\":\"0\"")
+                                    .replaceAll("\"started\": ?\"[^\"]*\"", "\"started\":\"\""));
+                    reservations.start("web", "x", "porelo-web-x").close();
+                });
+    }
+
+    // Harm: the same, on a file system that gives the later claim the first one's file and time.
+    @Test
+    void aStopLeavesALaterStartAloneThoughItsClaimsFileIsTheFirstOnes() throws Exception {
+        leavesTheLaterStartAlone(
+                (reservations, lease, claim) -> {
+                    lease.close();
+                    final var at = Files.getLastModifiedTime(claim);
+                    final Path first = Files.createLink(dir.resolve("first"), claim);
+                    reservations.start("web", "x", "porelo-web-x").close();
+                    Files.write(first, Files.readAllBytes(claim));
+                    Files.move(first, claim, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    Files.setLastModifiedTime(claim, at);
+                });
+    }
+
+    /** What lets go of the first start's name and has a later one take it, under the name lock. */
+    @FunctionalInterface
+    private interface Replacing {
+        void replace(TaskReservations reservations, TaskReservations.Lease first, Path claim)
+                throws Exception;
+    }
+
+    private void leavesTheLaterStartAlone(final Replacing replacing) throws Exception {
+        final TaskReservations reservations = new TaskReservations(context());
+        final CountDownLatch held = new CountDownLatch(1);
+        final var start =
+                new java.util.concurrent.FutureTask<Void>(
+                        () -> {
+                            final var lease = reservations.start("web", "x", "porelo-web-x");
+                            held.countDown();
+                            assertThatThrownBy(() -> new CountDownLatch(1).await())
+                                    .isInstanceOf(InterruptedException.class);
+                            lease.settle();
+                            return reservations.locked(
+                                    () -> {
+                                        try {
+                                            replacing.replace(
+                                                    reservations,
+                                                    lease,
+                                                    reservations.claim("porelo-web-x"));
+                                        } catch (final RuntimeException | java.io.IOException ex) {
+                                            throw ex;
+                                        } catch (final Exception ex) {
+                                            throw new IllegalStateException(ex);
+                                        }
+                                        return null;
+                                    });
+                        });
+        Thread.ofPlatform().start(start);
+        assertThat(held.await(60, TimeUnit.SECONDS)).isTrue();
+        final List<TaskControl.Stopped> told = new java.util.ArrayList<>();
+
+        final TaskControl.Stopped stopped =
+                new TaskControl(context()).stopStarting("porelo-web-x", told::add);
+
+        start.get(60, TimeUnit.SECONDS);
+        assertThat(stopped.outcome()).isEqualTo(TaskControl.Outcome.STOPPED);
+        assertThat(told).as("nothing was done to what the later start made").isEmpty();
+    }
+
+    private static java.util.Optional<TaskReservations.ServedStart> calledOffElsewhere(
+            final TaskReservations reservations, final String container) throws Exception {
+        return elsewhere(() -> reservations.callOffStart(container));
+    }
+
+    /** Does it on a thread of its own, uninterrupted by what it does to this one. */
+    private static <T> T elsewhere(final java.util.concurrent.Callable<T> work) throws Exception {
+        final var task = new java.util.concurrent.FutureTask<>(work);
+        Thread.ofPlatform().start(task);
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try {
+                    return task.get(60, TimeUnit.SECONDS);
+                } catch (final InterruptedException ex) {
+                    interrupted = true;
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
     @Test
     void aLockedVaultRefusesTheClaimInTheWordsEveryStartUses() throws Exception {
         // The start's refusal says "the vault is locked", as every other locked-vault answer does.

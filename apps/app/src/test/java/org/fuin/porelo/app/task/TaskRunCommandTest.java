@@ -4053,6 +4053,114 @@ public class TaskRunCommandTest {
         assertThat(err.toString()).contains("porelo-uc-shell is already running");
     }
 
+    // Harm: a person stops a task as it is brought back, and its agent starts working all the same.
+    @Test
+    void aStopAcceptedBeforeTheRunOfATaskBroughtBackBeginsRunsNoAgent(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(RUNNING_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        final TaskLaunch launch = rerunLaunch(context, dir);
+        final java.util.concurrent.atomic.AtomicBoolean accepted =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        final PrintWriter said =
+                new PrintWriter(
+                        new StringWriter() {
+                            @Override
+                            public void write(final String text, final int from, final int count) {
+                                super.write(text, from, count);
+                                if (text.contains("session   ")) {
+                                    // Said once all is settled, just before the run begins.
+                                    accepted.set(
+                                            java.util.concurrent.CompletableFuture.supplyAsync(
+                                                            () -> calledOff(context))
+                                                    .join());
+                                }
+                            }
+                        });
+        final LaunchExisting found = launch.startExisting(new PrintedNotices(said, said), false);
+        assertThat(found).isNotNull();
+        assertThat(found.action()).as("said: %s", err).isEqualTo(TaskLaunch.RERUN);
+        final java.util.concurrent.atomic.AtomicReference<StartResult> ended =
+                new java.util.concurrent.atomic.AtomicReference<>();
+
+        withEchoingPodman(
+                dir,
+                () -> {
+                    ended.set(
+                            launch.runAgentInExisting(
+                                    "porelo-uc-shell", null, new PrintedNotices(said, said)));
+                    return 0;
+                });
+
+        assertThat(accepted).as("the stop met the start").isTrue();
+        assertThat(launch.runBegun()).isFalse();
+        assertThat(taskLog(context)).doesNotContain("preview");
+        assertThat(StartLines.lines(ended.get()))
+                .containsExactly("porelo: shell was stopped while it was being started");
+        assertThat(Thread.interrupted()).isFalse();
+    }
+
+    // Harm: a stop counts as having ended the start, while the agent of that start begins its work.
+    @Test
+    void aStopThatComesAsTheRunOfATaskBroughtBackBeginsCallsNoStartOff(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(RUNNING_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        final java.util.List<Boolean> calledOff = new java.util.ArrayList<>();
+        final LaunchRequest request = rerunRequest(dir, "go on");
+        final TaskLaunch launch =
+                new TaskLaunch(
+                        context,
+                        request,
+                        new org.fuin.porelo.app.model.StartSteps(
+                                step -> {}, new PrintWriter(new StringWriter())),
+                        new org.fuin.porelo.app.messaging.HostPerson(context),
+                        null,
+                        org.fuin.porelo.app.account.OrganizationProjects.of(context),
+                        context::agents,
+                        LaunchOptions.builder(request)
+                                .whenRunBegins(
+                                        () ->
+                                                calledOff.add(
+                                                        java.util.concurrent.CompletableFuture
+                                                                .supplyAsync(
+                                                                        () -> calledOff(context))
+                                                                .join()))
+                                .build());
+        final PrintWriter said = new PrintWriter(err);
+        assertThat(launch.startExisting(new PrintedNotices(said, said), false)).isNotNull();
+
+        final int code =
+                withEchoingPodman(
+                        dir,
+                        () ->
+                                launch.runAgentInExisting(
+                                                "porelo-uc-shell",
+                                                null,
+                                                new PrintedNotices(said, said))
+                                        .exitCode());
+
+        assertThat(calledOff).as("the stop met a run, which it ends as any").containsExactly(false);
+        assertThat(code).as("said: %s", err).isZero();
+        assertThat(launch.runBegun()).isTrue();
+        assertThat(Thread.interrupted()).isFalse();
+    }
+
+    private static boolean calledOff(final PoreloContext context) {
+        try {
+            return new TaskReservations(context)
+                    .callOffStart("porelo-uc-shell")
+                    .orElseThrow()
+                    .calledOff();
+        } catch (final IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void aSecondStartOfAStoppedTaskBroughtBackRunsNoSecondAgentBeforeTheFirstRunBegins(
@@ -4718,25 +4826,28 @@ public class TaskRunCommandTest {
 
     private static TaskLaunch rerunLaunch(
             PoreloContext context, Path dir, @org.jspecify.annotations.Nullable String prompt) {
-        return new TaskLaunch(
-                context,
-                LaunchRequest.builder()
-                        .task("shell")
-                        .projectFile(dir.resolve("project.yml"))
-                        .agentName(null)
-                        .providerName(null)
-                        .credentialType(null)
-                        .tokenHours(8)
-                        .upstream(null)
-                        .noGate(true)
-                        .dryRun(false)
-                        .clearance("deny")
-                        .keep(true)
-                        .mode(org.fuin.porelo.wire.TaskMode.UNATTENDED)
-                        .prompt(prompt)
-                        .minutes(1)
-                        .repository("uc")
-                        .build());
+        return new TaskLaunch(context, rerunRequest(dir, prompt));
+    }
+
+    private static LaunchRequest rerunRequest(
+            Path dir, @org.jspecify.annotations.Nullable String prompt) {
+        return LaunchRequest.builder()
+                .task("shell")
+                .projectFile(dir.resolve("project.yml"))
+                .agentName(null)
+                .providerName(null)
+                .credentialType(null)
+                .tokenHours(8)
+                .upstream(null)
+                .noGate(true)
+                .dryRun(false)
+                .clearance("deny")
+                .keep(true)
+                .mode(org.fuin.porelo.wire.TaskMode.UNATTENDED)
+                .prompt(prompt)
+                .minutes(1)
+                .repository("uc")
+                .build();
     }
 
     /**
