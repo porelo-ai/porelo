@@ -847,14 +847,15 @@ public final class MachineReadiness {
                                     + " hooks_dir at "
                                     + context.hooks().effectiveHooksDirectories(),
                             "remove that drop-in or make it sort before Porelo's");
-            // What a package upgrade leaves behind: the binaries were replaced, these files were
-            // not, and nothing runs 'porelo setup' for the operator.
+            // What a package upgrade leaves behind. A start renews them first, and is refused where
+            // that fails.
             case STALE ->
-                    Probe.missing(
+                    Probe.degraded(
                             name,
-                            "the installed hook files are from a different version of Porelo: "
+                            "the hook files are of another version of Porelo, and the next start of"
+                                    + " a task renews them: "
                                     + context.hooks().outdated(),
-                            "run 'porelo setup' again");
+                            "nothing to do; 'porelo setup' renews them now");
         };
     }
 

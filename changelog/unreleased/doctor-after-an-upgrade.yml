@@ -1,0 +1,2 @@
+title: porelo doctor no longer calls hook files of an older version missing after an upgrade, since the next start of a task renews them, and its look at podman's image storage goes on past layers this account cannot enter
+type: fixed

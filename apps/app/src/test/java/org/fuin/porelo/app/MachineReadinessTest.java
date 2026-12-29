@@ -150,22 +150,131 @@ class MachineReadinessTest {
         assertThat(imageStorage(layers).state()).as("empty").isEqualTo(Probe.State.OK);
     }
 
+    // Harm: podman's mapped copies of an image belong to another uid, so every machine that has one
+    // is told to change rights nobody has to change.
     @Test
-    void aLayerWhoseListCannotBeReadIsStillAWarning() throws Exception {
+    void aLayerThisAccountCannotEnterIsLeftOutAndCounted() throws Exception {
         final java.nio.file.Path layers = dir.resolve("storage/overlay");
         final java.nio.file.Path layer = layers.resolve("0a1b");
         java.nio.file.Files.createDirectories(layer.resolve("diff"));
-        final var closed = java.nio.file.attribute.PosixFilePermissions.fromString("---------");
-        final var open = java.nio.file.attribute.PosixFilePermissions.fromString("rwx------");
-        java.nio.file.Files.setPosixFilePermissions(layer, closed);
-        try {
-            final Probe probe = imageStorage(layers);
 
-            assertThat(probe.state()).isEqualTo(Probe.State.UNKNOWN);
-            assertThat(probe.detail()).contains("cannot be looked through", layer.toString());
-        } finally {
-            java.nio.file.Files.setPosixFilePermissions(layer, open);
+        final Probe probe = closed(layer, () -> imageStorage(layers));
+
+        assertThat(probe.state()).as(probe.detail()).isEqualTo(Probe.State.OK);
+        assertThat(probe.detail()).contains("1 layer left out");
+        assertThat(probe.action()).as("nothing to do").isNull();
+    }
+
+    // Harm: one layer nobody can enter hides the list in another, which opens a task's image.
+    @Test
+    void aListIsNamedWhateverLayersCannotBeEnteredBesideIt() throws Exception {
+        final java.nio.file.Path layers = dir.resolve("storage/overlay");
+        final java.nio.file.Path files =
+                java.nio.file.Files.createDirectories(layers.resolve("5e5e/diff"));
+        AccessLists.openToAll(files);
+        final List<java.nio.file.Path> shut = new java.util.ArrayList<>();
+        // The order a folder is listed in is the file system's: with many, some come first.
+        for (int each = 0; each < 40; each++) {
+            shut.add(layers.resolve("%02x".formatted(each * 6)));
+            java.nio.file.Files.createDirectories(shut.getLast().resolve("diff"));
         }
+
+        final Probe probe = closed(shut, () -> imageStorage(layers));
+
+        assertThat(probe.state()).as(probe.detail()).isEqualTo(Probe.State.DEGRADED);
+        assertThat(probe.detail()).contains(files.toString(), "40 layers left out");
+        assertThat(probe.action()).contains("podman unshare setfacl -R -k " + layers);
+    }
+
+    @Test
+    void aStorageThatCannotBeListedIsStillAWarning() throws Exception {
+        final java.nio.file.Path layers = dir.resolve("storage/overlay");
+        java.nio.file.Files.createDirectories(layers.resolve("0a1b/diff"));
+
+        final Probe probe = closed(layers, () -> imageStorage(layers));
+
+        assertThat(probe.state()).isEqualTo(Probe.State.UNKNOWN);
+        assertThat(probe.detail()).contains("cannot be looked through", layers.toString());
+    }
+
+    private static Probe closed(
+            final java.nio.file.Path folder, final java.util.function.Supplier<Probe> look)
+            throws java.io.IOException {
+        return closed(List.of(folder), look);
+    }
+
+    /** Looks while nobody may enter the folders, and opens them again for the clean-up. */
+    private static Probe closed(
+            final List<java.nio.file.Path> folders, final java.util.function.Supplier<Probe> look)
+            throws java.io.IOException {
+        final var none = java.nio.file.attribute.PosixFilePermissions.fromString("---------");
+        final var own = java.nio.file.attribute.PosixFilePermissions.fromString("rwx------");
+        try {
+            for (final java.nio.file.Path folder : folders) {
+                java.nio.file.Files.setPosixFilePermissions(folder, none);
+            }
+            return look.get();
+        } finally {
+            for (final java.nio.file.Path folder : folders) {
+                java.nio.file.Files.setPosixFilePermissions(folder, own);
+            }
+        }
+    }
+
+    // Harm: after every upgrade the machine is called not ready, though the next start renews the
+    // files by itself.
+    @Test
+    void hookFilesOfAnotherVersionAreSaidToBeRenewedByTheNextStart() throws Exception {
+        final PoreloContext context = hooksInstalled();
+        final java.nio.file.Path file =
+                context.paths().hooksDirectory().resolve("porelo-hook-nft-poststop.json");
+        java.nio.file.Files.writeString(file, "{}\n");
+
+        final Probe probe = hooks(context);
+
+        assertThat(probe.state()).as(probe.detail()).isEqualTo(Probe.State.DEGRADED);
+        assertThat(probe.detail())
+                .contains("another version", file.toString(), "next start of a task renews them");
+        assertThat(probe.action()).contains("porelo setup");
+        assertThat(MachineReadiness.ready(List.of(probe))).as("tasks start here").isTrue();
+    }
+
+    @Test
+    void hooksThatDoNotRunStayMissing() throws Exception {
+        final PoreloContext gone = hooksInstalled();
+        java.nio.file.Files.delete(gone.paths().binaryDirectory().resolve("porelo-hook-nft"));
+        assertThat(hooks(gone).state()).as("a program is gone").isEqualTo(Probe.State.MISSING);
+
+        final PoreloContext shadowed = hooksInstalled();
+        java.nio.file.Files.writeString(
+                shadowed.hooks().dropInFile().resolveSibling("99-other.conf"),
+                "[engine]\nhooks_dir = [\"/elsewhere\"]\n");
+        assertThat(hooks(shadowed).state()).as("shadowed").isEqualTo(Probe.State.MISSING);
+    }
+
+    /** A machine whose hooks are registered as this version does it, with programs that exist. */
+    private PoreloContext hooksInstalled() throws java.io.IOException {
+        final var context =
+                new PoreloContext(
+                        command -> new CommandResult(command, 0, "", ""),
+                        new PoreloPaths(
+                                org.fuin.porelo.core.config.XdgPaths.of(name -> null, dir),
+                                dir.resolve("bin")),
+                        arguments -> 0);
+        context.hooks().install();
+        java.nio.file.Files.createDirectories(context.paths().binaryDirectory());
+        for (final String name :
+                List.of("porelo-hook-nft", "porelo-hook-supervisor", "porelo-hook-reader")) {
+            final java.nio.file.Path program = context.paths().binaryDirectory().resolve(name);
+            java.nio.file.Files.writeString(program, "");
+            program.toFile().setExecutable(true);
+        }
+        assertThat(hooks(context).state()).as("before").isEqualTo(Probe.State.OK);
+        return context;
+    }
+
+    private static Probe hooks(final PoreloContext context) {
+        return new MachineReadiness(context).read(MachineReadiness.Footing.HOOKS).getFirst();
     }
 
     /** What doctor says of the storage on a machine whose podman keeps its layers there. */
