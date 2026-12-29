@@ -77,6 +77,21 @@ Feature: A task that comes back continues the conversation it was having
         When a script runs "printf 'echo marker' | porelo talk tell porelo-opened_atonce"
         Then it exits zero
         And its output contains "woken     its agent, at its prompt"
+        # A person writes in the agent's input when the next message arrives: it is handed over beside their text,
+        # which neither gains a character nor is sent. The pause is what Porelo keeps after a wake.
+        When a script runs:
+            """
+            keys() { podman exec --user root porelo-opened_atonce tmux -S /run/porelo-tmux/tmux "$@"; }
+            taken() { podman exec --user agent porelo-opened_atonce cat /home/agent/.porelo-stub-taken; }
+            before=$(taken | wc -l)
+            sleep 12
+            keys send-keys -t porelo -l 'half a sen'
+            printf 'echo again' | porelo talk tell porelo-opened_atonce
+            echo "handed over: $(($(taken | wc -l) - before))"
+            keys capture-pane -p -t porelo | grep . | tail -n 1 | sed 's/^/its input: [/; s/ *$/]/'
+            """
+        Then its output contains "handed over: 1"
+        And its output contains "its input: [half a sen]"
         When a script runs "podman container inspect --format 'running={{.State.Running}}' porelo-opened_atonce"
         Then its output contains "running=true"
         And a script runs "porelo task remove porelo-opened_atonce --force"

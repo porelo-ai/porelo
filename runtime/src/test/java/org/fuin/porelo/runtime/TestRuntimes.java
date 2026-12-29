@@ -213,6 +213,12 @@ public final class TestRuntimes {
         }
 
         @Override
+        public CommandResult askAsRun(
+                final String container, final List<String> command, final Duration limit) {
+            return commands.askAsRun(container, command, limit);
+        }
+
+        @Override
         public int asRoot(
                 final String container, final List<String> command, final @Nullable Path input) {
             final int exit = commands.asRoot(container, command, input);

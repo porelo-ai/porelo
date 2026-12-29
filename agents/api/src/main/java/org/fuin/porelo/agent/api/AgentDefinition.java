@@ -57,7 +57,11 @@ import org.jspecify.annotations.Nullable;
  *     #FILE} where the file goes, or empty when it declares no way. Porelo gives it the file that
  *     says how the task's mailbox works.
  * @param atRest What its screen shows at rest at its prompt, or {@code null}: then it is never
- *     woken by typing.
+ *     woken.
+ * @param wakeCommand The command that hands it a line of Porelo's, so that nothing is typed into
+ *     its console, or {@code null} when it has none. The first element is an absolute path inside
+ *     the task container and exactly one is {@value #LINE}, where the line goes. Exit code 0 says
+ *     that the line was handed over, not that it was read.
  * @param grants The OAuth apps it signs in to providers with, which {@code porelo vault authorize}
  *     grants for it; empty when it signs in to none.
  * @param loginFlow How its sign-in works, or {@code null} when undeclared.
@@ -103,6 +107,7 @@ public record AgentDefinition(
         @Nullable SessionIds sessionIds,
         List<String> instructionArguments,
         @Nullable AtRest atRest,
+        @Nullable List<String> wakeCommand,
         List<AgentGrant> grants,
         @Nullable LoginFlow loginFlow,
         SubagentLimit subagents,
@@ -123,6 +128,21 @@ public record AgentDefinition(
                 .filter(grant -> grant.provider().equals(providerName))
                 .findFirst()
                 .orElse(null);
+    }
+
+    /** Where Porelo's line goes in {@link #wakeCommand()}. */
+    public static final String LINE = "{line}";
+
+    /**
+     * Returns the command that hands this agent a line.
+     *
+     * @param line The line.
+     * @return The command, or {@code null} when it declares none.
+     */
+    public @Nullable List<String> wakeCommandFor(String line) {
+        return wakeCommand == null
+                ? null
+                : wakeCommand.stream().map(each -> each.equals(LINE) ? line : each).toList();
     }
 
     /** Where the file goes in {@link #instructionArguments()}. */
@@ -385,6 +405,30 @@ public record AgentDefinition(
             }
             commitTrailerArguments = List.copyOf(commitTrailerArguments);
         }
+        if (wakeCommand != null) {
+            // Found on no PATH the agent can change, as the commit trailer's command is not.
+            if (wakeCommand.isEmpty()
+                    || !wakeCommand.get(0).startsWith("/")
+                    || wakeCommand.stream().filter(LINE::equals).count() != 1) {
+                throw new AgentException(
+                        "Agent '"
+                                + name
+                                + "': session.wake_command must start with an absolute path inside"
+                                + " the task container and hold "
+                                + LINE
+                                + " as exactly one of its elements");
+            }
+            if (wakeCommand.stream()
+                    .flatMapToInt(String::chars)
+                    .anyMatch(c -> c < 0x20 || c == 0x7f)) {
+                throw new AgentException(
+                        "Agent '"
+                                + name
+                                + "': session.wake_command holds an element with a control"
+                                + " character");
+            }
+            wakeCommand = List.copyOf(wakeCommand);
+        }
     }
 
     /**
@@ -420,6 +464,7 @@ public record AgentDefinition(
                 sessionIds,
                 instructionArguments,
                 atRest,
+                wakeCommand,
                 grants,
                 loginFlow,
                 subagents,

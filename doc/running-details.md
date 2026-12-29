@@ -1015,7 +1015,7 @@ one the endpoint does not have. The project file's `mcp` section stays the upper
 - A task with only a mailbox guide keeps that guide until it is made again.
 
 - When a file arrives in `/porelo/files` - handed in by a person, or a build's verdict and its logs - and the
-  agent waits at its prompt, Porelo types one line naming it, as it does for a message: never while a
+  agent waits at its prompt, Porelo hands it one line naming it, as it does for a message: never while a
   question to a person is open, and never for an agent whose definition says nothing about what its screen
   shows at rest.
 - A file that arrived while the agent worked is announced once it rests; a verdict that changes is announced

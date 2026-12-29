@@ -129,6 +129,7 @@ class TaskSessionTest {
                 ids,
                 List.of(),
                 null,
+                null,
                 List.of(),
                 null,
                 org.fuin.porelo.agent.api.SubagentLimit.OFF,

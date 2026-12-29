@@ -139,6 +139,10 @@ public final class AgentDefinitionReader {
                 session.get("at_rest") instanceof Map<?, ?> rest
                         ? new AtRest(strings(rest.get("shows")), strings(rest.get("lacks")))
                         : null,
+                // Its own way to take a line of Porelo's; absent, the line is typed.
+                session.get("wake_command") == null
+                        ? null
+                        : texts(session.get("wake_command"), origin, "session.wake_command"),
                 // The OAuth apps it signs in to providers with, which 'porelo vault authorize'
                 // grants for it.
                 grants(optionalSection(root, "login").get("grants"), origin),

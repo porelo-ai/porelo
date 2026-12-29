@@ -53,6 +53,19 @@ public final class RecordingCommands implements TaskCommands {
         return result(command, run(container, AGENT, command, environment, null, false));
     }
 
+    /** Reports a timeout when the answer's recorded duration exceeds the limit, without waiting. */
+    @Override
+    public CommandResult askAsRun(
+            final String container, final List<String> command, final Duration limit) {
+        state.ask("askAsRun " + container);
+        final RecordingRuntime.Reply reply = run(container, AGENT, command, Map.of(), null, false);
+        final CommandResult answer = result(command, reply);
+        if (reply.duration().compareTo(limit) > 0) {
+            throw CommandException.timedOut(answer.command(), limit, "");
+        }
+        return answer;
+    }
+
     @Override
     public int asRoot(
             final String container, final List<String> command, final @Nullable Path input) {

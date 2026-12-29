@@ -79,6 +79,13 @@ final class PodmanCommands implements TaskCommands {
     }
 
     @Override
+    public CommandResult askAsRun(
+            final String container, final List<String> command, final Duration limit) {
+        return settings.runner()
+                .run(Command.of(executeArguments(container, Map.of(), command)).withTimeout(limit));
+    }
+
+    @Override
     public int asRoot(
             final String container, final List<String> command, final @Nullable Path input) {
         return settings.started(

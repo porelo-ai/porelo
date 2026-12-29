@@ -28,7 +28,9 @@ A person can hold a peer's messages; no other watching choice is made per task.
 
   The journal names the directory and reason as `message watch: not watching ...`.
 - An agent resting at its prompt is woken by a message naming it, a note Porelo wrote to it (`via` `host`), or a
-  person's room message naming nobody. Porelo types one fixed line into the terminal, never while the agent asks a person a question.
+  person's room message naming nobody. Porelo hands it one fixed line by the agent's own
+  command, so nothing reaches the input a person may be writing in, and never while the agent asks a person a
+  question. For an agent without such a command Porelo types the line into the terminal.
 - Only agents declaring both a resting screen and a screen asking a person a question can be woken.
 
   Otherwise the agent checks its mailbox as its guide requires.

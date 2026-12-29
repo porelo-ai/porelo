@@ -134,6 +134,7 @@ final class AgentRecords {
                 .sandboxedArguments(definition.sandboxedArguments())
                 .instructionArguments(definition.instructionArguments())
                 .commitTrailerArguments(definition.commitTrailerArguments())
+                .wakeCommand(definition.wakeCommand())
                 .models(models(definition.models()))
                 .effort(
                         definition.effort().values().isEmpty()
@@ -228,6 +229,7 @@ final class AgentRecords {
                 atRest == null
                         ? null
                         : new AtRest(orEmpty(atRest.shows()), orEmpty(atRest.lacks())),
+                sent.wakeCommand(),
                 each(
                         orEmpty(sent.grants()),
                         grant -> new AgentGrant(grant.provider(), grant.hosts(), grant.owner())),

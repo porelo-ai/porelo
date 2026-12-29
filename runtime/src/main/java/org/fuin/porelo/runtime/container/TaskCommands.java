@@ -27,6 +27,19 @@ public interface TaskCommands {
     CommandResult ask(String container, Map<String, String> environment, List<String> command);
 
     /**
+     * As {@link #ask}, started as an agent's run is: with the container's own variables, inside the
+     * task's profile where one holds, and with no standard input. Waits no longer than the limit;
+     * one that takes longer throws as a runtime that cannot be run does, and the command itself may
+     * go on in the container.
+     *
+     * @param container Container name.
+     * @param command Program and arguments.
+     * @param limit How long to wait; more than nothing.
+     * @return What it printed and its exit code.
+     */
+    CommandResult askAsRun(String container, List<String> command, Duration limit);
+
+    /**
      * Runs a command as the container's root and waits for it, its output discarded. A runtime
      * refusal answers its exit code; a runtime that cannot be run throws {@link
      * org.fuin.porelo.runtime.ContainerException}.

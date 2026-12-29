@@ -129,6 +129,7 @@ session:
   at_rest:                          # optional; what its screen shows when it waits for its next turn
     shows: ["bypass permissions on"]               # text that must all be on the screen
     lacks: ["esc to interrupt", "Esc to cancel"]   # text that must none be on it
+  wake_command: ["/usr/local/bin/example-take", "{line}"]   # optional; hands the agent a line of Porelo's
 
 subagents: count              # optional; off (the default) or count: what the adapter can enforce
 
@@ -352,6 +353,17 @@ again, at the next try. `shows` and `lacks` may not both be empty. The values ab
 Claude Code's own: each agent declares what its screen shows, measured at the version it pins. The same reading
 makes `task status` and `task list` say an attached agent is `at rest` or `working`; an agent without `at_rest`
 stays `unknown` there.
+
+**`wake_command` is how the agent takes that line without its terminal.** A line typed while a person writes in the
+agent's input cuts their text in two, and its Enter sends it. An agent that can be told something another way names a
+program and its arguments, the first an absolute path in the container and exactly one element `{line}`, where the
+line goes as one argument; no shell reads it. Porelo runs it as `agent`, inside the task's profile, with the
+container's own variables and no standard input, at the same rest that `at_rest` and `waiting` describe. A session's own
+variables are not there, so the program finds the running session itself. **Exit code 0 says that the line was handed
+over**, not that the agent read it, so a program that cannot be sure ends with another code. After any other code, or
+none within 10 seconds, the message stays untold and the next pass tries again; the line is never typed instead, and it
+can arrive twice when the answer came too late. Porelo's journal gives the exit code, never what the program printed.
+An agent that names none is typed into as above.
 
 **`instructions` is how a task's agent is told what Porelo gives it there.** Porelo writes one guide - `/porelo/files`
 and what arrives there, the builds of its pushes, and its mailbox where it has one - to `/run/porelo/guide/README.md`,

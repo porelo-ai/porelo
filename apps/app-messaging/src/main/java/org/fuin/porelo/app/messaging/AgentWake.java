@@ -18,8 +18,8 @@ import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.Directories;
 
 /**
- * Wakes an agent at rest at its prompt when a message for it arrived: one fixed line typed into its
- * terminal.
+ * Wakes an agent at rest at its prompt when a message for it arrived: one fixed line, handed over
+ * by the agent's own command, or typed into its terminal where it declares none.
  *
  * <p>A person writes in the project's conversation and nothing else (2026-10-04), so an agent
  * waiting at its prompt has to learn that a message for it is there. Typed only where its agent
@@ -588,8 +588,9 @@ public final class AgentWake {
     }
 
     /**
-     * Types a line into a task's terminal when its agent is at rest there and no question to a
-     * person is open.
+     * Hands a line to a task's agent when it is at rest and no question to a person is open: by the
+     * agent's own command, so that nothing of it reaches the input a person may be writing in, and
+     * typed into its terminal only where the agent declares none.
      *
      * @param container The task.
      * @param definition Its agent.
@@ -603,10 +604,14 @@ public final class AgentWake {
         if (!Rest.readable(definition)) {
             return false;
         }
+        final List<String> handing = definition.wakeCommandFor(line);
         // Rest that holds over two looks: an agent's work line comes and goes between its tool
         // calls, and one look that fell into such a gap typed into a turn that was still running.
         if (!rests(container, definition) || !pause() || !rests(container, definition)) {
             return false;
+        }
+        if (handing != null) {
+            return handed(container, handing);
         }
         final Path stuck = context.paths().tasks().containerState(container).resolve(STUCK);
         // A line of ours that stood in the box last time is there still: Enter alone, never the
@@ -654,6 +659,59 @@ public final class AgentWake {
             Files.deleteIfExists(stuck);
         } catch (final IOException ex) {
             // A stale mark only makes the next wake press Enter alone, which an empty box ignores.
+        }
+        return true;
+    }
+
+    /** How long an agent's own command may take to hand a line over. */
+    static final java.time.Duration HANDING = java.time.Duration.ofSeconds(10);
+
+    /** Beside a task's state: how handing a line over last failed, until it succeeds. */
+    static final String REFUSED = "wake-refused";
+
+    /**
+     * Hands a line over by the agent's own command. Never typed when that fails: the agent said how
+     * it takes a line, and a later pass tries again.
+     */
+    private boolean handed(final String container, final List<String> command) {
+        final Path refused = context.paths().tasks().containerState(container).resolve(REFUSED);
+        String failed;
+        try {
+            // Nothing it printed is repeated: it runs beside the agent and can read its tokens.
+            final int exit =
+                    context.commands()
+                            .askAsRun(container, command, context.limits().machines(HANDING))
+                            .exitCode();
+            if (exit == 0) {
+                return taken(refused);
+            }
+            failed = "ended with exit code " + exit;
+        } catch (final org.fuin.porelo.core.process.CommandException ex) {
+            failed = "gave no answer";
+        }
+        if (said(refused, failed)) {
+            System.out.println(
+                    "wake      "
+                            + container
+                            + ": the agent's own command to take a line "
+                            + failed
+                            + " - not delivered, tried again");
+            System.out.flush();
+        }
+        return false;
+    }
+
+    /** Notes how handing over failed; {@code false} when it failed the same way last time. */
+    private static boolean said(final Path refused, final String failed) {
+        try {
+            if (Files.isRegularFile(refused)
+                    && Files.readString(refused, StandardCharsets.UTF_8).equals(failed)) {
+                return false;
+            }
+            Directories.create(refused.getParent());
+            Files.writeString(refused, failed, StandardCharsets.UTF_8);
+        } catch (final IOException ex) {
+            // Then it is said again at the next pass.
         }
         return true;
     }

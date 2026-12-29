@@ -45,10 +45,15 @@ class PodmanCommandsTest extends TaskCommandsContract {
         final List<String> arms = new ArrayList<>();
         answers.forEach(
                 (word, answer) -> {
-                    if (answer.exit() == 0) {
-                        runner.answering(" " + ID + " " + word, answer.output());
-                    } else {
-                        runner.failing(" " + ID + " " + word, answer.exit(), answer.output(), "");
+                    // As it is, and through the shell an agent's run starts by.
+                    for (final List<String> started :
+                            List.of(List.of(word), Podman.firstToGo(List.of(), List.of(word)))) {
+                        final String match = " " + ID + " " + String.join(" ", started);
+                        if (answer.exit() == 0) {
+                            runner.answering(match, answer.output());
+                        } else {
+                            runner.failing(match, answer.exit(), answer.output(), "");
+                        }
                     }
                     arms.add(
                             StandInPodman.quoted(word)

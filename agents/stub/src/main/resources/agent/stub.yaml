@@ -86,6 +86,9 @@ session:
     at_rest:
         shows: ["stub: at work, nothing asked"]
         lacks: ["stub: step"]
+    # How the stub takes a line of Porelo's: a verb of its own script, which writes it under its home, so a
+    # scenario can read there what was handed over while a person's text stood in its input.
+    wake_command: ["/usr/local/bin/porelo-stub-cli", "take", "{line}"]
     # What waiting for a person looks like in the stub's own output: its question on the screen, and
     # the record an unattended run ends with. Declared here because only the agent knows its wording -
     # nothing outside agents/ may. The question is the one '.porelo-stub-asks' makes it ask.
@@ -163,6 +166,7 @@ install:
         - "      '[ \"$1\" = \"--version\" ] && { echo \"${agent.cli.version} (Porelo stub agent)\"; exit 0; }' \\"
         - "      '[ \"$1\" = \"login\" ] && { [ \"$2\" = \"--wait-for-input\" ] && { trap \"\" INT; echo \"stub: \"\"waiting\" \"for sign-in\"; read answer || exit 1; }; mkdir -p \"$HOME/.porelo-stub\" && umask 077 && t=porelo-stub-fixture && ends=$(( $(date +%s) + 3600 ))000 && echo \"{\\\"stubOauth\\\":{\\\"accessToken\\\":\\\"$t-token\\\",\\\"refreshToken\\\":\\\"$t-refresh\\\",\\\"expiresAt\\\":\\\"$ends\\\",\\\"tokenUrl\\\":\\\"https://example.com/porelo-stub/token\\\",\\\"clientId\\\":\\\"porelo-stub\\\"}}\" > \"$HOME/.porelo-stub/.credentials.json\"; echo \"stub: \"\"logged in\"; linger=8; [ -n \"$PORELO_STUB_LINGER\" ] && linger=$PORELO_STUB_LINGER; sleep $linger; exit 0; }' \\"
         - "      '[ \"$1\" = \"commit-trailer\" ] && { echo \"Assisted-by: Porelo Stub, \"\"stub-cli\"; exit 0; }' \\"
+        - "      '[ \"$1\" = \"take\" ] && { printf \"%s\\\\n\" \"$2\" >> \"$HOME/.porelo-stub-taken\"; exit $?; }' \\"
         - "      '[ \"$1\" = \"--resume\" ] && { resumed=\"$2\"; shift 2; }' \\"
         - "      's=\"$HOME/.porelo-stub-sessions\"; kept=\"\"; [ -n \"$resumed\" ] && [ ! -f \"$s/$resumed.session\" ] && { echo \"stub: \"\"no session $resumed to continue, so a fresh one\"; resumed=\"\"; }' \\"
         - "      '[ -n \"$resumed\" ] && kept=$(head -n 1 \"$s/$resumed.session\" | tr -cd \"[:alnum:] ._-\")' \\"

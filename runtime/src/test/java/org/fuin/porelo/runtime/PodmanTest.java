@@ -876,6 +876,21 @@ class PodmanTest {
     }
 
     @Test
+    void anAgentsOwnCommandRunsAsTheAgentInsideTheTasksProfileAndIsWaitedForNoLongerThanItsLimit() {
+        // Outside the profile it would reach what the task itself may not.
+        podman.confining("porelo-task")
+                .commands()
+                .askAsRun("box", List.of("/opt/take", "a line"), java.time.Duration.ofSeconds(3));
+
+        final Command run = runner.invocations().getLast();
+        assertThat(run.arguments())
+                .containsSubsequence("--user", "agent", "box")
+                .containsSubsequence(PodmanSessions.ENTER, "porelo-task", "/opt/take", "a line")
+                .doesNotContain("--interactive");
+        assertThat(run.timeout()).isEqualTo(java.time.Duration.ofSeconds(3));
+    }
+
+    @Test
     void theShellIsNotExecdOrNothingCouldRunAfterIt() {
 
         // 'exec' replaces the process, so the marker could never be written. This is the one line

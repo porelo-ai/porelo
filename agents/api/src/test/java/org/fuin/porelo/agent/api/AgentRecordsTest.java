@@ -41,6 +41,7 @@ class AgentRecordsTest {
              "models":{"first":[{"id":"big","name":"Big"}]},
              "effort":{"arguments":["--effort","{effort}"],"values":["low","high"]},
              "atRest":{"shows":["ready"],"lacks":["working"]},
+             "wakeCommand":["/usr/bin/agent-cli","take","{line}"],
              "grants":[{"provider":"first","hosts":{"api.example.com":"client-1"},"owner":"Example"}],
              "readyMarker":"ready","readyWithinSeconds":7,
              "waiting":{"screen":[{"contains":"Allow?","inLastLines":3,"for":"an approval"}],

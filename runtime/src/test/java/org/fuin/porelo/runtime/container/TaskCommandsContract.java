@@ -119,6 +119,16 @@ public abstract class TaskCommandsContract {
     }
 
     @Test
+    void asksAsARunOfTheAgentWithinALimitAndGivesItsExitCode() {
+        final CommandResult result =
+                given(Map.of("echo", new Answer(3, "marker\n")))
+                        .askAsRun(TASK, List.of("echo", "marker"), Duration.ofSeconds(30));
+
+        assertThat(result.exitCode()).isEqualTo(3);
+        assertThat(ran()).containsExactly(new Ran("agent", List.of("echo", "marker"), null, false));
+    }
+
+    @Test
     void asksAsRootOnlyWhenAskedAsRoot() {
         final CommandResult result =
                 given(Map.of("echo", new Answer(0, "marker\n")))
