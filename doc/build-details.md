@@ -136,8 +136,9 @@ A library whose types or resources are reached dynamically ships its metadata in
 `META-INF/native-image/org.fuin.porelo/<artifactId>/`, and proves it with a native test of its own: a class named
 `Native*Test` that runs on the JVM with the module's other tests and, with `-Pnative-test`, in an image built from the
 module's test class path alone, so no other module's hints can cover a gap. A module turns its image on with
-`porelo.native.test.skip` set to `false`; CI runs `./mvnw -Pnative-test test` over the reactor in its own job, which
-Publish waits for. That job and the FFM check run on x86-64 alone: both read what the shared sources register.
+`porelo.native.test.skip` set to `false`; CI deals those modules out to two jobs with `ci/native-test-modules.sh`, which
+reads them off the poms, and Publish waits for both. They and the FFM check run on x86-64 alone: all read what the
+shared sources register.
 
 A missing reflection or resource registration in the packages `porelo.native.test.exact` names ends the image
 (`--exact-reachability-metadata`, `-XX:MissingRegistrationReportingMode=Exit`), but for `ClassLoader.getResources`,
@@ -270,8 +271,8 @@ turn. Each file runs in one part; an absent or empty value runs all files. The l
 files of two to four scenarios to share the work across accounts and parts.
 
 In the workflow the job `Native build` rents one machine per system, builds there and hands the binaries on, and the
-leg takes them with `--built <directory>`. `--machines 3` then shares the features out over three machines beside each
-other and runs `@restart` on a fourth; one part's failure ends the others. Each output line opens with its part, such as
+leg takes them with `--built <directory>`. `--machines 4` then shares the features out over four machines beside each
+other and runs `@restart` on a fifth; one part's failure ends the others. Each output line opens with its part, such as
 `[features-2-of-4]`, and each part's timeline lies in a folder of that name. `PassCoverageTest` fails on a scenario that
 no pass takes. The unit tests of the modules the suite needs are left out: the `Unit tests` jobs run them on the same
 commit, and a leg run by hand has no such job beside it. Every image comes through a pull-through cache on

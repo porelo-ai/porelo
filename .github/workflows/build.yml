@@ -325,12 +325,16 @@ jobs:
     # Each library's own native test: an image of the module's Native*Test classes with only the metadata its jars
     # ship. A library whose metadata misses what its users reach fails here, not in somebody's image.
     native-tests:
-        name: Native tests of the libraries
+        name: Native tests of the libraries - part ${{ matrix.part }}
         runs-on: ubuntu-24.04
-        # About twenty images in quick build mode, plus the setup's Maven calls waiting out a slow or limiting
+        # About ten images in quick build mode, plus the setup's Maven calls waiting out a slow or limiting
         # repository, which have taken over half an hour.
-        timeout-minutes: 105
+        timeout-minutes: 90
         if: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true') }}
+        strategy:
+            fail-fast: false
+            matrix:
+                part: [1, 2]
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -358,9 +362,16 @@ jobs:
                   ./mvnw -B -s settings.xml -N dependency:get \
                       -Dartifact="org.graalvm.buildtools:graalvm-reachability-metadata:$VERSION:zip:repository"
 
+            # The whole tree first: a part's modules take the others from this commit, without their images.
+            - name: Build and install
+              run: ./mvnw -B install -s settings.xml -DskipTests -Dspotless.check.skip=true -Djapicmp.skip=true
+
             # test, not verify: the Build job packages and checks the reactor; this job needs only the images.
             - name: Build and run the native tests
-              run: ./mvnw -B -s settings.xml -Pnative-test test
+              run: |
+                  set -eu
+                  modules=$(sh ci/native-test-modules.sh ${{ matrix.part }} ${{ strategy.job-total }})
+                  ./mvnw -B -s settings.xml -Pnative-test test -pl "$modules"
 
             # Even after a failure, under this job's own key, so the native JUnit jars and the metadata ZIP are not
             # asked of Central again.
@@ -461,7 +472,7 @@ jobs:
               run: ./mvnw -B -q -s settings.xml -N exec:exec@machines -Dmachines.args="sweep --mine"
 
     # The acceptance suite, for each system on several rented machines beside each other: the features shared out over
-    # three, and what restarts its machine on one more. One job drives them all, so it is one name for 'proven' and one
+    # four, and what restarts its machine on one more. One job drives them all, so it is one name for 'proven' and one
     # clean-up. Only what has landed on main, plus a manual run.
     legs:
         name: Leg - ${{ matrix.os }}
@@ -515,7 +526,7 @@ jobs:
                   PORELO_CI_LEG: ${{ matrix.os }}
               run: |
                   ./mvnw -B -q -s settings.xml -Ptools,run-leg -pl acceptance/legs -am process-classes \
-                      -Dlegs.args="leg --os ${{ matrix.os }} --repo . --acceptance --accounts 8 --built binaries --machines 3 ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
+                      -Dlegs.args="leg --os ${{ matrix.os }} --repo . --acceptance --accounts 8 --built binaries --machines 4 ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
 
             # Which thread ran which feature and when, so the features that end a pass last can be split.
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
