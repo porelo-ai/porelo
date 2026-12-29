@@ -110,9 +110,11 @@ public abstract class OrgWriting extends OrgReading {
         final OrganizationWrites.Written written;
         try {
             written = write(machine, opened, change);
+            forgetRepositories(machine);
         } catch (Refused ex) {
             throw shutVaultNamed(machine, ex);
         } catch (OrganizationUnreachable ex) {
+            forgetRepositories(machine);
             throw new Refused(
                     Refused.CANNOT_SAY,
                     (ex instanceof OrganizationUnreachable.NotTaken
@@ -131,6 +133,28 @@ public abstract class OrgWriting extends OrgReading {
         answer.put("of", of());
         more(answer);
         return answer;
+    }
+
+    /**
+     * Returns the project whose repositories this command changes.
+     *
+     * @return It, or {@code null} when it changes none.
+     */
+    @Nullable String repositoriesOf() {
+        return null;
+    }
+
+    /** What was counted before the change no longer says how many repositories there are. */
+    private void forgetRepositories(final AccountContext machine) {
+        final String project = repositoriesOf();
+        if (project == null) {
+            return;
+        }
+        try {
+            ProjectNumbers.of(machine).drop(project);
+        } catch (IOException ex) {
+            saying("the number of the project's repositories stays as it was: " + ex.getMessage());
+        }
     }
 
     /**

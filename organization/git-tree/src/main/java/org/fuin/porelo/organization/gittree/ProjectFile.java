@@ -89,8 +89,10 @@ public final class ProjectFile implements ProjectFiles {
     public Read read(final String address, final List<SigningKey> keys) throws IOException {
         try (TreeRepository clone = TreeRepository.fetch(address, runner, access)) {
             return judged(clone, keys, address);
-        } catch (OrganizationUnreachable | CommandException ex) {
-            return new Read(CANNOT_SAY, null, null, null);
+        } catch (OrganizationUnreachable ex) {
+            return Read.cannotSay(ex.cause());
+        } catch (CommandException ex) {
+            return Read.cannotSay(GitFailures.ofRun(ex).cause());
         }
     }
 
@@ -204,6 +206,10 @@ public final class ProjectFile implements ProjectFiles {
                     "the project repository's project.yml does not read: "
                             + RegistryText.printable(String.valueOf(ex.getMessage())));
         } catch (RuntimeException ex) {
+            if (ex instanceof CommandException failed && failed.timedOut()) {
+                // A git that ran out of time says nothing of the file.
+                throw failed;
+            }
             // What the reader says quotes the file, which anyone with write access wrote.
             return refused("the project repository's project.yml does not read");
         }

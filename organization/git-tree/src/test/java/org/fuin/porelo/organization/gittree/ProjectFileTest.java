@@ -1043,6 +1043,33 @@ class ProjectFileTest {
                 .isEqualTo(java.time.Instant.parse("2090-01-01T00:00:00Z"));
     }
 
+    // Harm: a slow machine reads as a file not to be believed, and what was known of it is dropped.
+    @Test
+    void aGitThatRunsOutOfTimeWhileTheFileIsJudgedSaysNothingOfTheFile() throws Exception {
+        final CommandRunner slow =
+                new OpeningRunner(
+                        runner,
+                        runner,
+                        command -> {
+                            if (command.arguments().contains("cat-file")) {
+                                throw org.fuin.porelo.core.process.CommandException.timedOut(
+                                        command, java.time.Duration.ofSeconds(1), "");
+                            }
+                        });
+
+        final ProjectFile.Read read =
+                new ProjectFile(
+                                slow,
+                                FetchAccess.NONE,
+                                new CommitSigning(Map.of(), Map.of()),
+                                dir.resolve("memory"))
+                        .read(repo.toString(), rows());
+
+        assertThat(read.state()).isEqualTo(ProjectFile.CANNOT_SAY);
+        assertThat(read.cause())
+                .isEqualTo(org.fuin.porelo.organization.OrganizationUnreachable.Cause.TIMEOUT);
+    }
+
     @Test
     void aMergeThatBringsBackAnOlderFileIsRefusedOnceANewerWasAccepted() throws Exception {
         final String older = git("rev-parse", "HEAD");

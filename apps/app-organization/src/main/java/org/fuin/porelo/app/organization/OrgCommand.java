@@ -51,23 +51,44 @@ public class OrgCommand extends OrgReading {
             description = "Waits for a fresh organization check and answers its replacement value.")
     private boolean refresh;
 
+    @Option(
+            names = "--repositories",
+            description =
+                    "As --refresh, and reads how many repositories each project has, at most every"
+                            + " ten minutes for each.")
+    private boolean repositories;
+
+    final ProjectReads reads = new ProjectReads();
+
     @Mixin final GivenToken given = new GivenToken();
 
     private static final String REVOKED = "revoked";
 
     @Override
     Map<String, @Nullable Object> answer(final AccountContext machine) throws IOException {
-        given.check(refresh, "--refresh");
+        final boolean fresh = refresh || repositories;
+        given.check(fresh, "--refresh or --repositories");
         // Known before the read, so that the token asked for after it is for what was read.
         final OrganizationForge organization = given.named() ? OrgAccess.required(machine) : null;
-        OrgAccess.Reading reading = display(machine, refresh);
+        OrgAccess.Reading reading = display(machine, fresh);
         if (organization != null && GivenToken.waitedFor(reading.answers())) {
             // Asked only now, with nothing held: most reads need no token.
             given.read(machine, organization);
-            reading = display(machine, refresh, given);
+            reading = display(machine, fresh, given);
+        }
+        // Keys read earlier may be of someone removed since: they judge nothing fresh.
+        if (repositories && !reading.stale()) {
+            try {
+                reads.read(machine, reading.answers());
+            } catch (IOException ex) {
+                saying("the numbers of repositories were not kept: " + ex.getMessage());
+            }
         }
         final Map<String, @Nullable Object> answer =
-                answer(reading, OrgAccess.ownLogin(machine).orElse(null));
+                answer(
+                        reading,
+                        OrgAccess.ownLogin(machine).orElse(null),
+                        ProjectNumbers.of(machine).kept());
         final String address = OrgAccess.repository(machine).orElseThrow();
         answer.put("address", ForgeAddress.withoutUserinfo(address));
         answer.put("forge", ForgeAddress.of(address).forge().getHost());
@@ -92,7 +113,9 @@ public class OrgCommand extends OrgReading {
 
     /** The answer, in the order the contract names its fields. */
     private static Map<String, @Nullable Object> answer(
-            final OrgAccess.Reading reading, final @Nullable String login) {
+            final OrgAccess.Reading reading,
+            final @Nullable String login,
+            final ProjectNumbers.Kept numbers) {
         final OrganizationQuestions state = reading.answers();
         final OrganizationQuestions.Description description = state.describe();
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
@@ -111,7 +134,11 @@ public class OrgCommand extends OrgReading {
                 state.getPersons().stream()
                         .map(person -> person(person, reading.identities()))
                         .toList());
-        answer.put("projects", state.getProjects().stream().map(OrgCommand::project).toList());
+        answer.put(
+                "projects",
+                state.getProjects().stream()
+                        .map(project -> project(project, numbers.answer(state, project)))
+                        .toList());
         answer.put("hosts", state.getHosts().stream().map(OrgCommand::host).toList());
         answer.put("warnings", state.getWarnings());
         answer.put(
@@ -212,7 +239,8 @@ public class OrgCommand extends OrgReading {
     }
 
     private static Map<String, @Nullable Object> project(
-            final OrganizationQuestions.Project project) {
+            final OrganizationQuestions.Project project,
+            final Map<String, @Nullable Object> repositories) {
         final Map<String, @Nullable Object> row = new LinkedHashMap<>();
         row.put("project", project.project());
         row.put("admins", project.admins());
@@ -220,6 +248,7 @@ public class OrgCommand extends OrgReading {
         row.put("first_admin", project.firstAdmin());
         row.put("opened", project.filed());
         row.put("host", project.host());
+        row.put("repositories", repositories);
         return row;
     }
 

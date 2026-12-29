@@ -2087,6 +2087,16 @@ withdrawals and `TakeProject` read fresh, as before. A kept answer judges no new
 signing key, so a stale `project show` answers its repositories `cannot-say`. A window shows the kept value as stale
 until the refresh arrives, since a role just withdrawn may still stand in it.
 
+**The number of a project's repositories is kept too.** It stands in the project's own repository, so an organization of
+a hundred projects takes a hundred reads. `porelo org` therefore answers the numbers from a record on this computer, with
+when each was read, and only `porelo org --repositories` reads them, each at most every ten minutes and all within one
+limit, so a slow forge never holds up the people, machines and roles. A number is dropped once the forge denies the read
+or finds no repository, and stays with its time while the forge is only not reached.
+
+**The forge says who may read a project, the roles who may change it.** `porelo project show` answers every person of the
+organization and reads the project's repository with that person's own access. It says what the forge denied apart from a
+forge that was not reached, and no more than the forge tells: several say of a forbidden repository that there is none.
+
 ## What a build runs beside its secrets is fixed by its content
 
 A job that holds a signing key or a publishing token runs only what is named by its content. Every `uses:` names a

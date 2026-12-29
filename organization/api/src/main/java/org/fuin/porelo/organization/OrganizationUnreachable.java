@@ -18,6 +18,12 @@ public class OrganizationUnreachable extends IOException {
         HOST_KEY("host-key"),
         /** The forge refused the key or the credential offered. */
         KEY_REFUSED("key-refused"),
+        /** The forge says that this person may not read the repository. */
+        NOT_ALLOWED("not-allowed"),
+        /**
+         * The forge finds no such repository; several say the same of one this person may not read.
+         */
+        MISSING_OR_NOT_ALLOWED("missing-or-not-allowed"),
         /** The forge's name was not resolved, or no connection came about. */
         NO_NETWORK("no-network"),
         /** The asking did not end in time. */

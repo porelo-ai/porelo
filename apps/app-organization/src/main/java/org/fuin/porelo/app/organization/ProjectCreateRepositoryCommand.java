@@ -75,6 +75,11 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
         return created.written();
     }
 
+    @Override
+    @Nullable String repositoriesOf() {
+        return project;
+    }
+
     /**
      * What creating a repository made.
      *

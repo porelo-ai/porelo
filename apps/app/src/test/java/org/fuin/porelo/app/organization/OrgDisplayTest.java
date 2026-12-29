@@ -409,7 +409,7 @@ class OrgDisplayTest {
                 .isZero();
     }
 
-    // A newly granted member must not remain locked out of the page by a cached refusal.
+    // A newly granted member must not go on being shown as none.
     @Test
     void aMembershipAbsentFromTheKeptStateStillSchedulesARefresh() throws Exception {
         organization.filed("alice");
@@ -425,15 +425,17 @@ class OrgDisplayTest {
                         "alice",
                         "developer");
         assertThat(run("project", "show", "demo", "--json"))
-                .as("the kept membership is missing")
-                .isEqualTo(65);
-        assertThat(refreshRequests).as("the refusal still requests fresh membership").isEqualTo(1);
-        assertThat(answer().get("stale"))
-                .as("the refusal identifies its old state")
-                .isEqualTo(true);
-        assertThat(run("project", "show", "demo", "--refresh", "--json"))
-                .as("the grant becomes visible")
+                .as("a person of the organization sees the project")
                 .isZero();
+        assertThat(answer().get("me")).as("the kept membership is missing").isNull();
+        assertThat(refreshRequests).as("the answer requests fresh membership").isEqualTo(1);
+        assertThat(answer().get("stale")).as("the answer identifies its old state").isEqualTo(true);
+        assertThat(run("project", "show", "demo", "--refresh", "--json"))
+                .as("the replacement is answered")
+                .isZero();
+        assertThat(answer().get("me"))
+                .as("the grant becomes visible")
+                .isEqualTo(Map.of("role", "developer", "locked", false));
     }
 
     // A post-answer refresh failure must not append a second JSON object and break the page.

@@ -5,6 +5,7 @@ import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationWrites;
+import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Parameters;
 
@@ -46,6 +47,11 @@ public class ProjectAddressCommand extends OrgWriting {
                     null);
         }
         return opened.writes().changeProjectRepository(change, project, address);
+    }
+
+    @Override
+    @Nullable String repositoriesOf() {
+        return project;
     }
 
     private static boolean filedNow(final AccountContext machine, final String project)

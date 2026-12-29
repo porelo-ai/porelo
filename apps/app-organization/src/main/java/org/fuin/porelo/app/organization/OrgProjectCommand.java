@@ -106,6 +106,11 @@ public class OrgProjectCommand {
                     created.written().revision(), change.id(), created.written().again());
         }
 
+        @Override
+        @Nullable String repositoriesOf() {
+            return createRepository ? project : null;
+        }
+
         /** Its own id, from this one: asked again, each part finds its work. */
         private static OrganizationWrites.Change repositoryChange(
                 final OrganizationWrites.Change change) {

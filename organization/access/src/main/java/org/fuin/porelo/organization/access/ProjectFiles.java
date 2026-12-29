@@ -6,6 +6,7 @@ import java.util.List;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationQuestions.SigningKey;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
 import org.jspecify.annotations.Nullable;
 
@@ -34,6 +35,8 @@ public interface ProjectFiles {
      * @param signer The key the newest change is signed by, or {@code null} when it has none that
      *     verifies.
      * @param renames The file's keys still under an old name, read alike; none unless read.
+     * @param cause Why the repository could not say, or {@code null} for any other state and where
+     *     no forge was asked.
      */
     record Read(
             String state,
@@ -41,7 +44,8 @@ public interface ProjectFiles {
             @Nullable Project project,
             @Nullable String why,
             @Nullable String signer,
-            List<String> renames) {
+            List<String> renames,
+            OrganizationUnreachable.@Nullable Cause cause) {
 
         /**
          * Constructor.
@@ -52,9 +56,31 @@ public interface ProjectFiles {
          * @param why Why it is refused.
          * @param signer The key of the newest change.
          * @param renames The keys under an old name.
+         * @param cause Why the repository could not say.
          */
         public Read {
             renames = renames == null ? List.of() : List.copyOf(renames);
+        }
+
+        /** What a read found, no forge having kept it from being read. */
+        public Read(
+                final String state,
+                final @Nullable String revision,
+                final @Nullable Project project,
+                final @Nullable String why,
+                final @Nullable String signer,
+                final List<String> renames) {
+            this(state, revision, project, why, signer, renames, null);
+        }
+
+        /**
+         * A read that did not come about.
+         *
+         * @param cause Why.
+         * @return It.
+         */
+        public static Read cannotSay(final OrganizationUnreachable.Cause cause) {
+            return new Read(CANNOT_SAY, null, null, null, null, List.of(), cause);
         }
 
         /** What a read found, with nothing to rename. */

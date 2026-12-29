@@ -2,6 +2,7 @@ package org.fuin.porelo.app.organization;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,8 +16,10 @@ import org.fuin.porelo.app.account.OrganizationAccess;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.OrganizationUnreachable.Cause;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.organization.access.ProjectFiles;
@@ -25,12 +28,12 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
-/** Answers one project, for its members, or one registered on this machine alone. */
+/** Answers one project, for the organization's people, or one of this machine alone. */
 @Command(
         name = "show",
         mixinStandardHelpOptions = true,
         exitCodeOnInvalidInput = 64,
-        description = "Answers a project of the organization, for its members, or of this machine.")
+        description = "Answers a project of the organization, for its people, or of this machine.")
 public class ProjectShowCommand extends OrgReading {
 
     /** Says what each transport of a project is lent, or {@code null} where there are none. */
@@ -66,7 +69,8 @@ public class ProjectShowCommand extends OrgReading {
                 throws IOException;
     }
 
-    Files files =
+    /** Reads it at its forge, with this person's own access and nobody else's. */
+    static final Files FORGE =
             (machine, address, keys) ->
                     OrganizationKeeping.found()
                             .projectFiles(
@@ -75,6 +79,8 @@ public class ProjectShowCommand extends OrgReading {
                                     CommitSigning.agent(""),
                                     OrgAccess.projectFiles(machine))
                             .read(address, keys);
+
+    Files files = FORGE;
 
     @Parameters(index = "0", paramLabel = "PROJECT", description = "The project.")
     private String project = "";
@@ -182,13 +188,15 @@ public class ProjectShowCommand extends OrgReading {
                 members.stream()
                         .filter(member -> member.login().equals(login))
                         .findFirst()
-                        .orElseThrow(
-                                () ->
-                                        new Refused(
-                                                Refused.NOT_ALLOWED,
-                                                "a project member sees this; porelo org shows the"
-                                                        + " organization's other people the rest",
-                                                state.revision()));
+                        .orElse(null);
+        // The roles say who may change a project; who may read it is the forge's to say.
+        if (!ofTheOrganization(state, login, me != null)) {
+            throw new Refused(
+                    Refused.NOT_ALLOWED,
+                    "the organization's people see this, and this computer holds no card that"
+                            + " stands in it",
+                    state.revision());
+        }
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
         answer.put("project", project);
         answer.put("revision", state.revision());
@@ -198,7 +206,7 @@ public class ProjectShowCommand extends OrgReading {
         answer.put("host", held.host());
         answer.put("opened", held.filed());
         answer.put("address", state.getProjectRepository(project).orElse(null));
-        answer.put("me", Map.of("role", me.role(), "locked", me.locked()));
+        answer.put("me", me == null ? null : Map.of("role", me.role(), "locked", me.locked()));
         answer.put(
                 "members",
                 members.stream()
@@ -231,16 +239,16 @@ public class ProjectShowCommand extends OrgReading {
                             + project
                             + " --refresh' reads the repositories");
             answer.put("repositories", unread);
+            unread.put("cause", ProjectNumbers.NOT_READ_YET);
             putLent(answer, null);
             return answer;
         }
         final List<OrganizationQuestions.SigningKey> keys = state.signingKeys(project);
+        final String address = state.getProjectRepository(project).orElseThrow();
+        final Instant began = Instant.now();
         final ProjectFiles.Read read =
-                files.read(
-                        machine,
-                        OrgAccess.reached(
-                                machine, state.getProjectRepository(project).orElseThrow()),
-                        keys);
+                files.read(machine, OrgAccess.reached(machine, address), keys);
+        keep(machine, ProjectNumbers.Outcome.of(address, began, read));
         final Project file = read.project();
         final List<Map<String, @Nullable Object>> names = file == null ? List.of() : names(file);
         final Map<String, @Nullable Object> repositories =
@@ -253,12 +261,41 @@ public class ProjectShowCommand extends OrgReading {
         }
         repositories.put("revision", read.revision());
         repositories.put("file_signer", signer(read, keys));
-        if (read.why() != null) {
+        if (ProjectFiles.CANNOT_SAY.equals(read.state())) {
+            final Cause cause = ProjectNumbers.causeOf(read);
+            repositories.put("cause", cause.word());
+            repositories.put("why", meaning(cause.word()));
+        } else if (read.why() != null) {
             repositories.put("why", read.why());
         }
         answer.put("repositories", repositories);
-        putLent(answer, file);
+        // What is lent to a project is its members' to know.
+        putLent(answer, me == null ? null : file);
         return answer;
+    }
+
+    /**
+     * Whether a login is a person of the organization whose card is not revoked. A card refused is
+     * no card, but a member's standing is the project's to say.
+     */
+    private static boolean ofTheOrganization(
+            final OrganizationQuestions state, final @Nullable String login, final boolean member) {
+        return state.getPersons().stream()
+                .filter(person -> person.login().equals(login))
+                .anyMatch(
+                        person ->
+                                !person.revoked()
+                                        && (member
+                                                || !Organization.REFUSED.equals(person.state())));
+    }
+
+    /** Keeps the number for the organization's display, which this answer does not wait on. */
+    private void keep(final AccountContext machine, final ProjectNumbers.Outcome outcome) {
+        try {
+            ProjectNumbers.of(machine).keep(Map.of(project, outcome));
+        } catch (IOException ex) {
+            saying("the number of the project's repositories was not kept: " + ex.getMessage());
+        }
     }
 
     /** The admin whose signature makes the file read: without them it stands refused. */
@@ -370,6 +407,7 @@ public class ProjectShowCommand extends OrgReading {
         repositories.put("revision", null);
         repositories.put("own", own);
         repositories.put("names", names);
+        repositories.put("cause", null);
         return repositories;
     }
 }

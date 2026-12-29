@@ -1,0 +1,2 @@
+title: Everybody in an organization sees a project's members and, as far as the forge lets them read it, its repositories; `porelo org` names each project's number of repositories and `porelo org --repositories` reads them, and both say why one cannot be shown
+type: changed

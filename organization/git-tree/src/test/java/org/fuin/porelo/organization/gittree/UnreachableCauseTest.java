@@ -6,12 +6,16 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.Stream;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationUnreachable.Cause;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * A person shown only "could not be read" cannot tell a refused key from no network; and what the
@@ -103,6 +107,103 @@ class UnreachableCauseTest {
                                 .cause())
                 .as("a connection that never came about is no network")
                 .isEqualTo(Cause.NO_NETWORK);
+    }
+
+    // Harm: a person who may not read a project is told that the forge is down, or the other way.
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("whatForgesSayOfADeniedRead")
+    void aReadTheForgeDeniesIsNamed(final String forge, final String said) {
+        final OrganizationUnreachable unreachable = GitFailures.fromGit(LEAD, said);
+
+        assertThat(unreachable.cause().word()).as(forge).isEqualTo("not-allowed");
+    }
+
+    static Stream<Arguments> whatForgesSayOfADeniedRead() {
+        final String over = "fatal: Could not read from remote repository.\n";
+        return Stream.of(
+                Arguments.of(
+                        "a forge whose organization wants a single sign-on",
+                        "ERROR: The 'acme' organization has enabled or enforced SAML SSO.\n"
+                                + over),
+                Arguments.of(
+                        "the forge that names both reasons over ssh",
+                        "remote: ERROR: You are not allowed to download code from this project.\n"
+                                + over),
+                Arguments.of(
+                        "the forge that names user and key over ssh",
+                        "User: 5:bob with Key: 7:laptop is not authorized to read"
+                                + " acme/demo.\n"
+                                + over),
+                Arguments.of(
+                        "the forge that says access denied over ssh",
+                        "repository access denied.\n" + over),
+                Arguments.of(
+                        "any forge over https",
+                        "fatal: unable to access 'https://forge.example.org/acme/demo.git/': The"
+                                + " requested URL returned error: 403\n"));
+    }
+
+    // Harm: a forge that hides what is forbidden would be quoted as saying that nothing is there.
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("whatForgesSayOfARepositoryTheyDoNotFind")
+    void aRepositoryTheForgeDoesNotFindIsNamedAsNoMoreThanThat(
+            final String forge, final String said) {
+        final OrganizationUnreachable unreachable = GitFailures.fromGit(LEAD, said);
+
+        assertThat(unreachable.cause().word()).as(forge).isEqualTo("missing-or-not-allowed");
+        assertThat(unreachable.getMessage())
+                .as("what the server says through git is matched and never passed on")
+                .doesNotContain("remote:");
+    }
+
+    static Stream<Arguments> whatForgesSayOfARepositoryTheyDoNotFind() {
+        final String over = "fatal: Could not read from remote repository.\n";
+        final String https =
+                "fatal: repository 'https://forge.example.org/acme/demo.git/' not found\n";
+        return Stream.of(
+                Arguments.of(
+                        "the forge that hides which, in few words, over ssh",
+                        "ERROR: Repository not found.\n" + over),
+                Arguments.of(
+                        "the forge that hides which, in few words, over https",
+                        "remote: Repository not found.\n" + https),
+                Arguments.of(
+                        "the forge that names both reasons over ssh",
+                        "remote: \nremote: ERROR: The project you were looking for could not be"
+                                + " found or you don't have permission to view it.\nremote: \n"
+                                + over),
+                Arguments.of(
+                        "the forge that names both reasons over https",
+                        "remote: The project you were looking for could not be found or you don't"
+                                + " have permission to view it.\n"
+                                + https),
+                Arguments.of(
+                        "the forge that names user and key over ssh",
+                        "Cannot find repository: acme/demo\n" + over),
+                Arguments.of(
+                        "the forge that names user and key over https",
+                        "remote: Not found.\n" + https),
+                Arguments.of(
+                        "the forge that says no longer exists",
+                        "remote: You may not have access to this repository or it no longer exists"
+                                + " in this workspace. If you think this repository exists and you"
+                                + " have access, make sure you are authenticated.\n"
+                                + over),
+                Arguments.of(
+                        "the forge that says either, over ssh",
+                        "The requested repository either does not exist or you do not have access."
+                                + " If you believe this repository exists and you have access, make"
+                                + " sure you're authenticated.\n"
+                                + over),
+                Arguments.of(
+                        "the forge run by its own company, over https",
+                        "fatal: remote error: Repository does not exist\nThe requested repository"
+                                + " does not exist, or you do not have permission to access it.\n"),
+                Arguments.of(
+                        "the forge run by its own company, in two sentences, over ssh",
+                        "Repository not found\nThe requested repository does not exist, or you do"
+                                + " not have permission to access it.\n"
+                                + over));
     }
 
     @Test

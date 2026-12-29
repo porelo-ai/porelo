@@ -2219,8 +2219,9 @@ an incomplete or failed check stays stale. An interface
 can render the first answer and then replace it with the `--refresh` answer, using `stale` until that completes.
 `stale_why` says why an answer is stale, `null` when it is not: `{"cause", "said", "at"}`, `cause` one of `kept` (the
 state kept here, a check runs after the answer), `host-key` (the forge's ssh host key is not trusted here), `key-refused`
-(the forge refused the key or credential offered), `no-network`, `timeout`, `unreachable`, `incomplete` (the check
-could not judge everything new), `forge-token-needed` (the first check on this machine has no token, below) or `failed`;
+(the forge refused the key or credential offered), `no-network`, `timeout`, `unreachable`, `not-allowed` (the forge
+says that you may not read the organization's repository), `missing-or-not-allowed` (it finds none, or does not say that
+you may not read it), `incomplete` (the check could not judge everything new), `forge-token-needed` (the first check on this machine has no token, below) or `failed`;
 
 `said` is git's own lines, never what the forge said through it, or
 `null`.
@@ -2241,6 +2242,30 @@ UTC, `entry=` and the name of the credential entry the fetch was lent (`none` wh
 and the forge token's entry when the forge was asked who holds which key, and `cause=` with Porelo's own word for the
 outcome: a cause above such as `key-refused` or `no-network`, `timeout` when the refresh ran past its limit, `failed`,
 or `unknown` when none is known; then Porelo's own message. No line holds a credential's value or the forge's words.
+
+### The number of a project's repositories
+
+Each row of `projects` in `porelo org` has `repositories`: `{"count", "read_at", "cause"}`. `count` is how many
+repositories `project show` names for the project, `null` when that is not known, and `read_at` when it was read. `cause`
+is `null` after a successful read and otherwise says why the number is missing or was not renewed.
+
+`porelo org`, with `--refresh` or without, answers them from a record on this computer and asks no forge for them.
+`porelo org --repositories` checks the organization as `--refresh` does and then reads each project's own repository with
+your own access, eight at once and each at most every ten minutes, times `limits.polling`, whether that read succeeded
+or not. All reads together end after 20 seconds, times [`limits.services`](configuration.md). Where the organization is
+not reached, no project is read. The option takes a token as `--refresh` does. `project show` renews a project's number
+whenever it reads the project.
+
+| `cause` | Meaning | A number read before |
+|---|---|---|
+| `not-allowed` | The forge says that you may not read the project's repository. | is dropped |
+| `missing-or-not-allowed` | The forge finds no such repository; several, GitHub among them, say the same of one you may not read. | is dropped |
+| `refused` | The project's file is not to be believed; `project show` says why. | is dropped |
+| `not-opened` | No repository is filed for the project. | there is none |
+| `not-read-yet` | It was not read on this computer yet. | there is none |
+| `host-key`, `key-refused`, `no-network`, `timeout`, `unreachable` | The forge was not reached, as in `stale_why`; `timeout` also when the reads' common limit ended this one. | stays, with its `read_at` |
+
+### When the organization cannot be reached
 
 Other reads that cannot reach the store answer the last state trusted, with
 `"stale": true` and exit 0, or `cannot-say` (69) when it has none. No security check rests on a stale state. `--json` answers one
@@ -2292,7 +2317,7 @@ Admin's work. A person holding more than one role may exercise each of them.
 
 | Command | What it does |
 |---|---|
-| `porelo org [--json] [--refresh [--ask-token\|--token-from-keepassxc FILE]]` | Answers the organization: `name`, `kept_in`, `vouched_by`, `revision`, `stale`, `checked_at`, `age_seconds`, `me` (`null` for a person with no card), `owners`, `organization_admins` (a list of logins, or `null` before the list exists), `people`, `projects`, `hosts`, `warnings`, `refusals`, `sole_without_backup`, `forge` (the host its repository lies at), `forge_name` (the name to show for that forge, such as `GitHub`, or `null` where no installed adapter names that very host). `me.organization_admin` is a boolean saying whether you do the Organization Admin's work. `vouched` is what the identity source says on a fresh check, and `cannot-say` on a kept answer; `cannot-say` is never read as yes. |
+| `porelo org [--json] [--refresh\|--repositories [--ask-token\|--token-from-keepassxc FILE]]` | Answers the organization: `name`, `kept_in`, `vouched_by`, `revision`, `stale`, `checked_at`, `age_seconds`, `me` (`null` for a person with no card), `owners`, `organization_admins` (a list of logins, or `null` before the list exists), `people`, `projects` (each with [the number of its repositories](#the-number-of-a-projects-repositories)), `hosts`, `warnings`, `refusals`, `sole_without_backup`, `forge` (the host its repository lies at), `forge_name` (the name to show for that forge, such as `GitHub`, or `null` where no installed adapter names that very host). `me.organization_admin` is a boolean saying whether you do the Organization Admin's work. `vouched` is what the identity source says on a fresh check, and `cannot-say` on a kept answer; `cannot-say` is never read as yes. |
 | `porelo org card LOGIN [--json]` | Answers a person's card as filed, whole, with `state`. |
 | `porelo org host-card HOST [--json]` | Answers a host's card as filed, whole. |
 | `porelo org signers --state FILE --project PROJECT --json` | Builds from the state `org fetch` answered a project's `signers` and `certifiers`, in allowed signers format: only the keys in force, each until its card ends, and a locked member's not at all. |
@@ -2827,7 +2852,7 @@ Use `project show` for current review. 77 when the vault is shut and may hold th
 
 `porelo project show PROJECT [--json] [--refresh]`
 
-Answers a project for its members, `not-allowed` for anyone else, or one registered on this machine alone or `default`, from Porelo's settings, its organization fields `null`. Before a project repository is filed, `repositories` has `state` `not-opened` with `names` empty. A stale organization read has `state` `cannot-say` with `names` empty. Every answer carries `repositories.own`, the name of the project's own repository, null for `default`, which has none. With a filed repository and a fresh read, `repositories` adds `file_signer`, the login of the admin whose signature makes the file read, `null` while it stands refused: an interface warns before removing, locking or demoting that person, as the file then stands refused until another admin runs `project sign`. `repositories.review` and each of `repositories.names[].review` say the effective setting, `required` or `optional`; an omitted project review is `optional`.
+Answers a project for every person of the organization, or one registered on this machine alone or `default`, from Porelo's settings, its organization fields `null`. A person who is no member gets `me` `null` and `lent` empty, and may change nothing. A login that is no person of the organization, or whose card is revoked, gets `not-allowed`. The repositories are read with your own access, so the forge says whether you may read them. Before a project repository is filed, `repositories` has `state` `not-opened` with `names` empty. A stale organization read has `state` `cannot-say` with `names` empty. Beside `cannot-say` there is always a `why`, a sentence, and a `cause`: one of [those of the number](#the-number-of-a-projects-repositories) that say what the forge answered or why it was not reached, or `not-read-yet` for a stale read, whose own reason is in `stale_why`. With any other `state` the `cause` is `null`. Every answer carries `repositories.own`, the name of the project's own repository, null for `default`, which has none. With a filed repository and a fresh read, `repositories` adds `file_signer`, the login of the admin whose signature makes the file read, `null` while it stands refused: an interface warns before removing, locking or demoting that person, as the file then stands refused until another admin runs `project sign`. `repositories.review` and each of `repositories.names[].review` say the effective setting, `required` or `optional`; an omitted project review is `optional`.
 
 For an organization project with fewer than two unlocked admins, each `required` review gains `review_waits: "no second admin"` beside it, and the text says in one line, for the whole project or naming the repositories concerned, that this setting cannot be met, so no merge there can be approved, with the `project review` command that changes it.
 

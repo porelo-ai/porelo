@@ -48,11 +48,12 @@ final class GitFailures {
                 org.fuin.porelo.vault.RegistryText.printable(
                         ForgeAddress.withoutUserinfoIn(
                                 joinedWithout(TreeRepository.gitsOwnWords(standardError), lent)));
-        if (own.isEmpty()) {
-            return new OrganizationUnreachable(lead);
-        }
         final String said = own.length() > SAID ? own.substring(0, SAID) : own;
-        return new OrganizationUnreachable(lead + ": " + said, causeOf(said), said);
+        // Judged on all of it: what the forge itself says of the read stands in no line of git's.
+        final OrganizationUnreachable.Cause cause = causeOf(standardError, said);
+        return own.isEmpty()
+                ? new OrganizationUnreachable(lead, cause, null)
+                : new OrganizationUnreachable(lead + ": " + said, cause, said);
     }
 
     private static final int SAID = 400;
@@ -138,16 +139,40 @@ final class GitFailures {
         return said;
     }
 
-    private static OrganizationUnreachable.Cause causeOf(final String said) {
+    /** What the forges say where this person may not read. */
+    private static final java.util.regex.Pattern DENIED =
+            java.util.regex.Pattern.compile(
+                    "(?i)not authorized to read|you are not allowed to|repository access denied"
+                            + "|enabled or enforced SAML SSO|requested URL returned error: 403");
+
+    /** What a forge says that hides whether the repository is there, beside the plain words. */
+    private static final java.util.regex.Pattern HIDDEN =
+            java.util.regex.Pattern.compile(
+                    "(?i)could not be found or you don't have permission"
+                            + "|may not have access to this repository or it no longer exists"
+                            + "|does not exist,? or you do not have (permission|access)");
+
+    /**
+     * Names the cause.
+     *
+     * @param all Everything git wrote, the forge's words among it: matched, never passed on.
+     * @param said Git's own words.
+     */
+    private static OrganizationUnreachable.Cause causeOf(final String all, final String said) {
         if (said.contains("Host key verification failed")
                 || said.contains("REMOTE HOST IDENTIFICATION HAS CHANGED")) {
             return OrganizationUnreachable.Cause.HOST_KEY;
         }
+        if (HIDDEN.matcher(all).find() || TreeRepository.notThere(all)) {
+            return OrganizationUnreachable.Cause.MISSING_OR_NOT_ALLOWED;
+        }
+        if (DENIED.matcher(all).find()) {
+            return OrganizationUnreachable.Cause.NOT_ALLOWED;
+        }
         if (said.contains("Permission denied")
                 || said.contains("Authentication failed")
                 || said.contains("could not read Username")
-                || said.contains("The requested URL returned error: 401")
-                || said.contains("The requested URL returned error: 403")) {
+                || said.contains("The requested URL returned error: 401")) {
             return OrganizationUnreachable.Cause.KEY_REFUSED;
         }
         if (said.contains("Could not resolve host")

@@ -589,6 +589,89 @@ class OrgWritingCommandsTest {
         assertThat(calls).as("only project create-repository opens a project").isEmpty();
     }
 
+    // Harm: a person who changed the project's repository is shown the number of the one before.
+    @Test
+    void aProjectsNumberIsDroppedWhereItsRepositoryIsChangedHere() throws Exception {
+        final String at = "ssh://git@forge.example/acme/demo";
+        ProjectNumbers.of(context())
+                .keep(
+                        Map.of(
+                                "demo",
+                                new ProjectNumbers.Outcome(at, java.time.Instant.now(), 4, null),
+                                "other",
+                                new ProjectNumbers.Outcome(at, java.time.Instant.now(), 2, null)));
+        assertThat(ProjectNumbers.of(context()).kept().tried("demo", at)).isNotNull();
+
+        assertThat(run("project", "address", "demo", at, "--json")).isZero();
+
+        assertThat(ProjectNumbers.of(context()).kept().tried("demo", at)).isNull();
+        assertThat(ProjectNumbers.of(context()).kept().tried("other", at))
+                .as("no other project's")
+                .isNotNull();
+    }
+
+    // Harm: a read that ends late brings back the old repository's number, or a refusal just
+    // mended.
+    @Test
+    void aReadBegunBeforeAChangeOrANewerReadIsNotKept() throws Exception {
+        final String old = "ssh://git@forge.example/acme/old";
+        final String now = "ssh://git@forge.example/acme/demo";
+        final java.time.Instant began = java.time.Instant.now().minusSeconds(5);
+        final ProjectNumbers numbers = ProjectNumbers.of(context());
+
+        numbers.drop("demo");
+        numbers.keep(Map.of("demo", new ProjectNumbers.Outcome(now, began, null, "refused")));
+        assertThat(numbers.kept().tried("demo", now)).as("begun before the change").isNull();
+
+        numbers.keep(
+                Map.of("demo", new ProjectNumbers.Outcome(now, java.time.Instant.now(), 4, null)));
+        numbers.keep(Map.of("demo", new ProjectNumbers.Outcome(old, began, 2, null)));
+        assertThat(numbers.kept().tried("demo", now)).as("the newer read stays").isNotNull();
+    }
+
+    // Harm: a command that hangs with the record in hand holds up every look at the organization.
+    @Test
+    @org.junit.jupiter.api.Timeout(
+            value = 60,
+            threadMode = org.junit.jupiter.api.Timeout.ThreadMode.SEPARATE_THREAD)
+    void aRecordHeldByAnotherCommandIsNotWaitedForWithoutEnd() throws Exception {
+        final Path lock = dir.resolve("state/porelo/organization/project-repositories.lock");
+        Files.createDirectories(lock.getParent());
+        final java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        final Thread other =
+                Thread.ofPlatform()
+                        .daemon(true)
+                        .start(
+                                () -> {
+                                    try {
+                                        org.fuin.porelo.app.account.FileLocks.holding(
+                                                lock,
+                                                () -> {
+                                                    held.countDown();
+                                                    try {
+                                                        go.await();
+                                                    } catch (InterruptedException ex) {
+                                                        throw new java.io.IOException(ex);
+                                                    }
+                                                    return List.of();
+                                                });
+                                    } catch (java.io.IOException ex) {
+                                        throw new java.io.UncheckedIOException(ex);
+                                    }
+                                });
+        try {
+            assertThat(held.await(60, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> ProjectNumbers.of(context()).drop("demo"))
+                    .isInstanceOf(java.io.IOException.class)
+                    .hasMessageContaining("another command holds");
+        } finally {
+            go.countDown();
+            other.join(60_000);
+        }
+    }
+
     /** A lost key's address is refused for a new reader, and filing it again is the way back. */
     @Test
     void anAddressStandingRefusedMayBeFiledAgainAndOneNeverFiledMayNot() {

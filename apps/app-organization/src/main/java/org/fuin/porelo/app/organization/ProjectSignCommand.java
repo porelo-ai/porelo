@@ -106,6 +106,11 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
     }
 
     @Override
+    @Nullable String repositoriesOf() {
+        return project;
+    }
+
+    @Override
     void text(final Map<String, @Nullable Object> answer) {
         if (!answer.containsKey("state")) {
             super.text(answer);

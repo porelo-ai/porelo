@@ -137,6 +137,7 @@ public final class OrgAccess {
             final String otherwise,
             final String address) {
         if (unreached.cause() != OrganizationUnreachable.Cause.KEY_REFUSED
+                        && unreached.cause() != OrganizationUnreachable.Cause.NOT_ALLOWED
                 || !address.startsWith("https://")
                 || context.hasVault()) {
             return unreached(unreached, otherwise, address);

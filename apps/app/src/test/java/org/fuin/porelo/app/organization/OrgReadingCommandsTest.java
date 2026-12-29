@@ -35,7 +35,9 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.ForgeDirectory;
 import org.fuin.porelo.organization.IdentitySource;
+import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.gittree.GitTreeStore;
 import org.fuin.porelo.organization.gittree.ProjectFile;
@@ -281,6 +283,14 @@ class OrgReadingCommandsTest {
     private ProjectFile.Read projectFile =
             new ProjectFile.Read(ProjectFile.CANNOT_SAY, null, null, null);
 
+    /** The projects' own files, as the command that counts their repositories reads them. */
+    private ProjectShowCommand.Files projects =
+            (machine, at, keys) -> {
+                throw new AssertionError("no forge is asked for a number here: " + at);
+            };
+
+    private java.time.Duration readsLimit = java.time.Duration.ofSeconds(20);
+
     /** Hands the forge the token a command was given, for that one read. */
     private OrgAccess.Opener takingAToken(final OrgAccess.Opener plain) {
         return new OrgAccess.Opener() {
@@ -335,6 +345,7 @@ class OrgReadingCommandsTest {
         }
         if (line.getCommand() instanceof OrgCommand org) {
             org.given.at(terminal);
+            org.reads.through(projects, readsLimit);
         }
         if (line.getCommand() instanceof ProjectShowCommand show) {
             show.files = (machine, at, keys) -> projectFile;
@@ -669,10 +680,8 @@ class OrgReadingCommandsTest {
                 .containsExactly("demo", "default");
     }
 
-    @Test
-    void aRevokedKeyIsSaidOfMyOwnCard() throws Exception {
-        organizationYml(ORGANIZATION_YML);
-        iAm("carol");
+    /** Gives carol's place to another key, and that key's place to a third: carol's is revoked. */
+    private void revokeCarol() throws IOException {
         forge.keys.put("carol", List.of(key("alice")));
         write(
                 "people/carol.card",
@@ -697,6 +706,13 @@ class OrgReadingCommandsTest {
                         LocalDate.of(2030, 1, 1),
                         null));
         commit("mia");
+    }
+
+    @Test
+    void aRevokedKeyIsSaidOfMyOwnCard() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        iAm("carol");
+        revokeCarol();
 
         assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
 
@@ -1067,6 +1083,302 @@ class OrgReadingCommandsTest {
 
         assertThat(answer().get("reason")).isEqualTo("not-allowed");
         assertThat(out.toString()).as("no member's name").doesNotContain("carol");
+    }
+
+    // Harm: a person who may read a project at the forge is told by Porelo that they may not.
+    @Test
+    void aPersonOfTheOrganizationWhoIsNoMemberSeesTheMembersAndTheRepositories() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/demo.git\n");
+        commit("alice");
+        person("stranger");
+        iAm("stranger");
+        projectFile = readWithOneRepository();
+
+        assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat((List<?>) answer().get("members")).as("the project's members").hasSize(3);
+        assertThat((List<?>) field(answer().get("repositories"), "names"))
+                .as("the repositories the forge lets this person read")
+                .hasSize(1);
+        assertThat(new HashMap<Object, Object>(answer()))
+                .as("no role is made up for a person who has none")
+                .containsEntry("me", null);
+    }
+
+    // Harm: a person whose card was withdrawn goes on reading who works on what.
+    @Test
+    void aRevokedPersonIsNotShownAProject() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        iAm("carol");
+        revokeCarol();
+
+        assertThat(run("project", "show", "demo", "--json")).isEqualTo(65);
+
+        assertThat(answer().get("reason")).isEqualTo("not-allowed");
+        assertThat(out.toString()).as("no member's name").doesNotContain("bob");
+    }
+
+    // Harm: a person takes a forge that is down for a refusal, or asks for access they have.
+    @ParameterizedTest
+    @ValueSource(strings = {"NOT_ALLOWED", "MISSING_OR_NOT_ALLOWED", "NO_NETWORK", "TIMEOUT"})
+    void whyTheRepositoriesCannotBeSaidIsNamed(final OrganizationUnreachable.Cause cause)
+            throws Exception {
+        opened();
+        projectFile = ProjectFile.Read.cannotSay(cause);
+
+        assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
+
+        final Object repositories = answer().get("repositories");
+        assertThat(field(repositories, "state")).isEqualTo("cannot-say");
+        assertThat(field(repositories, "cause")).as("the reason").isEqualTo(cause.word());
+        assertThat(String.valueOf(field(repositories, "why")))
+                .as("a sentence for a person, the same in text")
+                .isEqualTo(OrgReading.meaning(cause.word()));
+        assertThat((List<?>) answer().get("members")).as("the members all the same").hasSize(3);
+        assertThat(run("project", "show", "demo")).as("what it said: %s", err).isZero();
+        assertThat(out.toString()).contains(OrgReading.meaning(cause.word()));
+    }
+
+    /** Files projects that each have a repository of their own. */
+    private void openedProjects(final String... names) throws IOException {
+        for (final String name : names) {
+            write("projects/" + name + "/card", "name: " + name + "\nadmin: alice\n");
+            commit("mia");
+            write(
+                    "projects/" + name + "/members.yml",
+                    "members:\n  - login: alice\n    role: admin\n");
+            commit("alice");
+            write(
+                    "projects/" + name + "/repository.yml",
+                    "address: git@forge.example:acme/" + name + ".git\n");
+            commit("alice");
+        }
+    }
+
+    /** The number {@code porelo org} answered for a project. */
+    private Map<Object, Object> number(final String project) {
+        return ((List<?>) answer().get("projects"))
+                .stream()
+                        .filter(row -> project.equals(field(row, "project")))
+                        .map(
+                                row ->
+                                        new HashMap<Object, Object>(
+                                                (Map<?, ?>) field(row, "repositories")))
+                        .findFirst()
+                        .orElseThrow();
+    }
+
+    private Map<Object, Object> numberNow(final String project) {
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+        return number(project);
+    }
+
+    // Harm: a page of people, machines and roles waits on every project's forge.
+    @Test
+    void theOrganizationNamesTheNumbersReadBeforeAndAsksNoForgeForThem() throws Exception {
+        openedProjects("other");
+        opened();
+        assertThat(numberNow("demo")).as("never read").containsEntry("cause", "not-read-yet");
+        projectFile = readWithOneRepository();
+        assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(numberNow("demo")).containsEntry("count", 1.0).containsEntry("cause", null);
+        assertThat(number("other"))
+                .containsEntry("count", null)
+                .containsEntry("read_at", null)
+                .containsEntry("cause", "not-read-yet");
+    }
+
+    // Harm: a number nobody may read any more stays on show, or one is lost with the network.
+    @Test
+    void aNumberStaysWhileTheForgeIsNotReachedAndGoesOnceItDeniesTheRead() throws Exception {
+        opened();
+        projectFile = readWithOneRepository();
+        run("project", "show", "demo", "--json");
+        final Object readAt = numberNow("demo").get("read_at");
+        assertThat(readAt).isNotNull();
+
+        projectFile = ProjectFile.Read.cannotSay(OrganizationUnreachable.Cause.NO_NETWORK);
+        run("project", "show", "demo", "--json");
+        assertThat(numberNow("demo"))
+                .as("the number with the time it was read, not that of the failed read")
+                .containsEntry("count", 1.0)
+                .containsEntry("read_at", readAt)
+                .containsEntry("cause", "no-network");
+
+        for (final OrganizationUnreachable.Cause denied :
+                List.of(
+                        OrganizationUnreachable.Cause.NOT_ALLOWED,
+                        OrganizationUnreachable.Cause.MISSING_OR_NOT_ALLOWED)) {
+            projectFile = readWithOneRepository();
+            run("project", "show", "demo", "--json");
+            projectFile = ProjectFile.Read.cannotSay(denied);
+            run("project", "show", "demo", "--json");
+            assertThat(numberNow("demo"))
+                    .containsEntry("count", null)
+                    .containsEntry("read_at", null)
+                    .containsEntry("cause", denied.word());
+        }
+        projectFile = new ProjectFile.Read(ProjectFile.REFUSED, null, null, "signed by nobody");
+        run("project", "show", "demo", "--json");
+        assertThat(numberNow("demo")).containsEntry("cause", "refused");
+    }
+
+    // Harm: the number of a repository the project no longer has is shown as its own.
+    @Test
+    void aNumberReadAtAnotherAddressIsNotUsed() throws Exception {
+        opened();
+        projectFile = readWithOneRepository();
+        run("project", "show", "demo", "--json");
+        assertThat(numberNow("demo")).containsEntry("count", 1.0);
+
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/moved.git\n");
+        commit("alice");
+
+        assertThat(numberNow("demo"))
+                .containsEntry("count", null)
+                .containsEntry("cause", "not-read-yet");
+    }
+
+    // Harm: one forge that hangs or fails takes every project's number, or the window, with it.
+    @Test
+    void oneProjectThatHangsOrFailsCostsOnlyItsOwnNumber() throws Exception {
+        openedProjects("hangs", "breaks", "denied");
+        opened();
+        readsLimit = java.time.Duration.ofSeconds(2);
+        projects =
+                (machine, at, keys) -> {
+                    if (at.contains("hangs")) {
+                        try {
+                            Thread.sleep(60_000);
+                        } catch (InterruptedException ex) {
+                            throw new IOException(ex);
+                        }
+                    }
+                    if (at.contains("breaks")) {
+                        throw new IllegalStateException("a fault of this one read");
+                    }
+                    return at.contains("denied")
+                            ? ProjectFile.Read.cannotSay(OrganizationUnreachable.Cause.NOT_ALLOWED)
+                            : readWithOneRepository();
+                };
+
+        final long start = System.nanoTime();
+        assertThat(run("org", "--repositories", "--json")).as("what it said: %s", err).isZero();
+        assertThat(java.time.Duration.ofNanos(System.nanoTime() - start))
+                .as("the reads end within their limit, not with the forge that hangs")
+                .isLessThan(java.time.Duration.ofSeconds(12));
+
+        assertThat(number("demo")).containsEntry("count", 1.0).containsEntry("cause", null);
+        assertThat(number("denied")).containsEntry("cause", "not-allowed");
+        assertThat(number("breaks")).containsEntry("cause", "unreachable");
+        assertThat(number("hangs")).containsEntry("count", null).containsEntry("cause", "timeout");
+    }
+
+    // Harm: a key agent that asks at each use asks again with every look at the page.
+    @Test
+    void aProjectReadLatelyIsNotReadAgain() throws Exception {
+        openedProjects("denied");
+        opened();
+        final List<String> read = java.util.Collections.synchronizedList(new ArrayList<>());
+        projects =
+                (machine, at, keys) -> {
+                    read.add(at);
+                    return at.contains("denied")
+                            ? ProjectFile.Read.cannotSay(OrganizationUnreachable.Cause.NOT_ALLOWED)
+                            : readWithOneRepository();
+                };
+        assertThat(run("org", "--repositories", "--json")).as("what it said: %s", err).isZero();
+        assertThat(run("org", "--repositories", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(read)
+                .as("each once, the denied one too")
+                .containsExactlyInAnyOrder(
+                        "git@forge.example:acme/demo.git", "git@forge.example:acme/denied.git");
+        assertThat(number("demo")).containsEntry("count", 1.0);
+    }
+
+    // Harm: two windows opened at once ask a key agent twice for each project.
+    @Test
+    void aSecondReadAtTheSameTimeTakesWhatTheFirstOneRead() throws Exception {
+        opened();
+        final java.util.concurrent.atomic.AtomicInteger read =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.CountDownLatch reading =
+                new java.util.concurrent.CountDownLatch(1);
+        final ProjectReads reads = new ProjectReads();
+        reads.through(
+                (machine, at, keys) -> {
+                    read.incrementAndGet();
+                    reading.countDown();
+                    try {
+                        Thread.sleep(500);
+                    } catch (InterruptedException ex) {
+                        throw new IOException(ex);
+                    }
+                    return readWithOneRepository();
+                },
+                readsLimit);
+        final OrganizationQuestions state = OrgAccess.refresh(context(), this::opened).answers();
+        final java.util.concurrent.CompletableFuture<Void> first =
+                java.util.concurrent.CompletableFuture.runAsync(() -> readAll(reads, state));
+        assertThat(reading.await(60, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+        readAll(reads, state);
+        first.get(60, java.util.concurrent.TimeUnit.SECONDS);
+
+        assertThat(read).as("one read of the project for both").hasValue(1);
+    }
+
+    private void readAll(final ProjectReads reads, final OrganizationQuestions state) {
+        try {
+            reads.read(context(), state);
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    // Harm: a file signed by an admin removed since is judged with the keys kept from before.
+    @Test
+    void noProjectIsReadWithTheKeysOfAStaleOrganization() throws Exception {
+        opened();
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+        Files.move(repo, dir.resolve("gone"));
+
+        assertThat(run("org", "--repositories", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(answer().get("stale")).isEqualTo(true);
+        assertThat(number("demo")).as("nothing read").containsEntry("cause", "not-read-yet");
+    }
+
+    // Harm: another account of this computer reads which projects a person works on.
+    @Test
+    void theNumbersAreKeptForTheirOwnerAlone() throws Exception {
+        opened();
+        projectFile = readWithOneRepository();
+        run("project", "show", "demo", "--json");
+        final Path kept = dir.resolve("state/porelo/organization/project-repositories.json");
+
+        assertThat(org.fuin.porelo.wire.OwnerOnlyPaths.holds(kept)).isTrue();
+
+        Files.writeString(kept, "{\"demo\": {\"address\": 7}, ");
+        assertThat(numberNow("demo"))
+                .as("a record that does not read is an empty one, never a failure")
+                .containsEntry("cause", "not-read-yet");
+    }
+
+    private static ProjectFile.Read readWithOneRepository() {
+        return new ProjectFile.Read(
+                ProjectFile.READ,
+                "b".repeat(40),
+                org.fuin.porelo.core.project.file.ProjectReader.read(
+                        new java.io.StringReader(
+                                LOCAL_PROJECT.replace("mine", "demo")
+                                        + "\nrepositories:\n  app:\n    upstream:"
+                                        + " git@forge.example:acme/app.git\n"),
+                        "test"),
+                null);
     }
 
     @Test
@@ -2103,30 +2415,7 @@ class OrgReadingCommandsTest {
     void aRevokedKeyIsNoCardToKeep() throws Exception {
         organizationYml(ORGANIZATION_YML);
         iAm("carol");
-        forge.keys.put("carol", List.of(key("alice")));
-        write(
-                "people/carol.card",
-                PersonCard.write(
-                        "carol",
-                        "carol",
-                        "",
-                        keys.get("alice"),
-                        LocalDate.of(2026, 1, 1),
-                        LocalDate.of(2030, 1, 1),
-                        null));
-        commit("alice");
-        forge.keys.put("alice", List.of(key("stranger")));
-        write(
-                "people/alice.card",
-                PersonCard.write(
-                        "alice",
-                        "alice",
-                        "",
-                        keys.get("stranger"),
-                        LocalDate.of(2026, 1, 1),
-                        LocalDate.of(2030, 1, 1),
-                        null));
-        commit("mia");
+        revokeCarol();
         Files.deleteIfExists(ownCardFile());
 
         assertThat(setupServing("alice")).as("what it said: %s", err).isZero();

@@ -97,6 +97,9 @@
         },
         {
           "name": "refresh"
+        },
+        {
+          "name": "repositories"
         }
       ],
       "methods": [

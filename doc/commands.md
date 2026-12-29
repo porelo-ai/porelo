@@ -453,7 +453,7 @@ The `fetch` and `signers` commands are host helpers.
 
 | Command | What you get |
 |---|---|
-| `porelo org [--json] [--refresh [--ask-token\|--token-from-keepassxc FILE]]` | Shows the organization’s people, projects, hosts and roles. |
+| `porelo org [--json] [--refresh\|--repositories [--ask-token\|--token-from-keepassxc FILE]]` | Shows the organization’s people, projects, hosts and roles; `--repositories` also counts each project’s repositories anew. |
 | `porelo org card LOGIN [--json]` | Shows a person’s filed card. |
 | `porelo org leave [--base REVISION] [--id ID] [--json]` | Withdraws your card and leaves the organization on this machine. |
 | `porelo org host-card HOST [--json]` | Shows a host’s filed card. |

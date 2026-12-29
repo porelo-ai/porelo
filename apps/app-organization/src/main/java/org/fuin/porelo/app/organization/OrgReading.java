@@ -217,21 +217,33 @@ public abstract class OrgReading implements Callable<Integer>, AccountContext.Aw
         final String said =
                 why.get("said") instanceof String words && !words.isBlank() ? ": " + words : "";
         final String at = why.get("at") instanceof String when ? " (tried " + when + ")" : "";
-        final String meaning =
-                switch (String.valueOf(cause)) {
-                    case "kept" -> "the state kept here is shown, and a check runs after it";
-                    case "host-key" -> "the forge's ssh host key is not trusted on this machine";
-                    case "key-refused" ->
-                            "the forge refused the key offered; is the ssh agent reachable and"
-                                    + " holding the key the forge lists?";
-                    case "no-network" -> "the forge could not be reached over the network";
-                    case "timeout" -> "the forge did not answer in time";
-                    case Refused.FORGE_TOKEN_NEEDED -> GivenToken.NEEDED;
-                    case "incomplete" -> "the check could not judge everything new";
-                    case "failed" -> "the check failed";
-                    default -> "the forge could not be reached";
-                };
-        return cause + ", " + meaning + said + at;
+        return cause + ", " + meaning(String.valueOf(cause)) + said + at;
+    }
+
+    /**
+     * Says a cause in a person's words.
+     *
+     * @param cause Its word.
+     * @return The sentence.
+     */
+    static String meaning(final String cause) {
+        return switch (cause) {
+            case "kept" -> "the state kept here is shown, and a check runs after it";
+            case "host-key" -> "the forge's ssh host key is not trusted on this machine";
+            case "key-refused" ->
+                    "the forge refused the key offered; is the ssh agent reachable and"
+                            + " holding the key the forge lists?";
+            case "not-allowed" -> "the forge says that you may not read the repository";
+            case "missing-or-not-allowed" ->
+                    "the forge finds no such repository, or you may not read it: several"
+                            + " forges do not say which";
+            case "no-network" -> "the forge could not be reached over the network";
+            case "timeout" -> "the forge did not answer in time";
+            case Refused.FORGE_TOKEN_NEEDED -> GivenToken.NEEDED;
+            case "incomplete" -> "the check could not judge everything new";
+            case "failed" -> "the check failed";
+            default -> "the forge could not be reached";
+        };
     }
 
     /**
