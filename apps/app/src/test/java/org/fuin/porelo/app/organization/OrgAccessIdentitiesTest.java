@@ -53,4 +53,41 @@ class OrgAccessIdentitiesTest {
         assertThat(identities.cannotSay()).isEmpty();
         assertThat(opened).hasValue(0);
     }
+
+    @Test
+    void theDefaultIdentityIsUnshareableAndNamingALazyQuestionOpensNothing() {
+        assertThat(wrapped().question()).isEmpty();
+        final var available = new java.util.concurrent.atomic.AtomicBoolean(true);
+        final IdentitySource source =
+                OrgAccess.lazy(
+                        () -> {
+                            opened.incrementAndGet();
+                            return wrapped();
+                        },
+                        () ->
+                                available.get()
+                                        ? Optional.of("adapter-api-credential-name")
+                                        : Optional.empty());
+
+        assertThat(source.question()).contains("adapter-api-credential-name");
+        assertThat(opened).hasValue(0);
+        available.set(false);
+        assertThat(source.question()).isEmpty();
+        assertThat(opened).hasValue(0);
+    }
+
+    @Test
+    void aConfiguredButUnavailableCredentialCannotPublishAnAnonymousCheck() {
+        final var named =
+                Optional.of(
+                        new org.fuin.porelo.app.account.ForgeServices.DirectoryQuestion(
+                                "adapter-api-configured-name", "configured-token"));
+        assertThat(OrgAccess.question(named, Optional.empty()))
+                .contains("adapter-api-configured-name");
+        assertThat(OrgAccess.question(named, Optional.of("configured-token")))
+                .contains("adapter-api-configured-name");
+        assertThat(OrgAccess.question(named, Optional.of("none"))).isEmpty();
+        assertThat(OrgAccess.question(named, Optional.of("another-token"))).isEmpty();
+        assertThat(OrgAccess.question(Optional.empty(), Optional.empty())).isEmpty();
+    }
 }

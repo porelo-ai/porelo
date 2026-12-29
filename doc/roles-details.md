@@ -1,6 +1,6 @@
 # Who may do what in an organization in detail
 
-An organization is one Git repository. Write access to that repository says nothing: every reader walks its history and judges each file a commit changes by the key that signed the commit. A change signed by the wrong key is refused on that path, and what the reader answers stays as it was.
+An organization is one Git repository. Write access to that repository says nothing: a fresh check walks its history and judges each file a commit changes by the key that signed the commit. Concurrent display refreshes may share an identical complete check that began after they asked; decisions still check for themselves. A change signed by the wrong key is refused on that path, and what the reader answers stays as it was.
 
 ## Role evaluation
 

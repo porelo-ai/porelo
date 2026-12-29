@@ -12,6 +12,19 @@ import java.util.Optional;
 public interface IdentitySource {
 
     /**
+     * Names the inputs of this source without opening it: adapter, API and configured credential
+     * names, never a credential value or a digest of one. Identical inputs have the same name
+     * across processes. Empty disables sharing. A source must also return empty if the inputs
+     * actually used differ, such as a configured but unavailable credential, or a token supplied
+     * for one command.
+     *
+     * @return The nonsecret question identity, or empty when it cannot be named safely.
+     */
+    default Optional<String> question() {
+        return Optional.empty();
+    }
+
+    /**
      * The keys the forge lists for a login.
      *
      * @param keys The keys, {@code ssh-ed25519 AAAA...} each, possibly none.

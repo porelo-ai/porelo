@@ -2381,7 +2381,10 @@ class GitTreeStoreTest {
         try (var left = Files.list(state())) {
             assertThat(left)
                     .as("nothing staged stays")
-                    .containsExactlyInAnyOrder(trustRecord(), state().resolve("read.lock"));
+                    .containsExactlyInAnyOrder(
+                            trustRecord(),
+                            state().resolve("read.lock"),
+                            state().resolve("checks.json"));
         }
     }
 
@@ -2877,8 +2880,15 @@ class GitTreeStoreTest {
         try (var left = Files.list(state())) {
             assertThat(left)
                     .as("no half record stays")
-                    .containsExactlyInAnyOrder(trustRecord(), state().resolve("read.lock"));
+                    .containsExactlyInAnyOrder(
+                            trustRecord(),
+                            state().resolve("read.lock"),
+                            state().resolve("checks.json"));
         }
+        assertThat(Files.readString(state().resolve("checks.json")))
+                .as("a check that failed is no result a waiting command may take")
+                .contains("\"began\"")
+                .doesNotContain("\"done\"");
     }
 
     @Test

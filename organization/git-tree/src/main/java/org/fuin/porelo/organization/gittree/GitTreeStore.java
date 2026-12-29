@@ -7,17 +7,23 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ReadTimings;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.IdentitySource;
+import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationException;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationUnreachable;
@@ -35,6 +41,8 @@ import org.jspecify.annotations.Nullable;
 public final class GitTreeStore implements KeptStore {
 
     private static final String RECORD = "trust-record.json";
+
+    Clock clock = Clock.systemDefaultZone();
 
     private final CommandRunner runner;
 
@@ -171,7 +179,8 @@ public final class GitTreeStore implements KeptStore {
                                 () -> TreeRepository.fetch(repository, runner, access),
                                 () -> true,
                                 true,
-                                new Replacing(replaced, settling));
+                                new Replacing(replaced, settling),
+                                false);
         return state == null ? replacing.run() : TreeReadLock.holding(state, replacing);
     }
 
@@ -191,9 +200,35 @@ public final class GitTreeStore implements KeptStore {
     @Override
     public Optional<OrganizationQuestions> refresh(IdentitySource identities, Current current)
             throws IOException {
+        final TreeChecks checks = state == null ? null : checks();
+        final OptionalLong before = checks == null ? OptionalLong.empty() : checks.before();
+        final Optional<String> question =
+                state == null
+                        ? Optional.empty()
+                        : identities.question().filter(value -> !value.isBlank());
         final TreeReadLock.Read<Optional<OrganizationQuestions>> refreshing =
                 () -> {
                     if (!current.check()) return Optional.empty();
+                    if (checks != null
+                            && question.isPresent()
+                            && question.equals(identities.question())) {
+                        final Optional<String> digest =
+                                checks.take(before, questionDigest(question.orElseThrow()));
+                        if (digest.isPresent()) {
+                            final Optional<Recorded> record = shareableRecord();
+                            if (record.isPresent()
+                                    && record.orElseThrow().digest().equals(digest.orElseThrow())
+                                    && current.check()
+                                    && question.equals(identities.question())
+                                    && checks.take(before, questionDigest(question.orElseThrow()))
+                                            .equals(digest)) {
+                                CalledOff.check();
+                                ReadTimings.result(ReadTimings.Result.KEPT);
+                                return Optional.of(
+                                        answers(record.orElseThrow().record(), List.of(), true));
+                            }
+                        }
+                    }
                     final OrganizationQuestions answer =
                             walkLocked(
                                     identities,
@@ -201,8 +236,22 @@ public final class GitTreeStore implements KeptStore {
                                     () -> TreeRepository.fetch(repository, runner, access),
                                     current,
                                     false,
-                                    null);
-                    return current.check() ? Optional.of(answer) : Optional.empty();
+                                    null,
+                                    true);
+                    try {
+                        if (current.check()) return Optional.of(answer);
+                        if (checks != null) checks.failed();
+                        return Optional.empty();
+                    } catch (IOException | RuntimeException ex) {
+                        if (checks != null) {
+                            try {
+                                checks.failed();
+                            } catch (IOException clearing) {
+                                ex.addSuppressed(clearing);
+                            }
+                        }
+                        throw ex;
+                    }
                 };
         return state == null ? refreshing.run() : TreeReadLock.holding(state, refreshing);
     }
@@ -244,7 +293,8 @@ public final class GitTreeStore implements KeptStore {
         return walk(
                 identities,
                 null,
-                () -> TreeRepository.borrowing(TreeRepository.checkoutDirectory(checkout), runner));
+                () -> TreeRepository.borrowing(TreeRepository.checkoutDirectory(checkout), runner),
+                false);
     }
 
     /** How the repository a walk reads is had. */
@@ -291,21 +341,29 @@ public final class GitTreeStore implements KeptStore {
 
     private OrganizationQuestions walk(
             final IdentitySource identities, final @Nullable String revision) throws IOException {
-        return walk(identities, revision, () -> TreeRepository.fetch(repository, runner, access));
+        return walk(
+                identities, revision, () -> TreeRepository.fetch(repository, runner, access), true);
     }
 
     private OrganizationQuestions walk(
-            final IdentitySource identities, final @Nullable String revision, final Opening opening)
+            final IdentitySource identities,
+            final @Nullable String revision,
+            final Opening opening,
+            final boolean publishes)
             throws IOException {
         return state == null
-                ? walkLocked(identities, revision, opening)
-                : TreeReadLock.holding(state, () -> walkLocked(identities, revision, opening));
-    }
-
-    private OrganizationQuestions walkLocked(
-            final IdentitySource identities, final @Nullable String revision, final Opening opening)
-            throws IOException {
-        return walkLocked(identities, revision, opening, () -> true, true, null);
+                ? walkLocked(identities, revision, opening, () -> true, true, null, publishes)
+                : TreeReadLock.holding(
+                        state,
+                        () ->
+                                walkLocked(
+                                        identities,
+                                        revision,
+                                        opening,
+                                        () -> true,
+                                        true,
+                                        null,
+                                        publishes));
     }
 
     private OrganizationQuestions walkLocked(
@@ -314,10 +372,73 @@ public final class GitTreeStore implements KeptStore {
             final Opening opening,
             final Current current,
             final boolean keepIncomplete,
-            final @Nullable Replacing replacing)
+            final @Nullable Replacing replacing,
+            final boolean publishes)
             throws IOException {
-        return logged(
-                () -> checked(identities, revision, opening, current, keepIncomplete, replacing));
+        final TreeChecks checks = state == null ? null : checks();
+        final Optional<String> question =
+                checks == null
+                        ? Optional.empty()
+                        : identities.question().filter(value -> !value.isBlank());
+        final String day = LocalDate.now(clock).toString();
+        final long number = checks == null ? 0 : checks.begin();
+        try {
+            return logged(
+                    () -> {
+                        final Walked walked =
+                                checked(
+                                        identities,
+                                        revision,
+                                        opening,
+                                        current,
+                                        keepIncomplete,
+                                        replacing);
+                        final OrganizationQuestions answer = walked.answer();
+                        if (checks != null
+                                && publishes
+                                && revision == null
+                                && replacing == null
+                                && walked.kept()
+                                && answer.whole()
+                                && answer.waiting().isEmpty()
+                                && answer.getWarnings().isEmpty()
+                                && everybodyAnsweredFor(answer)
+                                && question.isPresent()
+                                && question.equals(identities.question())
+                                && current.check()) {
+                            final Optional<Recorded> record = shareableRecord();
+                            if (record.isPresent()
+                                    && answer.equals(
+                                            answers(
+                                                    record.orElseThrow().record(),
+                                                    List.of(),
+                                                    true))) {
+                                CalledOff.check();
+                                checks.done(
+                                        number,
+                                        questionDigest(question.orElseThrow()),
+                                        record.orElseThrow().digest(),
+                                        day);
+                            }
+                        }
+                        return answer;
+                    });
+        } catch (IOException | RuntimeException ex) {
+            if (checks != null) {
+                try {
+                    checks.failed();
+                } catch (IOException clearing) {
+                    ex.addSuppressed(clearing);
+                }
+            }
+            throw ex;
+        }
+    }
+
+    /** Where the forge kept silent about a card, it may say to the next reader what it knows. */
+    private static boolean everybodyAnsweredFor(final OrganizationQuestions answer) {
+        return answer.getPersons().stream()
+                .noneMatch(person -> Organization.FIRST_SEEN.equals(person.state()));
     }
 
     private static OrganizationQuestions logged(
@@ -344,7 +465,9 @@ public final class GitTreeStore implements KeptStore {
         if (!answer.getRefusals().isEmpty()) ReadTimings.result(ReadTimings.Result.REFUSED);
     }
 
-    private OrganizationQuestions checked(
+    private record Walked(OrganizationQuestions answer, boolean kept) {}
+
+    private Walked checked(
             final IdentitySource identities,
             final @Nullable String revision,
             final Opening opening,
@@ -377,14 +500,16 @@ public final class GitTreeStore implements KeptStore {
                     Files.deleteIfExists(state.resolve(RECORD));
                 }
             }
+            boolean written = false;
             if ((whole || keepIncomplete)
                     && revision == null
                     && keeps(line, commit, walked.commit())
                     && (whole || !java.util.Objects.equals(commit, walked.commit()))
                     && current.check()) {
                 keep(walked, whole);
+                written = true;
             }
-            return answers(walked, warnings, whole);
+            return new Walked(answers(walked, warnings, whole), written);
         } catch (CommandException ex) {
             // A git that hangs or fails says nothing of the state.
             throw GitFailures.ofRun(ex);
@@ -423,6 +548,7 @@ public final class GitTreeStore implements KeptStore {
             final Set<String> pin,
             final String since)
             throws IOException {
+        if (state != null) checks().begin();
         return logged(() -> checkedFor(identities, host, pin, since));
     }
 
@@ -579,11 +705,75 @@ public final class GitTreeStore implements KeptStore {
         }
     }
 
+    private record Recorded(TreeRecord record, String digest) {}
+
     private static TreeRecord record(final Path file, final String address) throws IOException {
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || !OwnerOnlyPaths.holds(file)) {
+        return recorded(file, address).record();
+    }
+
+    private static Recorded recorded(final Path file, final String address) throws IOException {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || !OwnerOnlyPaths.holds(file))
             throw new CardException("the trust record is no owner-only regular file");
+        final byte[] bytes;
+        try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            bytes = input.readAllBytes();
         }
-        return TreeRecord.read(Files.readString(file, StandardCharsets.UTF_8), address);
+        return new Recorded(
+                TreeRecord.read(
+                        StandardCharsets.UTF_8
+                                .newDecoder()
+                                .decode(java.nio.ByteBuffer.wrap(bytes))
+                                .toString(),
+                        address),
+                digest(bytes));
+    }
+
+    private Optional<Recorded> shareableRecord() {
+        try {
+            final Recorded read =
+                    ReadTimings.measure(
+                            ReadTimings.Phase.READ,
+                            () ->
+                                    recorded(
+                                            java.util.Objects.requireNonNull(state).resolve(RECORD),
+                                            repository));
+            return read.record().checkedAt() != null && read.record().waiting() == null
+                    ? Optional.of(read)
+                    : Optional.empty();
+        } catch (IOException | CardException ex) {
+            CalledOff.passOn(ex);
+            return Optional.empty();
+        }
+    }
+
+    private TreeChecks checks() {
+        return new TreeChecks(java.util.Objects.requireNonNull(state), scope(), clock);
+    }
+
+    private String scope() {
+        return TreeRepository.digest(
+                Json.write(
+                        List.of(
+                                repository,
+                                organisation,
+                                description.vouchedBy(),
+                                java.util.Objects.requireNonNull(state)
+                                        .toAbsolutePath()
+                                        .normalize()
+                                        .toString())));
+    }
+
+    private String questionDigest(String identity) {
+        return TreeRepository.digest(Json.write(List.of(scope(), identity)));
+    }
+
+    private static String digest(byte[] bytes) {
+        try {
+            return java.util.HexFormat.of()
+                    .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is required", ex);
+        }
     }
 
     /** Makes a folder that is closed from its first moment, and each above it as needed. */

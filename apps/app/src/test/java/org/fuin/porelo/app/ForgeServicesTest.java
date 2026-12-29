@@ -107,6 +107,28 @@ class ForgeServicesTest {
         assertThat(wild).doesNotExist();
     }
 
+    /**
+     * Harm: commands of their own name one question in two ways, or not at all, and each of them
+     * fetches and checks the organization again.
+     */
+    @Test
+    void aCommandThatAskedNoAdapterYetNamesItsQuestionTheSameInEveryProcess() throws IOException {
+        final Path started = install("covering", List.of("https://forge.example.org/"), true);
+
+        assertThat(
+                        ForgeServices.question(
+                                        machine(),
+                                        new OrganizationForge(
+                                                "https://forge.example.org/acme/org.git",
+                                                "covering"))
+                                .orElseThrow()
+                                .identity())
+                .isEqualTo(
+                        "[\"https://forge.example.org/acme/org.git\",\"covering\","
+                                + "\"https://forge.example.org/\",[],[]]");
+        assertThat(started).as("described, never asked anything").doesNotExist();
+    }
+
     @Test
     void aRuntimeDirectoryThatCannotBeMadeIsNamedNeverReportedAsNoAdapterCovering()
             throws IOException {

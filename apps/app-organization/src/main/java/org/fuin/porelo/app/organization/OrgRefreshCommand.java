@@ -23,7 +23,6 @@ import org.fuin.porelo.core.process.RunningTelemetry;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
-import org.fuin.porelo.organization.access.KeptStore;
 import org.fuin.porelo.wire.OwnerOnlyPaths;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -213,14 +212,9 @@ public class OrgRefreshCommand extends OrgReading {
                                 return outcome("superseded");
                             final OrgAccess.Opened opened = opener.open(machine, organization);
                             entries = opened.entries();
-                            final Optional<KeptStore.Checked> last = opened.store().lastChecked();
-                            if (last.isPresent()
-                                    && last.orElseThrow().checkedAt() != null
-                                    && !String.valueOf(last.orElseThrow().checkedAt())
-                                            .equals(after)) {
-                                return outcome("refreshed");
-                            }
                             final Path receipt = state.resolve(OrgAccess.REFRESH_RECEIPT);
+                            // This receipt only throttles work; it returns no organization or
+                            // freshness claim.
                             if (recent(receipt, retry(machine.limits()))) return outcome("joined");
                             try {
                                 final Optional<OrganizationQuestions> refreshed =
@@ -267,6 +261,7 @@ public class OrgRefreshCommand extends OrgReading {
                     && repository.equals(held.get("repository"))
                     && after.equals(held.get("after"))
                     && held.get("attempted_at") instanceof String when
+                    && !Instant.parse(when).isAfter(Instant.now())
                     && Duration.between(Instant.parse(when), Instant.now()).compareTo(retry) < 0;
         } catch (RuntimeException ex) {
             return false;

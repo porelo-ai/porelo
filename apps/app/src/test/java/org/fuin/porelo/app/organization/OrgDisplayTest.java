@@ -281,7 +281,26 @@ class OrgDisplayTest {
                                 "--json"))
                 .as("a duplicate refresh completes")
                 .isZero();
-        assertThat(fetches.get()).as("a duplicate joins the completed generation").isEqualTo(1);
+        assertThat(fetches.get())
+                .as("the receipt throttles a duplicate without granting freshness")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aHelperDoesNotClaimRefreshedFromACheckOlderThanItsRequest() throws Exception {
+        keep();
+        assertThat(
+                        run(
+                                "org",
+                                "refresh-view",
+                                "--repository",
+                                TestOrganization.ADDRESS,
+                                "--after",
+                                "",
+                                "--json"))
+                .isZero();
+        assertThat(fetches.get()).as("checked_at alone cannot satisfy this request").isEqualTo(1);
+        assertThat(answer().get("outcome")).isEqualTo("refreshed");
     }
 
     // A refresh from an old settings file must not replace the new organization's displayed state.

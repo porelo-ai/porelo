@@ -2080,7 +2080,8 @@ same address is still a change for a reader to judge.
 A whole fetch of the organization's repository, its walk and the forge's lists made a page that only shows the
 organization or a project wait on its content. So `porelo org` and `porelo project show` answer from the checked state
 kept on this machine, marked `stale` with when it was checked, and a process of their own refreshes it after the
-answer; `--refresh` waits for a fresh answer instead.
+answer; `--refresh` waits for a fresh answer instead. Concurrent display refreshes share only an identical complete
+check that began after their request; a failed check supplies no answer to the others.
 
 **No decision rests on the kept state.** A change to the organization or a project, a start, a host's grants and
 withdrawals and `TakeProject` read fresh, as before. A kept answer judges no newly fetched project content with an old

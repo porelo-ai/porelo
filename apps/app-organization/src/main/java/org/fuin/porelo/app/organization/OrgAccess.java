@@ -539,6 +539,21 @@ public final class OrgAccess {
                                     organization,
                                     origin,
                                     token == null ? null : token.token());
+                        },
+                        () -> {
+                            if (given != null) return Optional.empty();
+                            try {
+                                if (!OrganizationForge.stated(context)
+                                        .filter(organization::equals)
+                                        .isPresent()) return Optional.empty();
+                                final Optional<ForgeServices.DirectoryQuestion> named =
+                                        ForgeServices.question(context, organization);
+                                return question(
+                                        named, java.util.Objects.requireNonNull(forge.get()));
+                            } catch (IOException | RuntimeException ex) {
+                                org.fuin.porelo.core.process.CalledOff.passOn(ex);
+                                return Optional.empty();
+                            }
                         }),
                 new Entries() {
                     @Override
@@ -561,16 +576,41 @@ public final class OrgAccess {
      * @return The wrapper, answering as the source does.
      */
     static IdentitySource lazy(final java.util.function.Supplier<IdentitySource> opening) {
-        return new LazyIdentities(opening);
+        return lazy(opening, Optional::empty);
+    }
+
+    /** A configured credential that was not actually lent cannot describe a shared check. */
+    static Optional<String> question(
+            Optional<ForgeServices.DirectoryQuestion> named, Optional<String> used) {
+        if (named.isEmpty()
+                || used.isPresent() && !used.orElseThrow().equals(named.orElseThrow().credential()))
+            return Optional.empty();
+        return Optional.of(named.orElseThrow().identity());
+    }
+
+    /** Names a source's inputs without constructing it. */
+    static IdentitySource lazy(
+            final java.util.function.Supplier<IdentitySource> opening,
+            final java.util.function.Supplier<Optional<String>> question) {
+        return new LazyIdentities(opening, question);
     }
 
     /** A kept display must not unlock credentials or construct a network client. */
     private static final class LazyIdentities implements IdentitySource {
         private final java.util.function.Supplier<IdentitySource> opening;
+        private final java.util.function.Supplier<Optional<String>> question;
         private @Nullable IdentitySource opened;
 
-        LazyIdentities(java.util.function.Supplier<IdentitySource> opening) {
+        LazyIdentities(
+                java.util.function.Supplier<IdentitySource> opening,
+                java.util.function.Supplier<Optional<String>> question) {
             this.opening = opening;
+            this.question = question;
+        }
+
+        @Override
+        public Optional<String> question() {
+            return question.get();
         }
 
         private synchronized IdentitySource get() {

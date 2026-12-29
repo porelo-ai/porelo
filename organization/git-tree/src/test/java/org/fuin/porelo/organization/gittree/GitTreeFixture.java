@@ -346,6 +346,13 @@ final class GitTreeFixture implements OrganizationFixture, OfflineFixture {
         commit(nameOf(admin));
     }
 
+    /** A project admin withdraws a member while another reader is fetching. */
+    void removeMember(String admin, String project, String login) throws IOException {
+        members.get(project).remove(login);
+        writeMembers(project);
+        commit(nameOf(admin));
+    }
+
     /** Hands a login's key on to another, in a card signed by both. */
     void handOn(final String login, final String to) throws IOException {
         final String from = nameOf(login);

@@ -74,6 +74,80 @@ public final class ForgeServices {
     /** The adapter that covers a forge, and the instance's address it names. */
     private record Covering(ForgeAdapter adapter, String api) {}
 
+    /** A directory's nonsecret question and the credential entry its configuration names. */
+    public record DirectoryQuestion(String identity, String credential) {}
+
+    /**
+     * Names a configured directory from the installed adapters' descriptions and the readable
+     * credential registry. It does not open the vault, and asks an adapter for nothing but its
+     * description. Unknown routing disables sharing.
+     *
+     * @param context The machine.
+     * @param organization The settings already read.
+     * @return The question, when every input can be named without a secret.
+     */
+    public static Optional<DirectoryQuestion> question(
+            AccountContext context, OrganizationForge organization) {
+        final String adapter = organization.adapter();
+        if (adapter == null) return Optional.empty();
+        // Asked here though no lock is held yet: in a command of its own nobody has asked before,
+        // and the check needs the same answers, which this process keeps.
+        final List<ForgeAdapters.Described> installed =
+                ForgeAdapters.of(context).described(DESCRIBE_WAIT);
+        final org.fuin.porelo.wire.adapter.AdapterDescription description =
+                OrganizationForge.described(installed).stream()
+                        .filter(each -> each.adapter().equals(adapter))
+                        .findFirst()
+                        .orElse(null);
+        if (description == null || description.service("directory").isEmpty())
+            return Optional.empty();
+        final AddressInstance.Found found =
+                AddressInstance.of(
+                        OrganizationForge.hosting(List.of(description)), organization.repository());
+        final String api = found.address();
+        if (api == null || found.ambiguous()) return Optional.empty();
+        final CredentialRegistry registry = context.credentialRegistry();
+        final NeedCredentials needs =
+                new NeedCredentials(context, () -> registry, () -> installed)
+                        .forOrganization(organization);
+        final ForgeAddress origin = organization.address();
+        final String url = origin.url().replaceAll("/+$", "");
+        final String https =
+                origin.forge()
+                        + "/"
+                        + origin.organization()
+                        + "/"
+                        + url.substring(url.lastIndexOf('/') + 1);
+        final var token = needs.git(https, "fetch");
+        // As the fetch itself asks: a use that cannot name its function.
+        final var fetch = needs.git(organization.repository(), null);
+        final String entry = token == null ? OrganizationAccess.NO_ENTRY : token.id();
+        return Optional.of(
+                new DirectoryQuestion(
+                        org.fuin.porelo.contracts.base.Json.write(
+                                // Lists, for one order in every process: they compare a digest.
+                                List.of(
+                                        organization.repository(),
+                                        adapter,
+                                        api,
+                                        named(token),
+                                        named(fetch))),
+                        entry));
+    }
+
+    /** A record without its secret, so one declared again under the same id is another. */
+    private static List<String> named(
+            final org.fuin.porelo.core.credential.@Nullable Credential credential) {
+        return credential == null
+                ? List.of()
+                : List.of(
+                        credential.id(),
+                        credential.kind(),
+                        String.valueOf(credential.source()),
+                        String.valueOf(credential.location()),
+                        String.valueOf(credential.account()));
+    }
+
     /**
      * Returns the directory of the forge an organization's address names.
      *
