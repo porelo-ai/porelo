@@ -979,6 +979,23 @@ one the endpoint does not have. The project file's `mcp` section stays the upper
 - Another task of the project is sent `reports: 0` in its own listing unless its endpoint reads output
   (`Logs` or `Tail`), and no task endpoint carries `Reports`.
 
+### A task's screen
+
+- A task whose [`view`](project-file.md) holds runs a virtual X screen of 1280 by 800 with a small window manager from
+  its start on, `$DISPLAY` in the container naming it. It is started again when the task is brought back, and is empty
+  then. One that cannot be started does not stop the task: the start says so in its line `view`.
+- What the screen needs is a layer of the image, for bases with `apt`, `dnf` or `apk`: the X server, the window
+  manager, fonts, and `xdotool` and ImageMagick's `import`, with which the agent uses and checks the screen itself. The
+  image of a project without `view` is unchanged.
+- With `browser: true` the image also holds `chromium`. Ubuntu has none as a package, so it comes from Debian's
+  archive, for Ubuntu 24.04 and 26.04; on another Ubuntu release the image's build stops and names these two.
+- `porelo task view TASK --stdio` speaks RFB, the protocol of VNC, on its standard input and output. It ends with its
+  viewer, with the task, or when the daemon's `CloseView` ends it. It exits 69 when the task is not running, has no
+  screen, runs under gVisor, or has a view open already.
+- `List` says whether a view is open, in the row's `view`, which a task without a screen does not have.
+- The keyboard is set to the layout `eu`, so that umlauts and accents arrive from the first key on.
+- Who reaches the screen is in [security](security.md#the-screen-of-a-task).
+
 ### Shown pictures
 
 - A task whose MCP endpoint carries `Show`, and whose project file sets

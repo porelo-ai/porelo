@@ -161,6 +161,7 @@ class ModuleRelationsTest {
                             "TaskMode",
                             "GrantedNames",
                             "CredentialShapes",
+                            "ViewKind",
                             "Waiting",
                             "WhenSettled"),
                     HOST_FILES,

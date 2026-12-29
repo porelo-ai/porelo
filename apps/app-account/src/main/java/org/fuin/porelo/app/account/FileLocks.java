@@ -357,6 +357,42 @@ public final class FileLocks {
     }
 
     /**
+     * Says whether somebody holds a lock file now, asked as often as one likes: two questions at
+     * once never take each other for a holder, as {@link #free} does. Somebody who takes the lock
+     * waits out the moment a question takes, as {@link #holdingIfFree} does.
+     *
+     * @param lock The lock file.
+     * @return Whether it is held, or cannot be asked; {@code false} when it is not there.
+     */
+    public static boolean inUse(final Path lock) {
+        synchronized (ASKING) {
+            final ReentrantLock here =
+                    HELD.computeIfAbsent(
+                            lock.toAbsolutePath().normalize(), path -> new ReentrantLock());
+            // Asked only under this process's own lock, as in free(): closing the file here would
+            // drop the lock of a thread that took it meanwhile.
+            if (here.isLocked() || !here.tryLock()) {
+                return true;
+            }
+            try (FileChannel channel =
+                            FileChannel.open(
+                                    lock, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
+                    FileLock taken = channel.tryLock(from(), Long.MAX_VALUE - from(), true)) {
+                return taken == null;
+            } catch (final NoSuchFileException ex) {
+                return false;
+            } catch (final java.nio.channels.OverlappingFileLockException | IOException ex) {
+                return true;
+            } finally {
+                here.unlock();
+            }
+        }
+    }
+
+    /** Held while {@link #inUse} asks, since one process cannot take one file's lock twice. */
+    private static final Object ASKING = new Object();
+
+    /**
      * Says whether nobody holds a lock file now, without waiting: a lock that is held - by this
      * process or another - marks what is in use, which nothing may remove.
      *

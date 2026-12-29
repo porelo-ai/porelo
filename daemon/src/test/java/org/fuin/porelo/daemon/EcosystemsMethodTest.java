@@ -159,7 +159,7 @@ class EcosystemsMethodTest {
                                                     "contract",
                                                     "Ecosystem",
                                                     "version",
-                                                    Long.valueOf(6),
+                                                    Long.valueOf(7),
                                                     "functions",
                                                     List.of("detect", "configure"),
                                                     "credentialKinds",

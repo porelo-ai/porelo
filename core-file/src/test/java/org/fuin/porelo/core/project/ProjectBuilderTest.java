@@ -50,6 +50,7 @@ class ProjectBuilderTest {
                 .commits(FULL.commits())
                 .mcpServers(FULL.mcpServers())
                 .containerImages(FULL.containerImages())
+                .view(FULL.view())
                 .build();
     }
 
@@ -129,7 +130,8 @@ class ProjectBuilderTest {
                                 CommitTrailers.NONE,
                                 java.util.Map.of(),
                                 TaskRuntime.STANDARD,
-                                java.util.List.of()));
+                                java.util.List.of(),
+                                null));
     }
 
     @ParameterizedTest
@@ -248,6 +250,7 @@ class ProjectBuilderTest {
         assertThat(full.git()).as("git").isEqualTo(FULL.git());
         assertThat(full.reviews()).as("reviews").isEqualTo(FULL.reviews());
         assertThat(full.containerImages()).as("containerImages").isEqualTo(FULL.containerImages());
+        assertThat(full.view()).as("view").isEqualTo(FULL.view());
     }
 
     @Test
@@ -266,6 +269,7 @@ class ProjectBuilderTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final Project.Builder reversed = Project.builder();
+        reversed.view(FULL.view());
         reversed.containerImages(FULL.containerImages());
         reversed.commits(FULL.commits());
         reversed.reviews(FULL.reviews());
@@ -328,6 +332,8 @@ class ProjectBuilderTest {
               package_sources: ["http://mirror.corp.example/ubuntu/"]
             containers:
               images: ["postgres:16"]
+            view:
+              browser: true
             mail:
               peers:
                 reviewer:

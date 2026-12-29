@@ -165,6 +165,7 @@ The `watch-builds` and `check-certificate` commands in the table are helpers run
 | `porelo task take-back TASK NAME` | Takes a file back. |
 | `porelo task files TASK` | Lists files given to the task. |
 | `porelo task port TASK PORT [--local PORT] [--stop]` | Opens a port of the task on this machine's loopback until interrupted. |
+| `porelo task view TASK --stdio` | Joins a viewer to the task's screen, for a viewer that starts it here or over ssh. |
 | `porelo task subtrees [-C PATH] [--json]` | Shows the repositories a checkout holds as subtrees and whether each moved. |
 | `porelo task subtrees pull DIRECTORY...` | Brings subtrees up to their confirmed sources. |
 | `porelo task subtree-source keep DIRECTORY --address ADDRESS [--branch BRANCH]` | Confirms where a subtree comes from. |

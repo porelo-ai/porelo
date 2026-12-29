@@ -138,6 +138,8 @@ public final class TaskInventory {
      *     named none.
      * @param conversation The conversation of its project it takes part in, or {@code null} for a
      *     task that takes part in none.
+     * @param viewOpen Whether a view of its virtual screen is open, or {@code null} for a task
+     *     without a screen.
      * @param helpersEnded The helpers that memory ended and that do not run again, empty when none
      *     is known.
      */
@@ -189,6 +191,7 @@ public final class TaskInventory {
             @Nullable List<String> lacks,
             @Nullable String effort,
             @Nullable String conversation,
+            @Nullable Boolean viewOpen,
             List<HelperEndings.Ended> helpersEnded) {
 
         /**
@@ -281,6 +284,9 @@ public final class TaskInventory {
             }
             if (effort != null) {
                 map.put("effort", effort);
+            }
+            if (viewOpen != null) {
+                map.put("view", Map.of("open", viewOpen));
             }
             if (conversation != null) {
                 map.put("conversation", conversation);
@@ -472,6 +478,7 @@ public final class TaskInventory {
             builder.lacks = lacks;
             builder.effort = effort;
             builder.conversation = conversation;
+            builder.viewOpen = viewOpen;
             builder.helpersEnded = helpersEnded;
             builder.supplied.addAll(Builder.REQUIRED);
             return builder;
@@ -558,6 +565,8 @@ public final class TaskInventory {
             private @Nullable List<String> lacks;
             private @Nullable String effort;
             private @Nullable String conversation;
+
+            private @Nullable Boolean viewOpen;
             private List<HelperEndings.Ended> helpersEnded = List.of();
 
             private Builder() {}
@@ -1137,6 +1146,19 @@ public final class TaskInventory {
             }
 
             /**
+             * Sets {@code viewOpen}. Defaults to {@code null}.
+             *
+             * @param value Whether a view of its virtual screen is open, or {@code null} for a task
+             *     without a screen.
+             * @return This builder.
+             */
+            public Builder viewOpen(final @Nullable Boolean value) {
+                this.viewOpen = value;
+                supplied.add("viewOpen");
+                return this;
+            }
+
+            /**
              * Sets {@code conversation}. Defaults to {@code null}.
              *
              * @param value The conversation of its project it takes part in, or {@code null} for a
@@ -1223,6 +1245,7 @@ public final class TaskInventory {
                         lacks,
                         effort,
                         conversation,
+                        viewOpen,
                         helpersEnded);
             }
         }
@@ -2496,6 +2519,10 @@ public final class TaskInventory {
                                 .orElse(null))
                 .effort(profile == null ? null : profile.effort())
                 .conversation(profile == null ? null : profile.conversation())
+                .viewOpen(
+                        profile == null || profile.view() == null
+                                ? null
+                                : org.fuin.porelo.app.taskstate.OpenView.isOpen(state))
                 .helpersEnded(new HelperEndings(state).ended())
                 .build();
     }

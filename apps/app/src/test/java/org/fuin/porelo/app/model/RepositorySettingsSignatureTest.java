@@ -190,6 +190,33 @@ class RepositorySettingsSignatureTest {
                 .isEqualTo("web-base");
     }
 
+    @Test
+    void aSignedFilesViewReachesTheProjectAndItsImageIsNamedApart() throws Exception {
+        final PoreloContext context = context();
+        final Path key = key();
+        final String[] line =
+                Files.readString(key.resolveSibling(key.getFileName() + ".pub")).strip().split(" ");
+        place(context, line[0] + " " + line[1]);
+        mirror(context, "uc", "web", "view:\n  browser: true\n", key);
+
+        final RepositoryOwnSettings.Found found = organization(context);
+
+        assertThat(found).isNotNull();
+        final var web = found.project().repository("web");
+        final org.fuin.porelo.core.project.Project project =
+                ProjectReader.plain().read(dir.resolve("project.yml"));
+        final ImageChoice choice = ImageChoice.of(context, project, web);
+        assertThat(choice.applyTo(found.project(), web))
+                .as("a start on the settled project and a prepare on the declared one build alike")
+                .satisfies(
+                        each -> {
+                            assertThat(each.view())
+                                    .isEqualTo(new org.fuin.porelo.core.project.View(true));
+                            assertThat(each.imageName()).isEqualTo("porelo/uc_web");
+                        })
+                .isEqualTo(choice.applyTo(project, web));
+    }
+
     private RepositoryOwnSettings.@org.jspecify.annotations.Nullable Found organization(
             final PoreloContext context) throws IOException {
         final Path projectFile = dir.resolve("project.yml");

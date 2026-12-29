@@ -55,6 +55,19 @@ class FileLocksTest {
     @EnabledOnOs(value = OS.LINUX, disabledReason = "reads the list of locks of Linux' kernel")
     void aProbeNeverDropsTheLockAnotherThreadOfThisProcessHolds(@TempDir Path dir)
             throws Exception {
+        heldBeside(FileLocks::free, dir);
+    }
+
+    // Harm: a list asking for a task's open view drops its lock, and a second view opens beside it.
+    @Test
+    @EnabledOnOs(value = OS.LINUX, disabledReason = "reads the list of locks of Linux' kernel")
+    void aQuestionNeverDropsTheLockAnotherThreadOfThisProcessHolds(@TempDir Path dir)
+            throws Exception {
+        heldBeside(FileLocks::inUse, dir);
+    }
+
+    private static void heldBeside(final java.util.function.Predicate<Path> probe, final Path dir)
+            throws Exception {
         // A probe's channel closing drops every lock this process holds on the file: a sign-in
         // in the daemon lost its lock to a listing, and a terminal's login then took it.
         final Path lock = dir.resolve("logins").resolve("example.lock");
@@ -65,7 +78,7 @@ class FileLocksTest {
                         .start(
                                 () -> {
                                     while (!stop.get()) {
-                                        FileLocks.free(lock);
+                                        probe.test(lock);
                                     }
                                 });
         int dropped = 0;

@@ -104,6 +104,9 @@ class PersonWaitScanTest {
                             "apps/app-task/src/main/java/org/fuin/porelo/app/task/TaskRunCommand.java",
                             DATA),
                     Map.entry(
+                            "apps/app-task/src/main/java/org/fuin/porelo/app/task/TaskViewCommand.java",
+                            HANDED),
+                    Map.entry(
                             "apps/app-vault/src/main/java/org/fuin/porelo/app/vault/CredentialsDeclareCommand.java",
                             DATA),
                     Map.entry(

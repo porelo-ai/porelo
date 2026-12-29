@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.SnippetFiles;
 import org.jspecify.annotations.Nullable;
+import org.yaml.snakeyaml.nodes.Node;
 
 /**
  * Reads a repository's {@code porelo.yml} or {@code .porelo.yml} into a {@link RepositoryFile},
@@ -47,6 +48,23 @@ public final class RepositoryFileReader {
     }
 
     /**
+     * Reads a repository's file that may ask for a view beside its image and set nothing else, as
+     * one in a project written on this machine does.
+     *
+     * @param reader The file's content.
+     * @param origin The file, for messages.
+     * @param snippets Where a {@code run_file} is read from to be checked, or {@code null} to check
+     *     only how it is named.
+     * @return The model, checked; it holds an image, a view or both.
+     * @throws ProjectFileException If anything in it is wrong.
+     * @throws ProjectException If it is not YAML.
+     */
+    public static RepositoryFile readBesideView(
+            final Reader reader, final String origin, final @Nullable SnippetFiles snippets) {
+        return read(reader, origin, snippets, Sections.REPOSITORY_VIEW);
+    }
+
+    /**
      * Reads a repository's file that may add settings beside its image, as one in the default
      * project does: only its image is read here, the rest is judged where it is merged.
      *
@@ -69,11 +87,15 @@ public final class RepositoryFileReader {
             final @Nullable SnippetFiles snippets,
             final Sections sections) {
         final Binding binding = new Binding(origin, sections);
-        final RepositoryFile file =
-                FileBinder.repository(binding, ProjectFileReader.root(reader, origin));
+        final Node root = ProjectFileReader.root(reader, origin);
+        final RepositoryFile file = FileBinder.repository(binding, root);
         ProjectFileReader.refuse(binding);
-        ProjectFileCheck.check(file, snippets, sections == Sections.REPOSITORY)
-                .forEach(binding::fault);
+        // A file may do no more than take the project's view away, which binds to no view.
+        final boolean imageRequired =
+                sections == Sections.REPOSITORY
+                        || sections == Sections.REPOSITORY_VIEW
+                                && !RepositorySettings.namesView(root);
+        ProjectFileCheck.check(file, snippets, imageRequired).forEach(binding::fault);
         ProjectFileReader.refuse(binding);
         return file;
     }

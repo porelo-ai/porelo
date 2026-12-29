@@ -52,6 +52,8 @@ class ContainerCreationTest {
 
     private final List<String> profileRefs = new ArrayList<>();
 
+    private final List<String> profileViews = new ArrayList<>();
+
     /** What the task's resolver and proxy were started with. */
     private final List<NetworkServices.Names> names = new ArrayList<>();
 
@@ -184,8 +186,10 @@ class ContainerCreationTest {
                             final String container,
                             final @Nullable InstalledAgent selected,
                             final @Nullable String taskRef,
+                            final org.fuin.porelo.wire.@Nullable ViewKind view,
                             final StartNotices notices) {
                         seen.add("profile");
+                        profileViews.add(String.valueOf(view));
                         profileRefs.add(String.valueOf(taskRef));
                         if (profileFails != null) {
                             throw profileFails;
@@ -267,6 +271,31 @@ class ContainerCreationTest {
                             assertThat(spec.commit()).isEqualTo("abc123");
                         });
         assertThat(credentialsGiven).isEmpty();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false, SCREEN", "true, BROWSER"})
+    void aTaskWithAViewFindsItsScreenInItsOwnEnvironmentAndRecordsIt(
+            final boolean browser, final String recorded) throws IOException {
+        world = new StepWorld(dir);
+        project = project.toBuilder().view(new org.fuin.porelo.core.project.View(browser)).build();
+
+        run(asked(request(), null, TaskParts.ownWork(), Map.of(), new LinkedHashMap<>(), null));
+
+        assertThat(started.getFirst().environment())
+                .as("the container's own, so every session and every run in it has it")
+                .containsEntry("DISPLAY", org.fuin.porelo.runtime.ViewScreen.DISPLAY);
+        assertThat(profileViews).containsExactly(recorded);
+    }
+
+    @Test
+    void aTaskWithoutAViewIsToldOfNoScreen() throws IOException {
+        world = new StepWorld(dir);
+
+        run(asked(request(), null, TaskParts.ownWork(), Map.of(), new LinkedHashMap<>(), null));
+
+        assertThat(started.getFirst().environment()).doesNotContainKey("DISPLAY");
+        assertThat(profileViews).containsExactly("null");
     }
 
     @Test

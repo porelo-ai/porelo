@@ -53,6 +53,38 @@ class TaskGuideTest {
                 dir.resolve("bin"));
     }
 
+    // Harm: an agent is told of a screen or a browser its task has not, or of none it has.
+    @Test
+    void tellsOnlyATaskWithAScreenOfItAndOnlyOneWithABrowserOfThat() throws IOException {
+        final String without = written(null);
+        final String screen = written(org.fuin.porelo.wire.ViewKind.SCREEN);
+        final String browser = written(org.fuin.porelo.wire.ViewKind.BROWSER);
+
+        assertThat(without).doesNotContain("$DISPLAY").doesNotContain("chromium");
+        assertThat(screen)
+                .startsWith(without)
+                .contains("`$DISPLAY`")
+                .contains("stopped and brought back")
+                .doesNotContain("chromium");
+        assertThat(browser).startsWith(screen).contains("chromium http://localhost");
+    }
+
+    private String written(final org.fuin.porelo.wire.ViewKind view) throws IOException {
+        final TaskGuide guide = new TaskGuide(paths(), TASK);
+        TaskGuideText.write(
+                guide,
+                false,
+                java.util.Map.of(),
+                null,
+                null,
+                List.of(),
+                null,
+                java.util.Map.of(),
+                List.of(),
+                view);
+        return Files.readString(guide.file());
+    }
+
     @Test
     void tellsEveryAgentOfItsFilesAndTheBuildsOfItsPushes() {
 

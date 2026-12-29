@@ -107,6 +107,14 @@ public final class RecordingCommands implements TaskCommands {
         return exit;
     }
 
+    /** Starts the program the task's screen answers with. */
+    @Override
+    public Process relay(final String container, final List<String> command) throws IOException {
+        state.ask("relay " + container);
+        run(container, AGENT, command, Map.of(), null, false);
+        return new ProcessBuilder(HeldTasks.of(state, container).relayed).start();
+    }
+
     private RecordingRuntime.Reply answered(final String container, final List<String> command) {
         return HeldTasks.of(state, container)
                 .answers

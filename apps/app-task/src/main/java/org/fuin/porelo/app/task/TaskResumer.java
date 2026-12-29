@@ -945,6 +945,10 @@ final class TaskResumer {
             }
             TaskRunner.of(context).trustCertificates(container);
             TaskRunner.of(context).startScreenWriter(container);
+            final String unseen = TaskRunner.of(context).startView(container);
+            if (unseen != null) {
+                problems.add(unseen);
+            }
 
             // The run, not only whether it runs: the helpers after the start enter its namespace.
             TaskEntry process;

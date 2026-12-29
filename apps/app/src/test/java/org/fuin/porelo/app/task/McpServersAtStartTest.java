@@ -315,7 +315,8 @@ class McpServersAtStartTest {
 
     private static void write(final TaskGuide guide, final List<String> servers)
             throws java.io.IOException {
-        TaskGuideText.write(guide, false, Map.of(), null, null, List.of(), null, Map.of(), servers);
+        TaskGuideText.write(
+                guide, false, Map.of(), null, null, List.of(), null, Map.of(), servers, null);
     }
 
     /** What the broker leaves once it serves: its pid and a token for each route. */

@@ -181,6 +181,15 @@ containers:
   images:
     - "postgres:16"
 
+# Optional. A virtual screen in each task, for a program with a window or pages you look at. Only your
+# own account reaches it. 'view: {}' asks for one without a browser; without this key a task has none.
+# A repository's porelo.yml may ask for it too: it counts once it is signed in an organization's
+# project, and otherwise once you allowed it on this machine.
+view:
+
+  # Optional. Whether the task's image holds a browser for the screen. The default is false.
+  browser: true
+
 # Optional. What the task may reach. A name not allowed here does not resolve at all.
 egress:
 
@@ -464,6 +473,7 @@ image:
 ```
 
 The repository's image adds to the project's image. Its later values win.
+The file may hold `view` too, with or without an `image`.
 See [image layers and trust](project-file-details.md#a-repositorys-own-image).
 
 ## A repository's own settings in default

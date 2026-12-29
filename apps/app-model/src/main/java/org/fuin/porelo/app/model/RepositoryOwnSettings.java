@@ -350,7 +350,7 @@ public final class RepositoryOwnSettings {
             final String project,
             final Repository repository) {
         if (!fromOrganization(context, project)) {
-            // A local project's repository gives its image alone, as before: nobody signs it.
+            // A local project's repository gives its image and view alone, as nobody signs it.
             return null;
         }
         final Path mirror = GateSupport.mirror(context, project, repository.name());

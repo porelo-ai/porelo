@@ -110,7 +110,7 @@ Feature: A repository says what its tasks are built in
             podman image exists porelo/imaged_widened && echo "an image was built" || echo "no image was built"
             porelo task remove porelo-imaged_widening --force > /dev/null 2>&1 || true
             """
-        Then its output contains "'egress' cannot be set here; only image may be set here"
+        Then its output contains "'egress' cannot be set here; only image and view may be set here"
         And its output has a line matching "exit [1-9][0-9]*"
         And its output contains "no image was built"
 

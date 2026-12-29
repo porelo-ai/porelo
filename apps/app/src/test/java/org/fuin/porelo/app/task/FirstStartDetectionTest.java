@@ -907,6 +907,34 @@ class FirstStartDetectionTest {
     }
 
     @Test
+    void theQuestionShowsTheViewItsYesAllowsAndTheDraftHoldsIt() throws Exception {
+        plugin();
+
+        final FirstStart.Answer answer =
+                answered(
+                        finding(
+                                lookups,
+                                List.of(
+                                        new Finding(
+                                                Finding.Part.VIEW,
+                                                "browser",
+                                                "true",
+                                                "package.json",
+                                                3,
+                                                Finding.Origin.CHECKOUT,
+                                                false,
+                                                "it serves pages"))));
+
+        assertThat(answer.outcome()).isEqualTo(FirstStart.Outcome.ASK_NEW);
+        assertThat(answer.file()).contains("view:\n  browser: true\n");
+        assertThat(answer.found())
+                .containsExactly(
+                        new FirstStart.Found(
+                                "view", "browser: true", "package.json", false, "it serves pages"));
+        assertThat(answer.tools()).isEmpty();
+    }
+
+    @Test
     void noQuestionNobodyAnswersLooksAnythingUp() throws Exception {
         plugin();
 

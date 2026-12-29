@@ -630,6 +630,7 @@ What such a task gives up or does differently:
   under gVisor all of the task's memory belongs to one program, the kernel, and with it the task ends. Its processor
   and process limits hold as for any other task.
 - **`porelo task port` does not reach it**, and refuses: gVisor keeps the task's loopback to itself.
+- **`porelo task view` refuses it too**: such a task has no [screen](#the-screen-of-a-task) to look at.
 - **`podman cp` reaches no file of it while it runs**: podman looks for them where only the host's kernel would have
   them. `podman exec -i` with a file on its standard input or output does, and a stopped task's files are copied as any
   other's.
@@ -871,6 +872,9 @@ says in `values`:
 | `task-stopped` | the task was stopped | `began` and `outcome` when the stop ended the run, else none |
 | `task-removed` | the task was removed | `began` and `outcome` when the removal ended the run, else none |
 
+A view of the task's [screen](#the-screen-of-a-task) writes `view-opened` and `view-ended`. The end of one whose command
+was killed, or could not write it, is written when the next view of the task is opened.
+
 - **The outcome is `done`, `failed`, `stopped` or `removed`.** A run that ends while a stop or a removal ends its
   container has that outcome, whichever process saw its end.
 
@@ -1063,6 +1067,25 @@ serving is not removed. The check and the unlink are still two steps, and anothe
 same user can bind in between. The sequence is not race-free. Closing it needs a per-run directory
 and an atomic rename, which is deliberately not built. The risk is availability, a process left
 unreachable; no credential travels this path.
+
+### The screen of a task
+
+**A task whose settings ask for `view` has a virtual screen, and only the person's own account reaches it.** The screen
+opens no port, on this machine or in the task: its server listens on a socket file inside the container, and
+`porelo task view TASK --stdio` joins a viewer to it through a program run in the container. Who can run that command
+as the person's account, here or over ssh, sees the screen; no other account and no other task does. Porelo on the host
+never opens the socket's path, where the agent could put a link to something else.
+
+- **What the screen shows is the agent's work.** The programs on it run in the task, behind its firewall, and never in
+  the person's browser or with the person's network. What a person types there reaches the agent's programs: enter
+  nothing on it that the agent must not know.
+- **Person and agent share one screen.** The agent can read all of it and use its mouse and keyboard at any time, also
+  while a person looks.
+- **The browser of `browser: true` runs without a sandbox of its own.** That sandbox needs rights a task never gets.
+  The container is the protection: a page that breaks out of the browser is where the agent already is, and the task
+  gets no more rights for the browser.
+- **One view of a task is open at a time**, and each one opened and ended is in the [event log](#the-event-log).
+- **A task under gVisor is refused a view.**
 
 ### A page opened from a task
 

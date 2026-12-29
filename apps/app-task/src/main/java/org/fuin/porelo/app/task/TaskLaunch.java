@@ -5450,9 +5450,10 @@ public final class TaskLaunch {
                                             final String named,
                                             final @Nullable InstalledAgent selected,
                                             final @Nullable String taskRef,
+                                            final org.fuin.porelo.wire.@Nullable ViewKind view,
                                             final StartNotices notices) {
                                         TaskLaunch.this.writeProfile(
-                                                named, selected, taskRef, notices);
+                                                named, selected, taskRef, view, notices);
                                     }
 
                                     /** {@inheritDoc} */
@@ -6354,6 +6355,7 @@ public final class TaskLaunch {
      * @param container Container name.
      * @param selected The agent, or {@code null} when the task has none.
      * @param branch Ref the work goes to, or {@code null}.
+     * @param view What its virtual screen holds, or {@code null} for a task without one.
      * @param notices Where a failure to record is said.
      * @throws TaskRecords.ProfileNotKept When a session end was chosen and cannot be recorded.
      */
@@ -6361,6 +6363,7 @@ public final class TaskLaunch {
             String container,
             @Nullable InstalledAgent selected,
             @Nullable String branch,
+            org.fuin.porelo.wire.@Nullable ViewKind view,
             StartNotices notices) {
         records.writeProfile(
                 container,
@@ -6387,7 +6390,8 @@ public final class TaskLaunch {
                         request.stopOnExit(),
                         request.endWithAgent(),
                         request.conversation(),
-                        request.whenSettled()),
+                        request.whenSettled(),
+                        view),
                 notices);
     }
 
@@ -7990,6 +7994,11 @@ public final class TaskLaunch {
                     created
                             ? (request.gatedAtStart() ? this.trailers : java.util.Map.of())
                             : recordedGate(container).trailers();
+            // A new task's from its project, since its record is written after this; one brought
+            // back is told of the screen it was made with, never of what its project says by now.
+            final org.fuin.porelo.wire.TaskProfile made = created ? null : keptProfile(container);
+            final org.fuin.porelo.wire.ViewKind view =
+                    created ? ContainerCreation.view(project) : made == null ? null : made.view();
             TaskGuideText.write(
                     guide,
                     mailbox.exists(),
@@ -8003,7 +8012,8 @@ public final class TaskLaunch {
                     trailers,
                     created
                             ? servers
-                            : CredentialWiring.recordedMcpServers(recordedHelpers(container)));
+                            : CredentialWiring.recordedMcpServers(recordedHelpers(container)),
+                    view);
         }
         if (!mailbox.exists()) {
             return;

@@ -24,6 +24,7 @@ import org.fuin.porelo.app.task.StartsHolds;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.task.TaskShown;
 import org.fuin.porelo.app.task.UsageStanding;
+import org.fuin.porelo.app.taskstate.OpenView;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
@@ -34,6 +35,7 @@ import org.fuin.porelo.contracts.daemon.common.NotAPicture;
 import org.fuin.porelo.contracts.daemon.common.NotAllowed;
 import org.fuin.porelo.contracts.daemon.common.NotItsOwn;
 import org.fuin.porelo.contracts.daemon.common.PictureTooLarge;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CloseViewAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ListAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.NoResultNamed;
 import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
@@ -43,11 +45,13 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.ResultAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ShowAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ShowRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StopAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ViewNotClosed;
 import org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer;
 import org.fuin.porelo.contracts.http.Answers;
 import org.fuin.porelo.contracts.http.Call;
 import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.core.process.ProgramLog;
+import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.runtime.ContainerException;
@@ -71,6 +75,28 @@ final class TaskLifecycleMethods {
      */
     static ListAnswer list(final PoreloContext context, final TaskInventory inventory) {
         return TaskAnswers.written(ListAnswer.read(listed(context, inventory)));
+    }
+
+    /**
+     * Answers {@code CloseView}: ends the open view of a task, whoever opened it.
+     *
+     * @param context The machine.
+     * @param task The task.
+     * @return Whether one was open.
+     */
+    static CloseViewAnswer closeView(final PoreloContext context, final String task) {
+        // Before a path is built from it.
+        if (!task.matches(ContainerName.NAME_PATTERN)
+                || !(new TaskIdentities(context).lookup(task, null)
+                        instanceof TaskIdentities.Found)) {
+            throw new NoSuchTask(task);
+        }
+        return switch (OpenView.close(
+                context.paths().tasks().containerState(task), context.limits())) {
+            case CLOSED -> new CloseViewAnswer(true);
+            case NONE_OPEN -> new CloseViewAnswer(false);
+            case NOT_CLOSED -> throw new ViewNotClosed(task);
+        };
     }
 
     /** The document List and an unstreamed Watch answer, as 'porelo task list' prints its rows. */

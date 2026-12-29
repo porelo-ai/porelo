@@ -21,6 +21,7 @@ import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.core.project.file.RepositoryEntry;
 import org.fuin.porelo.core.project.file.RepositoryFile;
 import org.fuin.porelo.core.project.file.ToolRepositoryEntry;
+import org.fuin.porelo.core.project.file.View;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.jspecify.annotations.Nullable;
@@ -43,6 +44,9 @@ public final class ProjectProposal {
 
     /** A setting for the plugin's own block, the key's dots nesting. */
     private static final String EXTENSION = "extension.";
+
+    /** The one key of a view, in a finding and in the file. */
+    private static final String BROWSER = "browser";
 
     private static final String BASE = "ubuntu:24.04";
 
@@ -82,6 +86,7 @@ public final class ProjectProposal {
     private final List<OfferedCredentials.Left> notOffered = new ArrayList<>();
 
     private final List<Map<String, Object>> extensionValues = new ArrayList<>();
+    private final List<Map<String, Object>> viewValues = new ArrayList<>();
     private List<ToolRepositoryEntry> toolRepositories = List.of();
     private Map<String, Object> extensions = Map.of();
     private List<Placed> tools = List.of();
@@ -94,6 +99,7 @@ public final class ProjectProposal {
     private final List<NotTaken> dropped = new ArrayList<>();
     private Map<String, String> env = Map.of();
     private ProposedContainers containers = new ProposedContainers();
+    private @Nullable Placed view;
     private boolean applied;
     private String run = "";
 
@@ -434,6 +440,11 @@ public final class ProjectProposal {
                 extensionValues.add(value);
                 continue;
             }
+            if (finding.part() == Finding.Part.VIEW) {
+                // One adapter that needs a browser is enough, so two never disagree.
+                viewValues.add(value);
+                continue;
+            }
             // Placed by the prefix alone, so two plugins disagreeing in the part still disagree.
             final boolean image = finding.key().startsWith(RUN) || finding.key().startsWith(ENV);
             groups.computeIfAbsent(
@@ -592,6 +603,16 @@ public final class ProjectProposal {
     }
 
     /**
+     * Returns the view the last {@link #answer()} put into the draft.
+     *
+     * @return It, its value as the file says it and its source each file that made it so, or {@code
+     *     null} when no adapter found a program a person looks at.
+     */
+    public @Nullable Placed view() {
+        return view;
+    }
+
+    /**
      * Returns the tools the last {@link #answer()} put into the draft's image, as a repository's
      * own file adds them: its lines and variables, the base image left to the project.
      *
@@ -660,6 +681,9 @@ public final class ProjectProposal {
         run.lines().forEach(line -> lines.add("image.run: " + line));
         env.forEach((name, value) -> lines.add("image.env: " + name + ": " + value));
         containers.placed().forEach(each -> lines.add("containers.images: " + each.value()));
+        if (view != null) {
+            lines.add("view." + view.value());
+        }
         hosts.forEach(host -> lines.add("egress.domains: " + host));
         toolRepositories.forEach(
                 each ->
@@ -924,6 +948,7 @@ public final class ProjectProposal {
         }
         final Map<String, Object> blocks = blocks(notPlaced);
         containers = started;
+        view = placedView(notPlaced);
         toolRepositories = List.copyOf(repositories);
         extensions = blocks;
         tools = List.copyOf(found);
@@ -940,6 +965,7 @@ public final class ProjectProposal {
                         || !placedEnv.isEmpty()
                         || !repositories.isEmpty()
                         || started.section() != null
+                        || view != null
                         || !blocks.isEmpty();
         run = packages.toString();
         // What was found and where each value was read is the answer's to say, beside the draft:
@@ -1026,7 +1052,48 @@ public final class ProjectProposal {
                 null,
                 Map.of(),
                 Map.of(),
-                containers.section());
+                containers.section(),
+                view == null ? null : new View(view.value().equals(BROWSER + ": true")));
+    }
+
+    /**
+     * The view the adapters' findings ask for, a browser winning over none; a finding of another
+     * shape is left for a person.
+     */
+    private @Nullable Placed placedView(final List<Map<String, Object>> notPlaced) {
+        final List<Map<String, Object>> taken = new ArrayList<>();
+        for (var value : viewValues) {
+            if (BROWSER.equals(value.get("key"))
+                    && Set.of("true", "false").contains(value.get("value"))) {
+                taken.add(value);
+            } else {
+                notPlaced.add(value);
+                drop(value, "it says of a view neither that it needs a browser nor that not", true);
+            }
+        }
+        if (taken.isEmpty()) {
+            return null;
+        }
+        final boolean browser = taken.stream().anyMatch(each -> "true".equals(each.get("value")));
+        final List<Map<String, Object>> deciding =
+                taken.stream()
+                        .filter(each -> String.valueOf(browser).equals(each.get("value")))
+                        .toList();
+        return new Placed(
+                "view",
+                BROWSER + ": " + browser,
+                each(deciding, "file", ", "),
+                each(deciding, "note", "; "));
+    }
+
+    /** One field of several findings, each text once. */
+    private static String each(
+            final List<Map<String, Object>> values, final String field, final String between) {
+        return values.stream()
+                .map(value -> String.valueOf(value.get(field)))
+                .filter(text -> !text.isEmpty())
+                .distinct()
+                .collect(java.util.stream.Collectors.joining(between));
     }
 
     /**

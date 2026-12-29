@@ -385,6 +385,30 @@ class RepositoryOwnSettingsTest {
                 .containsOnlyKeys("provider-a");
     }
 
+    @Test
+    void anEmptyViewIsNotAllowedBeforeAYesAndThenNamesTheImageApart() throws Exception {
+        final PoreloContext context = context();
+        final Path projectFile = shop(context, "view: {}\n");
+        final org.fuin.porelo.core.project.Project project =
+                ProjectReader.plain().read(projectFile);
+
+        final StartCheck.Result refused =
+                StartCheck.withSettings(context, READY, projectFile, "shop");
+
+        assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.SETTINGS_NOT_ALLOWED);
+        assertThat(refused.settingsToAllow())
+                .containsExactly(Map.of("key", "view", "value", "{}", "was", "", "removed", false));
+        assertThat(RepositoryOwnSettings.allowIfUnchanged(context, "shop", refused.settingsHash()))
+                .isTrue();
+        final org.fuin.porelo.core.project.Project applied =
+                ImageChoice.of(context, project, project.repository("shop"))
+                        .applyTo(project, project.repository("shop"));
+        assertThat(applied.view()).isEqualTo(new org.fuin.porelo.core.project.View(false));
+        assertThat(applied.imageName())
+                .as("the image of the other repositories in 'default' stays theirs")
+                .isEqualTo("porelo/default_shop");
+    }
+
     private Path shop(final PoreloContext context, final String porelo) throws Exception {
         Files.createDirectories(checkout());
         Files.writeString(checkout().resolve("porelo.yml"), porelo);

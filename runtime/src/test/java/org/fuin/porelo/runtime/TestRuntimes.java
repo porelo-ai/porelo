@@ -219,6 +219,12 @@ public final class TestRuntimes {
         }
 
         @Override
+        public Process relay(final String container, final List<String> command)
+                throws java.io.IOException {
+            return commands.relay(container, command);
+        }
+
+        @Override
         public int asRoot(
                 final String container, final List<String> command, final @Nullable Path input) {
             final int exit = commands.asRoot(container, command, input);

@@ -147,7 +147,8 @@ class TaskRecordsTest {
                         false,
                         false,
                         null,
-                        org.fuin.porelo.wire.WhenSettled.STOP);
+                        org.fuin.porelo.wire.WhenSettled.STOP,
+                        null);
 
         assertThatThrownBy(() -> records.writeProfile(CONTAINER, profile, notices))
                 .isInstanceOf(TaskRecords.ProfileNotKept.class)

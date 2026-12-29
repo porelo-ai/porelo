@@ -86,6 +86,19 @@ class FirstStartDraftTest {
     }
 
     @Test
+    void theRepositorysFileKeepsTheView() {
+        final String project =
+                "project:\n  name: shop-project\n  security_class: guarded\n"
+                        + "image:\n  from: ubuntu:24.04\n";
+
+        assertThat(FirstStartDraft.repositoryDraft(project + "view:\n  browser: true\n"))
+                .contains("view:\n  browser: true\n");
+        assertThat(FirstStartDraft.repositoryDraft(project + "view:\n  browser: false\n"))
+                .contains("view:\n  browser: false\n");
+        assertThat(FirstStartDraft.repositoryDraft(project)).doesNotContain("view");
+    }
+
+    @Test
     void aTextChangedSinceTheQuestionWritesNothing() {
         assertThatThrownBy(
                         () ->

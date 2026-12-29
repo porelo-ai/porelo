@@ -80,6 +80,7 @@ final class FileYaml {
             put(containers, "images", file.containers().images());
             top.put("containers", containers);
         }
+        view(top, file.view());
         if (file.egress() != null) {
             final Map<String, Object> egress = new LinkedHashMap<>();
             put(egress, "sets", file.egress().sets());
@@ -199,7 +200,17 @@ final class FileYaml {
         if (file.image() != null) {
             top.put("image", image(file.image()));
         }
+        view(top, file.view());
         return top;
+    }
+
+    /** Kept when empty: the section alone asks for a view. */
+    private static void view(final Map<String, Object> top, final @Nullable View view) {
+        if (view != null) {
+            final Map<String, Object> section = new LinkedHashMap<>();
+            put(section, "browser", view.browser());
+            top.put("view", section);
+        }
     }
 
     private static Map<String, Object> repository(final RepositoryEntry entry) {

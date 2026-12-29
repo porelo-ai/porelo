@@ -461,6 +461,7 @@ public final class ProjectReader {
                                 : Objects.requireNonNull(info.secrets()))
                 .runtime(runtime(info.runtime()))
                 .containerImages(file.containers() == null ? List.of() : file.containers().images())
+                .view(view(file.view()))
                 .git(instance(file.git()))
                 .reviews(instance(file.reviews()))
                 .commits(
@@ -475,6 +476,18 @@ public final class ProjectReader {
                 ? TaskRuntime.STANDARD
                 : TaskRuntime.of(word)
                         .orElseThrow(() -> new IllegalStateException("checked: runtime"));
+    }
+
+    /**
+     * Resolves a file's {@code view} section.
+     *
+     * @param section The section, or {@code null} for none.
+     * @return The view, or {@code null} for none.
+     */
+    static org.fuin.porelo.core.project.@Nullable View view(final @Nullable View section) {
+        return section == null
+                ? null
+                : new org.fuin.porelo.core.project.View(Boolean.TRUE.equals(section.browser()));
     }
 
     private static @Nullable ServiceInstance instance(@Nullable ServiceAt at) {

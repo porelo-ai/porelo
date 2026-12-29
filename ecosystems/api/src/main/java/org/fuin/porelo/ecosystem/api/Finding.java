@@ -30,7 +30,13 @@ public record Finding(
         TOOLS,
 
         /** What a project's file may declare. */
-        RULES
+        RULES,
+
+        /**
+         * That the program has a window or pages a person looks at: the key is {@code browser}, the
+         * value {@code true} or {@code false}, at most one for each plugin and never unknown.
+         */
+        VIEW
     }
 
     /** Whose file a finding comes from. */

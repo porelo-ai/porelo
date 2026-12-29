@@ -801,6 +801,19 @@ class PodmanTest {
         assertThat(arguments).startsWith("podman", "exec");
     }
 
+    // Harm: a relay outside the task's profile cannot reach the screen, or root's reaches more.
+    @Test
+    void aRelayIsAnAgentsRunWithItsInputKeptOpen() {
+        final List<String> run =
+                commands(podman).executeArguments("box", java.util.Map.of(), ViewScreen.relay());
+        final List<String> relay = commands(podman).relayArguments("box", ViewScreen.relay());
+
+        assertThat(relay).containsOnlyOnce("--interactive").doesNotContain("--tty");
+        assertThat(relay.stream().filter(each -> !"--interactive".equals(each)))
+                .as("the same user, profile and container as an agent's run")
+                .containsExactlyElementsOf(run);
+    }
+
     @Test
     void theWindowsShellSaysWhenItEndedRatherThanBeingGuessedAt() {
 

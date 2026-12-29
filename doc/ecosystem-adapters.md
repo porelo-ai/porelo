@@ -64,7 +64,7 @@ Such a package must turn off Windows' redirection of files below `AppData`, or i
 - Discovery invokes each executable with `describe` and reads a JSON object on standard output with the members of
   the answer of the contract `Adapter`: `adapter`, `services` and optionally `git`.
 - `adapter` must equal the directory's name, the ecosystem it serves; a mismatch is listed as refused by name.
-- The describe names one service, `build-tool`, contract `Ecosystem`, version `6.0`, the credential kinds `basic` and
+- The describe names one service, `build-tool`, contract `Ecosystem`, version `7.0`, the credential kinds `basic` and
   `header`, and the functions it serves: `detect` and `configure` are mandatory, `resolve`, `offered-credentials` and
   `offered-secret` are optional.
 - Limits: a description has ten seconds to finish and may contain at most 64 KB.
@@ -122,6 +122,13 @@ A container image a build starts is a finding of the part `TOOLS`:
   tag or digest is proposed with `:latest`, which is what a build that asks for it gets.
 - **Not readable:** key `container`, no value, `unknown`, with the file and the line. Porelo names each such place and
   shows once how to write an image into the project file; it never guesses one.
+
+A program with a window or pages a person looks at is a finding of the part `VIEW`:
+
+- **Key and value:** key `browser`, value `true` where the pages need one and `false` for a window; at most one for
+  each adapter, and never `unknown`.
+- **In the draft:** it becomes the file's [`view`](project-file.md). Where adapters differ, `true` wins and stands in the
+  draft; it is no disagreement.
 
 ## At a first start
 
@@ -216,7 +223,7 @@ Do not execute a build file to learn what it would do.
   `findings` (the finding keys that set up the tool). A tool whose version needs a lookup says "not looked up" as
   its failure in Detect. Each ask carries `value`, `file`, `line` and `origin`, with the same source rules as a finding.
   A tool naming a finding absent from the same answer is refused, in Detect and Resolve alike.
-- **Finding fields:** `part` (`TOOLS` or `RULES`), `key`, `value`, `file`, `line`, `origin`, `unknown`, and `note`.
+- **Finding fields:** `part` (`TOOLS`, `RULES` or `VIEW`), `key`, `value`, `file`, `line`, `origin`, `unknown`, and `note`.
 - **Origins and paths:**
   - `YOURS`: path relative to home.
   - `CHECKOUT`: path relative to the checkout.

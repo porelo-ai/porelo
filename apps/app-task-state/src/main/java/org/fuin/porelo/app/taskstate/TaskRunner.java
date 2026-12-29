@@ -514,7 +514,8 @@ public class TaskRunner {
     /**
      * Finishes a start whose loaded rules were compared with the prepared ones: the first that
      * enters the container. Installs the task's authority where its start copied one into its
-     * state, gives it the account's tmux settings and starts its screen writer.
+     * state, gives it the account's tmux settings and starts its screen writer and its virtual
+     * screen.
      *
      * @param container The task, running.
      * @param out Where the start is said.
@@ -526,6 +527,10 @@ public class TaskRunner {
         trustCertificates(container);
         giveAccountTmux(container, out);
         startScreenWriter(container);
+        final String unseen = startView(container);
+        if (unseen != null) {
+            out.println("view      " + unseen);
+        }
         progress.containerDone();
     }
 
@@ -587,6 +592,48 @@ public class TaskRunner {
             // Its screen is then asked of the task, as it always was.
         }
     }
+
+    /**
+     * Starts the virtual screen of a task that was made with one, after every start, since a stop
+     * ends it. What the task was made with is read from its own record, never from its project's
+     * settings of today: its image is the one it was made with too. Never fatal.
+     *
+     * @param container The task's container.
+     * @return Why the screen is not there, or {@code null} when it is, or the task has none.
+     */
+    public @Nullable String startView(final String container) {
+        final org.fuin.porelo.wire.TaskProfile made =
+                org.fuin.porelo.wire.TaskProfile.readFrom(paths.tasks().containerState(container));
+        if (made == null || made.view() == null) {
+            return null;
+        }
+        final String why;
+        try {
+            final org.fuin.porelo.core.process.CommandResult started =
+                    podman.commands()
+                            .askAsRun(
+                                    container,
+                                    org.fuin.porelo.runtime.ViewScreen.start(),
+                                    factors.get().machines(VIEW_LIMIT));
+            if (started.exitCode() == 0) {
+                return null;
+            }
+            // The agent's image wrote it: one line, printable.
+            why =
+                    started.standardError()
+                            .lines()
+                            .reduce((first, last) -> last)
+                            .map(line -> line.replaceAll("\\p{Cntrl}", " ").strip())
+                            .filter(line -> !line.isEmpty())
+                            .orElse("exit " + started.exitCode());
+        } catch (final org.fuin.porelo.core.process.CommandException ex) {
+            return "the task's screen did not come up, so no view of it opens: " + ex.getMessage();
+        }
+        return "the task's screen did not come up, so no view of it opens: " + why;
+    }
+
+    /** How long the virtual screen has to come up, before the machine's limit factor. */
+    private static final java.time.Duration VIEW_LIMIT = java.time.Duration.ofSeconds(30);
 
     /**
      * Returns the path of the running porelo binary, for the hooks to start helpers with.

@@ -11,6 +11,9 @@ import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.taskstate.StartSpec;
 import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.View;
+import org.fuin.porelo.runtime.ViewScreen;
+import org.fuin.porelo.wire.ViewKind;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -111,12 +114,14 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
          * @param container The task's container name.
          * @param selected The agent, or {@code null}.
          * @param taskRef The ref the task's work goes to, or {@code null}.
+         * @param view What its virtual screen holds, or {@code null} for a task without one.
          * @param notices Where a failure to record is said.
          */
         void writeProfile(
                 String container,
                 @Nullable InstalledAgent selected,
                 @Nullable String taskRef,
+                @Nullable ViewKind view,
                 StartNotices notices);
 
         /** Spends the key this start drew: from here the container may exist. */
@@ -240,7 +245,14 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
         // What only this start knows: which agent, how somebody is meant to be involved, what
         // it was asked to do, its model and which ref its work goes to. Written before the
         // container runs, so a listing never reads a running task without it.
-        ports.writeProfile(container, selected, environmentCache.get("PORELO_TASK_REF"), notices);
+        final ViewKind view = view(project);
+        if (view != null) {
+            // In the container's own environment, so an attended session and an unattended agent
+            // alike find the screen, after a stop and a return too.
+            environmentCache.put("DISPLAY", ViewScreen.DISPLAY);
+        }
+        ports.writeProfile(
+                container, selected, environmentCache.get("PORELO_TASK_REF"), view, notices);
         // The port is decided before this, so the firewall rule can name it; the gate itself
         // starts afterwards, because its log lives in the state directory that start() creates.
         // Starting it first silently failed to spawn at all.
@@ -307,5 +319,11 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
                             }
                         });
         return new StepOutcome.GoOn<>(new ContainerStarted(issued));
+    }
+
+    /** What the virtual screen a project asks for holds, or {@code null} for none. */
+    static @Nullable ViewKind view(final Project project) {
+        final View asked = project.view();
+        return asked == null ? null : asked.browser() ? ViewKind.BROWSER : ViewKind.SCREEN;
     }
 }

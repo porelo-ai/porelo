@@ -108,8 +108,8 @@ class InstalledEcosystemTest {
                                         List.of(LATER_ECOSYSTEM)))
                 .isInstanceOf(EcosystemException.class)
                 .hasMessageContaining(
-                        "The adapter fake describes Ecosystem 6.3; this Porelo serves Ecosystem 6.0"
-                                + " to 6.2")
+                        "The adapter fake describes Ecosystem 7.3; this Porelo serves Ecosystem 7.0"
+                                + " to 7.2")
                 .hasMessageContaining(executable.toString());
         assertThat(Files.readAllLines(log)).containsExactly("Describe");
         assertThat(run()).isEmptyDirectory();
@@ -309,7 +309,7 @@ class InstalledEcosystemTest {
 
     @Test
     void refusesAPluginOfAnotherContractVersionNamingTheProgram() throws IOException {
-        for (final String version : List.of("5.0", "7.0", "6.1", "6", "4294967302.0")) {
+        for (final String version : List.of("6.0", "8.0", "7.1", "7", "4294967303.0")) {
             final Path executable = named("fake", Version.class, version);
             assertThatThrownBy(() -> new InstalledEcosystem(executable, run()))
                     .as("version %s, older or newer, is refused alike", version)

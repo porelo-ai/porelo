@@ -25,7 +25,8 @@ public final class RepositoryFileWriter {
         final String written = FileYaml.dump(FileYaml.repository(file));
         // What cannot be read back, such as a file past what the reader takes, is not written.
         if (!file.equals(
-                RepositoryFileReader.read(new StringReader(written), "the written file", null))) {
+                RepositoryFileReader.readBesideView(
+                        new StringReader(written), "the written file", null))) {
             throw new ProjectException("The file would not read back as it was written");
         }
         return written;

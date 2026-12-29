@@ -450,6 +450,22 @@ final class ProjectSchema {
                             "[]",
                             false),
                     key(
+                            "",
+                            "view",
+                            "A virtual screen in each task, for a program with a window; only the"
+                                    + " person's own account reaches it. 'view: {}' asks for one"
+                                    + " without a browser, and without the key a task has none.",
+                            "map",
+                            "",
+                            false),
+                    key(
+                            "view",
+                            "browser",
+                            "Whether the task's image holds a browser for the screen.",
+                            "boolean",
+                            "false",
+                            false),
+                    key(
                             "egress",
                             "sets",
                             "Curated sets of destinations by name; 'porelo shield sets' lists this"

@@ -250,7 +250,8 @@ final class FirstStartDraft {
                                 null,
                                 Map.of(),
                                 Map.of(),
-                                project.containers()));
+                                project.containers(),
+                                project.view()));
         org.fuin.porelo.core.project.file.RepositoryFileReader.readBesideSettings(
                 new java.io.StringReader(written), REPOSITORY_FILE, null);
         return written;

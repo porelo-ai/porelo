@@ -12,6 +12,7 @@ import java.util.Set;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.SnippetFiles;
 import org.jspecify.annotations.Nullable;
+import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.nodes.MappingNode;
 import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.NodeTuple;
@@ -29,6 +30,12 @@ public final class RepositorySettings {
 
     /** Where the project's own values come from, in every source list. */
     public static final String PROJECT = "the project";
+
+    /** The one section whose presence is a value: empty, it asks for a view all the same. */
+    private static final String VIEW = "view";
+
+    /** What the presence of {@link #VIEW} is asked for as. */
+    private static final String PRESENT = "{}";
 
     private static final String RUN = "run";
     private static final String RUN_FILE = "run_file";
@@ -118,13 +125,95 @@ public final class RepositorySettings {
         ProjectFileReader.refuse(binding);
         ProjectFileCheck.check(file, snippets).forEach(binding::fault);
         ProjectFileReader.refuse(binding);
+        final Map<String, String> now = values(merged.root());
         return new Read(
                 file,
-                asked(was, values(merged.root())),
-                merged.sources(),
+                asked(was, now),
+                sources(merged, all, now.containsKey(VIEW)),
                 merged.removed().stream()
+                        // A later file may ask again for the view an earlier one took away.
+                        .filter(each -> !VIEW.equals(each.path()) || !now.containsKey(VIEW))
                         .map(each -> new Removal(each.path(), each.by()))
                         .toList());
+    }
+
+    /**
+     * What a repository's file makes of a project's view.
+     *
+     * @param view The view its tasks have, or {@code null} for none.
+     * @param asked What of it the file sets otherwise than the project, removals last.
+     */
+    public record OwnView(org.fuin.porelo.core.project.@Nullable View view, List<Asked> asked) {}
+
+    /**
+     * Adds the {@code view} of a repository's file to a project's, and nothing else of the file.
+     *
+     * @param project The project's own view, or {@code null} when it asks for none.
+     * @param layer The repository's file.
+     * @return What they make together.
+     * @throws ProjectException If the file is no YAML or the merge refuses.
+     * @throws ProjectFileException If the section is wrong.
+     */
+    public static OwnView view(
+            final org.fuin.porelo.core.project.@Nullable View project, final Layer layer) {
+        final Node own =
+                Binding.compose(
+                        new StringReader(
+                                project == null
+                                        ? "{}"
+                                        : "view: {browser: " + project.browser() + "}"),
+                        PROJECT);
+        final Node added =
+                viewAlone(Binding.compose(new StringReader(layer.text()), layer.source()));
+        final Map<String, String> was = values(Objects.requireNonNull(own, "a mapping composes"));
+        final Node merged =
+                SettingsMerge.merge(
+                                List.of(
+                                        new SettingsMerge.Layer(PROJECT, own),
+                                        new SettingsMerge.Layer(layer.source(), added)))
+                        .root();
+        final Binding binding = new Binding(layer.source(), Sections.PROJECT);
+        final View view = FileBinder.view(binding, value(merged, VIEW));
+        ProjectFileReader.refuse(binding);
+        return new OwnView(ProjectReader.view(view), asked(was, values(merged)));
+    }
+
+    /** Whether a file writes {@code view} at all, a null that takes it away included. */
+    static boolean namesView(final Node root) {
+        return value(root, VIEW) != null;
+    }
+
+    /** A file's {@code view} with every other key left out. */
+    private static MappingNode viewAlone(final @Nullable Node root) {
+        final List<NodeTuple> kept =
+                root instanceof MappingNode mapping
+                        ? mapping.getValue().stream()
+                                .filter(each -> VIEW.equals(text(each.getKeyNode())))
+                                .toList()
+                        : List.of();
+        return new MappingNode(Tag.MAP, new ArrayList<>(kept), DumperOptions.FlowStyle.BLOCK);
+    }
+
+    /** Each value's source, the presence of a view named after the file that brought it. */
+    private static Map<String, String> sources(
+            final SettingsMerge.Merged merged,
+            final List<SettingsMerge.Layer> layers,
+            final boolean viewed) {
+        if (!viewed) {
+            return merged.sources();
+        }
+        String by = null;
+        for (final SettingsMerge.Layer layer : layers) {
+            final Node view = value(layer.root(), VIEW);
+            if (view != null && Tag.NULL.equals(view.getTag())) {
+                by = null;
+            } else if (view != null && by == null) {
+                by = layer.source();
+            }
+        }
+        final Map<String, String> sources = new LinkedHashMap<>(merged.sources());
+        sources.put(VIEW, Objects.requireNonNullElse(by, PROJECT));
+        return java.util.Collections.unmodifiableMap(sources);
     }
 
     /**
@@ -289,7 +378,9 @@ public final class RepositorySettings {
         return "image".equals(key) || key.startsWith("image.") || key.startsWith("image[");
     }
 
-    /** Every scalar under the root by its path, named as the merge names it. */
+    /**
+     * Every scalar under the root by its path, named as the merge names it, and a view's presence.
+     */
     private static Map<String, String> values(final Node root) {
         final Map<String, String> values = new LinkedHashMap<>();
         values(root, "", values);
@@ -299,6 +390,9 @@ public final class RepositorySettings {
     private static void values(final Node node, final String path, final Map<String, String> into) {
         switch (node) {
             case MappingNode map -> {
+                if (VIEW.equals(path)) {
+                    into.put(path, PRESENT);
+                }
                 for (final NodeTuple tuple : map.getValue()) {
                     values(
                             tuple.getValueNode(),

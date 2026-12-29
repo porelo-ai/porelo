@@ -37,6 +37,7 @@ class NativeTaskCommandsTest {
                     TaskListCommand.class,
                     TaskLogsCommand.class,
                     TaskPortCommand.class,
+                    TaskViewCommand.class,
                     TaskPortRelayCommand.class,
                     TaskPrepareCommand.class,
                     TaskRecordsCommand.class,

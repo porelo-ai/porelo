@@ -557,7 +557,7 @@ The refusal names the value and asks for the line to be removed.
 | Project source | Repository-file trust |
 |---|---|
 | Organization | Every change to `porelo.yml` since the last accepted change must have a project admin or developer signature valid on that commit's day. On first use, judge the newest change. Accept image and settings without local questions. |
-| Handwritten local project | Read only the image. Ask locally about its base, each line (including `run_file` text) and each variable, through terminal `porelo task start` or daemon `CanStart` and `AllowSettings`, as for [its own settings in default](#a-repositorys-own-settings-in-default). |
+| Handwritten local project | Read only the image and `view`. Ask locally about the image's base, each line (including `run_file` text) and each variable, and about the view, through terminal `porelo task start` or daemon `CanStart` and `AllowSettings`, as for [its own settings in default](#a-repositorys-own-settings-in-default). |
 
 An unsigned change or another signer's change refuses the start, naming file and commit.
 Rewriting history beneath the accepted change also refuses it. Local allowance cannot override a signature refusal.

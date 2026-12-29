@@ -79,6 +79,8 @@ import org.jspecify.annotations.Nullable;
  * @param whenSettled What becomes of the task once its agent has ended and nothing of it is held or
  *     waiting any more, or {@code null} when it does not end by itself. A task brought back keeps
  *     it.
+ * @param view What the virtual screen it was made with holds, or {@code null} for a task without
+ *     one. A task brought back keeps it, whatever its project says by then.
  */
 public record TaskProfile(
         int version,
@@ -103,7 +105,8 @@ public record TaskProfile(
         boolean stopOnExit,
         boolean endWithAgent,
         @Nullable String conversation,
-        @Nullable WhenSettled whenSettled) {
+        @Nullable WhenSettled whenSettled,
+        @Nullable ViewKind view) {
 
     /** Ending with the agent also stops the task when its session ends. */
     public TaskProfile {
@@ -182,6 +185,7 @@ public record TaskProfile(
                 stopOnExit,
                 endWithAgent,
                 conversation,
+                null,
                 null);
     }
 
@@ -869,7 +873,8 @@ public record TaskProfile(
                 stopOnExit,
                 endWithAgent,
                 conversation,
-                whenSettled);
+                whenSettled,
+                view);
     }
 
     /**
@@ -906,7 +911,8 @@ public record TaskProfile(
                 stopOnExit,
                 endWithAgent,
                 conversation,
-                whenSettled);
+                whenSettled,
+                view);
     }
 
     /**
@@ -926,7 +932,7 @@ public record TaskProfile(
     }
 
     /** Current schema version. */
-    public static final int VERSION = 11;
+    public static final int VERSION = 12;
 
     /** Name of the file in a task's state directory. */
     public static final String FILE = "task.json";
@@ -962,6 +968,7 @@ public record TaskProfile(
         document.put("endWithAgent", endWithAgent);
         document.put("conversation", conversation == null ? "" : conversation);
         document.put("whenSettled", whenSettled == null ? "" : whenSettled.wire());
+        document.put("view", view == null ? "" : view.wire());
         final Path file = stateDirectory.resolve(FILE);
         Files.writeString(file, Json.write(document), StandardCharsets.UTF_8);
         // A prompt is the operator's own words and may name anything they were working on; the same
@@ -1024,7 +1031,9 @@ public record TaskProfile(
                     // A task started before it was recorded, or without one, is in none.
                     text(document, "conversation"),
                     // A task started before it was recorded, or without one, does not end itself.
-                    WhenSettled.parse(text(document, "whenSettled")));
+                    WhenSettled.parse(text(document, "whenSettled")),
+                    // A task started before it was recorded has no screen.
+                    ViewKind.parse(text(document, "view")));
         } catch (IOException | RuntimeException ex) {
             // A half-written file from a start that was killed. A task nobody can describe is still
             // a task somebody may need to stop.

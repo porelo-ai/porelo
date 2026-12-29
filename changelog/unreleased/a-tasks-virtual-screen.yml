@@ -1,0 +1,2 @@
+title: "A repository can ask for a virtual screen in its tasks with `view` in its `porelo.yml`, with a browser on it where it says `browser: true`; the agent starts the program it develops there, and only the person's own account reaches it, through `porelo task view` and without a network port"
+type: added

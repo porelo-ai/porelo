@@ -595,6 +595,60 @@ class ProjectProposalTest {
         assertThat(answer.get("not_placed")).isEqualTo(List.of());
     }
 
+    private static Detection seen(final Finding... findings) {
+        return new Detection(
+                new ProjectKind("test", "Test"), List.of(findings), List.of(), List.of());
+    }
+
+    @Test
+    void aProgramAPersonLooksAtProposesAViewAndABrowserWhenOneAdapterNeedsIt() {
+        final var proposal = new ProjectProposal("sample", null, null, null);
+        proposal.add("first", seen(finding(Finding.Part.VIEW, "browser", "false", 1)));
+        proposal.add("second", seen(finding(Finding.Part.VIEW, "browser", "true", 2)));
+
+        final var answer = proposal.answer();
+
+        assertThat(answer.get("draft").toString()).contains("view:\n  browser: true\n");
+        assertThat(answer.get("disagreements")).isEqualTo(List.of());
+        assertThat(answer.get("not_placed")).isEqualTo(List.of());
+        assertThat(proposal.applies()).isTrue();
+        assertThat(proposal.tools()).as("a view is no tool").isEmpty();
+        assertThat(proposal.byHand()).containsExactly("view.browser: true");
+        assertThat(proposal.notTaken()).isEmpty();
+    }
+
+    @Test
+    void aWindowAloneProposesAViewWithoutABrowserAndNoFindingProposesNone() {
+        final var window = new ProjectProposal("sample", null, null, null);
+        window.add("first", seen(finding(Finding.Part.VIEW, "browser", "false", 1)));
+        final var none = new ProjectProposal("sample", null, null, null);
+        none.add("first", seen(finding(Finding.Part.TOOLS, "browser", "true", 1)));
+
+        assertThat(window.answer().get("draft").toString()).contains("view:\n  browser: false\n");
+        assertThat(none.answer().get("draft").toString()).doesNotContain("view");
+        assertThat(none.applies()).isFalse();
+    }
+
+    @Test
+    void aViewFindingOfAnotherShapeIsLeftOutAndSaid() {
+        final var proposal = new ProjectProposal("sample", null, null, null);
+        proposal.add(
+                "first",
+                seen(
+                        finding(Finding.Part.VIEW, "browser", "often", 1),
+                        finding(Finding.Part.VIEW, "package.marker", "marker", 2)));
+
+        final var answer = proposal.answer();
+
+        assertThat(answer.get("draft").toString())
+                .as("neither a view nor an installed package comes of it")
+                .doesNotContain("view", "marker");
+        assertThat(proposal.applies()).isFalse();
+        assertThat(proposal.notTaken())
+                .extracting(ProjectProposal.NotTaken::key)
+                .containsExactly("browser", "package.marker");
+    }
+
     @Test
     void anInvalidImageReferenceIsNotProposedAndSaidWithItsPlace() {
         final var proposal = new ProjectProposal("sample", null, null, null);

@@ -18,11 +18,17 @@ final class Sections {
     /** The keys {@code image} holds, in either file. */
     private static final List<String> IMAGE = List.of("from", "env", "run", "run_file");
 
+    /** The keys {@code view} holds, in either file. */
+    private static final List<String> VIEW = List.of("browser");
+
     /** The project file's sections. */
-    static final Sections PROJECT = new Sections(false);
+    static final Sections PROJECT = new Sections(List.of());
 
     /** A repository's file's sections, where it may set its image alone. */
-    static final Sections REPOSITORY = new Sections(true);
+    static final Sections REPOSITORY = new Sections(List.of("image"));
+
+    /** A repository's file's sections, where it may set its image and ask for a view. */
+    static final Sections REPOSITORY_VIEW = new Sections(List.of("image", "view"));
 
     /**
      * A repository's file's sections where it may add settings to the project: the project's, less
@@ -80,11 +86,15 @@ final class Sections {
         keys.remove(TOOL_NAMES);
     }
 
-    private Sections(final boolean repositoryFile) {
-        this.repositoryFile = repositoryFile;
+    /** The sections a repository's file is held to, or with none named the project file's. */
+    private Sections(final List<String> repositorys) {
+        this.repositoryFile = !repositorys.isEmpty();
         if (repositoryFile) {
-            keys.put(TOP, List.of("image"));
+            keys.put(TOP, repositorys);
             keys.put("image", IMAGE);
+            if (repositorys.contains("view")) {
+                keys.put("view", VIEW);
+            }
             return;
         }
         keys.put(
@@ -95,6 +105,7 @@ final class Sections {
                         "image",
                         "build",
                         "containers",
+                        "view",
                         "egress",
                         "limits",
                         "mail",
@@ -140,6 +151,7 @@ final class Sections {
         keys.put("image", IMAGE);
         keys.put("build", List.of("package_sources"));
         keys.put("containers", List.of("images"));
+        keys.put("view", VIEW);
         keys.put("egress", List.of("sets", "domains", "host_services", "refused"));
         keys.put(
                 "limits",
@@ -214,11 +226,17 @@ final class Sections {
         }
         if (repositoryFile) {
             return TOP.equals(section)
-                    ? "'" + where + "' cannot be set here; only image may be set here"
+                    ? "'"
+                            + where
+                            + "' cannot be set here; only "
+                            + String.join(" and ", keys(TOP))
+                            + " may be set here"
                     : "'"
                             + where
-                            + "' cannot be set here; only from, env, run and run_file may be set"
-                            + " under image";
+                            + "' cannot be set here; only "
+                            + ("view".equals(section) ? "browser" : "from, env, run and run_file")
+                            + " may be set under "
+                            + section;
         }
         if (MCP.equals(section) && SIGNED.equals(key)) {
             return "'"

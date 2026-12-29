@@ -441,6 +441,26 @@
       ]
     },
     {
+      "type": "org.fuin.porelo.app.task.TaskViewCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "stdio"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.fuin.porelo.app.task.TaskPortCommand",
       "fields": [
         {

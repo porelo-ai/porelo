@@ -56,6 +56,8 @@ package org.fuin.porelo.core.project;
  *     otherwise.
  * @param containerImages The images a build in a task may start containers from, each a full
  *     reference, in the order written; empty when none may be started.
+ * @param view The virtual screen each of its tasks has, or {@code null} when the file asks for
+ *     none.
  */
 public record Project(
         String name,
@@ -88,7 +90,8 @@ public record Project(
         CommitTrailers commits,
         java.util.Map<String, String> mcpServers,
         TaskRuntime runtime,
-        java.util.List<String> containerImages) {
+        java.util.List<String> containerImages,
+        @org.jspecify.annotations.Nullable View view) {
 
     /** A credential found in the workspace is said, and the start goes on. */
     public static final String SECRETS_WARN = "warn";
@@ -681,6 +684,7 @@ public record Project(
         builder.mcpServers = mcpServers;
         builder.runtime = runtime;
         builder.containerImages = containerImages;
+        builder.view = view;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -734,6 +738,7 @@ public record Project(
         private CommitTrailers commits = CommitTrailers.NONE;
         private TaskRuntime runtime = TaskRuntime.STANDARD;
         private java.util.List<String> containerImages = java.util.List.of();
+        private @org.jspecify.annotations.Nullable View view;
 
         private Builder() {}
 
@@ -1142,6 +1147,18 @@ public record Project(
         }
 
         /**
+         * Sets {@code view}. Defaults to {@code null}.
+         *
+         * @param value The virtual screen each task has, or {@code null} for none.
+         * @return This.
+         */
+        public Builder view(final @org.jspecify.annotations.Nullable View value) {
+            this.view = value;
+            supplied.add("view");
+            return this;
+        }
+
+        /**
          * Builds the Project.
          *
          * @return The Project.
@@ -1185,7 +1202,8 @@ public record Project(
                     commits,
                     mcpServers,
                     runtime,
-                    containerImages);
+                    containerImages,
+                    view);
         }
     }
 }

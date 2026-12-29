@@ -13,7 +13,7 @@ final class EcosystemFixture {
         return "{\"adapter\":\""
                 + name
                 + "\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\","
-                + "\"version\":\"6.0\",\"functions\":[\"detect\",\"configure\",\"resolve\"],"
+                + "\"version\":\"7.0\",\"functions\":[\"detect\",\"configure\",\"resolve\"],"
                 + "\"credentialKinds\":[\"basic\",\"header\"]}]}";
     }
 

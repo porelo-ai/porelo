@@ -436,6 +436,22 @@ two differ, this one holds.
 
 See [read-only starts and given files](running-details.md#a-task-that-only-reads-and-files-it-is-given).
 
+## A task with a screen
+
+You develop a program with a window, or web pages, and want to see it while the agent works on it. Add this to the
+repository's `porelo.yml`:
+
+```yaml
+view:
+  browser: true   # only for web pages; 'view: {}' gives a screen without a browser
+```
+
+1. Start a task. In a project you wrote on this machine, Porelo asks once whether the repository may have it.
+2. The agent starts the program on the task's screen by itself; its guide tells it to.
+3. A viewer that starts `porelo task view TASK --stdio`, here or over ssh, shows the screen. Mouse and keyboard work.
+
+You and the agent use the same screen. In detail: [a task's screen](running-details.md#a-tasks-screen).
+
 ## A task with commit trailers
 
 You want a task's commits to carry lines your project names, such as the customer or ticket. Declare them under

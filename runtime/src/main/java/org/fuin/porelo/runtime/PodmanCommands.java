@@ -86,6 +86,13 @@ final class PodmanCommands implements TaskCommands {
     }
 
     @Override
+    public Process relay(final String container, final List<String> command) throws IOException {
+        return new ProcessBuilder(relayArguments(container, command))
+                .redirectError(ProcessBuilder.Redirect.INHERIT)
+                .start();
+    }
+
+    @Override
     public int asRoot(
             final String container, final List<String> command, final @Nullable Path input) {
         return settings.started(
@@ -168,9 +175,28 @@ final class PodmanCommands implements TaskCommands {
             final String container,
             final Map<String, String> environment,
             final List<String> command) {
+        return runArguments(container, List.of(), environment, command);
+    }
+
+    /**
+     * Returns the arguments of {@link #relay}: an agent run's, with standard input kept open.
+     *
+     * @param container Container name or id.
+     * @param command Program and arguments.
+     * @return Arguments.
+     */
+    List<String> relayArguments(final String container, final List<String> command) {
+        return runArguments(container, List.of("--interactive"), Map.of(), command);
+    }
+
+    private List<String> runArguments(
+            final String container,
+            final List<String> first,
+            final Map<String, String> environment,
+            final List<String> command) {
         final List<String> arguments = new ArrayList<>(List.of(settings.executable()));
-        final List<String> options =
-                new ArrayList<>(PodmanArguments.passedThrough(environment.keySet()));
+        final List<String> options = new ArrayList<>(first);
+        options.addAll(PodmanArguments.passedThrough(environment.keySet()));
         options.addAll(Podman.NO_START_FILES);
         arguments.addAll(
                 settings.exec(

@@ -123,6 +123,15 @@ public final class EventLog {
     /** A task was removed; it carries values when the removal ended a run. */
     public static final String TASK_REMOVED = "task-removed";
 
+    /** A view of a task's virtual screen was opened. */
+    public static final String VIEW_OPENED = "view-opened";
+
+    /**
+     * A view of a task's virtual screen ended. Where its command was killed, or could not write
+     * here, the line is written at the next opening.
+     */
+    public static final String VIEW_ENDED = "view-ended";
+
     /**
      * A hash the anchor holds, and when it was anchored.
      *

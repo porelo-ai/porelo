@@ -118,7 +118,8 @@ final class FileBinder {
                 b.names(top.get("signed"), "signed"),
                 tools(b, top.get("tools")),
                 mcpServers,
-                containers(b, top.get("containers")));
+                containers(b, top.get("containers")),
+                view(b, top.get("view")));
     }
 
     private static Map<String, ToolsEntry> tools(final Binding b, final @Nullable Node node) {
@@ -209,7 +210,8 @@ final class FileBinder {
      * @return The model; complete only when the reading recorded no fault.
      */
     static RepositoryFile repository(final Binding b, final Node root) {
-        return new RepositoryFile(image(b, top(b, root).get("image"), "image"));
+        final Map<String, Node> top = top(b, root);
+        return new RepositoryFile(image(b, top.get("image"), "image"), view(b, top.get("view")));
     }
 
     private static Map<String, Node> top(final Binding b, final Node root) {
@@ -295,6 +297,18 @@ final class FileBinder {
     private static @Nullable Containers containers(final Binding b, final @Nullable Node node) {
         final Map<String, Node> s = b.section(node, "containers", "containers");
         return s == null ? null : new Containers(b.names(s.get("images"), "containers.images"));
+    }
+
+    /**
+     * Binds the {@code view} section.
+     *
+     * @param b The reading.
+     * @param node The section, or {@code null} when the file leaves it out.
+     * @return The section, or {@code null} for none, which an empty value is too.
+     */
+    static @Nullable View view(final Binding b, final @Nullable Node node) {
+        final Map<String, Node> s = b.section(node, "view", "view");
+        return s == null ? null : new View(b.bool(s.get("browser"), "view.browser"));
     }
 
     private static @Nullable Egress egress(final Binding b, final @Nullable Node node) {

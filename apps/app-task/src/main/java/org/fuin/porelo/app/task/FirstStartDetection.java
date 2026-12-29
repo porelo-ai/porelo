@@ -293,6 +293,16 @@ final class FirstStartDetection {
                                                     printable(one.source()),
                                                     false,
                                                     "")));
+            final ProjectProposal.Placed view = proposal.view();
+            if (view != null) {
+                found.add(
+                        new Found(
+                                printable(view.what()),
+                                printable(view.value()),
+                                printable(view.source()),
+                                false,
+                                printable(view.note())));
+            }
             java.util.stream.Stream.concat(
                             proposal.unknowns().stream(), proposal.containers().unread().stream())
                     .forEach(

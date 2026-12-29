@@ -44,6 +44,7 @@ import org.jspecify.annotations.Nullable;
  * @param mcpServers The MCP servers outside of Porelo a task reaches ({@code mcp_servers}), each
  *     name with its destination, in the order written.
  * @param containers The containers a build in a task may start ({@code containers}).
+ * @param view The virtual screen each task has ({@code view}); {@code null} asks for none.
  */
 public record ProjectFile(
         @Nullable ProjectInfo project,
@@ -68,7 +69,8 @@ public record ProjectFile(
         @Nullable List<String> signed,
         Map<String, ToolsEntry> tools,
         Map<String, String> mcpServers,
-        @Nullable Containers containers) {
+        @Nullable Containers containers,
+        @Nullable View view) {
 
     /**
      * Constructor for a file that lists no service to sign for.
@@ -136,6 +138,7 @@ public record ProjectFile(
                 null,
                 Map.of(),
                 Map.of(),
+                null,
                 null);
     }
 

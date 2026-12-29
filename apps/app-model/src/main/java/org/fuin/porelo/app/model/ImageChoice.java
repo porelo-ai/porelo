@@ -16,7 +16,9 @@ import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.core.project.SnippetFiles;
+import org.fuin.porelo.core.project.View;
 import org.fuin.porelo.core.project.file.RepositoryImageReader;
+import org.fuin.porelo.core.project.file.RepositorySettings;
 import org.fuin.porelo.core.project.file.RepositorySettings.Asked;
 import org.jspecify.annotations.Nullable;
 
@@ -41,6 +43,8 @@ import org.jspecify.annotations.Nullable;
  * @param envFrom Where each variable came from.
  * @param removed What a repository's own files in {@code default} took out of the image, each with
  *     the file that did.
+ * @param view The view a task on the repository has, or {@code null} where no repository was read
+ *     and the project's stands.
  */
 public record ImageChoice(
         String baseImage,
@@ -50,7 +54,22 @@ public record ImageChoice(
         List<String> lineFrom,
         Map<String, String> env,
         Map<String, String> envFrom,
-        List<org.fuin.porelo.core.project.file.RepositorySettings.Removal> removed) {
+        List<org.fuin.porelo.core.project.file.RepositorySettings.Removal> removed,
+        @Nullable ChosenView view) {
+
+    /**
+     * The view of a repository's tasks, which its image is built for.
+     *
+     * @param view The view, or {@code null} for none.
+     * @param own Whether the repository's own files make it another than the project's.
+     */
+    public record ChosenView(@Nullable View view, boolean own) {
+
+        /** A view as the repository's files leave it, beside the project's own. */
+        static ChosenView of(final Project project, final @Nullable View left) {
+            return new ChosenView(left, !java.util.Objects.equals(left, project.view()));
+        }
+    }
 
     /** The name of a repository's own file, and of a local override. */
     public static final String FILE = "porelo.yml";
@@ -66,6 +85,7 @@ public record ImageChoice(
      * @param env The variables.
      * @param envFrom Where each came from.
      * @param removed What a repository's own files took out.
+     * @param view The view of the repository's tasks, or {@code null}.
      */
     public ImageChoice {
         lineFrom = List.copyOf(lineFrom);
@@ -93,7 +113,12 @@ public record ImageChoice(
             final List<String> lineFrom,
             final Map<String, String> env,
             final Map<String, String> envFrom) {
-        this(baseImage, baseFrom, snippet, snippetFrom, lineFrom, env, envFrom, List.of());
+        this(baseImage, baseFrom, snippet, snippetFrom, lineFrom, env, envFrom, List.of(), null);
+    }
+
+    private ImageChoice withView(final ChosenView chosen) {
+        return new ImageChoice(
+                baseImage, baseFrom, snippet, snippetFrom, lineFrom, env, envFrom, removed, chosen);
     }
 
     /**
@@ -133,7 +158,8 @@ public record ImageChoice(
                         ? List.of()
                         : own.removed().stream()
                                 .filter(each -> each.key().startsWith("image."))
-                                .toList());
+                                .toList(),
+                ChosenView.of(project, own == null ? project.view() : own.project().view()));
     }
 
     /** Public for {@code app.task}, which uses it from its own package. */
@@ -185,8 +211,9 @@ public record ImageChoice(
     }
 
     /**
-     * The image lines a repository's {@code porelo.yml} gives a project written on this machine,
-     * which nobody signs, and which this machine has not allowed for it: nothing of them is built.
+     * The image lines and the view a repository's {@code porelo.yml} gives a project written on
+     * this machine, which nobody signs, and which this machine has not allowed for it: nothing of
+     * them is built.
      */
     public static final class NotAllowed extends ProjectException {
 
@@ -400,14 +427,18 @@ public record ImageChoice(
                 context, project, GateSupport.repository(project, repository), hash);
     }
 
-    /** What of a file's image lines this machine has not allowed for the project, if any. */
+    /** What of a file's image lines and view this machine has not allowed for the project. */
     private static @Nullable NotAllowed notAllowed(
             final PoreloContext context,
             final Project project,
             final Repository repository,
-            final ImageSource source) {
+            final ImageSource source,
+            final RepositorySettings.OwnView view) {
         final List<Asked> asked =
-                RepositoryOwnSettings.image(project, null, List.of(source), new LinkedHashMap<>());
+                new ArrayList<>(
+                        RepositoryOwnSettings.image(
+                                project, null, List.of(source), new LinkedHashMap<>()));
+        asked.addAll(view.asked());
         final List<Asked> toAllow =
                 new RepositoryAllowance(context, project.name())
                         .notAllowed(repository.name(), asked);
@@ -482,6 +513,7 @@ public record ImageChoice(
                             SnippetFiles.beside(override)));
         }
         ProjectException mirrorRefusal = null;
+        View view = project.view();
         NotAllowed notAllowed = null;
         try {
             final Path mirror = GateSupport.mirror(context, project, repository);
@@ -503,15 +535,20 @@ public record ImageChoice(
                 if (text != null) {
                     final SnippetFiles snippets =
                             MirrorFile.snippets(context.runner(), mirror, found.ref());
-                    if (besideSettings) {
-                        order.add(RepositoryImageReader.readBesideSettings(text, origin, snippets));
-                    } else {
+                    final ImageSource source =
+                            besideSettings
+                                    ? RepositoryImageReader.readBesideSettings(
+                                            text, origin, snippets)
+                                    : RepositoryImageReader.readBesideView(text, origin, snippets);
+                    final RepositorySettings.OwnView own =
+                            RepositorySettings.view(
+                                    project.view(), new RepositorySettings.Layer(origin, text));
+                    if (!besideSettings) {
                         // Nobody signs it: what it adds is built only once this machine allowed it.
-                        final ImageSource source =
-                                RepositoryImageReader.read(text, origin, snippets);
-                        notAllowed = notAllowed(context, project, repository, source);
-                        order.add(source);
+                        notAllowed = notAllowed(context, project, repository, source, own);
                     }
+                    order.add(source);
+                    view = own.view();
                 }
             }
         } catch (RepositorySettingsSignature.Unsigned ex) {
@@ -522,7 +559,8 @@ public record ImageChoice(
             mirrorRefusal = ex;
         }
         order.add(ImageSource.of(project));
-        final Preview preview = new Preview(merge(order), mirrorRefusal);
+        final Preview preview =
+                new Preview(merge(order).withView(ChosenView.of(project, view)), mirrorRefusal);
         if (notAllowed != null) {
             // No fetch repairs a line nobody allowed: refused as it stands, with what it would
             // build.
@@ -533,8 +571,8 @@ public record ImageChoice(
     }
 
     /**
-     * Returns the project as a task on the repository builds it: with this image, and named apart
-     * whenever a source other than the project's own image gave a key.
+     * Returns the project as a task on the repository builds it: with this image and view, and
+     * named apart whenever a source other than the project's own image gave a key or another view.
      *
      * @param project The project.
      * @param repository The repository.
@@ -545,8 +583,11 @@ public record ImageChoice(
         final boolean projects =
                 baseFrom.equals(own)
                         && (snippetFrom == null || snippetFrom.equals(own))
-                        && envFrom.values().stream().allMatch(own::equals);
-        return project.forImage(baseImage, withEnv(), projects ? null : repository.name());
+                        && envFrom.values().stream().allMatch(own::equals)
+                        && (view == null || !view.own());
+        final Project viewed =
+                view == null ? project : project.toBuilder().view(view.view()).build();
+        return viewed.forImage(baseImage, withEnv(), projects ? null : repository.name());
     }
 
     /**

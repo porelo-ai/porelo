@@ -146,7 +146,7 @@ public final class Containerfile {
      */
     public static final String LAYER_EPOCH = "PORELO_LAYER_EPOCH";
 
-    /** What the image's own package steps ask for, as the Debian family names it. */
+    /** What every image's own package steps ask for, as the Debian family names it. */
     static final List<String> TOOLS =
             List.of(
                     "curl",
@@ -162,13 +162,38 @@ public final class Containerfile {
     private static final String POINTING = "\u0000pointing";
 
     /** Where the apt steps keep the mirrors that stalled, until the last of them. */
-    private static final String STALLED = "/var/tmp/porelo-apt-stalled";
+    static final String STALLED = "/var/tmp/porelo-apt-stalled";
 
     /** Where an apt step keeps the sources of the first mirror that only warned. */
     private static final String WARNED = "/var/tmp/porelo-apt-warned";
 
     /** Where an apt step's update goes, replaced once the lines are listed. */
     private static final String UPDATE = "\u0000update";
+
+    /** Where the layer of a project's view goes, replaced once the lines are listed. */
+    private static final String VIEW = "\u0000view";
+
+    /** How an apt step installs, before the packages' names. */
+    static final String APT_INSTALL = "apt-get install -y --no-install-recommends ";
+
+    /** What an apt step leaves out of the image. */
+    static final String APT_CLEAN = "rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin";
+
+    /**
+     * Returns what Porelo's own steps ask for in a project's image, as the Debian family names it.
+     *
+     * @param project The project.
+     * @return The tools of every image, and those of the project's view.
+     */
+    static List<String> tools(final Project project) {
+        final org.fuin.porelo.core.project.View view = project.view();
+        if (view == null) {
+            return TOOLS;
+        }
+        final List<String> tools = new ArrayList<>(TOOLS);
+        tools.addAll(ViewLayer.tools(view));
+        return tools;
+    }
 
     private Containerfile() {
         throw new UnsupportedOperationException("Utility class");
@@ -457,7 +482,7 @@ public final class Containerfile {
      * The first line of an apt step: downloaded packages kept in a build cache shared by the host's
      * builds of the same base image, locked so two builds do not write it at once.
      */
-    private static String aptRun(Project project) {
+    static String aptRun(Project project) {
         return "RUN --mount=type=cache,id=porelo-apt-"
                 + project.baseImage().replaceAll("[^A-Za-z0-9._-]", "-")
                 + ",target=/var/cache/apt/archives,sharing=locked set -eux; \\";
@@ -484,7 +509,7 @@ public final class Containerfile {
      * honest answer where they are not enough. Only when every mirror failed outright does the step
      * fail.
      */
-    private static List<String> aptFetch(
+    static List<String> aptFetch(
             Project project, String packages, org.fuin.porelo.wire.LimitFactors limits) {
         final List<String> lines = new ArrayList<>();
         lines.add(
@@ -703,8 +728,10 @@ public final class Containerfile {
                                 "    elif command -v apt-get >/dev/null 2>&1; then \\",
                                 UPDATE
                                         + "curl ca-certificates git openssh-client tmux util-linux bind9-dnsutils socat",
-                                "        apt-get install -y --no-install-recommends curl ca-certificates git openssh-client tmux util-linux bind9-dnsutils socat \\",
-                                "        && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \\",
+                                "        "
+                                        + APT_INSTALL
+                                        + "curl ca-certificates git openssh-client tmux util-linux bind9-dnsutils socat \\",
+                                "        && " + APT_CLEAN + "; \\",
                                 "    elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates git openssh-client tmux setpriv coreutils bind-tools socat; \\",
                                 "    elif command -v dnf >/dev/null 2>&1; then dnf install -y curl ca-certificates git openssh-clients tmux util-linux bind-utils socat && dnf clean all; \\",
                                 "    else echo 'no curl/git/ssh/tmux/setpriv/dig/socat and no known package manager in "
@@ -722,8 +749,8 @@ public final class Containerfile {
                                 "    if [ -z \"$missing\" ]; then :; \\",
                                 "    elif command -v apt-get >/dev/null 2>&1; then \\",
                                 UPDATE + "$missing",
-                                "        apt-get install -y --no-install-recommends $missing \\",
-                                "        && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \\",
+                                "        " + APT_INSTALL + "$missing \\",
+                                "        && " + APT_CLEAN + "; \\",
                                 "    elif command -v apk >/dev/null 2>&1; then apk add --no-cache $missing; \\",
                                 "    elif command -v dnf >/dev/null 2>&1; then dnf install -y $missing && dnf clean all; \\",
                                 "    else echo \"no$missing\"' in "
@@ -731,6 +758,7 @@ public final class Containerfile {
                                         + " and no package manager to add it' >&2; \\",
                                 "    fi; rm -f " + STALLED,
                                 "",
+                                VIEW,
                                 "",
                                 "# How much a session remembers, pinned rather than inherited. What 'porelo task",
                                 "# attach' can honestly claim on returning is exactly this many lines, and a",
@@ -884,6 +912,12 @@ public final class Containerfile {
                 final String packages = lines.remove(index).substring(UPDATE.length());
                 lines.addAll(index, aptFetch(project, packages, limits));
             }
+        }
+        final int screen = lines.indexOf(VIEW);
+        lines.remove(screen);
+        final org.fuin.porelo.core.project.View view = project.view();
+        if (view != null) {
+            lines.addAll(screen, ViewLayer.lines(project, view, limits));
         }
         recipe.begins(ImagePart.AGENT);
         lines.add("");

@@ -30,6 +30,7 @@ import picocli.CommandLine.Command;
             TaskFilesCommand.class,
             TaskPortCommand.class,
             TaskPortRelayCommand.class,
+            TaskViewCommand.class,
             TaskWatchBuildsCommand.class,
             TaskServeContainersCommand.class,
             TaskCertificateCommand.class,

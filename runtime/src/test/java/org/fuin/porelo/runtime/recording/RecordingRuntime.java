@@ -153,6 +153,9 @@ public final class RecordingRuntime implements ContainerRuntime {
         /** Whether its session lives. */
         public boolean session;
 
+        /** The program its screen answers with: one that gives back what it is told. */
+        public List<String> relayed = List.of("cat");
+
         /** Whether Porelo recorded this id for the name when it made it. */
         public boolean recorded = true;
 

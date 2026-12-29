@@ -343,6 +343,39 @@ public final class TaskGuideText {
         return part.toString();
     }
 
+    /**
+     * The part of a task with a virtual screen, which a person looks at from outside.
+     *
+     * @param view What the screen the task was made with holds, or {@code null} for a task without
+     *     one.
+     * @return Markdown, empty without a screen.
+     */
+    static String viewPart(
+            final org.fuin.porelo.wire.@org.jspecify.annotations.Nullable ViewKind view) {
+        if (view == null) {
+            return "";
+        }
+        return """
+
+                # This task's screen
+
+                This task has a screen of its own, named by `$DISPLAY`, and a person can look at it and use
+                it live with mouse and keyboard. The person types no command and starts nothing: what is
+                not running on the screen, they do not see.
+
+                - **Start the program you develop on that screen as soon as it can run**, in the background,
+                  and leave it running, also when your work is done.
+                - Start it again after a change it does not take up by itself, and when this task was
+                  stopped and brought back: the screen is new then, and empty.
+                """
+                + (view == org.fuin.porelo.wire.ViewKind.BROWSER
+                        ? """
+                          - For a web page, start its server and open the page in the browser on the screen, in the
+                            background too: `chromium http://localhost:8080 &` with the port of your server.
+                          """
+                        : "");
+    }
+
     /** The part of a task's MCP endpoint. */
     private static String endpointPart(final Endpoint endpoint) {
         final StringBuilder part =
@@ -679,7 +712,8 @@ public final class TaskGuideText {
                 given,
                 endpoint,
                 java.util.Map.of(),
-                java.util.List.of());
+                java.util.List.of(),
+                null);
     }
 
     /**
@@ -696,6 +730,7 @@ public final class TaskGuideText {
      * @param trailers The accepted values by trailer name that each of its commits carries, empty
      *     for a task whose project declares none or one without a gate.
      * @param servers The names of the MCP servers outside of Porelo it reaches, empty for none.
+     * @param view What its virtual screen holds, or {@code null} for a task without one.
      * @throws IOException Writing failed.
      */
     public static void write(
@@ -707,7 +742,8 @@ public final class TaskGuideText {
             final java.util.List<String> given,
             final @org.jspecify.annotations.Nullable Endpoint endpoint,
             final java.util.Map<String, java.util.List<String>> trailers,
-            final java.util.List<String> servers)
+            final java.util.List<String> servers,
+            final org.fuin.porelo.wire.@org.jspecify.annotations.Nullable ViewKind view)
             throws IOException {
         final Path directory = guide.directory();
         if (Files.isSymbolicLink(directory)) {
@@ -718,6 +754,7 @@ public final class TaskGuideText {
         final String text =
                 text(mailbox, values, reading, result, given, endpoint)
                         + serversPart(servers)
+                        + viewPart(view)
                         + trailersPart(trailers);
         final Path file = guide.file();
         if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)

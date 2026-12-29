@@ -41,7 +41,7 @@ would change the answer.
 | What carries an agent's words is kept for a period | `task.log` and a session's recording cut after 30 days, even while the task lives; a setting | [entry](#what-carries-an-agents-words-is-kept-for-a-period) |
 | A kernel of its own for a task is measured before it is decided | adopted only on measured answers: it works, the ruleset still fails closed, its cost | [entry](#a-kernel-of-its-own-for-a-task-is-measured-before-it-is-decided) |
 | A task in a virtual machine of its own with libkrun is measured | it works with passt and without `podman exec`; `no-new-privileges` and the limits on processes and on one program are set in the guest; a checkout takes about 4 s instead of 0.2 s, a build about twice as long; its channel is `podman attach` over plain pipes | [entry](#a-task-in-a-virtual-machine-of-its-own-with-libkrun-is-measured) |
-| A view of a task is guarded by Porelo's token, not by VNC's password | switched on per project, only through Porelo's relay, a strong one-time token before a byte reaches VNC | [entry](#a-view-of-a-task-is-guarded-by-porelos-token-not-by-vncs-password) |
+| A view of a task goes through a command, not through a port | the screen listens on a socket file inside the task alone; `porelo task view` joins it, run as the person's account, here or over ssh; so there is no port to guard and no token | [entry](#a-view-of-a-task-goes-through-a-command-not-through-a-port) |
 | A run left to itself comes back from a restart at the person's Go on | it waits, HELD, until `porelo lift restart`, then comes back with its session; a task somebody drove comes back with `--restarted` | [entry](#a-run-left-to-itself-comes-back-from-a-restart-at-the-persons-go-on) |
 | A task's terminal is tmux, and a person's own settings come after Porelo's | `$XDG_CONFIG_HOME/porelo/tmux.conf` read after Porelo's; `history-limit` and `default-terminal` set again after it | [entry](#a-tasks-terminal-is-tmux-and-a-persons-own-settings-come-after-porelos) |
 | A task's session runs as root, and every pane drops to the agent | the tmux server is root's, on a socket only root reaches; each window drops to the agent through `setpriv`; `SETUID` and `SETGID` added back; every exec of the agent's names `--user agent` | [entry](#a-tasks-session-runs-as-root-and-every-pane-drops-to-the-agent) |
@@ -2127,11 +2127,16 @@ repositories that publish to the same package repositories switch signing on wit
 that checks signatures refuses every repository that does not sign yet. **Not yet built:** RPM package signing is
 still skipped (`gpgcheck=0` on Fedora) and `porelo-setup.sh` is published unsigned.
 
-## A view of a task is guarded by Porelo's token, not by VNC's password
+## A view of a task goes through a command, not through a port
 
-A task's screen is offered only to a project that switches it on in `project.yml`, and even then only through Porelo's
-relay, which takes a strong one-time token before a byte reaches the VNC server. Loopback alone is no access control on
-a machine with other accounts, and VNC's own password is too weak to rely on.
+A task has a screen only where its settings file asks for `view` and that was allowed. The screen's server listens on a
+socket file inside the task and on no port. `porelo task view TASK --stdio` joins its standard input and output to that
+socket, so only who can run a command as the person's account reaches the screen, on this machine and over ssh alike.
+A port, on loopback too, would be open to every other account of the machine and would need a token of its own, and
+VNC's own password is too weak to rely on; with no port there is nothing for a token to guard.
+
+The join is made inside the container, as the agent's user: the agent can put any file or link at the socket's path, so
+Porelo on the host never opens it. **What would change it:** a viewer that can start no command.
 
 ## A server of one's own keeps its keys in the home
 

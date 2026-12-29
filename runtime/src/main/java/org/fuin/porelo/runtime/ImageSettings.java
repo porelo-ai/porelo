@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
  * @param baseImageSource Where that was chosen.
  * @param packages What the install commands among {@code lines} name, each with its line's source.
  * @param lines The project's own build lines, each with where it came from.
- * @param tools What Porelo asks for in every image.
+ * @param tools What Porelo asks for in every image, and for the project's view.
  * @param agent The agent whose tooling it carries, or "" for none.
  * @param agentVersion That agent's version, or "" when its definition names none.
  * @param securityClass The security class of the project it was built for.
@@ -123,7 +123,7 @@ public record ImageSettings(
      * @param baseImageSource Where that was chosen.
      * @param packages What the install commands name.
      * @param lines The project's own build lines.
-     * @param tools What Porelo asks for in every image.
+     * @param tools What Porelo asks for in every image, and for the project's view.
      * @param agent The agent, or "".
      * @param agentVersion Its version, or "".
      * @param securityClass The security class.
@@ -144,7 +144,7 @@ public record ImageSettings(
      * @param baseImageSource Where that was chosen.
      * @param packages What the install commands name.
      * @param lines The project's own build lines.
-     * @param tools What Porelo asks for in every image.
+     * @param tools What Porelo asks for in every image, and for the project's view.
      * @param agent The agent, or "".
      * @param agentVersion Its version, or "".
      * @param securityClass The security class.
@@ -218,7 +218,7 @@ public record ImageSettings(
                         baseImageSource,
                         packagesIn(lines),
                         lines,
-                        Containerfile.TOOLS,
+                        Containerfile.tools(project),
                         agent,
                         VERSION_SHAPE.matcher(agentVersion).matches() ? agentVersion : "",
                         project.securityClass().name().toLowerCase(java.util.Locale.ROOT),

@@ -40,6 +40,18 @@ public interface TaskCommands {
     CommandResult askAsRun(String container, List<String> command, Duration limit);
 
     /**
+     * Starts a command as {@link #askAsRun} does and joins it to its caller: what is written to the
+     * process reaches the command's standard input, and its output is the process's. Closing the
+     * input ends it for the command too.
+     *
+     * @param container Container name.
+     * @param command Program and arguments.
+     * @return The running client of the command, its error output the caller's own.
+     * @throws java.io.IOException If the runtime cannot be started.
+     */
+    Process relay(String container, List<String> command) throws java.io.IOException;
+
+    /**
      * Runs a command as the container's root and waits for it, its output discarded. A runtime
      * refusal answers its exit code; a runtime that cannot be run throws {@link
      * org.fuin.porelo.runtime.ContainerException}.

@@ -17,6 +17,8 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.ImageSource;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.View;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -680,6 +682,161 @@ class ImageChoiceTest {
                                 assertThat(ex.toAllow())
                                         .extracting(RepositorySettingsText::line)
                                         .containsExactly("~ image.env.FROM_PROJECT =  (was yes)"));
+    }
+
+    private static final String TWO_REPOSITORIES =
+            """
+            project:
+              name: "acme"
+              security_class: "guarded"
+            image:
+              from: "project-base"
+            repositories:
+              backend: {}
+              web: {}
+            """;
+
+    @Test
+    void aLocalProjectsViewCountsOnlyOnceAllowedAndEachRepositorysImageIsNamedApart(
+            @TempDir final Path dir) throws Exception {
+        final PoreloContext context = imageContext(dir);
+        final Project project = ProjectReader.read(new StringReader(TWO_REPOSITORIES), "p.yml");
+        final var backend = project.repository("backend");
+        final var web = project.repository("web");
+        mirrored(dir, context, project, backend, "view: {}\n");
+        mirrored(
+                dir,
+                context,
+                project,
+                web,
+                "image:\n  run: \"RUN true\"\nview:\n  browser: true\n");
+
+        assertThat(asked(context, project, backend)).containsExactly("+ view = {}");
+        assertThat(asked(context, project, web))
+                .as("one yes covers the image and the view")
+                .containsExactly(
+                        "+ image.run[1] = RUN true", "+ view = {}", "+ view.browser = true");
+        assertThat(ImageChoice.allowIfUnchanged(context, project, backend, "0".repeat(64)))
+                .as("a hash nobody was shown allows nothing")
+                .isFalse();
+
+        allowImage(context, project, backend);
+        allowImage(context, project, web);
+        final Project onBackend =
+                ImageChoice.of(context, project, backend).applyTo(project, backend);
+        final Project onWeb = ImageChoice.of(context, project, web).applyTo(project, web);
+
+        assertThat(onBackend.view()).isEqualTo(new View(false));
+        assertThat(onWeb.view()).isEqualTo(new View(true));
+        assertThat(List.of(onBackend.imageName(), onWeb.imageName()))
+                .as("neither replaces the project's image or the other's")
+                .containsExactly("porelo/acme_backend", "porelo/acme_web");
+
+        mirrored(dir, context, project, backend, "view:\n  browser: true\n");
+        assertThat(asked(context, project, backend))
+                .as("what was added since the yes is asked for")
+                .containsExactly("+ view.browser = true");
+    }
+
+    @Test
+    void aLocalProjectsViewIsTakenAwayOnlyOnceAllowed(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = imageContext(dir);
+        final Project project =
+                ProjectReader.read(
+                        new StringReader(TWO_REPOSITORIES + "view:\n  browser: true\n"), "p.yml");
+        final var backend = project.repository("backend");
+        final var web = project.repository("web");
+        mirrored(dir, context, project, backend, "view: null\n");
+        mirrored(dir, context, project, web, "view: {}\n");
+
+        assertThat(asked(context, project, backend))
+                .containsExactly("- view (was {})", "- view.browser (was true)");
+        allowImage(context, project, backend);
+        final Project onBackend =
+                ImageChoice.of(context, project, backend).applyTo(project, backend);
+        assertThat(onBackend.view()).isNull();
+        assertThat(onBackend.imageName()).isEqualTo("porelo/acme_backend");
+
+        final Project onWeb = ImageChoice.of(context, project, web).applyTo(project, web);
+        assertThat(onWeb.view()).as("the project's own stands").isEqualTo(new View(true));
+        assertThat(onWeb.imageName()).as("nothing differs").isEqualTo("porelo/acme");
+    }
+
+    @Test
+    void aLocalProjectsRepositoryStillSetsNothingBesideItsImageAndItsView(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = imageContext(dir);
+        final Project project = ProjectReader.read(new StringReader(TWO_REPOSITORIES), "p.yml");
+        final var backend = project.repository("backend");
+        mirrored(dir, context, project, backend, "view: {}\nlimits:\n  memory: \"64g\"\n");
+
+        assertThatThrownBy(() -> ImageChoice.of(context, project, backend))
+                .hasMessageContaining("'limits' cannot be set here; only image and view may");
+
+        mirrored(dir, context, project, backend, "image:\n  from: \"file-base\"\n");
+        final Path override = ImageChoice.override(context, project, backend);
+        Files.createDirectories(override.getParent());
+        Files.writeString(override, "view: {}\n");
+        assertThatThrownBy(() -> ImageChoice.preview(context, project, backend))
+                .as("the person's own file sets the image alone")
+                .hasMessageContaining("'view' cannot be set here; only image may");
+    }
+
+    @Test
+    void aViewInUnreviewedWorkHasNoEffect(@TempDir final Path dir) throws Exception {
+        // A task writes its own branch: a screen it could give itself would ask nobody.
+        final PoreloContext context = imageContext(dir);
+        final Project project = ProjectReader.read(new StringReader(TWO_REPOSITORIES), "p.yml");
+        final var backend = project.repository("backend");
+        mirrored(dir, context, project, backend, "view: {}\n");
+        allowImage(context, project, backend);
+        final Path source = dir.resolve("source-backend");
+        git(source, "checkout", "-q", "-b", "porelo/work");
+        Files.writeString(source.resolve("porelo.yml"), "view:\n  browser: true\n");
+        git(source, "commit", "-q", "-am", "unreviewed");
+        git(source, "push", "-q", mirror(context, project, backend), "porelo/work");
+
+        assertThat(ImageChoice.of(context, project, backend).applyTo(project, backend).view())
+                .as("the reviewed default branch's view, not the task's")
+                .isEqualTo(new View(false));
+    }
+
+    private static String mirror(
+            final PoreloContext context, final Project project, final Repository repository) {
+        return GateSupport.mirror(context, project, repository).toString();
+    }
+
+    /** Commits a repository's file to main and brings its mirror up to it. */
+    private void mirrored(
+            final Path dir,
+            final PoreloContext context,
+            final Project project,
+            final Repository repository,
+            final String file)
+            throws Exception {
+        final Path source = dir.resolve("source-" + repository.name());
+        final Path mirror = GateSupport.mirror(context, project, repository);
+        if (!Files.exists(source)) {
+            Files.createDirectories(source);
+            Files.createDirectories(mirror.getParent());
+            git(source, "init", "-q", "--initial-branch=main", ".");
+            git(dir, "init", "-q", "--bare", "--initial-branch=main", mirror.toString());
+        }
+        Files.writeString(source.resolve("porelo.yml"), file);
+        git(source, "add", "porelo.yml");
+        git(source, "commit", "-q", "-m", "reviewed");
+        git(source, "push", "-q", mirror.toString(), "main");
+    }
+
+    /** What a start is to ask for now, as a person reads it. */
+    private static List<String> asked(
+            final PoreloContext context, final Project project, final Repository repository) {
+        try {
+            ImageChoice.of(context, project, repository);
+            return List.of();
+        } catch (ImageChoice.NotAllowed ex) {
+            return ex.toAllow().stream().map(RepositorySettingsText::line).toList();
+        }
     }
 
     /** Says yes to what a repository's unsigned files add to the image now. */

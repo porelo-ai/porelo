@@ -75,7 +75,7 @@ class FirstStartEcosystemsTest {
     }
 
     private Path plugin(final String name) throws IOException {
-        return plugin(name, described(name, 6));
+        return plugin(name, described(name, 7));
     }
 
     /** Answers by the plugin's name, recording where each was asked. */
@@ -136,7 +136,7 @@ class FirstStartEcosystemsTest {
                                                 .orElseThrow()
                                                 .version())
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("maven", maven, 6),
+                        org.assertj.core.groups.Tuple.tuple("maven", maven, 7),
                         org.assertj.core.groups.Tuple.tuple("old", old, null));
         assertThat(answer.plugins().getLast().refusal()).as("why it is not used").isNotNull();
         assertThat(answer.placing()).as("no checkout, nothing asked").isNull();

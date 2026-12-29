@@ -74,9 +74,10 @@ class TaskNamesBothWaysCommandsTest {
 
     /**
      * Options a command is given so that it reaches its task and stops there: a forward that would
-     * be held until interrupted is asked to end instead.
+     * be held until interrupted is asked to end instead, and a view names its one way.
      */
-    private static final Map<String, List<String>> OPTIONS = Map.of("task port", List.of("--stop"));
+    private static final Map<String, List<String>> OPTIONS =
+            Map.of("task port", List.of("--stop"), "task view", List.of("--stdio"));
 
     @TempDir Path dir;
 

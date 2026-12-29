@@ -154,7 +154,7 @@ public final class ProjectFileCheck {
      *
      * @param file The file.
      * @param snippets Where a {@code run_file} is read from, or {@code null}.
-     * @param imageRequired Whether the file is there for its image alone, and so must name one.
+     * @param imageRequired Whether the file must name an image when it asks for no view.
      * @return Every fault, in order.
      */
     static List<Fault> check(
@@ -163,7 +163,7 @@ public final class ProjectFileCheck {
             final boolean imageRequired) {
         final ProjectFileCheck check = new ProjectFileCheck(snippets);
         if (file.image() == null) {
-            if (!imageRequired) {
+            if (!imageRequired || file.view() != null) {
                 return List.of();
             }
             check.fault("image", "'image' is required");

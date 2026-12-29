@@ -3869,7 +3869,7 @@ class TaskRunCommandPlacesTest extends TaskRunCommandSupport {
                         """
                 exit 64
                 err:
-                porelo: porelo.yml at refs/heads/main of uc:1: 'egress' cannot be set here; only image may be set here
+                porelo: porelo.yml at refs/heads/main of uc:1: 'egress' cannot be set here; only image and view may be set here
                 porelo: nothing was created
                 out:
                 step      Reading the project and its source
@@ -3885,7 +3885,7 @@ class TaskRunCommandPlacesTest extends TaskRunCommandSupport {
                 step      Opening the vault and the task's credentials
                 step      Bringing the gate's mirror up to its upstream
                 starts from    main (the repository's default branch)
-                failed    Bringing the gate's mirror up to its upstream: porelo: porelo.yml at refs/heads/main of uc:1: 'egress' cannot be set here; only image may be set here
+                failed    Bringing the gate's mirror up to its upstream: porelo: porelo.yml at refs/heads/main of uc:1: 'egress' cannot be set here; only image and view may be set here
                 """);
         assertThat(runner.lines())
                 .as("nothing is built or made for it")

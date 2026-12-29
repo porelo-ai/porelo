@@ -107,6 +107,7 @@ class TaskInventoryTaskTest {
                 .lacks(List.of("security_label"))
                 .effort("high")
                 .conversation("plan-1")
+                .viewOpen(true)
                 .helpersEnded(HELPERS_ENDED)
                 .build();
     }
@@ -213,6 +214,7 @@ class TaskInventoryTaskTest {
                                 null,
                                 null,
                                 false,
+                                null,
                                 null,
                                 null,
                                 null,
@@ -424,6 +426,7 @@ class TaskInventoryTaskTest {
         reversed.runtime("gvisor");
         reversed.readOnly(true);
         reversed.conversation("plan-1");
+        reversed.viewOpen(true);
         reversed.result(new TaskResult.Taken("out.txt", TaskResult.State.HANDED, 4L));
         reversed.ended(
                 new TaskInventory.Ended(

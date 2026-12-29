@@ -10,6 +10,8 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.CheckoutPullRequestsAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.CheckoutPullRequestsRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CloseViewAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CloseViewRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.DescribeAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.DescribeRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.InfoAnswer;
@@ -114,6 +116,7 @@ final class TaskControlMethods implements TaskControlServer {
             case AGENTS,
                     CAN_START,
                     CHECKOUT_PULL_REQUESTS,
+                    CLOSE_VIEW,
                     DESCRIBE,
                     REMOVE,
                     RESULT,
@@ -171,6 +174,11 @@ final class TaskControlMethods implements TaskControlServer {
     @Override
     public StopAnswer stop(final Call<StopRequest> call) {
         return TaskLifecycleMethods.stop(parts.control(), parts.reviews(), call.request().task());
+    }
+
+    @Override
+    public CloseViewAnswer closeView(final Call<CloseViewRequest> call) {
+        return TaskLifecycleMethods.closeView(parts.context(), call.request().task());
     }
 
     @Override

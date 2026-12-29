@@ -49,6 +49,28 @@ class TaskProfileTest {
                 .isEqualTo(read.withLabel("caption").withClearance("allow"));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(ViewKind.class)
+    void theScreenATaskWasMadeWithIsReadBackAndKeptThroughEdits(ViewKind view, @TempDir Path dir)
+            throws IOException {
+        Files.writeString(
+                dir.resolve(TaskProfile.FILE),
+                "{\"version\":12,\"mode\":\"agent\",\"view\":\"" + view.wire() + "\"}");
+
+        final TaskProfile read = TaskProfile.readFrom(dir);
+        assertThat(read).isNotNull();
+        assertThat(read.view()).isEqualTo(view);
+        read.withLabel("caption").withClearance("allow").writeTo(dir);
+        assertThat(TaskProfile.readFrom(dir)).extracting(TaskProfile::view).isEqualTo(view);
+    }
+
+    @Test
+    void aProfileOfBeforeScreensHasNone(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve(TaskProfile.FILE), "{\"version\":11,\"mode\":\"agent\"}");
+
+        assertThat(TaskProfile.readFrom(dir)).isNotNull().extracting(TaskProfile::view).isNull();
+    }
+
     @Test
     void aProfileWithoutSessionEndChoicesKeepsBothOff(@TempDir Path dir) throws IOException {
         Files.writeString(dir.resolve(TaskProfile.FILE), "{\"version\":11,\"mode\":\"agent\"}");

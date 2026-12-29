@@ -932,6 +932,34 @@ class TaskResumerTest {
                         lacks -> assertThat(lacks).doesNotContain("an earlier start's word"));
     }
 
+    // Harm: a task comes back without its screen, or an older one is given a screen its image
+    // lacks.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"screen, 1", "'', 0"})
+    void aTaskBroughtBackGetsItsScreenAgainByItsOwnRecord(final String view, final int starts)
+            throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        runner.answering(
+                "ps", CONTAINER + "\tExited (0)\t\t\tuc\toffline\t\t\t" + ID + "\t\tstandard\n");
+        Files.writeString(
+                context.paths()
+                        .tasks()
+                        .containerState(CONTAINER)
+                        .resolve(org.fuin.porelo.wire.TaskProfile.FILE),
+                "{\"version\":12,\"mode\":\"agent\",\"view\":\"" + view + "\"}");
+
+        comesUp();
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome())
+                .as("%s", resumed.problems())
+                .isEqualTo(TaskControl.Outcome.RESUMED);
+        assertThat(
+                        runner.invocations().stream()
+                                .filter(each -> each.arguments().contains("porelo-view")))
+                .hasSize(starts);
+    }
+
     // Harm: a task its project put behind gVisor's kernel comes back on the machine's own.
     @Test
     void aStoppedGvisorTaskDoesNotComeBackWhereGvisorIsMissing() throws Exception {
