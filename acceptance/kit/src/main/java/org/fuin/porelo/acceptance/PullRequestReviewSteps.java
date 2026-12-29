@@ -1676,8 +1676,9 @@ public final class PullRequestReviewSteps {
     }
 
     /**
-     * Removes the checkout a person reviewed from, the default project's entry of it and the tasks
-     * started there, passed or failed.
+     * Removes the checkout a person reviewed from, the default project's entries of it and of the
+     * address its origin names, and the tasks started there, passed or failed. An entry left would
+     * send the next run on this machine to a forge that is gone.
      *
      * @throws IOException If the machine cannot be reached.
      */
@@ -1690,10 +1691,11 @@ public final class PullRequestReviewSteps {
                 world.run(
                         "c="
                                 + CHECKOUT
-                                + "; r=$(porelo project default list --json | python3 -c"
+                                + "; set -o pipefail; o=$(git -C \"$c\" remote get-url origin) || exit 1;"
+                                + " r=$(porelo project default list --json | python3 -c"
                                 + " 'import json,sys; print(*[e[\"name\"] for e in"
-                                + " json.load(sys.stdin) if e[\"checkout\"] == sys.argv[1]])'"
-                                + " \"$c\"); for t in "
+                                + " json.load(sys.stdin) if e[\"upstream\"] in sys.argv[1:]])'"
+                                + " \"$c\" \"$o\") || exit 1; for t in "
                                 + String.join(
                                         " ", reviewers.stream().map(one -> quote(one)).toList())
                                 + "; do podman container exists \"$t\" || continue; porelo task"
