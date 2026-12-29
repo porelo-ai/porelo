@@ -32,6 +32,22 @@ the JDK's static libraries for aarch64. podman starts the hooks on the host, who
 CI uses `-Pwhole,tools` to test the product and these helpers together, and so does the local full run before a
 hand-over.
 
+In CI the unit tests run in five parts beside each other, on x86-64 and on arm64, each test in exactly one.
+[The part list](https://github.com/porelo-ai/porelo/blob/main/ci-check/test-parts) gives parts 1 and 2 every module but
+App, whose classes parts 3 to 5 share by a hash of their name, so a new App class needs no entry. `UnitTestParts`, which
+the workflow runs, refuses a module or class in no part or in two, and an entry for a class that is gone. A part installs
+this checkout without tests first, then runs, here for part 1 and an App part:
+
+```sh
+PARTS=ci-check/src/test/java/org/fuin/porelo/ci/UnitTestParts.java
+java $PARTS prepare
+./mvnw -B -s settings.xml -Pwhole,tools -pl "$(java $PARTS modules 1)" verify
+./mvnw -B -s settings.xml -Pwhole,tools -pl apps/app verify -Dsurefire.includesFile="$PWD/target/test-parts/3.includes"
+```
+
+The code style, the compatibility report, the commit messages, the FFM check and the deploy dry run are asked once, in
+the job `Build and checks`.
+
 `-Pdocuments` skips every module's tests but those of `docs-check`, where every test that reads a page lives; the
 shared rules workflow runs `-Pdocuments,tools test` after the document checks of the root's `validate`.
 
@@ -195,7 +211,7 @@ which is the `package`-instead-of-`verify` mistake above.
 The Build makes them on a hosted arm64 runner, in the job `arm64`: the native binaries, the packages, the check of
 what the binaries link, and the package check, which installs and starts them in arm64 containers. No acceptance leg
 runs on arm64. `PackageArchitectureTest` in `dist/dist-check` holds each package to the architecture of the executables
-in it. The unit tests run on arm64 in a job of their own: a release is published only when they pass, and where one
+in it. The unit tests run on arm64 in the same five parts: a release is published only when they pass, and where one
 fails a snapshot is still published while the run turns red.
 
 `Packages to publish` takes the arm64 packages beside its own and passes only when both are there in one version, so a
@@ -282,7 +298,7 @@ are described in the [kit's README](https://github.com/porelo-ai/porelo/blob/mai
 
 #### Workflow cancellation
 
-**The legs start beside the unit tests.** A failed unit test in the x86-64 job cancels the run; each leg's cleanup
+**The legs start beside the unit tests.** A failed unit test in one of the x86-64 parts cancels the run; each leg's cleanup
 still deletes its rented machine, and nothing is published. Measured on 2026-10-02 with a deliberately red test:
 the unit test failed after a minute, both legs were cancelled 30 seconds later, and each deleted its one server.
 A failed unit test on arm64 cancels nothing: it stops a release, and a snapshot is published all the same.

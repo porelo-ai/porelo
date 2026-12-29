@@ -8,13 +8,18 @@ import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URL;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.forge.http.Http;
 import org.fuin.porelo.forge.http.Route;
@@ -52,6 +57,8 @@ class OutgoingHttpScanTest {
                     "org.fuin.porelo.app.vault.AgentLogin",
                     "org.fuin.porelo.app.vault.CredentialSignIn",
                     "org.fuin.porelo.app.vault.RecordRenewal");
+
+    private static final Pattern ARTIFACT = Pattern.compile("<artifactId>([^<]+)</artifactId>");
 
     private static final Set<String> OPENS = Set.of("openStream", "openConnection", "getContent");
 
@@ -110,10 +117,42 @@ class OutgoingHttpScanTest {
     /** This repository's own main classes; another's library, such as the block, is not among. */
     private static Collection<JavaClass> main() {
         final String root = RepositoryFiles.root().toUri().getPath();
+        // A run of some modules alone takes the others from the local Maven repository.
+        final Set<String> own = artifacts();
         return new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .withImportOption(location -> location.contains(root))
+                .withImportOption(
+                        location ->
+                                location.contains(root)
+                                        || own.stream()
+                                                .anyMatch(
+                                                        id ->
+                                                                location.contains(
+                                                                        "/org/fuin/porelo/"
+                                                                                + id
+                                                                                + "/")))
                 .importPackages("org.fuin.porelo");
+    }
+
+    /** The artifacts this repository's own poms make. */
+    private static Set<String> artifacts() {
+        final Set<String> found = new TreeSet<>();
+        try {
+            for (final Path pom : RepositoryFiles.of(RepositoryFiles.root())) {
+                if (pom.endsWith("pom.xml")) {
+                    final Matcher id =
+                            ARTIFACT.matcher(
+                                    Files.readString(pom)
+                                            .replaceFirst("(?s)<parent>.*?</parent>", ""));
+                    assertThat(id.find()).as("an artifactId in %s", pom).isTrue();
+                    found.add(id.group(1));
+                }
+            }
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+        assertThat(found).contains("porelo-app", "porelo-acceptance-kit");
+        return found;
     }
 
     private static Set<String> senders(final Collection<JavaClass> classes) {

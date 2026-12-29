@@ -41,7 +41,7 @@ client_may() {
 # that is missing there was not waited for. The legs may be taken from a proof, with the binaries built on the runner.
 client_release() {
     local job result red=0
-    for job in build build-arm64 packages-arm64 native-tests legs gvisor-legs client-macos client-windows; do
+    for job in checks build build-arm64 packages-arm64 native-tests legs gvisor-legs client-macos client-windows; do
         result=$(jq -r --arg job "$job" '
             if $job == "legs" and .proven.outputs.proven == "yes" and .native.result == "success" then "success"
             else .[$job].result // "not waited for" end' <<<"$1") || return 1

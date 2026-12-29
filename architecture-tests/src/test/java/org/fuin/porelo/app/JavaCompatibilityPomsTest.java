@@ -123,7 +123,13 @@ class JavaCompatibilityPomsTest {
 
     @Test
     void theBuildKeepsTheReports() throws Exception {
-        assertThat(Files.readString(RepositoryFiles.root().resolve(".github/workflows/build.yml")))
+        final String build =
+                Files.readString(RepositoryFiles.root().resolve(".github/workflows/build.yml"));
+        // The unit tests' parts build the same tree and leave the report out.
+        assertThat(build).contains("\n    checks:\n", "\n    build:\n");
+        assertThat(
+                        build.substring(
+                                build.indexOf("\n    checks:\n"), build.indexOf("\n    build:\n")))
                 .doesNotContain("japicmp.skip")
                 .contains("name: java-compatibility\n                  path: '**/target/japicmp/'");
     }

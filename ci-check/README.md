@@ -7,6 +7,8 @@ tool modules are placed in the reactor. It holds no main code, is not published,
   architectures in one version, a release that broke off finished with what is missing, and the wait for the indexes.
 - **`PublishTokenTest`** runs the publishing helper's login, upload and REST call against a stand-in for `curl` and
   checks that the token reaches `curl` and nothing else.
+- **`TestPartsTest`** runs `UnitTestParts`, which shares the unit tests out over the CI's parts from the list
+  [`test-parts`](test-parts), and fails when a module or a class of App would run in none or in two.
 - **`WholeSuiteProfileTest`** fails when the profile `whole` no longer runs the tests tagged `slow`, another class is
   tagged, or a module chooses tests by tag of its own.
 - **`ToolModulesTest`** fails when a tool module (`acceptance/legs`, `dist/package-check`, this one) is in the

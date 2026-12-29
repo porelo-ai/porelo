@@ -230,6 +230,8 @@ class WholeSuiteProfileTest {
                 // check's among them.
                 .containsExactlyInAnyOrder(
                         "ClientChangesTest.java",
+                        "ClientChangesRefusalsTest.java",
+                        "ClientChangesCredentialsTest.java",
                         "GitTreeWritesContractTest.java",
                         "GitTreeWritesTest.java",
                         "GitTreeStoreTest.java",

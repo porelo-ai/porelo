@@ -102,7 +102,8 @@ final class BothPrograms implements AutoCloseable {
                 binary,
                 "#!/bin/sh\nexec '"
                         + Path.of(System.getProperty("java.home"), "bin/java")
-                        + "' --enable-native-access=ALL-UNNAMED -cp '"
+                        + "' -XX:TieredStopAtLevel=1 -XX:+UseSerialGC"
+                        + " --enable-native-access=ALL-UNNAMED -cp '"
                         + System.getProperty("java.class.path")
                         + "' "
                         + program.getName()
@@ -214,6 +215,8 @@ final class BothPrograms implements AutoCloseable {
                 new ArrayList<>(
                         List.of(
                                 Path.of(System.getProperty("java.home"), "bin/java").toString(),
+                                "-XX:TieredStopAtLevel=1",
+                                "-XX:+UseSerialGC",
                                 "--enable-native-access=ALL-UNNAMED",
                                 "-Dporelo.binary=" + (startsItself ? binary(program) : "/bin/true"),
                                 "-Dporelo.packaged.root=" + dir.resolve("packaged"),

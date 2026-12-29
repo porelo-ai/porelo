@@ -34,6 +34,7 @@ class PublishClientTest {
     private static final List<String> WAITED_FOR =
             List.of(
                     "build",
+                    "checks",
                     "build-arm64",
                     "packages-arm64",
                     "native-tests",

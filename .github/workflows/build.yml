@@ -41,20 +41,16 @@ permissions:
 
 jobs:
 
-    # Every push and every pull request, including from a fork.
-    build:
-        name: Build and unit tests
+    # Every push and every pull request, including from a fork. What is asked once of a commit and is no unit test; the
+    # unit tests run beside it in parts.
+    checks:
+        name: Build and checks
         # Pinned, not ubuntu-latest: the packages' C library floor is measured on what this builds.
         runs-on: ubuntu-24.04
-        # Room for a normal run (about 40 minutes) plus the setup's Maven calls waiting out a slow or limiting
-        # repository, which have taken over half an hour: GitHub's default is six hours, and a slow runner once took
-        # 14 times as long.
-        timeout-minutes: 120
+        # Room for a normal run plus the setup's Maven calls waiting out a slow or limiting repository, which have taken
+        # over half an hour: GitHub's default is six hours, and a slow runner once took 14 times as long.
+        timeout-minutes: 75
         if: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true') }}
-        # To cancel this run's legs when it fails, and nothing else.
-        permissions:
-            contents: read
-            actions: write
         steps:
             # Every commit, so the pushed range can be read.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,19 +66,10 @@ jobs:
             - name: Every fetch through the shared scripts or named with its reason
               run: ./mvnw -B -q -s settings.xml -N exec:exec@check-fetches
 
-            # -s settings.xml so a developer's own ~/.m2/settings.xml cannot be what makes a build work here; -Pwhole runs the
-            # tests tagged slow too, and the property the tests that drive a process into its memory limit.
-            - name: Build and unit tests
-              run: ./mvnw -B verify -s settings.xml -Pwhole,tools -Dporelo.tests.limits.excluded=none
-
-            # The growth checks' JFR recordings and tables, kept when the check fails as when it holds.
-            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              if: always()
-              with:
-                  name: growth-recordings
-                  path: '**/target/growth/'
-                  retention-days: 14
-                  if-no-files-found: warn
+            # -s settings.xml so a developer's own ~/.m2/settings.xml cannot be what makes a build work here. The code style,
+            # the shared files and the Java compatibility report are read here and in no part of the unit tests.
+            - name: Build
+              run: ./mvnw -B verify -s settings.xml -Pwhole,tools -DskipTests
 
             # What a release changes in the Java API adapters compile against; below 1.0 the report is the only result.
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -134,6 +121,69 @@ jobs:
             - name: Every FFM downcall the tests made is registered
               run: ./mvnw -B -s settings.xml -Pnative,ffm-check -Dagent=true -pl core-process,shield,vault -am verify
 
+            # Even after a failure, so what the job fetched is not asked of Central again.
+            - if: always()
+              uses: ./.github/actions/maven-cache-save
+              with:
+                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
+
+    # The unit tests in five parts beside each other, each test in exactly one: ci-check/test-parts names the parts, and
+    # TestPartsTest there fails on a module or a class of App that is in none.
+    build:
+        name: Unit tests - part ${{ matrix.part }}
+        runs-on: ubuntu-24.04
+        # As the job above: a normal part plus a slow repository or a slow runner.
+        timeout-minutes: 90
+        if: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true') }}
+        # To cancel this run's legs when it fails, and nothing else.
+        permissions:
+            contents: read
+            actions: write
+        strategy:
+            # A second fault is worth its minutes: one part failing leaves the others to say what they find.
+            fail-fast: false
+            matrix:
+                part: [1, 2, 3, 4, 5]
+        steps:
+            # Every commit: tests read the history.
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+
+            - name: The pinned GraalVM
+              id: pinned-jdk
+              uses: ./.github/actions/pinned-jdk
+
+            # The whole tree first, so that a part takes the other modules from this commit and never from a snapshot.
+            - name: Build and install
+              run: >-
+                  ./mvnw -B install -s settings.xml -Pwhole,tools -DskipTests -Dspotless.check.skip=true
+                  -Djapicmp.skip=true
+
+            # -Pwhole runs the tests tagged slow too, and the property the tests that drive a process into its memory limit.
+            - name: Unit tests
+              run: |
+                  set -eu
+                  parts=ci-check/src/test/java/org/fuin/porelo/ci/UnitTestParts.java
+                  java "$parts" prepare
+                  modules=$(java "$parts" modules ${{ matrix.part }})
+                  set --
+                  if [ -f target/test-parts/${{ matrix.part }}.includes ]; then
+                      set -- -Dsurefire.includesFile="$PWD/target/test-parts/${{ matrix.part }}.includes"
+                  fi
+                  ./mvnw -B verify -s settings.xml -Pwhole,tools -pl "$modules" -Dporelo.tests.limits.excluded=none \
+                      -Dspotless.check.skip=true -Djapicmp.skip=true "$@"
+
+            # The growth checks' JFR recordings and tables, kept when the check fails as when it holds.
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: always()
+              with:
+                  name: growth-recordings-${{ matrix.part }}
+                  path: '**/target/growth/'
+                  retention-days: 14
+                  if-no-files-found: ignore
+
             # The legs start beside this job rather than after it, and each rents a machine for about a
             # quarter of an hour. A commit that fails here is not worth that: the run is cancelled, and each
             # leg's clean-up, which runs on cancellation too, deletes what it created. Only where legs run.
@@ -149,19 +199,23 @@ jobs:
               with:
                   key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
 
-    # The unit tests on the other architecture the packages are published for. The code style, the pushed commits'
-    # messages, the deploy dry run and the FFM check read the same sources and stay with the job above. GitHub's own arm64
+    # The same parts on the other architecture the packages are published for. The code style, the pushed commits'
+    # messages, the deploy dry run and the FFM check read the same sources and stay with the first job. GitHub's own arm64
     # runner alone: a forge's runner here is x86-64.
     build-arm64:
-        name: Unit tests on arm64
+        name: Unit tests on arm64 - part ${{ matrix.part }}
         runs-on: ubuntu-24.04-arm
-        # As the job above: a normal run plus the setup's Maven calls waiting out a slow or limiting repository.
-        timeout-minutes: 120
+        # As the job above: a normal part plus a slow repository or a slow runner.
+        timeout-minutes: 90
         if: >-
             github.server_url == 'https://github.com'
             && !(github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true')
         permissions:
             contents: read
+        strategy:
+            fail-fast: false
+            matrix:
+                part: [1, 2, 3, 4, 5]
         steps:
             # Every commit: tests read the history.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -173,10 +227,25 @@ jobs:
               id: pinned-jdk
               uses: ./.github/actions/pinned-jdk
 
-            - name: Unit tests
+            # The whole tree first, so that a part takes the other modules from this commit and never from a snapshot.
+            - name: Build and install
               run: >-
-                  ./mvnw -B verify -s settings.xml -Pwhole,tools -Dporelo.tests.limits.excluded=none
-                  -Dspotless.check.skip=true
+                  ./mvnw -B install -s settings.xml -Pwhole,tools -DskipTests -Dspotless.check.skip=true
+                  -Djapicmp.skip=true
+
+            # -Pwhole runs the tests tagged slow too, and the property the tests that drive a process into its memory limit.
+            - name: Unit tests
+              run: |
+                  set -eu
+                  parts=ci-check/src/test/java/org/fuin/porelo/ci/UnitTestParts.java
+                  java "$parts" prepare
+                  modules=$(java "$parts" modules ${{ matrix.part }})
+                  set --
+                  if [ -f target/test-parts/${{ matrix.part }}.includes ]; then
+                      set -- -Dsurefire.includesFile="$PWD/target/test-parts/${{ matrix.part }}.includes"
+                  fi
+                  ./mvnw -B verify -s settings.xml -Pwhole,tools -pl "$modules" -Dporelo.tests.limits.excluded=none \
+                      -Dspotless.check.skip=true -Djapicmp.skip=true "$@"
 
             # Even after a failure, so what the job fetched is not asked of Central again.
             - if: always()
@@ -577,7 +646,7 @@ jobs:
         runs-on: ubuntu-24.04
         # Four mirrors of three minutes for Ubuntu, four of five for Debian, and a fetch that is tried again for 15.
         timeout-minutes: 90
-        needs: [build, build-arm64, packages-arm64, native-tests, proven, legs, gvisor-legs, native, client-macos,
+        needs: [checks, build, build-arm64, packages-arm64, native-tests, proven, legs, gvisor-legs, native, client-macos,
                 client-windows]
         outputs:
             channel: ${{ steps.channel.outputs.channel }}
@@ -592,7 +661,8 @@ jobs:
         # publishes after the native binaries and the arm64 packages, with no test run.
         if: >-
             !cancelled() && (needs.packages-arm64.result == 'success' || vars.PORELO_PUBLISH == 'false')
-            && ((needs.build.result == 'success' && needs.native-tests.result == 'success'
+            && ((needs.checks.result == 'success' && needs.build.result == 'success'
+                && needs.native-tests.result == 'success'
                 && (needs.legs.result == 'success'
                     || (needs.proven.outputs.proven == 'yes' && needs.native.result == 'success')
                     || vars.PORELO_PUBLISH == 'false')

@@ -76,8 +76,11 @@ class PagesReadHereTest {
                             18,
                             "apps/app/src/test/java/org/fuin/porelo/app/task/TaskWorkspaceTest.java"),
                     fixture(
-                            13,
-                            "apps/app/src/test/java/org/fuin/porelo/app/task/TaskRunCommandTest.java"),
+                            10,
+                            "apps/app/src/test/java/org/fuin/porelo/app/task/TaskRunCommandPlacesTest.java"),
+                    fixture(
+                            3,
+                            "apps/app/src/test/java/org/fuin/porelo/app/task/TaskRunCommandSupport.java"),
                     fixture(2, "apps/app/src/test/java/org/fuin/porelo/app/LooseFilesTest.java"),
                     fixture(
                             2,
