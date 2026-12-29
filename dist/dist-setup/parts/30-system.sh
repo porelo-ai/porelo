@@ -4,6 +4,13 @@ read_system() {
         echo "porelo-setup: cannot read $OS_RELEASE" >&2
         exit 3
     }
+    # What the file leaves out is not taken from the caller's environment.
+    unset ID ID_LIKE VERSION_ID PRETTY_NAME NAME
+    # Without a slash the shell looks for the file on the PATH.
+    case "$OS_RELEASE" in
+    */*) ;;
+    *) OS_RELEASE="./$OS_RELEASE" ;;
+    esac
     # shellcheck disable=SC1090
     . "$OS_RELEASE"
     ID="${ID:-unknown}"

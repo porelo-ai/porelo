@@ -87,6 +87,26 @@ It waits up to five minutes for the package manager's lock, and asks a server th
 The acceptance tests prepare their rented machines with this script and nothing else, so the path you
 take is the path that is tested.
 
+### What is on a machine
+
+`porelo-setup.sh --inspect` prints one JSON object on one line of standard output, for a program that decides what a
+machine still needs. It changes nothing, needs neither root nor Porelo, and ends with 0 on a system Porelo does not know
+too, which has `supported` false.
+
+```json
+{"v":1,"system":{"id":"debian","version":"13","name":"Debian GNU/Linux 13 (trixie)","processor":"x86_64"},"supported":true,"systemd":true,"processors":8,"memory":16777216000,"freeDisk":120000000000,"porelo":{"version":"0.5.2"},"accounts":[{"name":"agents","vault":true}]}
+```
+
+- **What cannot be read is left out, never told as "no".** Sizes are in bytes; `freeDisk` is that of the file system the
+  homes lie on.
+- **`supported` says that the script knows how to prepare this system**, not that every package it needs is offered.
+- **`accounts` names each account that has a uid from 1000 on, lingers, and has a folder `.local/share/porelo` or
+  `.config/porelo` in its home.** Where a home cannot be read, as another account's without root, the whole member is
+  left out. An empty list says that Porelo runs for no account.
+- **`vault` says whether the account's vault file is there**; the file is never opened. It is left out where it cannot be
+  read, where a link leads to what belongs to another account, and where the account's shell or service files set
+  `PORELO_VAULT` or `XDG_DATA_HOME`.
+
 ### Then, as each user: `porelo setup`
 
 **The script does not start the account's daemon.** A root script starting another user's service would

@@ -1,0 +1,2 @@
+title: "`porelo-setup.sh --inspect` says in one line of JSON what is on a machine: the system, whether Porelo can be set up on it, its size, the installed Porelo and the accounts it runs for. It changes nothing and needs no root"
+type: added
