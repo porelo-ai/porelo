@@ -36,6 +36,7 @@ main() {
     fi
     require_podman
     open_record
+    refuse_unfit_server
     install_parts
     add_source
     if [ "$PORELO_WANTED" = yes ]; then

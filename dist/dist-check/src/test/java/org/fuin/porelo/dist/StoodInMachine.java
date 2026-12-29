@@ -167,9 +167,9 @@ final class StoodInMachine {
                         + "rm -r \"$HOME/.local/share/porelo\" ;;\nesac\n");
         write("cgroup", "0::/system.slice/ssh.service\n");
         write("mounts", "");
+        write("protected", "");
         // Accounts only a directory service knows, which no file of the machine names.
         write("directory", "");
-        write("protected", "");
     }
 
     /** What the last run wrote on standard output. */

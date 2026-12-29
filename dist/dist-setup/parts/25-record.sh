@@ -103,7 +103,9 @@ things_there() {
     # Only the paths the record itself names are looked for.
     LC_ALL=C sed -n 's/.*"kind":"\([a-z]*\)","path":"\([^"]*\)".*/\1 \2/p' "$RECORD" |
         while read -r kind path; do
-            [ ! -e "$path" ] || printf '"%s","path":"%s"\n' "$kind" "$path"
+            if [ -e "$path" ] || { [ "$kind" = firewall ] && firewall_is_left; }; then
+                printf '"%s","path":"%s"\n' "$kind" "$path"
+            fi
         done
 }
 

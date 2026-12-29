@@ -43,6 +43,19 @@ You want to finish setup for the account that will run tasks.
 
 See [setup](commands.md#setup).
 
+### Closing a server of your own
+
+You want a server only you use to let nobody in but you, with your key.
+
+1. Log in with your key, and keep that session open.
+2. Look first: `sudo sh /usr/share/porelo/setup/porelo-setup.sh --close-server --show`. It changes nothing.
+3. Run it without `--show`.
+4. Log in from a second window before you end the first session.
+
+From then on only keys log in, and other machines reach nothing but SSH. Without `--close-server` the script changes
+neither SSH nor the firewall. To open the server again, take Porelo off with `--undo ssh` and `--undo firewall`.
+In detail: [closing a server](running-details.md#closing-a-server).
+
 ## Taking Porelo off
 
 You want to take Porelo off a machine again.

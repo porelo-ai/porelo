@@ -303,6 +303,7 @@ is_asked() { # firewall-or-ssh
 # What stands before the taking off, in ANSWER.
 make_answer() {
     rm -rf "${LISTS:?}"/*
+    KEEPS_CLOSED=
     for list in blocks lost goes stays undo; do : >"$LISTS/$list"; done
     HOST_THERE=no
     ask_host
@@ -549,7 +550,8 @@ take_off() {
         exit 8
     fi
     for what in $UNDO; do
-        grep -q -F -x -e "\"$what\"" "$LISTS/undo" || taking_off_failed "'$what' cannot be undone now"
+        grep -q -F -x -e "\"$what\"" "$LISTS/undo" ||
+            taking_off_failed "'$what' cannot be undone now$([ "$what" != ssh ] || printf '%s' "${KEEPS_CLOSED:+; $KEEPS_CLOSED}")"
     done
     if [ -z "$ONLY_ACCOUNT" ]; then
         # What was shown is all that goes, also where more could go later; undoing the firewall lets its program go.

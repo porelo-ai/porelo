@@ -94,6 +94,19 @@ class SetupScriptRecordTest {
                 .hasContent("anna:100000:65536\nbert:165536:65536\n");
     }
 
+    /** Here no ssh-keygen is there, so nobody's key can be judged. */
+    @Test
+    void aServerThatCannotBeClosedIsLeftAsItWas() throws Exception {
+        final String packages = Files.readString(machine.resolve("packages"));
+
+        assertThat(machine.run("--close-server", "--user", "anna")).as(machine.err()).isEqualTo(5);
+
+        assertThat(machine.err()).contains("The server was not closed");
+        assertThat(machine.resolve("packages")).hasContent(packages);
+        assertThat(machine.called()).doesNotContain("install", "useradd");
+        assertThat(machine.resolve("home/anna")).doesNotExist();
+    }
+
     @Test
     void theListLeavesTheMachineAsItWas() throws Exception {
         final String packages = Files.readString(machine.resolve("packages"));

@@ -69,7 +69,8 @@ The form of a line is in the [setup contract](https://github.com/porelo-ai/porel
 - With `--json` the one object on standard output is `{"v":1,"changed":false,"parts":[]}`, and everything else
   goes to standard error. It installs what is missing and upgrades nothing: an installed package older than
   the repository offers is said, and stays until you run your package manager. The parts are `key`, `source`,
-  `packages`, `porelo`, `filter`, `with`, `account`, `linger`, `subids`, `between-users` and `drop`.
+  `packages`, `porelo`, `filter`, `with`, `account`, `linger`, `subids`, `between-users`, `drop`, `ssh` and
+  `firewall`.
 
 #### Exit codes
 
@@ -110,6 +111,59 @@ too, which has `supported` false.
   read, where a link leads to what belongs to another account, and where the account's shell or service files set
   `PORELO_VAULT` or `XDG_DATA_HOME` or name an `EnvironmentFile`. Without root it is told for the caller's own account
   alone.
+
+### Closing a server
+
+`--close-server` is for a server of one's own. It is never done unasked, and the script never guesses what kind of
+machine it is on.
+
+**What it writes**
+
+| File | What it does |
+|---|---|
+| `/etc/ssh/sshd_config.d/00-porelo.conf` | No password, keyboard-interactive, GSSAPI or host-based login, for every account. A root login with a password becomes one with a key; one that was stricter stays |
+| `/etc/porelo/firewall.nft` | The nftables table `porelo_firewall`: other machines reach only the ports sshd listens on, over IPv4 and IPv6 |
+| `/etc/systemd/system/porelo-firewall.service` | Loads the table before the network is up |
+| `/etc/systemd/system/nftables.service.d/porelo-firewall.conf` | Loads it again whenever `nftables.service` has emptied all tables |
+
+**What stays open and what closes**
+
+- Open are replies, loopback, ICMP, DHCP answers and sshd's ports: those it really listens on, or systemd's socket for
+  it, and those its settings name. An address sshd is bound to stays part of the rule.
+- Published ports of root's containers close too, and so does a direct route to a container of podman, or of docker on
+  its own bridge `docker0`. A network you made in docker has a bridge of another name: a machine that routes to such a
+  container's own address still reaches it. Containers still reach out, each other and podman's name service.
+- Other tables stay as they are. What firewalld or ufw opens is closed all the same, since a packet one table drops is
+  dropped.
+- Virtual machines of libvirt get their address and names from the server as before, and nothing else of it.
+- Any other service on the server closes, a VPN's port included.
+
+**It is refused with 5, before SSH or the firewall is changed**, where
+
+- no key can log in as the account the run came from: root, or the one behind `sudo`. sshd itself is asked for the
+  settings of that login. Only a line of nothing but a key counts, without options before it, and no file others can
+  write or the account itself cannot read;
+- a `Match` block lets somebody in without a key, or holds for addresses while the run came through no connection. The
+  file and the line are named;
+- sshd reads another setting before its folder `sshd_config.d`, was not started by systemd, or waits behind a socket and
+  would be started another way than the system ships it;
+- the ports cannot be told, or the one the run came through is not among them;
+- the run came through a tunnel that ends on this server, such as a VPN's, since closing its port would lock you out. A
+  VPN without a network interface of its own, such as IPsec by policies alone, is not seen;
+- a file or a table with one of the names above is there and the record does not name it.
+
+**The script does not try a login.** It cannot know whether the other half of the key is still in your hands, so log in
+from a second window before you end the session.
+
+- **When sshd does not come back** after reading the new file, sshd gets its old settings, those of an earlier closing
+  included, and the script ends with 5.
+- **Run again** it compares the files, the loaded table and the unit, and mends what is missing.
+- **Before you move sshd to another port**, change its settings, run `--close-server` again, and only then restart sshd.
+- **When `nftables.service` loads its rules again**, the table is gone for a moment, and a connection made in it stays.
+- **If the table cannot be loaded at a start**, the machine starts without it and `porelo-firewall.service` is shown as
+  failed: a server nobody can reach would be no better.
+- **Stopping the unit opens nothing.** `--take-off --undo firewall` and `--undo ssh` do; the latter only while everybody
+  who stays and can log in has a key. An account whose shell is `nologin` or `false`, as a service has, needs none.
 
 ### Taking Porelo off
 

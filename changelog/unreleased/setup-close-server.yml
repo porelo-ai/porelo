@@ -1,0 +1,2 @@
+title: "`porelo-setup.sh --close-server` closes a server of your own: only keys log in, and other machines reach nothing but SSH. It is refused before any change where no key of yours could log in, and taken back with `--take-off --undo ssh` and `--undo firewall`"
+type: added

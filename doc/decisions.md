@@ -179,6 +179,7 @@ would change the answer.
 | Every Porelo repository gets the changelog check from its parent | bound once in `porelo-parent`; a repository not built with Maven runs it as a workflow step | [entry](#every-porelo-repository-gets-the-changelog-check-from-its-parent) |
 | A leg runs only the unit tests that need its machine | unit tests on the build host, except those only the target can run, which fail it when skipped | [entry](#a-leg-runs-only-the-unit-tests-that-need-its-machine) |
 | One key signs everything a machine installs from Porelo | packages, setup script and repository metadata with one key held by the owner; the publishing repositories switch on together (not yet built) | [entry](#one-key-signs-everything-a-machine-installs-from-porelo) |
+| A server of one's own keeps its keys in the home | an organization's host moves them to `/etc/ssh/authorized_keys`; the two are not made one | [entry](#a-server-of-ones-own-keeps-its-keys-in-the-home) |
 | A new name starts afresh | nothing of the name before is read, kept or migrated; a machine is set up afresh; a released changelog entry keeps the name it was released under | [entry](#a-new-name-starts-afresh) |
 | Each adapter is found in one directory of its own | `adapters/<name>/adapter`, asked what it describes, whatever services it offers; no directory per kind, no name prefix | [entry](#each-adapter-is-found-in-one-directory-of-its-own) |
 | A bound in the acceptance kit is about four times what was measured | the ready bound and an unattended run's N at most 120 s; a bound above the cap fails by name | [entry](#a-bound-in-the-acceptance-kit-is-about-four-times-what-was-measured) |
@@ -2120,6 +2121,16 @@ still skipped (`gpgcheck=0` on Fedora) and `porelo-setup.sh` is published unsign
 A task's screen is offered only to a project that switches it on in `project.yml`, and even then only through Porelo's
 relay, which takes a strong one-time token before a byte reaches the VNC server. Loopback alone is no access control on
 a machine with other accounts, and VNC's own password is too weak to rely on.
+
+## A server of one's own keeps its keys in the home
+
+`porelo-setup.sh --close-server` leaves the keys in each home's `.ssh/authorized_keys`, while an organization's host keeps them in
+`/etc/ssh/authorized_keys`, where only root writes. The two protect against different things. On an organization's host
+the people are not its administrators, and none of them, nor a program running as them, may let somebody else in. On a
+server of one's own the person is the administrator: keys root alone may write would guard them from themselves, and
+would lock them out when the tool that writes them is gone. The closing therefore reads where sshd looks for keys and
+moves none. **Exposure:** a program running as that account can add a key. **What would change it:** a server of one's
+own with a second person on it, which is an organization's host.
 
 ## A new name starts afresh
 
