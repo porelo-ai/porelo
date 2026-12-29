@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
@@ -30,6 +31,9 @@ record KernelPorts(int first, int last) {
     private static final int LOWEST = 1024;
 
     private static final int HIGHEST = 65_535;
+
+    /** How many accounts whose ids follow each other have a share of their own. */
+    private static final int SHARES = 9;
 
     /**
      * Returns this host's.
@@ -59,13 +63,18 @@ record KernelPorts(int first, int last) {
 
     /**
      * Returns every port a task may be recorded with. Those above the kernel's come first, since
-     * known services listen below; in no order otherwise, so that two accounts, which do not see
-     * each other's stopped tasks, seldom choose the same.
+     * known services listen below, and among them the account's own share: an account does not see
+     * the ports of another's stopped tasks, so accounts whose ids are near choose from different
+     * ones. In no order otherwise.
      *
+     * @param account The id of the account whose task it is.
      * @return Them.
      */
-    List<Integer> outside() {
+    List<Integer> outside(final long account) {
         final List<Integer> ports = mixed(Math.max(last + 1, LOWEST), HIGHEST);
+        final long share = Math.floorMod(account, SHARES);
+        // A stable sort: the ports of each half stay mixed.
+        ports.sort(Comparator.comparing(port -> port % SHARES != share));
         ports.addAll(mixed(LOWEST, Math.min(first - 1, HIGHEST)));
         return ports;
     }

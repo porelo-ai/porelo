@@ -561,7 +561,7 @@ class NetworkServicesTest {
         // Left outside the kernel's: 65532 to 65535, of which one is another task's and one taken.
         final KernelPorts kernel = new KernelPorts(1024, 65_531);
 
-        assertThat(NetworkServices.free(2, Set.of(65_532), kernel, port -> port != 65_534))
+        assertThat(NetworkServices.free(2, Set.of(65_532), kernel, 1000, port -> port != 65_534))
                 .containsExactlyInAnyOrder(65_533, 65_535);
     }
 
@@ -574,6 +574,7 @@ class NetworkServicesTest {
                                         2,
                                         Set.of(65_534),
                                         new KernelPorts(1024, 65_533),
+                                        1000,
                                         port -> true))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("outside 1024 to 65533")

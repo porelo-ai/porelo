@@ -25,6 +25,7 @@ import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.HelperScope;
+import org.fuin.porelo.core.process.SocketPeer;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerException;
@@ -1012,7 +1013,12 @@ public final class NetworkServices {
      * may get while the task is stopped. One that another task's holder has is never among them.
      */
     static List<Integer> free(final int count, final Set<Integer> leftOut) throws IOException {
-        return free(count, leftOut, KernelPorts.current(), NetworkServices::isFree);
+        return free(
+                count,
+                leftOut,
+                KernelPorts.current(),
+                SocketPeer.ownUid(),
+                NetworkServices::isFree);
     }
 
     /** Says whether nothing has a port of this host's loopback. */
@@ -1029,12 +1035,16 @@ public final class NetworkServices {
         boolean isFree(int port) throws IOException;
     }
 
-    /** As above, with the kernel's own ports and what is free given, for a test. */
+    /** As above, with the kernel's own ports, the account and what is free given, for a test. */
     static List<Integer> free(
-            final int count, final Set<Integer> leftOut, final KernelPorts kernel, final Look look)
+            final int count,
+            final Set<Integer> leftOut,
+            final KernelPorts kernel,
+            final long account,
+            final Look look)
             throws IOException {
         final List<Integer> ports = new ArrayList<>();
-        for (final int port : kernel.outside()) {
+        for (final int port : kernel.outside(account)) {
             if (ports.size() == count) {
                 break;
             }

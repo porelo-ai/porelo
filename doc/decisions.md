@@ -715,8 +715,10 @@ a word, so nothing but the records tells that another task has it.
 **They lie outside the ports the kernel hands out by itself** (`net.ipv4.ip_local_port_range`, 32768 to 60999 where
 nobody changed it); a start that cannot read them is refused. A stopped task holds no port and comes back on the recorded ones alone,
 so one the kernel could give to any program's next connection would keep it from coming back. Those above the range are
-taken first, since known services listen below it, and at random, since two accounts do not see each other's stopped
-tasks. A start that finds too few says so and takes none of the kernel's. A task recorded with one of the kernel's comes
+taken first, since known services listen below it. Two accounts do not see each other's stopped tasks, so each draws at
+random from its own ninth of them first, by its account's id: up to nine accounts whose ids follow each other share no
+port until such a share is used up. Accounts whose ids lie nine apart may still meet on a port; the stopped task then
+comes back once the other's has stopped. A start that finds too few says so and takes none of the kernel's. A task recorded with one of the kernel's comes
 back on it as long as it is free.
 
 **Both brokers are reached at such ports, never through a socket of the host.** gVisor opens no socket file of the host
