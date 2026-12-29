@@ -4,7 +4,7 @@ Reads the `.deb` and `.rpm` this build wrote - Porelo's and the stub agent's - a
 packaging must give it: the project's version with `-SNAPSHOT` as `~snapshot.<run><suffix>`, and the `.rpm`'s release
 `1` (`PackageVersionTest`). It needs `dpkg-deb`, `rpm`, `rpm2cpio` and `cpio`.
 
-In every build, without packages, it holds the setup script `dist/dist-setup/porelo-setup.sh` to the channel it keeps
+In every build, without packages, it holds the setup script `dist/dist-setup/target/porelo-setup.sh` to the channel it keeps
 and what it shows (`SetupScriptChannelTest`), to the key the packages are signed with (`PackageKeyPinnedTest`), the
 packages' declared podman to the script's floor (`PodmanFloorTest`), and both packages and the script to the same
 ecosystem adapters (`EcosystemAdaptersRecommendedTest`).

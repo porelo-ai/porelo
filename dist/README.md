@@ -11,5 +11,5 @@ GraalVM runtime's notices.
 - [dist-rpm](dist-rpm/README.md) - the `.rpm`.
 - [dist-check](dist-check/README.md) - checks the packages and the native programs the build wrote.
 - [package-check](package-check/README.md) - checks the `.deb` and the `.rpm` against each other and against a real install. Included only with `-Ptools`.
-- `dist-setup/porelo-setup.sh` - not a module: it prepares a machine that has nothing installed, run as root. Both
-  packages carry it at `/usr/share/porelo/setup/porelo-setup.sh`, and Publish uploads it beside them.
+- [dist-setup](dist-setup/README.md) - joins the setup script, which prepares a machine that has nothing installed, run
+  as root. Both packages carry it at `/usr/share/porelo/setup/porelo-setup.sh`, and Publish uploads it beside them.

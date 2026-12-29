@@ -190,15 +190,16 @@ would change the answer.
 ## A host playbook reads Porelo as a contract
 
 A playbook that puts a project on a server calls only Porelo's commands and never parses text meant for a person.
-`vault status` answers by its exit code, 0 open, 3 shut, 4 none;
-`agents` answers with `--json`; `task stop --all` answers by its exit code, 0 when nothing runs
-any more, 70 otherwise. **Which keys go into a host's vault are the person's**, in their machine file on their drive, not
-in `project.yml`, which is the project's. A key leaves only by its name and its path. **Bringing a host up and down is
-kept apart from starting tasks**, since the person decides which work runs: the first play takes `porelo-setup.sh` from
-the `porelo` package (`/usr/share/porelo/setup/porelo-setup.sh`, which keeps the channel the installed package came
-from) after adding the repository by its pinned key, the machine file names no task and no agent, `up` installs every
-agent the setup script's catalogue offers and starts nothing, the person starts each task by hand, and `down` stops
-every task with `task stop --all` before `vault clear`.
+`vault status` answers by its exit code, 0 open, 3 shut, 4 none; `agents` answers with `--json`; `task stop --all`
+answers by its exit code, 0 when nothing runs any more, 70 otherwise. **Which keys go into a host's vault are the
+person's**, in their machine file on their drive, not in `project.yml`, which is the project's. A key leaves only by
+its name and its path. **Bringing a host up and down is kept apart from starting tasks**, since the person decides
+which work runs: the first play brings `porelo-setup.sh` along, pinned once by version and SHA-256 in the porelo-host
+collection, so nothing unchecked is downloaded on the server and one script lays every machine's base; where Porelo is
+installed it takes the packaged one (`/usr/share/porelo/setup/porelo-setup.sh`), which keeps the channel that package
+came from. The machine file names no task and no agent, `up` installs every agent the setup script's catalogue offers
+and starts nothing, the person starts each task by hand, and `down` stops every task with `task stop --all` before
+`vault clear`.
 A program the person switched on starts only what the person released: the host starts nothing itself, and a key the person
 certified ahead for a purpose is the person's release of that purpose.
 A vault on a host nobody sits at is opened from outside: a person at `ssh -t`, or a program writing the passphrase to

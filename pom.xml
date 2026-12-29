@@ -129,6 +129,8 @@
         <jackson.version>2.22.4</jackson.version>
         <!-- slf4j's own no-op provider, at the slf4j-api version the fuin BOM names. -->
         <slf4j-nop.version>2.0.17</slf4j-nop.version>
+        <!-- Joins the parts of the setup script, in dist/dist-setup. -->
+        <maven-antrun-plugin.version>3.1.0</maven-antrun-plugin.version>
         <!-- Compares each published Java contract's jar with its last release; doc/decisions.md. -->
         <japicmp-maven-plugin.version>0.23.1</japicmp-maven-plugin.version>
         <!-- The released Java contracts to compare with; advance when a release is published. -->

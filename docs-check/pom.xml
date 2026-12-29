@@ -27,6 +27,14 @@
 
         <!-- test -->
 
+        <!-- Only so that the setup script is joined before a test reads it. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-dist-setup</artifactId>
+            <version>${porelo.version}</version>
+            <type>pom</type>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-app</artifactId>

@@ -17,7 +17,8 @@ For Debian or Ubuntu, you can use the copy in the checked package:
 2. Run `sudo apt install porelo`.
 3. Run `sudo /usr/share/porelo/setup/porelo-setup.sh --user agents`.
 
-The script reports what it changed or what was already in place.
+The script reports what it changed or what was already in place, and writes down what it added in
+`/var/lib/porelo/added.jsonl`.
 See [preparation checks and exit codes](running-details.md#preparing-a-machine).
 
 ### What it does, as root
@@ -25,7 +26,7 @@ See [preparation checks and exit codes](running-details.md#preparing-a-machine).
 You want to see what the setup script will run. Use `--show` with the script:
 
 ```
-sh porelo-setup-latest.sh [--user agents] [--distribution releases] [--with <package>]... [--show] [--list [--json]]
+sh porelo-setup-latest.sh [--user agents] [--without account|porelo] [--distribution releases] [--with <package>]... [--show] [--list [--json]]
 ```
 
 It prints the commands without running them. Use `--list` to see the available agents, transports,

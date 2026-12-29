@@ -28,6 +28,9 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 class SetupScriptChannelTest {
 
+    /** apt-get as the script calls it, waiting for its lock and asking a silent mirror again. */
+    private static final String APT = "apt-get -o DPkg::Lock::Timeout=300 -o Acquire::Retries=5";
+
     private static final Path ROOT = Path.of("").toAbsolutePath().getParent().getParent();
 
     private static final String SNAPSHOTS = "distribution 'snapshots'";
@@ -70,7 +73,7 @@ class SetupScriptChannelTest {
     void aShownRunOnAPreparedMachineEndsSayingNothingWouldChange() throws Exception {
         final String said = prepared("ubuntu", true, false);
 
-        assertThat(said).as("nothing to install, what it says").doesNotContain("apt-get install");
+        assertThat(said).as("nothing to install, what it says").doesNotContain(APT + " install");
         assertThat(said.strip().lines().toList().getLast()).isEqualTo("nothing would change");
     }
 
@@ -80,8 +83,8 @@ class SetupScriptChannelTest {
 
         assertThat(said)
                 .contains(
-                        "apt-get install -y -qq ca-certificates curl",
-                        "apt-get install -y -qq porelo");
+                        APT + " install -y -qq ca-certificates curl",
+                        APT + " install -y -qq porelo");
         assertThat(said.strip().lines().toList().getLast())
                 .isEqualTo("would change: packages key source porelo filter account linger subids");
     }
@@ -92,19 +95,19 @@ class SetupScriptChannelTest {
 
         assertThat(said)
                 .contains("porelo 1.0 is installed and the repository offers 2.0")
-                .doesNotContain("apt-get install");
+                .doesNotContain(APT + " install");
         assertThat(said.strip().lines().toList().getLast()).isEqualTo("nothing would change");
     }
 
     @Test
     void jsonAnswersWhatChangedAloneOnStandardOutput() throws Exception {
         prepared("ubuntu", true, false, "--json");
-        assertThat(standardOutput).isEqualTo("{\"changed\":false,\"parts\":[]}\n");
+        assertThat(standardOutput).isEqualTo("{\"v\":1,\"changed\":false,\"parts\":[]}\n");
 
         prepared("ubuntu", false, false, "--json");
         assertThat(standardOutput)
                 .isEqualTo(
-                        "{\"changed\":true,\"parts\":[\"packages\",\"key\",\"source\",\"porelo\","
+                        "{\"v\":1,\"changed\":true,\"parts\":[\"packages\",\"key\",\"source\",\"porelo\","
                                 + "\"filter\",\"account\",\"linger\",\"subids\"]}\n");
     }
 
@@ -119,17 +122,17 @@ class SetupScriptChannelTest {
     @Test
     void aHeldPackageIsInstalledAndOneToBeReinstalledIsNot() throws Exception {
         status = "hi ";
-        assertThat(prepared("ubuntu", true, false)).doesNotContain("apt-get install");
+        assertThat(prepared("ubuntu", true, false)).doesNotContain(APT + " install");
 
         status = "iiR";
-        assertThat(prepared("ubuntu", true, false)).contains("apt-get install");
+        assertThat(prepared("ubuntu", true, false)).contains(APT + " install");
     }
 
     @Test
     void aVirtualPackageAnotherProvidesIsThere() throws Exception {
         final String said = prepared("ubuntu", true, false, "--with", "mail-transport-agent");
 
-        assertThat(said).doesNotContain("apt-get install");
+        assertThat(said).doesNotContain(APT + " install");
         assertThat(said.strip().lines().toList().getLast()).isEqualTo("nothing would change");
     }
 
@@ -137,7 +140,8 @@ class SetupScriptChannelTest {
     void aFedoraPackageNewerInTheRepositoryIsSaidAndAFailedQuestionToo() throws Exception {
         dnfExit = 100;
         assertThat(prepared("fedora", true, false))
-                .contains("is installed and the repository offers newer");
+                .contains("podman 1.0 is installed and the repository offers newer")
+                .doesNotContain("curl 1.0 is installed and the repository offers newer");
 
         dnfExit = 1;
         assertThat(prepared("fedora", true, false))
@@ -180,7 +184,7 @@ class SetupScriptChannelTest {
         final String said = prepared("ubuntu", true, false, "--json");
 
         assertThat(said.strip().lines().toList()).contains("nothing changed");
-        assertThat(standardOutput).isEqualTo("{\"changed\":false,\"parts\":[]}\n");
+        assertThat(standardOutput).isEqualTo("{\"v\":1,\"changed\":false,\"parts\":[]}\n");
     }
 
     @Test
@@ -189,7 +193,7 @@ class SetupScriptChannelTest {
 
         assertThat(said)
                 .contains("the feature 'filter', the message filter")
-                .contains("apt-get install -y -qq porelo-message-filter")
+                .contains(APT + " install -y -qq porelo-message-filter")
                 .doesNotContain("unsafe");
     }
 
@@ -203,7 +207,7 @@ class SetupScriptChannelTest {
                 .contains("Without it nothing a task sends is")
                 .contains("screened")
                 .contains("the message filter stays selected")
-                .contains("apt-get install -y -qq porelo-message-filter");
+                .contains(APT + " install -y -qq porelo-message-filter");
         // The warning goes to standard error; the last word is standard output's.
         assertThat(standardOutput.strip().lines().toList().getLast()).contains(" filter ");
     }
@@ -216,7 +220,7 @@ class SetupScriptChannelTest {
         assertThat(said)
                 .contains("leaving out the message filter is unsafe")
                 .contains("left out, as --unsafe-confirmed says")
-                .doesNotContain("apt-get install -y -qq porelo-message-filter")
+                .doesNotContain(APT + " install -y -qq porelo-message-filter")
                 .contains("It cannot exchange messages between tasks");
         assertThat(standardOutput.strip().lines().toList().getLast())
                 .isEqualTo("would change: packages key source porelo account linger subids");
@@ -225,7 +229,7 @@ class SetupScriptChannelTest {
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',
-            value = {"ubuntu|apt-get install -y -qq porelo", "fedora|dnf install -y -q porelo"})
+            value = {"ubuntu|" + APT + " install -y -qq porelo", "fedora|dnf install -y -q porelo"})
     void porelosOwnInstallKeepsItsRecommendationsWithTheFilter(String id, String install)
             throws Exception {
         assertThat(prepared(id, false, false).lines().map(String::strip))
@@ -240,7 +244,9 @@ class SetupScriptChannelTest {
     @CsvSource(
             delimiter = '|',
             value = {
-                "ubuntu|apt-get install -y -qq --no-install-recommends porelo porelo-ecosystem-maven"
+                "ubuntu|"
+                        + APT
+                        + " install -y -qq --no-install-recommends porelo porelo-ecosystem-maven"
                         + " porelo-ecosystem-gradle porelo-ecosystem-npm porelo-ecosystem-pip"
                         + " porelo-ecosystem-flutter porelo-host-collection",
                 "fedora|dnf install -y -q --setopt=install_weak_deps=False porelo"
@@ -268,7 +274,9 @@ class SetupScriptChannelTest {
         assertThat(said.lines().map(String::strip))
                 .as("apt refuses a whole install that names a package the channel lacks")
                 .contains(
-                        "$ apt-get install -y -qq --no-install-recommends porelo"
+                        "$ "
+                                + APT
+                                + " install -y -qq --no-install-recommends porelo"
                                 + " porelo-ecosystem-maven porelo-ecosystem-gradle"
                                 + " porelo-ecosystem-npm porelo-ecosystem-pip"
                                 + " porelo-ecosystem-flutter");
@@ -279,7 +287,9 @@ class SetupScriptChannelTest {
     @CsvSource(
             delimiter = '|',
             value = {
-                "ubuntu|apt-get install -y -qq --no-install-recommends porelo"
+                "ubuntu|"
+                        + APT
+                        + " install -y -qq --no-install-recommends porelo"
                         + " porelo-ecosystem-gradle porelo-ecosystem-npm porelo-ecosystem-flutter"
                         + " porelo-host-collection",
                 "fedora|dnf install -y -q --setopt=install_weak_deps=False porelo"
@@ -307,8 +317,8 @@ class SetupScriptChannelTest {
     @CsvSource(
             delimiter = '|',
             value = {
-                "ubuntu|false|apt-get install -y -qq --no-install-recommends porelo",
-                "ubuntu|true|apt-get install -y -qq --no-install-recommends porelo",
+                "ubuntu|false|" + APT + " install -y -qq --no-install-recommends porelo",
+                "ubuntu|true|" + APT + " install -y -qq --no-install-recommends porelo",
                 "fedora|false|dnf install -y -q --setopt=install_weak_deps=False porelo",
                 "fedora|true|dnf install -y -q --setopt=install_weak_deps=False porelo"
             })
@@ -340,7 +350,7 @@ class SetupScriptChannelTest {
 
         assertThat(said)
                 .contains("the message filter is already installed")
-                .doesNotContain("apt-get remove", "apt-get purge", "apt-get install");
+                .doesNotContain("apt-get remove", "apt-get purge", APT + " install");
     }
 
     @Test
@@ -355,7 +365,7 @@ class SetupScriptChannelTest {
         expectedExit = 2;
 
         assertThat(prepared("ubuntu", false, false, "--without", "forge"))
-                .contains("--without takes the feature 'filter', not 'forge'");
+                .contains("--without takes 'filter', 'account' or 'porelo', not 'forge'");
     }
 
     @Test
@@ -415,6 +425,8 @@ class SetupScriptChannelTest {
             final String id, final boolean ready, final boolean older, final String... more)
             throws IOException, InterruptedException {
         final Path root = Files.createDirectories(dir.resolve("machine"));
+        // Whatever the umask here: a folder others can write is refused, as root's own would be.
+        Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("rwxr-xr-x"));
         final Path osRelease = root.resolve("os-release");
         Files.writeString(osRelease, "ID=" + id + "\nPRETTY_NAME=\"" + id + "\"\n");
         final Path keyring = root.resolve("porelo.gpg");
@@ -447,7 +459,7 @@ class SetupScriptChannelTest {
         final Path copy = root.resolve("porelo-setup.sh");
         Files.writeString(
                 copy,
-                Files.readString(ROOT.resolve("dist/dist-setup/porelo-setup.sh"))
+                Files.readString(ROOT.resolve("dist/dist-setup/target/porelo-setup.sh"))
                         .replace("/usr/share/keyrings/porelo.gpg", keyring.toString())
                         .replace("/etc/apt/sources.list.d/porelo.list", list.toString())
                         .replace("/etc/yum.repos.d/porelo.repo", repo.toString())
@@ -455,8 +467,11 @@ class SetupScriptChannelTest {
                         .replace(
                                 "GVISOR_SCRIPT=/usr/share/porelo/setup/porelo-gvisor.sh",
                                 "GVISOR_SCRIPT=" + root.resolve("absent-porelo-gvisor.sh"))
-                        .replace("/etc/subuid", subuid.toString())
-                        .replace("/etc/subgid", subgid.toString())
+                        .replace("/etc/sub", root + "/sub")
+                        .replace("/var/lib/porelo", root.resolve("record").toString())
+                        .replace("RECORD_TOP=/", "RECORD_TOP=" + root)
+                        .replace("RECORD_OWNER=0", "RECORD_OWNER=" + uid())
+                        .replace("/run/systemd/system", root.toString())
                         .replace("/var/spool/porelo", root.resolve("spool").toString()));
         final Path stand = Files.createDirectories(dir.resolve("standing"));
         final Path installed = root.resolve("installed");
@@ -464,10 +479,13 @@ class SetupScriptChannelTest {
         standIn(stand.resolve("id"), ready ? "echo " + (show ? "1000" : "0") + "\n" : "exit 1\n");
         standIn(
                 stand.resolve("apt-get"),
-                "case \"$*\" in *install*) : > '" + installed + "' ;; esac\n");
+                "case \"$*\" in *' -s '*) echo 'Inst porelo (1.0 here [amd64])' ;;\n"
+                        + "*install*) : > '"
+                        + installed
+                        + "' ;; esac\n");
         standIn(stand.resolve("porelo"), "echo porelo 1.0\n");
         standIn(stand.resolve("setfacl"), "exit 0\n");
-        standIn(stand.resolve("getent"), "exit 1\n");
+        standIn(stand.resolve("getent"), "[ $# = 1 ]\n");
         standIn(stand.resolve("loginctl"), ready ? "echo Linger=yes\n" : "exit 1\n");
         final String came =
                 comesWithPorelo
@@ -508,13 +526,17 @@ class SetupScriptChannelTest {
                                                 + installed
                                                 + "' ] || exit 1 ;; esac\n"
                                         : "")
-                                + "printf '1.0'\n"
+                                + "case \"$*\" in *ARCH*) for last; do :; done; echo \"$last.x86_64\" ;; *) printf '1.0' ;; esac\n"
                         : "exit 1\n");
         standIn(
                 stand.resolve("dnf"),
                 "case \"$*\" in\n"
+                        + "*check-update*) echo 'podman.x86_64  5.5  updates'; exit "
+                        + dnfExit
+                        + " ;;\n"
                         + answers(lacking, "exit 0")
                         + "*podman*) echo 5.0; exit 0 ;;\n"
+                        + "*--assumeno*) printf 'Installing:\\n porelo x86_64 1.0\\n'; exit 1 ;;\n"
                         + "install*) : > '"
                         + installed
                         + "' ;;\nesac\necho porelo-message-filter-provider\nexit "
@@ -537,7 +559,7 @@ class SetupScriptChannelTest {
         }
         command.addAll(List.of(more));
         final ProcessBuilder builder = new ProcessBuilder(command);
-        builder.environment().put("PATH", stand + ":" + System.getenv("PATH"));
+        new ScriptEnvironment(root).give(builder, stand);
         final Path out = root.resolve("out");
         final Path err = root.resolve("err");
         builder.redirectOutput(out.toFile());
@@ -570,17 +592,22 @@ class SetupScriptChannelTest {
 
         final List<String> command = new ArrayList<>();
         command.add("sh");
-        command.add(ROOT.resolve("dist/dist-setup/porelo-setup.sh").toString());
+        command.add(ROOT.resolve("dist/dist-setup/target/porelo-setup.sh").toString());
         command.addAll(List.of("--show", "--os-release", osRelease.toString(), "--user", "x"));
         command.addAll(List.of(more));
         final ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
-        builder.environment().put("PATH", stand + ":" + System.getenv("PATH"));
+        new ScriptEnvironment(dir).give(builder, stand);
         final Process process = builder.start();
         final String out =
                 new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as("the script ended").isTrue();
         assertThat(process.exitValue()).as("the script's exit, after:%n%s", out).isZero();
         return out;
+    }
+
+    /** The uid the tests run as, who owns the folder that stands for the machine's root. */
+    private Object uid() throws IOException {
+        return Files.getAttribute(dir, "unix:uid");
     }
 
     /** The branches of a stand-in's {@code case} that answer so for each of the packages. */

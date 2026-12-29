@@ -227,7 +227,7 @@ exit 0
                                 <!-- The setup script, as in dist-deb. -->
                                 <entry>
                                     <name>${setup.install.dir}/porelo-setup.sh</name>
-                                    <file>${project.basedir}/../dist-setup/porelo-setup.sh</file>
+                                    <file>${project.basedir}/../dist-setup/target/porelo-setup.sh</file>
                                     <mode>0755</mode>
                                     <user>root</user>
                                     <group>root</group>

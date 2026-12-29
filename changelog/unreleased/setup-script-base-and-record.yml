@@ -1,0 +1,2 @@
+title: The setup script writes down each thing it adds in /var/lib/porelo/added.jsonl, gives every account a range of subordinate ids of its own, sets up the base alone with --without account and --without porelo, and stops before any change where systemd is not running
+type: added

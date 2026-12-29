@@ -452,7 +452,7 @@ final class KeywordExceptions {
                             "DEBIAN_FRONTEND, the name of an apt environment variable",
                             "frontend"),
                     sense(
-                            "dist/dist-setup/porelo-setup.sh",
+                            "dist/dist-setup/parts/60-packages.sh",
                             "DEBIAN_FRONTEND, the name of an apt environment variable",
                             "frontend"),
                     sense(

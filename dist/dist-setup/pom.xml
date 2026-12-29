@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.fuin.porelo</groupId>
+        <artifactId>porelo-dist</artifactId>
+        <version>0.5.2-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>porelo-dist-setup</artifactId>
+    <packaging>pom</packaging>
+    <name>Porelo Setup Script</name>
+    <description>Joins the parts of the setup script into the one file that ships</description>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>${maven-antrun-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>join-setup-script</id>
+                        <!-- Early, so that a build that only tests has the file its tests read. -->
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <!-- In the order of their numbers; a file set alone has no order of its own. -->
+                                <concat destfile="${project.build.directory}/porelo-setup.sh" encoding="UTF-8"
+                                        outputencoding="UTF-8" force="true" overwrite="true">
+                                    <sort>
+                                        <fileset dir="${project.basedir}/parts" includes="*.sh"/>
+                                    </sort>
+                                </concat>
+                                <chmod file="${project.build.directory}/porelo-setup.sh" perm="755"/>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

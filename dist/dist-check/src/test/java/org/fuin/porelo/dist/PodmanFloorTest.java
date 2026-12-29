@@ -26,7 +26,7 @@ class PodmanFloorTest {
     void theSetupScriptRefusesEverythingBelowPodmanFive() throws IOException {
         final Matcher floor =
                 Pattern.compile("\"\\$OFFERED_MAJOR\" -lt (\\d+)")
-                        .matcher(read("dist/dist-setup/porelo-setup.sh"));
+                        .matcher(read("dist/dist-setup/target/porelo-setup.sh"));
 
         assertThat(floor.find())
                 .as("the script's floor, where it compares the major it was offered")

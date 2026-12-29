@@ -19,6 +19,12 @@
     <dependencies>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-dist-setup</artifactId>
+            <version>${project.version}</version>
+            <type>pom</type>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-dist-client</artifactId>
             <version>${project.version}</version>
             <type>pom</type>

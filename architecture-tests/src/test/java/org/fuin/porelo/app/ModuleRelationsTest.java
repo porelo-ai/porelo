@@ -122,6 +122,7 @@ class ModuleRelationsTest {
                     Map.entry("dist/dist-client", "Client packaging pom; no main Java classes"),
                     Map.entry("dist/dist-deb", "Debian packaging pom; no main Java classes"),
                     Map.entry("dist/dist-rpm", "RPM packaging pom; no main Java classes"),
+                    Map.entry("dist/dist-setup", "Setup scripts; no main Java classes"),
                     Map.entry(
                             "apps/app-test-support",
                             "TestSupportBoundariesTest guards it; TestSupportAbsentTest excludes"

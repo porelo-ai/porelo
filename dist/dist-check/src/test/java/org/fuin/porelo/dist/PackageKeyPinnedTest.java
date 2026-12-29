@@ -34,7 +34,7 @@ class PackageKeyPinnedTest {
     void theSetupScriptPinsTheKeyThePackagesAreSignedWith() throws IOException {
         final Matcher pin =
                 Pattern.compile("^KEY_FINGERPRINT=([0-9A-F]{40})$", Pattern.MULTILINE)
-                        .matcher(read("dist/dist-setup/porelo-setup.sh"));
+                        .matcher(read("dist/dist-setup/target/porelo-setup.sh"));
 
         assertThat(pin.find()).as("the script's KEY_FINGERPRINT").isTrue();
         assertThat(pin.group(1)).isEqualTo(KEY);

@@ -34,7 +34,7 @@ class EcosystemAdaptersRecommendedTest {
         assertThat(named("dist/dist-rpm/pom.xml", "<recommend>[^<]*</recommend>"))
                 .as("what the rpm recommends")
                 .containsExactlyInAnyOrderElementsOf(ADAPTERS);
-        assertThat(named("dist/dist-setup/porelo-setup.sh", "(?m)^[^#\\n]*$"))
+        assertThat(named("dist/dist-setup/target/porelo-setup.sh", "(?m)^[^#\\n]*$"))
                 .as("what the setup script names where the filter is left out")
                 .containsExactlyInAnyOrderElementsOf(ADAPTERS);
     }

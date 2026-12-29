@@ -16,9 +16,10 @@
     <name>Porelo Dist</name>
     <description>Porelo - The packages (PARENT)</description>
 
-    <!-- The packages the executables are shipped in. dist-setup beside them is a script, not a module. -->
+    <!-- The packages the executables are shipped in. -->
 
     <modules>
+        <module>dist-setup</module>
         <module>dist-client</module>
         <module>dist-deb</module>
         <module>dist-rpm</module>

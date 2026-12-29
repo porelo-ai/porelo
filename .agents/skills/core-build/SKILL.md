@@ -37,9 +37,9 @@ description: porelo (core) build and publishing rules. Use when building, packag
   entries are recorded and what `porelo.native.test.exact` does.
 - **Two files are shell, since they run where there is no Java yet**:
   - `selinux/install-selinux-policy.sh` loads the shipped SELinux module, run once by an administrator;
-  - `dist/dist-setup/porelo-setup.sh` prepares a machine that has nothing installed, run as root, and is also shipped
-    in the `porelo` package at `/usr/share/porelo/setup/porelo-setup.sh`, where it keeps the channel the installed
-    package came from.
+  - `dist/dist-setup/target/porelo-setup.sh`, joined by the build from `dist/dist-setup/parts/`, prepares a machine
+    that has nothing installed, run as root, and is also shipped in the `porelo` package at
+    `/usr/share/porelo/setup/porelo-setup.sh`, where it keeps the channel the installed package came from.
 - **The musl toolchain the hooks link against on x86-64 comes from the build tools**:
   `./mvnw -q -s settings.xml -N exec:exec@machines -Dmachines.args=musl`.
 - **A new native image goes into its module's `porelo.cpu.images`**, or `porelo-cpu-check` never sees it; it holds

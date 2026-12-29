@@ -20,6 +20,9 @@ The script finds the key, source line, and Porelo in place, reports them as alre
 
 On Fedora the packages are not signed, so `dnf` checks the script no better than the download.
 
+A program that prepares a server brings the script along instead of downloading it there: one copy, pinned by version
+and SHA-256. Where Porelo is installed already, it runs the packaged script.
+
 ### What it does, as root
 
 See the example in [What it does, as root](running.md#what-it-does-as-root).
@@ -31,13 +34,30 @@ See the example in [What it does, as root](running.md#what-it-does-as-root).
 - **Configures Porelo's package repository** and installs Porelo, the message filter, and every package
   `--with` names. `--list` says what there is to choose from: agents, transports and homeservers.
   `--list --json` says it as one JSON object, for a program.
-- **Creates the account tasks run as**, `agents` by default (`--user` names another), with **linger**, so
-  its user services survive a logout, and with **subuid and subgid ranges**, without which rootless podman
-  cannot map a container's users. These are where a hand-made account usually goes wrong.
+- **Creates the account tasks run as**, `agents` by default (`--user` names another; one that is there is taken as it
+  is), with **linger**, so its user services survive a logout, and with **subuid and subgid ranges**, without which
+  rootless podman cannot map a container's users. These are where a hand-made account usually goes wrong. A range is
+  65536 long and lies above every range and every account's own number on the machine, so no two accounts share one.
+  For a further person, run the script again with their `--user`.
+- **Sets up the base alone** where asked: `--without account` makes no account, linger or ranges, and
+  `--without porelo` installs no package of Porelo, only the package key, the source and podman's parts.
 - **Checks what no package can promise**: that the repository really offers Porelo (an already installed
   package would hide a broken source).
 - **`--show` prints every command and runs none of them**, so you see what root will do before you give it
   root.
+
+#### What it writes down
+
+Before the script adds a package, an account, linger, a range or the package source, it writes a line for it into
+`/var/lib/porelo/added.jsonl`. What was there before gets no line, so taking Porelo off again can leave it alone.
+
+- A package's line stands for each package newly installed, those it brought along included.
+- A line whose thing is gone is taken out by the next run.
+- The record is root's. When another account could write it, when it is a link, or when a line has another form, the
+  script stops with 5 and changes nothing.
+- A machine set up before there was a record gets none made up.
+
+The form of a line is in the [setup contract](https://github.com/porelo-ai/porelo-contracts/blob/main/doc/setup.md).
 
 #### Results and repeat runs
 
@@ -45,7 +65,7 @@ See the example in [What it does, as root](running.md#what-it-does-as-root).
   a half-prepared machine is worse than an unprepared one, because the next step believes it. **Running it
   twice changes nothing the second time**, and says so, so a run abandoned halfway can simply run again. Its
   last line is `nothing changed` or `changed: <the parts>`, `would change` under `--show`.
-- With `--json` the one object on standard output is `{"changed": false, "parts": []}`, and everything else
+- With `--json` the one object on standard output is `{"v":1,"changed":false,"parts":[]}`, and everything else
   goes to standard error. It installs what is missing and upgrades nothing: an installed package older than
   the repository offers is said, and stays until you run your package manager. The parts are `key`, `source`,
   `packages`, `porelo`, `filter`, `with`, `account`, `linger`, `subids`, `between-users` and `drop`.
@@ -58,7 +78,11 @@ See the example in [What it does, as root](running.md#what-it-does-as-root).
 | 2 | the arguments do not make sense |
 | 3 | this operating system is not one Porelo knows how to prepare |
 | 4 | not running as root |
-| 5 | a check failed, and the machine is not usable as it stands |
+| 5 | a check failed, and the machine is not usable as it stands; or the record of what was added cannot be trusted |
+| 6 | systemd is not running, which Porelo needs; nothing was changed |
+| 75 | another change of this machine still ran after 15 minutes; nothing was changed, try again later |
+
+It waits up to five minutes for the package manager's lock, and asks a server that does not answer again.
 
 The acceptance tests prepare their rented machines with this script and nothing else, so the path you
 take is the path that is tested.

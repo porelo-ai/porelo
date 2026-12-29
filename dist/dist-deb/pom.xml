@@ -38,6 +38,14 @@
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelod</artifactId>
         </dependency>
+        <!-- Reactor ordering only: the setup script is joined before it is packed. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-dist-setup</artifactId>
+            <version>${porelo.version}</version>
+            <type>pom</type>
+            <scope>provided</scope>
+        </dependency>
         <!-- Reactor ordering only: the separate host package must not enter porelo's bill. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>
@@ -284,7 +292,7 @@
                                         <!-- The setup script, so a machine that added the repository by its pinned
                                              key gets it checked by apt, as it checks this package. -->
                                         <data>
-                                            <src>${project.basedir}/../dist-setup/porelo-setup.sh</src>
+                                            <src>${project.basedir}/../dist-setup/target/porelo-setup.sh</src>
                                             <type>file</type>
                                             <mapper>
                                                 <type>perm</type>

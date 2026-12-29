@@ -31,7 +31,7 @@ public final class Main {
     /** Where both packages put the setup script, and where this tree keeps it. */
     static final String SETUP_SCRIPT = "/usr/share/porelo/setup/porelo-setup.sh";
 
-    static final String SETUP_SOURCE = "dist/dist-setup/porelo-setup.sh";
+    static final String SETUP_SOURCE = "dist/dist-setup/target/porelo-setup.sh";
 
     /** The third-party jars supplied to the notices generator, without Porelo's own modules. */
     static final String NOTICES_CLASSPATH = "dist/dist-deb/target/third-party-classpath.txt";

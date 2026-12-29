@@ -732,7 +732,7 @@ jobs:
                   mv arm64-packages/stub publish/stub
                   mv arm64-packages publish/arm64
                   cp dist/dist-client/target/*.deb dist/dist-client/target/*.rpm dist/dist-deb/target/*.deb dist/dist-rpm/target/*.rpm target/porelo.cdx.json \
-                      dist/dist-setup/porelo-setup.sh publish/x86-64/
+                      dist/dist-setup/target/porelo-setup.sh publish/x86-64/
                   cp agents/stub/target/porelo-agent-stub publish/stub/
                   dpkg-deb -f agents/stub/target/*.deb Version > publish/stub/version
                   ls -l publish/*
