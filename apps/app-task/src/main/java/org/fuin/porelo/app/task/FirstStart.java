@@ -26,6 +26,7 @@ import org.fuin.porelo.ecosystem.api.EcosystemException;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystems;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
 import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.fuin.porelo.shield.EgressSet;
 import org.fuin.porelo.vault.RegistryText;
@@ -132,29 +133,39 @@ public final class FirstStart {
         }
     }
 
-    /**
-     * What is missing in an answer: adapters that failed or are not used, and keys two of them gave
-     * different values.
-     *
-     * @param said One clause for each adapter, with its name and why; printable.
-     * @param othersAnswered Whether any other adapter answered.
-     * @param disagreements One line for each key none of whose values was taken; printable.
-     */
-    public record Unanswered(
-            List<String> said, boolean othersAnswered, List<String> disagreements) {
+    /** A project's request for a tool, with its printable source. */
+    public record Ask(String value, String source) {
+        Map<String, Object> asMap() {
+            return Map.of("value", value, "source", source);
+        }
+    }
 
-        /** Every adapter answered. */
-        static final Unanswered NONE = new Unanswered(List.of(), true, List.of());
-
+    /** A tool a task gets, or the failure that prevents its setup. */
+    public record Tool(String key, String name, String version, String failure, List<Ask> asks) {
         /** Constructor. */
-        public Unanswered {
-            said = List.copyOf(said);
-            disagreements = List.copyOf(disagreements);
+        public Tool {
+            asks = List.copyOf(asks);
+        }
+
+        /** Returns the tool's wire members, omitting unknown versions and absent failures. */
+        public Map<String, Object> asMap() {
+            final Map<String, Object> map = new LinkedHashMap<>();
+            map.put("key", key);
+            map.put("name", name);
+            if (!version.isEmpty()) {
+                map.put("version", version);
+            }
+            if (!failure.isEmpty()) {
+                map.put("failure", failure);
+            }
+            map.put("asks", asks.stream().map(Ask::asMap).toList());
+            return map;
         }
     }
 
     /**
-     * What a look at a checkout answers.
+     * What a look at a checkout answers. Kinds, tools, failures and remarks are informational; the
+     * hash names only the files a yes allows.
      *
      * @param outcome What to do.
      * @param found What was found; printable.
@@ -164,10 +175,11 @@ public final class FirstStart {
      * @param hash What the answer names, or "".
      * @param repository The repository in {@code default} this checkout is, or "".
      * @param target The file's path, or {@code null} when there is none to approve.
-     * @param notes What else a person should read, such as a plugin that failed; printable.
+     * @param notes Remarks only; printable.
      * @param upstream The checkout's origin, or its own path when it has no usable one; or "".
-     * @param unanswered The adapters that gave no answer, which {@code notes} name too; the wire
-     *     has the notes alone.
+     * @param kinds The kinds recognized, each key once, in adapter order; printable.
+     * @param tools The tools, merged by key, version and failure, in adapter order; printable.
+     * @param failures What went wrong and belongs to no tool; printable.
      */
     public record Answer(
             Outcome outcome,
@@ -180,9 +192,22 @@ public final class FirstStart {
             @Nullable Path target,
             List<String> notes,
             String upstream,
-            Unanswered unanswered) {
+            List<ProjectKind> kinds,
+            List<Tool> tools,
+            List<String> failures) {
 
-        /** An answer every adapter asked for it gave its part to, or none was asked for. */
+        /** Constructor. */
+        public Answer {
+            found = List.copyOf(found);
+            hosts = List.copyOf(hosts);
+            marked = List.copyOf(marked);
+            notes = notes.stream().distinct().toList();
+            kinds = List.copyOf(kinds);
+            tools = List.copyOf(tools);
+            failures = List.copyOf(failures);
+        }
+
+        /** An answer made without asking adapters. */
         Answer(
                 final Outcome outcome,
                 final List<Found> found,
@@ -205,11 +230,16 @@ public final class FirstStart {
                     target,
                     notes,
                     upstream,
-                    Unanswered.NONE);
+                    List.of(),
+                    List.of(),
+                    List.of());
         }
 
-        /** As this, naming the adapters that gave no answer. */
-        Answer without(final Unanswered missing) {
+        /** Adds the adapter reports, including to an answer that cannot propose a file. */
+        Answer reported(
+                final List<ProjectKind> recognized,
+                final List<Tool> needed,
+                final List<String> failed) {
             return new Answer(
                     outcome,
                     found,
@@ -221,29 +251,18 @@ public final class FirstStart {
                     target,
                     notes,
                     upstream,
-                    missing);
+                    recognized,
+                    needed,
+                    failed);
         }
 
         static Answer plain(
                 final Outcome outcome, final String repository, final List<String> notes) {
             return new Answer(
-                    outcome,
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    "",
-                    "",
-                    repository,
-                    null,
-                    List.copyOf(notes),
-                    "");
+                    outcome, List.of(), List.of(), List.of(), "", "", repository, null, notes, "");
         }
 
-        /**
-         * Returns this as the wire has it.
-         *
-         * @return Its fields.
-         */
+        /** Returns the answer's wire members. */
         public Map<String, Object> asMap() {
             final Map<String, Object> map = new LinkedHashMap<>();
             map.put("outcome", outcome.name());
@@ -255,6 +274,13 @@ public final class FirstStart {
             map.put("project", DefaultProject.NAME);
             map.put("hash", hash);
             map.put("notes", notes);
+            map.put(
+                    "kinds",
+                    kinds.stream()
+                            .map(kind -> Map.of("key", kind.key(), "name", kind.name()))
+                            .toList());
+            map.put("tools", tools.stream().map(Tool::asMap).toList());
+            map.put("failures", failures);
             return map;
         }
     }

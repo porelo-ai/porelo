@@ -62,6 +62,7 @@ public final class FakeEcosystem implements Ecosystem {
             Runtime.getRuntime().halt(1);
         }
         return new Detection(
+                new ProjectKind("java", "Java"),
                 List.of(
                         new Finding(
                                 Finding.Part.TOOLS,
@@ -81,12 +82,25 @@ public final class FakeEcosystem implements Ecosystem {
                                 Finding.Origin.YOURS,
                                 false,
                                 home.toString())),
-                List.of(new Unplaced("pom.xml", 40, "a profile activated by a property")));
+                List.of(
+                        new Tool(
+                                "java",
+                                "Java",
+                                "25",
+                                "",
+                                List.of(
+                                        new ToolAsk(
+                                                "[25,26)", "pom.xml", 14, Finding.Origin.CHECKOUT)),
+                                List.of("java.version"))),
+                List.of(new Unplaced("pom.xml", 40, "a profile activated by a property", true)));
     }
 
     @Override
-    public List<Finding> resolve(
-            final Path directory, final Path home, final List<Finding> findings) {
+    public Resolution resolve(
+            final Path directory,
+            final Path home,
+            final List<Finding> findings,
+            final List<Tool> tools) {
         if ("slow".equals(String.valueOf(directory.getFileName()))) {
             try {
                 Thread.sleep(30_000);
@@ -117,7 +131,19 @@ public final class FakeEcosystem implements Ecosystem {
                         Finding.Origin.MACHINE,
                         false,
                         ""));
-        return resolved;
+        return new Resolution(
+                resolved,
+                tools.stream()
+                        .map(
+                                each ->
+                                        new Tool(
+                                                each.key(),
+                                                each.name(),
+                                                each.version() + ".0.1",
+                                                each.failure(),
+                                                each.asks(),
+                                                List.of("run.java.version")))
+                        .toList());
     }
 
     @Override

@@ -1271,6 +1271,13 @@ container may do, and what stays open, is in [security](security.md#the-containe
 
 ### What a first start proposes
 
+The answer names the kinds of project recognized, the tools and versions known, and each project's request with its
+source. Equal kinds and tools appear once with all their sources; a failure stays beside another adapter's success.
+A discarded setup value makes its supplying adapter's tool version unknown and says why in the tool's failure. Other failures stand in
+`failures`, apart from the remarks in `notes`. The terminal shows every failure once, with a tool's name where it
+belongs to one, before asking, both in the short output and with `--notes`. These reports do not change the hash of
+the proposed files ([the adapter answer](ecosystem-adapters.md#what-the-prompt-shows)).
+
 An ecosystem adapter that finds an image a build starts puts it into the draft's `containers.images`, and the question
 shows it as `container image  postgres:16`. An image without a tag is proposed with `:latest`, which is what the build
 gets. Where the adapter cannot read the name, Porelo names each place and shows once what to write:

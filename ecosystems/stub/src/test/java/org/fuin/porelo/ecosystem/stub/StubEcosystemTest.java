@@ -19,7 +19,10 @@ import org.fuin.porelo.ecosystem.api.NotOffered;
 import org.fuin.porelo.ecosystem.api.Offer;
 import org.fuin.porelo.ecosystem.api.OfferGone;
 import org.fuin.porelo.ecosystem.api.Offers;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
 import org.fuin.porelo.ecosystem.api.Repository;
+import org.fuin.porelo.ecosystem.api.Tool;
+import org.fuin.porelo.ecosystem.api.ToolAsk;
 import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,9 +32,13 @@ class StubEcosystemTest {
     private static final String ANSWERS =
             """
             {"detect": {
+               "kind": {"key": "java", "name": "Java"},
                "findings": [{"part": "TOOLS", "key": "java.version", "value": "25", "file": "pom.xml", "line": 14,
                              "origin": "CHECKOUT", "unknown": false, "note": "from the stub"}],
-               "unplaced": [{"file": "pom.xml", "line": 40, "note": "a profile"}]},
+               "tools": [{"key": "java", "name": "Java", "version": "25", "failure": "",
+                          "asks": [{"value": "25", "file": "pom.xml", "line": 14, "origin": "CHECKOUT"}],
+                          "findings": ["java.version"]}],
+               "unplaced": [{"file": "pom.xml", "line": 40, "note": "a profile", "failure": true}]},
              "configure": {
                "files": [{"path": ".stub/settings", "content": "http://127.0.0.1:1/corp/", "ownerOnly": true}]}}
             """;
@@ -47,6 +54,15 @@ class StubEcosystemTest {
                     false,
                     "from the stub");
 
+    private static final Tool JAVA =
+            new Tool(
+                    "java",
+                    "Java",
+                    "25",
+                    "",
+                    List.of(new ToolAsk("25", "pom.xml", 14, Finding.Origin.CHECKOUT)),
+                    List.of("java.version"));
+
     private static final File FILE = new File(".stub/settings", "http://127.0.0.1:1/corp/", true);
 
     private static final List<Repository> REPOSITORIES =
@@ -61,21 +77,28 @@ class StubEcosystemTest {
         assertThat(stub.detect(directory, directory))
                 .isEqualTo(
                         new Detection(
+                                new ProjectKind("java", "Java"),
                                 List.of(FINDING),
-                                List.of(new Unplaced("pom.xml", 40, "a profile"))));
+                                List.of(JAVA),
+                                List.of(new Unplaced("pom.xml", 40, "a profile", true))));
         assertThat(stub.configure(REPOSITORIES)).containsExactly(FILE);
 
         answers("{\"detect\": {\"findings\": [], \"unplaced\": []}}");
         assertThat(stub.detect(directory, directory))
                 .as("what the test wrote since: recognized, with nothing to say")
-                .isEqualTo(new Detection(List.of(), List.of()));
+                .isEqualTo(
+                        new Detection(
+                                new ProjectKind("stub-ecosystem", "Stub ecosystem"),
+                                List.of(),
+                                List.of(),
+                                List.of()));
         assertThat(stub.configure(REPOSITORIES)).as("no files were written for it").isEmpty();
     }
 
     @Test
     void resolvesAsItsFileSaysAndWithoutAResolveCannotSay() throws IOException {
         final StubEcosystem stub = new StubEcosystem(answers(ANSWERS));
-        assertThatThrownBy(() -> stub.resolve(directory, directory, List.of(FINDING)))
+        assertThatThrownBy(() -> stub.resolve(directory, directory, List.of(FINDING), List.of()))
                 .as("unsupported resolution must not look like zero findings")
                 .isInstanceOf(org.fuin.porelo.wire.adapter.FunctionNotSupported.class)
                 .hasMessageContaining("resolve");
@@ -85,7 +108,7 @@ class StubEcosystemTest {
                 {"resolve": {"findings": [{"part": "TOOLS", "key": "run.java", "value": "RUN true",
                   "file": "pom.xml", "line": 14, "origin": "CHECKOUT", "unknown": false, "note": ""}]}}
                 """);
-        assertThat(stub.resolve(directory, directory, List.of(FINDING)))
+        assertThat(stub.resolve(directory, directory, List.of(FINDING), List.of()).findings())
                 .as("the answer as the file holds it")
                 .containsExactly(
                         new Finding(

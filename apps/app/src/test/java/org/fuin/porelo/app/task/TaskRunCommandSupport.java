@@ -908,6 +908,7 @@ abstract class TaskRunCommandSupport {
                             final Path home) {
                         firstStartDetected = true;
                         return new org.fuin.porelo.ecosystem.api.Detection(
+                                new org.fuin.porelo.ecosystem.api.ProjectKind("test", "Test"),
                                 List.of(
                                         new org.fuin.porelo.ecosystem.api.Finding(
                                                 org.fuin.porelo.ecosystem.api.Finding.Part.TOOLS,
@@ -919,39 +920,46 @@ abstract class TaskRunCommandSupport {
                                                         .CHECKOUT,
                                                 false,
                                                 "")),
+                                List.of(),
                                 List.of());
                     }
 
                     @Override
-                    public java.util.Optional<List<org.fuin.porelo.ecosystem.api.Finding>> resolve(
+                    public java.util.Optional<org.fuin.porelo.ecosystem.api.Resolution> resolve(
                             final org.fuin.porelo.ecosystem.api.InstalledEcosystems.Description
                                     described,
                             final Path directory,
                             final Path home,
                             final List<org.fuin.porelo.ecosystem.api.Finding> detected,
+                            final List<org.fuin.porelo.ecosystem.api.Tool> tools,
                             final java.util.Map<String, String> proxies) {
                         firstStartLookedUp.add(proxies);
                         return java.util.Optional.of(
-                                List.of(
-                                        new org.fuin.porelo.ecosystem.api.Finding(
-                                                org.fuin.porelo.ecosystem.api.Finding.Part.TOOLS,
-                                                "run.maven",
-                                                "RUN echo fetched-maven",
-                                                "pom.xml",
-                                                1,
-                                                org.fuin.porelo.ecosystem.api.Finding.Origin
-                                                        .CHECKOUT,
-                                                false,
-                                                ""),
-                                        new org.fuin.porelo.ecosystem.api.Finding(
-                                                org.fuin.porelo.ecosystem.api.Finding.Part.RULES,
-                                                "host.repo.example.org",
-                                                "yes",
-                                                "pom.xml",
-                                                1,
-                                                org.fuin.porelo.ecosystem.api.Finding.Origin.YOURS,
-                                                false,
-                                                "")));
+                                new org.fuin.porelo.ecosystem.api.Resolution(
+                                        List.of(
+                                                new org.fuin.porelo.ecosystem.api.Finding(
+                                                        org.fuin.porelo.ecosystem.api.Finding.Part
+                                                                .TOOLS,
+                                                        "run.maven",
+                                                        "RUN echo fetched-maven",
+                                                        "pom.xml",
+                                                        1,
+                                                        org.fuin.porelo.ecosystem.api.Finding.Origin
+                                                                .CHECKOUT,
+                                                        false,
+                                                        ""),
+                                                new org.fuin.porelo.ecosystem.api.Finding(
+                                                        org.fuin.porelo.ecosystem.api.Finding.Part
+                                                                .RULES,
+                                                        "host.repo.example.org",
+                                                        "yes",
+                                                        "pom.xml",
+                                                        1,
+                                                        org.fuin.porelo.ecosystem.api.Finding.Origin
+                                                                .YOURS,
+                                                        false,
+                                                        "")),
+                                        List.of()));
                     }
                 };
         final List<String> all = new ArrayList<>(List.of("task", "start"));

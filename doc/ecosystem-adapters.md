@@ -64,13 +64,12 @@ Such a package must turn off Windows' redirection of files below `AppData`, or i
 - Discovery invokes each executable with `describe` and reads a JSON object on standard output with the members of
   the answer of the contract `Adapter`: `adapter`, `services` and optionally `git`.
 - `adapter` must equal the directory's name, the ecosystem it serves; a mismatch is listed as refused by name.
-- The describe names one service, `build-tool`, contract `Ecosystem`, version `5.0`, the credential kinds `basic` and
+- The describe names one service, `build-tool`, contract `Ecosystem`, version `6.0`, the credential kinds `basic` and
   `header`, and the functions it serves: `detect` and `configure` are mandatory, `resolve`, `offered-credentials` and
   `offered-secret` are optional.
 - Limits: a description has ten seconds to finish and may contain at most 64 KB.
-- Compatibility: an unknown contract, a major other than 5, a minor above Porelo's (`AdapterTooNew`), an unknown
-  function or a missing mandatory function is refused by name; an adapter of major 4 at a minor at most Porelo's is
-  accepted, and a describe without a minor is minor 0. Porelo never calls `Resolve` of an adapter whose
+- Compatibility: an unknown contract, a major other than 6, a minor above Porelo's (`AdapterTooNew`), an unknown
+  function or a missing mandatory function is refused by name; a describe without a minor is minor 0. Porelo never calls `Resolve` of an adapter whose
   describe does not name `resolve`; the proposal then says that the program does not serve the function.
 
 ### CLI commands and proposal drafts
@@ -128,26 +127,34 @@ A container image a build starts is a finding of the part `TOOLS`:
 
 ### Project naming and confirmation
 
-- Running `porelo task start` with no project named, in a checkout on the `default` path with no `project.yml`,
-  queries the same adapters and builds the same draft.
-- The project is named `<repository>-project` (a project named like its repository would read that repository as its
-  own, where no task works).
-- A repository name over 32 characters is cut back to a whole word so a task beside the project still has 16
-  characters of the container name's 64.
-- Nothing an adapter found is written or opened until a person says yes at a terminal; the file is then written to
-  the checkout and this machine's copy starts.
+- Running `porelo task start` with no project named, in a checkout with no `porelo.yml`, queries the adapters and
+  builds a repository draft in `default`.
+- The repository is named after the checkout directory, as other starts in `default` name it.
+- Nothing an adapter found is written or opened until a person says yes at a terminal; `porelo.yml` is then written
+  to the checkout for the person to commit, and this machine allows its settings.
 - The daemon's `FirstStart` and `ConfirmFirstStart` provide the same flow for an interface on the same computer.
 
 ### What the prompt shows
 
-- Every `unplaced` item (with its adapter, file, and line) and host notes reach the prompt in `notes`, both at a
-  terminal and through `FirstStart`; a tool's `note` stands beside it.
-- A terminal prints one summary line (what was found and how many hosts and notes there are) and underneath only
-  what bears on trust: each image line and each host named only by the checkout.
-- `porelo task start --notes` prints every finding with its file and note, every host, and every note in full. These
-  notes change nothing written and are not part of what confirmation covers.
-- A value from no file (such as a tool's built-in default) carries its `note` in a draft comment; because it is
-  written, it is part of what confirmation covers.
+- `FirstStart` answers `kinds`, each recognized kind's `key` and `name` once by key, in the order adapters are asked.
+- `tools` names every adapter's tools: `key`, `name`, optional `version` and `failure`, and `asks`, each with `value`
+  and `source` (the file, as for a finding). Equal tools by key, version and failure appear once with all distinct
+  asks. An unknown version is absent; the tool does not read as set up without one. A failed tool stays beside an
+  equal tool whose adapter succeeded.
+- Every discarded setup value, including an unsupported key, an invalid repository entry or a clashing extension
+  path, becomes the failure of the supplying adapter's tools that name its key. A disagreement affects every supplier;
+  extension keys belong to each adapter alone. Its version becomes unknown. The reason is joined to any existing failure with `; `, once per text.
+  Without an associated tool, invalid data goes to `failures`; values left for hand placement keep their remarks.
+  When no repository file can be proposed, every tool has an unknown version and each tool without its own failure
+  says "no repository file was proposed". The cause stands once in `failures`.
+- `failures` also carries adapters not used, failed or unreadable, failed lookups, unreadable files and drafts that
+  cannot be made. A failing `unplaced` item goes there with its adapter, file and line; other unplaced items and
+  host remarks go to `notes`. A failure appears in its tool or in `failures`, never in `notes`.
+- In every outcome, a terminal prints tool failures with the tools' names and other failures before any question,
+  each text once, apart from remarks. The short output shows these too, followed by one summary line and what bears
+  on trust: each image line and each host named only by the checkout.
+- `porelo task start --notes` also prints every finding with its file and note, every host and every remark in full.
+  Notes, kinds, tools and failures change nothing written and are not part of what confirmation covers.
 
 ### Untrusted input and lookup
 
@@ -164,7 +171,7 @@ A container image a build starts is a finding of the part `TOOLS`:
   each variable as `image env`, including for a new file; both are covered by confirmation.
 - An existing `.porelo.yml` in the checkout is allowed by the same confirmation, so each of its lines is shown as
   `your own file` and covered by confirmation.
-- A failed lookup is reported in `notes`.
+- A failed lookup is reported in `failures`; Detect's tools stand with their own failures, including "not looked up".
 - Confirmation binds to the lookup that produced the prompt so what is written matches what the person read;
   confirming after that lookup is no longer kept triggers a new lookup, and a changed answer counts as a changed
   file.
@@ -194,16 +201,21 @@ nothing finds the overridden methods by reflection. Both discovery and the runni
 
 - A mandatory function is an abstract method of `Ecosystem`: `detect` and `configure` (its overload with an extension
   is a default that delegates).
-- The optional function `resolve` is `List<Finding> resolve(directory, home, findings)`, a default that throws
+- The optional function `resolve` is `Resolution resolve(directory, home, findings, tools)`, a default that throws
   `FunctionNotSupported("resolve")`; the server answers `NotSupported(function)` for a function the describe does not
-  name, without calling the implementation. An empty list means no findings, not that resolving is unsupported.
+  name, without calling the implementation. An empty resolution means no findings and no tools, not that resolving is unsupported.
 - A change that adds a function raises the contract's version.
 
 ### `Detect(directory, home)`
 
-`Detect(directory, home)` reads settings in the checkout and the person's home, returning `findings` and `unplaced`.
+`Detect(directory, home)` reads settings in the checkout and the person's home, returning `kind`, `findings`, `tools` and `unplaced`.
 Do not execute a build file to learn what it would do.
 
+- **Kind:** `key`, shared by adapters that recognize the same kind, and `name`, such as "Java".
+- **Tools:** `key`, `name`, `version` (empty when unknown), `failure` (empty when nothing is wrong), `asks`, and
+  `findings` (the finding keys that set up the tool). A tool whose version needs a lookup says "not looked up" as
+  its failure in Detect. Each ask carries `value`, `file`, `line` and `origin`, with the same source rules as a finding.
+  A tool naming a finding absent from the same answer is refused, in Detect and Resolve alike.
 - **Finding fields:** `part` (`TOOLS` or `RULES`), `key`, `value`, `file`, `line`, `origin`, `unknown`, and `note`.
 - **Origins and paths:**
   - `YOURS`: path relative to home.
@@ -213,7 +225,7 @@ Do not execute a build file to learn what it would do.
   - No path may contain `..`. `line` is zero when the file has no line for the value.
 - **Unknowns, credentials, and unplaced material:** If a value cannot be read without running code, set `unknown` to
   true and leave `value` empty. Name a credential by its id only, never its value. Report material that cannot be
-  placed as `unplaced` with its `file`, `line`, and `note`.
+  placed as `unplaced` with its `file`, `line`, `note` and `failure`, true for what went wrong and false for a remark.
 
 Three `RULES` keys carry what a first start's draft writes beside the image:
 
@@ -254,12 +266,13 @@ for each record. It writes it to the vault at once and never shows it, logs it o
 that is gone from the settings, that is `typed`, or that has no plain secret is answered with the error
 `OfferGone(id)`, which the draft says as "no longer in your settings".
 
-### `Resolve(directory, home, findings)`
+### `Resolve(directory, home, findings, tools)`
 
-`Resolve(directory, home, findings)` looks up once the exact versions of what `Detect` read: the newest stable
+`Resolve(directory, home, findings, tools)` looks up once the exact versions of what `Detect` read: the newest stable
 release a project asks for, its download URL, and its digest. Porelo calls it only when a project file is created
 (never for a start with an existing file), passing only this adapter's own `Detect` findings for that directory and
-home. It returns `findings`, replacing them whole.
+home, with its own tools. It returns a `Resolution` with `findings` and `tools`, replacing both whole; the kind and
+unplaced items stay Detect's. Tools without findings are looked up too.
 
 Two key prefixes are placed by prefix alone:
 
@@ -277,9 +290,10 @@ Additional rules:
   answer that repeats one is not used, and a proxy setting never appears in a finding, note, log line, or answer.
 - **Timeouts:** Keep each request within 5 seconds (`EcosystemProtocol.RESOLVE_REQUEST_SECONDS`); Porelo waits 20
   seconds for the whole call (`RESOLVE_CALL_SECONDS`). Both are first figures, not yet measured. A value not looked
-  up in time is `unknown`.
+  up in time keeps Detect's unknown version and its "not looked up" failure.
 - **Fallback:** An adapter that cannot say leaves `resolve` out of its describe, and the default of
-  `Ecosystem.resolve` answers `NotSupported`. On `NotSupported`, refusal, failure, or timeout, `Detect`'s findings stand, with a note naming what was asked and
+  `Ecosystem.resolve` answers `NotSupported`. On `NotSupported`, refusal, failure, or timeout, Detect's findings and
+  tools stand. First start reports the lookup in `failures`; `project init` keeps its note naming what was asked,
   never the adapter's own words.
 
 ### `Configure(repositories, extension)`

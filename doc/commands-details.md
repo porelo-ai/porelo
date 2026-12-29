@@ -98,7 +98,7 @@ See [credentials](credentials.md).
 In a checkout, `porelo task start` works in the project that names its repository,
 else in `default`, and names the task after the repository. A first start in a checkout with no project asks
 the installed [adapters](ecosystem-adapters.md) what it needs, says in one line the packages and tools found and how
-many hosts it would open, with each image line and each host only the checkout names under it, and at your yes writes `project.yml` where you stand, for you to commit, and starts from it.
+many hosts it would open, with each image line and each host only the checkout names under it, and at your yes writes `porelo.yml` where you stand, for you to commit, and allows its settings.
 
 In `default` the checkout is the source,
 both ways: its committed history goes into the task, local commits included, and the approved work
@@ -108,7 +108,8 @@ that names the repository takes it from its remote and sends approved work there
 Elsewhere, name both:
 `porelo task start -p PROJECT -r REPOSITORY`. The same verb creates a task, brings back a stopped one
 with its workspace. At a terminal it enters a running task as `attach` does; without a terminal it refuses. `--notes` says everything at a first start: each finding with its file,
-each host, and each adapter's note whole, which says what to add to `project.yml`.
+each host, and each adapter's remarks whole. Tool failures and other failures are shown separately before the question,
+with or without `--notes`, each text once.
 
 Leaving the session keeps the container; `--rm` does
 not. A project your organization names needs nothing first: `porelo project list` shows it.

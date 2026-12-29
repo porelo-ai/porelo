@@ -76,6 +76,8 @@ public final class ProjectProposal {
 
     private final Map<Key, List<Map<String, Object>>> groups = new LinkedHashMap<>();
     private final List<Map<String, Object>> unplaced = new ArrayList<>();
+    private final List<Map<String, Object>> unplacedNotes = new ArrayList<>();
+    private final List<Map<String, Object>> unplacedFailures = new ArrayList<>();
     private final List<OfferedCredentials.Proposed> offered = new ArrayList<>();
     private final List<OfferedCredentials.Left> notOffered = new ArrayList<>();
 
@@ -87,7 +89,9 @@ public final class ProjectProposal {
     private List<String> hosts = List.of();
     private List<String> checkoutHosts = List.of();
     private List<Placed> imageLines = List.of();
-    private List<String> refusals = List.of();
+    private List<NotTaken> refusals = List.of();
+    private final List<NotTaken> ignored = new ArrayList<>();
+    private final List<NotTaken> dropped = new ArrayList<>();
     private Map<String, String> env = Map.of();
     private ProposedContainers containers = new ProposedContainers();
     private boolean applied;
@@ -102,6 +106,12 @@ public final class ProjectProposal {
      * @param note What the plugin says of it, or "".
      */
     public record Placed(String what, String value, String source, String note) {}
+
+    /**
+     * A value left out for its supplying adapter; failure distinguishes invalid data from hand
+     * placement.
+     */
+    public record NotTaken(String plugin, String key, String text, boolean failure) {}
 
     /**
      * Returns the name a project on one repository is proposed under. It differs from the
@@ -400,6 +410,12 @@ public final class ProjectProposal {
             if (credential(finding)) {
                 // A credential a tool's settings name is offered by the adapter's own function,
                 // with its address and path; a name alone stores nothing and is never placed.
+                ignored.add(
+                        new NotTaken(
+                                plugin,
+                                finding.key(),
+                                plugin + ": a credential must be offered separately",
+                                false));
                 continue;
             }
             final Map<String, Object> value = new LinkedHashMap<>();
@@ -425,8 +441,8 @@ public final class ProjectProposal {
                             unused -> new ArrayList<>())
                     .add(value);
         }
-        for (var each : detection.unplaced())
-            unplaced.add(
+        for (var each : detection.unplaced()) {
+            final Map<String, Object> value =
                     Map.of(
                             "file",
                             each.file(),
@@ -435,7 +451,10 @@ public final class ProjectProposal {
                             "note",
                             each.note(),
                             "plugin",
-                            plugin));
+                            plugin);
+            unplaced.add(value);
+            (each.failure() ? unplacedFailures : unplacedNotes).add(value);
+        }
     }
 
     /**
@@ -446,14 +465,7 @@ public final class ProjectProposal {
      */
     public List<String> notesForAPerson() {
         final List<String> notes = new ArrayList<>();
-        for (var each : unplaced) {
-            final String file = String.valueOf(each.get("file"));
-            notes.add(
-                    each.get("plugin")
-                            + ": "
-                            + (file.isEmpty() ? "" : file + ":" + each.get("line") + ": ")
-                            + each.get("note"));
-        }
+        notes.addAll(unplacedForAPerson(unplacedNotes));
         for (var each : values) {
             final String key = String.valueOf(each.get("key"));
             final String note = String.valueOf(each.get("note"));
@@ -466,18 +478,32 @@ public final class ProjectProposal {
         return notes;
     }
 
-    /**
-     * Returns each key two plugins give different values, so that none is taken.
-     *
-     * @return One line for each, with the plugins, their values, files and lines.
-     */
-    public List<String> disagreementsForAPerson() {
+    /** Returns the failures that have no finding's key, with adapter and source. */
+    public List<String> failuresForAPerson() {
+        return unplacedForAPerson(unplacedFailures);
+    }
+
+    private static List<String> unplacedForAPerson(final List<Map<String, Object>> values) {
         final List<String> notes = new ArrayList<>();
+        for (var each : values) {
+            final String file = String.valueOf(each.get("file"));
+            notes.add(
+                    each.get("plugin")
+                            + ": "
+                            + (file.isEmpty() ? "" : file + ":" + each.get("line") + ": ")
+                            + each.get("note"));
+        }
+        return notes;
+    }
+
+    /** Each disagreement, with its key, adapters, values and sources. */
+    private List<NotTaken> disagreements() {
+        final List<NotTaken> notes = new ArrayList<>();
         groups.forEach(
                 (key, group) -> {
                     final List<Map<String, Object>> known = known(group);
                     if (disagree(known)) {
-                        notes.add(
+                        final String text =
                                 key.key()
                                         + ": "
                                         + known.stream()
@@ -485,7 +511,15 @@ public final class ProjectProposal {
                                                 .collect(java.util.stream.Collectors.joining(", "))
                                         + "; "
                                         + (known.size() == 2 ? "neither" : "none")
-                                        + " was taken");
+                                        + " was taken";
+                        known.stream()
+                                .map(value -> String.valueOf(value.get("plugin")))
+                                .distinct()
+                                .forEach(
+                                        plugin ->
+                                                notes.add(
+                                                        new NotTaken(
+                                                                plugin, key.key(), text, true)));
                     }
                 });
         return notes;
@@ -573,7 +607,19 @@ public final class ProjectProposal {
      * @return One line for each, with its plugin.
      */
     public List<String> refusals() {
-        return refusals;
+        return refusals.stream().map(NotTaken::text).distinct().toList();
+    }
+
+    /** Returns every discarded setup value, keyed by its supplier and finding. */
+    public List<NotTaken> notTaken() {
+        return java.util.stream.Stream.of(
+                        disagreements().stream(),
+                        refusals.stream(),
+                        dropped.stream(),
+                        ignored.stream())
+                .flatMap(java.util.function.Function.identity())
+                .distinct()
+                .toList();
     }
 
     /**
@@ -674,6 +720,7 @@ public final class ProjectProposal {
      * Public for {@code app.organization}, {@code app.task}, which use it from their own packages.
      */
     public Map<String, @Nullable Object> answer() {
+        dropped.clear();
         final List<Map<String, Object>> disagreements = new ArrayList<>();
         final List<ToolRepositoryEntry> repositories = new ArrayList<>();
         final List<Map<String, Object>> notPlaced = new ArrayList<>();
@@ -689,18 +736,26 @@ public final class ProjectProposal {
             final var known = known(group.getValue());
             if (disagree(known)) {
                 disagreements.add(Map.of("key", group.getKey().key(), "values", group.getValue()));
+                group.getValue().stream()
+                        .filter(each -> Boolean.TRUE.equals(each.get("unknown")))
+                        .forEach(each -> drop(each, "the value could not be read", false));
                 continue;
             }
             if (ProposedContainers.named(group.getKey().part(), group.getKey().key())) {
                 group.getValue().forEach(started::take);
                 group.getValue().stream()
                         .filter(value -> Boolean.TRUE.equals(value.get("unknown")))
-                        .forEach(notPlaced::add);
+                        .forEach(
+                                value -> {
+                                    notPlaced.add(value);
+                                    drop(value, "the container image could not be read", false);
+                                });
                 continue;
             }
             for (var value : group.getValue()) {
                 if (Boolean.TRUE.equals(value.get("unknown"))) {
                     notPlaced.add(value);
+                    drop(value, "the value could not be read", false);
                     unread.add(
                             new Placed(
                                     group.getKey().key(),
@@ -742,6 +797,7 @@ public final class ProjectProposal {
                         || !(ToolRepository.isLoopback(host)
                                 || org.fuin.porelo.core.project.Egress.isDomain(host))) {
                     notPlaced.addAll(known);
+                    known.forEach(each -> drop(each, "the repository entry is invalid", true));
                     continue;
                 }
                 // No credential is named: the one recorded at the repository's manager and path
@@ -771,9 +827,18 @@ public final class ProjectProposal {
                         .append(" && rm -rf /var/lib/apt/lists/*\n");
             } else {
                 notPlaced.addAll(known);
+                final boolean invalidPackage = key.startsWith("package.");
+                known.forEach(
+                        each ->
+                                drop(
+                                        each,
+                                        invalidPackage
+                                                ? "the package entry is invalid"
+                                                : "write this value by hand",
+                                        invalidPackage));
             }
         }
-        final List<String> refused = new ArrayList<>(started.refusals());
+        final List<NotTaken> refused = new ArrayList<>(started.refusals);
         final List<Placed> lines = new ArrayList<>();
         final StringBuilder fetched = new StringBuilder();
         runs.forEach(
@@ -788,7 +853,16 @@ public final class ProjectProposal {
                                             : imageFault(new Image(BASE, Map.of(), text, null));
                     if (why != null) {
                         refused.add(
-                                value.get("plugin") + ": " + RUN + name + " is left out: " + why);
+                                new NotTaken(
+                                        String.valueOf(value.get("plugin")),
+                                        RUN + name,
+                                        value.get("plugin")
+                                                + ": "
+                                                + RUN
+                                                + name
+                                                + " is left out: "
+                                                + why,
+                                        true));
                         return;
                     }
                     text.lines()
@@ -811,7 +885,16 @@ public final class ProjectProposal {
                     final String why = imageFault(new Image(BASE, Map.of(name, text), null, null));
                     if (why != null) {
                         refused.add(
-                                value.get("plugin") + ": " + ENV + name + " is left out: " + why);
+                                new NotTaken(
+                                        String.valueOf(value.get("plugin")),
+                                        ENV + name,
+                                        value.get("plugin")
+                                                + ": "
+                                                + ENV
+                                                + name
+                                                + " is left out: "
+                                                + why,
+                                        true));
                         return;
                     }
                     placedEnv.put(name, text);
@@ -822,6 +905,23 @@ public final class ProjectProposal {
                                     String.valueOf(value.get("file")),
                                     ""));
                 });
+        final List<NotTaken> allRefused = new ArrayList<>();
+        for (final NotTaken refusal : refused) {
+            if (!(refusal.key().startsWith(RUN) || refusal.key().startsWith(ENV))) {
+                allRefused.add(refusal);
+                continue;
+            }
+            values.stream()
+                    .filter(value -> !Boolean.TRUE.equals(value.get("unknown")))
+                    .filter(value -> refusal.key().equals(value.get("key")))
+                    .map(value -> String.valueOf(value.get("plugin")))
+                    .distinct()
+                    .forEach(
+                            plugin ->
+                                    allRefused.add(
+                                            new NotTaken(
+                                                    plugin, refusal.key(), refusal.text(), true)));
+        }
         final Map<String, Object> blocks = blocks(notPlaced);
         containers = started;
         toolRepositories = List.copyOf(repositories);
@@ -831,7 +931,7 @@ public final class ProjectProposal {
         hosts = List.copyOf(domains);
         checkoutHosts = List.copyOf(ownHosts);
         imageLines = List.copyOf(lines);
-        refusals = List.copyOf(refused);
+        refusals = List.copyOf(allRefused);
         env = java.util.Collections.unmodifiableMap(placedEnv);
         packages.append(fetched);
         applied =
@@ -860,8 +960,16 @@ public final class ProjectProposal {
         answer.put(
                 "credentials_not_offered",
                 notOffered.stream().map(OfferedCredentials.Left::asMap).toList());
-        answer.put("refused", refusals);
+        answer.put("refused", refusals());
         return answer;
+    }
+
+    /** A dropped value stays keyed to its supplier; hand placement is not a failure by itself. */
+    private void drop(final Map<String, Object> value, final String why, final boolean failure) {
+        final String plugin = String.valueOf(value.get("plugin"));
+        final String key = String.valueOf(value.get("key"));
+        dropped.add(
+                new NotTaken(plugin, key, plugin + ": " + key + " is not placed: " + why, failure));
     }
 
     /** What the model refuses of an image, or {@code null}: the one rule a file is held to. */
@@ -942,6 +1050,13 @@ public final class ProjectProposal {
                     || path.stream().anyMatch(String::isBlank)
                     || clashes(block, path, text)) {
                 notPlaced.add(value);
+                final boolean unknown = Boolean.TRUE.equals(value.get("unknown"));
+                drop(
+                        value,
+                        unknown
+                                ? "the value could not be read"
+                                : "the extension path is invalid or clashes with another value",
+                        !unknown);
             } else {
                 block.put(path, text);
             }
@@ -1022,7 +1137,7 @@ public final class ProjectProposal {
 
         private final List<Placed> unread = new ArrayList<>();
 
-        private final List<String> refusals = new ArrayList<>();
+        private final List<NotTaken> refusals = new ArrayList<>();
 
         ProposedContainers() {}
 
@@ -1051,12 +1166,16 @@ public final class ProjectProposal {
             final String image = ContainerImage.full(String.valueOf(value.get("value")));
             if (!ContainerImage.isReference(image)) {
                 refusals.add(
-                        value.get("plugin")
-                                + ": the container image '"
-                                + shown(plain(image))
-                                + "'"
-                                + (place.isEmpty() ? "" : " (" + place + ")")
-                                + " is not proposed: it is no full image reference");
+                        new NotTaken(
+                                String.valueOf(value.get("plugin")),
+                                String.valueOf(value.get("key")),
+                                value.get("plugin")
+                                        + ": the container image '"
+                                        + shown(plain(image))
+                                        + "'"
+                                        + (place.isEmpty() ? "" : " (" + place + ")")
+                                        + " is not proposed: it is no full image reference",
+                                true));
                 return;
             }
             images.computeIfAbsent(image, unused -> new LinkedHashSet<>()).add(place);
@@ -1123,15 +1242,6 @@ public final class ProjectProposal {
                             + "; write each image it starts into the file:");
             EXAMPLE.forEach(each -> lines.add("  " + each));
             return List.copyOf(lines);
-        }
-
-        /**
-         * Returns what is not proposed, and why.
-         *
-         * @return One line for each, with its adapter and its place.
-         */
-        List<String> refusals() {
-            return List.copyOf(refusals);
         }
 
         /**

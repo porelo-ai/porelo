@@ -28,6 +28,10 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
+import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,7 +85,8 @@ class FirstStartTest {
     private EcosystemDetector answering(final Finding... findings) {
         return (plugin, directory, home) -> {
             detected++;
-            return new Detection(List.of(findings), List.of());
+            return new Detection(
+                    new ProjectKind("test", "Test"), List.of(findings), List.of(), List.of());
         };
     }
 
@@ -399,11 +404,7 @@ class FirstStartTest {
         assertThat(atTerminal("y")).isNull();
 
         assertThat(questions).isEmpty();
-        assertThat(said.toString().lines())
-                .as("every adapter answered")
-                .containsExactly(
-                        "porelo: the ecosystem adapters recognized nothing here; this start runs in"
-                                + " 'default'");
+        assertThat(said.toString()).contains("no repository file", "'default'");
     }
 
     @Test
@@ -423,7 +424,7 @@ class FirstStartTest {
     }
 
     @Test
-    void aCrashedAdapterIsNamedWithItsCauseInTheSentenceOfTheResult() throws Exception {
+    void aCrashedAdapterIsNamedWithItsCauseApartFromTheResult() throws Exception {
         // Harm: a person looks for the fault in their project, or their password is shown.
         final Path adapters = context.paths().adapterRoots().getFirst();
         FailingEcosystem.install(adapters, "maven", false);
@@ -432,16 +433,14 @@ class FirstStartTest {
 
         assertThat(atTerminal("y")).isNull();
 
-        assertThat(said.toString().lines())
-                .as("one sentence: the failure, and what the others answered")
-                .containsExactly(
-                        "porelo: npm failed: "
-                                + FailingEcosystem.REASON
-                                + "; the other adapters recognized nothing here; this"
-                                + " start runs in 'default'");
-        assertThat(firstStart().look(checkout).notes())
-                .as("the note a window shows under the checkout")
+        assertThat(said.toString())
+                .containsOnlyOnce("npm failed: " + FailingEcosystem.REASON)
+                .contains("no repository file", "'default'")
+                .doesNotContain(FailingEcosystem.SECRET);
+        assertThat(firstStart().look(checkout).failures())
+                .as("the failure a window shows under the checkout")
                 .containsExactly("npm failed: " + FailingEcosystem.REASON);
+        assertThat(firstStart().look(checkout).notes()).isEmpty();
     }
 
     @Test
@@ -455,7 +454,11 @@ class FirstStartTest {
                     if ("npm".equals(plugin.name())) {
                         throw new org.fuin.porelo.ecosystem.api.EcosystemException("broke");
                     }
-                    return new Detection(List.of(tool("package.maven", "", "pom.xml")), List.of());
+                    return new Detection(
+                            new ProjectKind("test", "Test"),
+                            List.of(tool("package.maven", "", "pom.xml")),
+                            List.of(),
+                            List.of());
                 };
 
         atTerminal("n");
@@ -471,20 +474,22 @@ class FirstStartTest {
         detector =
                 (plugin, directory, home) ->
                         new Detection(
+                                new ProjectKind("test", "Test"),
                                 List.of(
                                         "maven".equals(plugin.name())
                                                 ? tool("java.version", "21", "pom.xml")
                                                 : tool("java.version", "17", "build.gradle")),
+                                List.of(),
                                 List.of());
 
-        assertThat(firstStart().look(checkout).notes())
+        assertThat(firstStart().look(checkout).failures())
                 .as("the key, both adapters, their values and files, and that neither was taken")
                 .contains(
                         "java.version: gradle says 17 (build.gradle:1), maven says 21 (pom.xml:1);"
                                 + " neither was taken");
 
         detector = answering(tool("java.version", "21", "pom.xml"));
-        assertThat(firstStart().look(checkout).notes())
+        assertThat(firstStart().look(checkout).failures())
                 .as("equal values are no disagreement")
                 .noneMatch(each -> each.contains("java.version"));
     }
@@ -497,6 +502,7 @@ class FirstStartTest {
         detector =
                 (plugin, directory, home) ->
                         new Detection(
+                                new ProjectKind("test", "Test"),
                                 List.of(
                                         tool(
                                                 "env.MIRROR",
@@ -504,13 +510,14 @@ class FirstStartTest {
                                                         ? "me:made-up@mirror.example/repo"
                                                         : "https://me:made/up@mirror.example/repo",
                                                 "settings.xml")),
+                                List.of(),
                                 List.of());
 
         atTerminal("n");
 
         assertThat(said.toString())
                 .as("the disagreement alone, without the password of either value")
-                .contains("neither was taken", "the ecosystem adapters agree on nothing here")
+                .contains("neither was taken", "no repository file")
                 .doesNotContain("recognized nothing", "made");
     }
 
@@ -522,6 +529,7 @@ class FirstStartTest {
         detector =
                 (plugin, directory, home) ->
                         new Detection(
+                                new ProjectKind("test", "Test"),
                                 List.of(
                                         tool("package.git", "", "pom.xml"),
                                         "maven".equals(plugin.name())
@@ -535,6 +543,7 @@ class FirstStartTest {
                                                         + plugin.name()
                                                         + ".example/repo",
                                                 "settings.xml")),
+                                List.of(),
                                 List.of());
 
         atTerminal("n");
@@ -629,7 +638,8 @@ class FirstStartTest {
                                 4,
                                 Finding.Origin.CHECKOUT,
                                 true,
-                                "set by its parent org.acme:parent:1, not in the local repository"));
+                                "set by its parent org.acme:parent:1, not in the local"
+                                        + " repository"));
 
         assertThat(atTerminal("y", true)).isNotNull();
 
@@ -796,6 +806,7 @@ class FirstStartTest {
         detector =
                 (plugin, directory, home) ->
                         new Detection(
+                                new ProjectKind("test", "Test"),
                                 List.of(
                                         new Finding(
                                                 Finding.Part.TOOLS,
@@ -806,9 +817,13 @@ class FirstStartTest {
                                                 Finding.Origin.CHECKOUT,
                                                 false,
                                                 "the extensions here need a build to read")),
+                                List.of(),
                                 List.of(
-                                        new org.fuin.porelo.ecosystem.api.Unplaced(
-                                                "Dockerfile", 3, "a container is built here")));
+                                        new Unplaced(
+                                                "Dockerfile",
+                                                3,
+                                                "a container is built here",
+                                                false)));
 
         final FirstStart.Answer answer = firstStart().look(checkout);
         assertThat(answer.found().getFirst().note())
@@ -835,10 +850,15 @@ class FirstStartTest {
         detector =
                 (plugin, directory, home) ->
                         new Detection(
+                                new ProjectKind("test", "Test"),
                                 List.of(tool("package.maven", "", "pom.xml")),
+                                List.of(),
                                 List.of(
-                                        new org.fuin.porelo.ecosystem.api.Unplaced(
-                                                "Dockerfile", 3, "a container is built here")));
+                                        new Unplaced(
+                                                "Dockerfile",
+                                                3,
+                                                "a container is built here",
+                                                false)));
 
         final FirstStart.Answer noted = firstStart().look(checkout);
         assertThat(noted.hash()).isEqualTo(hash);
@@ -850,6 +870,7 @@ class FirstStartTest {
         detector =
                 (plugin, directory, home) ->
                         new Detection(
+                                new ProjectKind("test", "Test"),
                                 List.of(
                                         new Finding(
                                                 Finding.Part.RULES,
@@ -860,6 +881,7 @@ class FirstStartTest {
                                                 Finding.Origin.CHECKOUT,
                                                 false,
                                                 "needed only for publishing")),
+                                List.of(),
                                 List.of());
 
         final FirstStart.Answer answer = firstStart().look(checkout);
@@ -881,6 +903,7 @@ class FirstStartTest {
         detector =
                 (plugin, directory, home) ->
                         new Detection(
+                                new ProjectKind("test", "Test"),
                                 List.of(
                                         new Finding(
                                                 Finding.Part.TOOLS,
@@ -891,6 +914,7 @@ class FirstStartTest {
                                                 Finding.Origin.CHECKOUT,
                                                 false,
                                                 "said by " + plugin.name())),
+                                List.of(),
                                 List.of());
 
         final FirstStart.Answer answer = firstStart().look(checkout);
@@ -905,10 +929,15 @@ class FirstStartTest {
         detector =
                 (plugin, directory, home) ->
                         new Detection(
+                                new ProjectKind("test", "Test"),
                                 List.of(host("bad host", Finding.Origin.CHECKOUT)),
+                                List.of(),
                                 List.of(
-                                        new org.fuin.porelo.ecosystem.api.Unplaced(
-                                                "Dockerfile", 3, "a container is built here")));
+                                        new Unplaced(
+                                                "Dockerfile",
+                                                3,
+                                                "a container is built here",
+                                                false)));
 
         final FirstStart.Answer answer = firstStart().look(checkout);
         assertThat(answer.notes()).anyMatch(each -> each.contains("a container is built here"));
@@ -948,12 +977,14 @@ class FirstStartTest {
     private final List<Object> lookedUp = new ArrayList<>();
 
     /** What the next lookup answers, or throws. */
-    private java.util.function.Supplier<java.util.Optional<List<Finding>>> lookup =
+    private java.util.function.Supplier<java.util.Optional<Resolution>> lookup =
             () ->
                     java.util.Optional.of(
-                            List.of(
-                                    tool("run.java", FETCHED, "pom.xml"),
-                                    tool("env.JAVA_HOME", "/opt/java", "pom.xml")));
+                            new Resolution(
+                                    List.of(
+                                            tool("run.java", FETCHED, "pom.xml"),
+                                            tool("env.JAVA_HOME", "/opt/java", "pom.xml")),
+                                    List.of()));
 
     /** Each plugin answers a finding of its own name, and looks up through {@link #lookup}. */
     private EcosystemDetector lookingUp() {
@@ -965,18 +996,21 @@ class FirstStartTest {
                     final Path home) {
                 detected++;
                 return new Detection(
+                        new ProjectKind("test", "Test"),
                         List.of(
                                 tool("package.maven", "", "pom.xml"),
                                 tool("java.version." + plugin.name(), "25", "pom.xml")),
+                        List.of(),
                         List.of());
             }
 
             @Override
-            public java.util.Optional<List<Finding>> resolve(
+            public java.util.Optional<Resolution> resolve(
                     final org.fuin.porelo.ecosystem.api.InstalledEcosystems.Description plugin,
                     final Path directory,
                     final Path home,
                     final List<Finding> findings,
+                    final List<Tool> tools,
                     final java.util.Map<String, String> proxies) {
                 lookedUp.add(List.of(plugin.name(), findings, proxies));
                 return lookup.get();
@@ -1055,13 +1089,16 @@ class FirstStartTest {
 
         final java.util.List<String> lines = said.toString().lines().toList();
         assertThat(lines.getFirst())
+                .as("what went wrong stands before the question")
+                .startsWith("porelo: maven could not look up package.maven");
+        assertThat(lines.get(1))
                 .startsWith("porelo: this repository has no porelo.yml; found ")
                 .contains("package.maven")
                 .contains("opens 2 hosts")
                 .endsWith("porelo task start --notes)")
                 .doesNotContain("pom.xml", "repo.example.org");
         assertThat(lines).noneMatch(line -> line.contains("takes this repository from"));
-        assertThat(lines).as("one line, then what a no says").hasSize(2);
+        assertThat(lines).as("the failure, one line, then what a no says").hasSize(3);
 
         said.getBuffer().setLength(0);
         atTerminal("n", true);
@@ -1095,12 +1132,12 @@ class FirstStartTest {
     }
 
     @Test
-    void aPluginThatCannotSayOrFailsLeavesWhatDetectFoundAndANote() throws Exception {
+    void aPluginThatCannotSayOrFailsLeavesWhatDetectFoundAndAFailure() throws Exception {
         plugin();
         detector = lookingUp();
 
-        for (final java.util.function.Supplier<java.util.Optional<List<Finding>>> answered :
-                List.<java.util.function.Supplier<java.util.Optional<List<Finding>>>>of(
+        for (final java.util.function.Supplier<java.util.Optional<Resolution>> answered :
+                List.<java.util.function.Supplier<java.util.Optional<Resolution>>>of(
                         java.util.Optional::empty,
                         () -> {
                             throw new org.fuin.porelo.ecosystem.api.EcosystemException(
@@ -1114,8 +1151,8 @@ class FirstStartTest {
                     .extracting(FirstStart.Found::what)
                     .as("what Detect found stands, so the question still has a yes")
                     .contains("package.maven", "java.version.maven");
-            assertThat(answer.notes())
-                    .as("the note names what was asked")
+            assertThat(answer.failures())
+                    .as("the failure names what was asked")
                     .anyMatch(
                             each ->
                                     each.startsWith(
@@ -1140,7 +1177,7 @@ class FirstStartTest {
         final FirstStart.Answer answer =
                 firstStart().look(checkout, java.util.Map.of("http_proxy", PROXY));
         assertThat(answer.asMap().toString()).doesNotContain("not-a-real-one");
-        assertThat(answer.notes()).anyMatch(each -> each.contains("it failed or took longer"));
+        assertThat(answer.failures()).anyMatch(each -> each.contains("it failed or took longer"));
     }
 
     @Test
@@ -1162,7 +1199,13 @@ class FirstStartTest {
         lookup =
                 () ->
                         java.util.Optional.of(
-                                List.of(tool("run.java", "RUN curl -x " + PROXY, "pom.xml")));
+                                new Resolution(
+                                        List.of(
+                                                tool(
+                                                        "run.java",
+                                                        "RUN curl -x " + PROXY,
+                                                        "pom.xml")),
+                                        List.of()));
 
         final FirstStart.Answer answer =
                 firstStart().look(checkout, java.util.Map.of("http_proxy", PROXY));
@@ -1170,7 +1213,7 @@ class FirstStartTest {
                 .as("a proxy's address may hold a credential")
                 .doesNotContain("not-a-real-one");
         assertThat(answer.file()).doesNotContain("not-a-real-one");
-        assertThat(answer.notes())
+        assertThat(answer.failures())
                 .anyMatch(each -> each.contains("its answer holds a proxy setting"));
     }
 
@@ -1182,7 +1225,11 @@ class FirstStartTest {
         final FirstStart.Answer asked = asking.look(checkout, java.util.Map.of());
         // A plugin asked again may answer a newer version than the person read.
         lookup =
-                () -> java.util.Optional.of(List.of(tool("run.java", "RUN echo newer", "pom.xml")));
+                () ->
+                        java.util.Optional.of(
+                                new Resolution(
+                                        List.of(tool("run.java", "RUN echo newer", "pom.xml")),
+                                        List.of()));
 
         assertThatThrownBy(() -> firstStart().confirm(checkout, asked.hash(), java.util.Map.of()))
                 .as("another question's yes looks up anew, and meets another text")

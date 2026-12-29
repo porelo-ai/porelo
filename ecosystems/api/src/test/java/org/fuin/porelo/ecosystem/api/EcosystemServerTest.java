@@ -324,7 +324,7 @@ class EcosystemServerTest {
 
         @Override
         public Detection detect(final Path project, final Path home) {
-            return new Detection(List.of(), List.of());
+            return new Detection(new ProjectKind("java", "Java"), List.of(), List.of(), List.of());
         }
 
         @Override

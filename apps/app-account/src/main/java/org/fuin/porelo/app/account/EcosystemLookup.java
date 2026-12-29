@@ -8,17 +8,20 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.EcosystemProtocol;
 import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystems;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.jspecify.annotations.Nullable;
 
 /**
  * A plugin's {@code Resolve}, asked when a project file is made: its answer replaces what its own
  * {@code Detect} found, and when it cannot say or fails, what {@code Detect} found stands with a
- * note naming what was asked.
+ * report naming what was asked.
  *
  * <p>The person's proxy settings reach the plugin's process and nothing else: never a finding, a
  * note or an answer, since a proxy's address can hold a credential.
@@ -83,7 +86,7 @@ public final class EcosystemLookup {
      * @param home The home it read.
      * @param detected What its {@code Detect} answered.
      * @param proxies The person's proxy settings.
-     * @return Its findings replaced by the answer, or as they were with a note.
+     * @return Its findings and tools replaced by the answer, or as they were with a report.
      */
     public static Looked resolve(
             final EcosystemDetector detector,
@@ -92,12 +95,14 @@ public final class EcosystemLookup {
             final Path home,
             final Detection detected,
             final Map<String, String> proxies) {
-        if (detected.findings().isEmpty()) {
+        if (detected.findings().isEmpty() && detected.tools().isEmpty()) {
             return new Looked(detected, null);
         }
-        final Optional<List<Finding>> answered;
+        final Optional<Resolution> answered;
         try {
-            answered = detector.resolve(plugin, checkout, home, detected.findings(), proxies);
+            answered =
+                    detector.resolve(
+                            plugin, checkout, home, detected.findings(), detected.tools(), proxies);
         } catch (org.fuin.porelo.wire.adapter.FunctionNotSupported ex) {
             return stands(
                     plugin,
@@ -122,7 +127,14 @@ public final class EcosystemLookup {
         if (holdsAProxy(answered.get(), proxies)) {
             return stands(plugin, detected, "its answer holds a proxy setting, so it is not used");
         }
-        return new Looked(new Detection(answered.get(), detected.unplaced()), null);
+        final Resolution resolution = answered.get();
+        return new Looked(
+                new Detection(
+                        detected.kind(),
+                        resolution.findings(),
+                        resolution.tools(),
+                        detected.unplaced()),
+                null);
     }
 
     /** What Detect found stands, with a note naming what was asked and why it stands. */
@@ -176,17 +188,57 @@ public final class EcosystemLookup {
      * to proxy holds none and is short enough to match an ordinary line, so it is not looked for.
      */
     private static boolean holdsAProxy(
-            final List<Finding> findings, final Map<String, String> proxies) {
+            final Resolution resolution, final Map<String, String> proxies) {
         final List<String> secret =
                 proxies.entrySet().stream()
                         .filter(each -> !each.getKey().equalsIgnoreCase("NO_PROXY"))
-                        .map(Map.Entry::getValue)
+                        .flatMap(each -> secretsOf(each.getValue()))
                         .toList();
-        return findings.stream()
-                .flatMap(
-                        each ->
-                                java.util.stream.Stream.of(
-                                        each.key(), each.value(), each.file(), each.note()))
+        final Stream<String> findings =
+                resolution.findings().stream()
+                        .flatMap(
+                                each ->
+                                        Stream.of(
+                                                each.key(),
+                                                each.value(),
+                                                each.file(),
+                                                each.note()));
+        final Stream<String> tools = resolution.tools().stream().flatMap(EcosystemLookup::toolText);
+        return Stream.concat(findings, tools)
                 .anyMatch(text -> secret.stream().anyMatch(text::contains));
+    }
+
+    /** A proxy's address, and its login alone, since a program's message shortens the address. */
+    private static Stream<String> secretsOf(final String proxy) {
+        final String address = proxy.strip();
+        final int at = address.lastIndexOf('@');
+        if (at < 0) {
+            return Stream.of(address);
+        }
+        final String login =
+                address.substring(address.indexOf("://") < 0 ? 0 : address.indexOf("://") + 3, at);
+        final String password = login.substring(login.indexOf(':') + 1);
+        return Stream.of(address, login, password, decoded(password))
+                .filter(each -> !each.isBlank());
+    }
+
+    private static String decoded(final String text) {
+        try {
+            return java.net.URLDecoder.decode(
+                    text.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ex) {
+            return text;
+        }
+    }
+
+    private static Stream<String> toolText(final Tool tool) {
+        final Stream<String> fields =
+                Stream.concat(
+                        Stream.of(tool.key(), tool.name(), tool.version(), tool.failure()),
+                        tool.findings().stream());
+        final Stream<String> asks =
+                tool.asks().stream()
+                        .flatMap(ask -> Stream.of(ask.value(), ask.file(), ask.origin().name()));
+        return Stream.concat(fields, asks);
     }
 }

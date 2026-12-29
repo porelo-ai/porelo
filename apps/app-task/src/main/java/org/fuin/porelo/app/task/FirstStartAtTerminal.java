@@ -108,16 +108,9 @@ final class FirstStartAtTerminal {
         }
         looked = answer.outcome();
         final boolean asking = answer.outcome() == FirstStart.Outcome.ASK_NEW;
-        final java.util.List<String> unanswered = answer.unanswered().said();
-        final boolean nothing = answer.outcome() == FirstStart.Outcome.NOTHING_RECOGNIZED;
+        failures(answer);
         if (full || !asking) {
-            // The sentence that says nothing was recognized names these itself.
-            answer.notes().stream()
-                    .filter(each -> !nothing || !unanswered.contains(each))
-                    .forEach(this::say);
-        } else {
-            unanswered.forEach(this::say);
-            answer.unanswered().disagreements().forEach(this::say);
+            answer.notes().forEach(this::say);
         }
         try {
             return switch (answer.outcome()) {
@@ -132,7 +125,10 @@ final class FirstStartAtTerminal {
                 }
                 case NOTHING_RECOGNIZED -> {
                     say(
-                            nothingRecognized(answer.unanswered())
+                            "the ecosystem adapters "
+                                    + (answer.kinds().isEmpty() && answer.failures().isEmpty()
+                                            ? "recognized nothing here"
+                                            : "proposed no repository file here")
                                     + "; this start runs in '"
                                     + DefaultProject.NAME
                                     + "'");
@@ -152,15 +148,20 @@ final class FirstStartAtTerminal {
         }
     }
 
-    /** Says that nothing was recognized, of those adapters alone that answered. */
-    private static String nothingRecognized(final FirstStart.Unanswered unanswered) {
-        final String nothing =
-                unanswered.disagreements().isEmpty() ? "recognized nothing" : "agree on nothing";
-        if (unanswered.said().isEmpty()) {
-            return "the ecosystem adapters " + nothing + " here";
+    /** Says each failure once, before any question, in short and full output alike. */
+    private void failures(final FirstStart.Answer answer) {
+        final Map<String, java.util.Set<String>> names = new java.util.LinkedHashMap<>();
+        for (final FirstStart.Tool tool : answer.tools()) {
+            if (!tool.failure().isEmpty()) {
+                names.computeIfAbsent(tool.failure(), unused -> new java.util.LinkedHashSet<>())
+                        .add(tool.name());
+            }
         }
-        return String.join("; ", unanswered.said())
-                + (unanswered.othersAnswered() ? "; the other adapters " + nothing + " here" : "");
+        names.forEach((text, tools) -> say(String.join(", ", tools) + ": " + text));
+        answer.failures().stream()
+                .distinct()
+                .filter(text -> !names.containsKey(text))
+                .forEach(this::say);
     }
 
     private WorkOrigin.@Nullable Choice asked(

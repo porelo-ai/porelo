@@ -60,13 +60,17 @@ public interface Ecosystem {
      *
      * @param directory The directory {@link #detect} read.
      * @param home The home it read.
-     * @param findings What {@link #detect} answered for them.
-     * @return The findings that replace those whole; an empty list means no findings.
+     * @param findings The findings {@link #detect} answered for them.
+     * @param tools The tools it answered with them.
+     * @return The findings and the tools that replace those whole.
      * @throws FunctionNotSupported When the adapter does not serve {@code resolve}.
      * @throws EcosystemRefused When it cannot answer.
      */
-    default List<Finding> resolve(
-            final Path directory, final Path home, final List<Finding> findings) {
+    default Resolution resolve(
+            final Path directory,
+            final Path home,
+            final List<Finding> findings,
+            final List<Tool> tools) {
         throw new FunctionNotSupported("resolve");
     }
 

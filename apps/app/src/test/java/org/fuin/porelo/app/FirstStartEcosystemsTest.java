@@ -22,6 +22,7 @@ import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystems;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
 import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,7 +75,7 @@ class FirstStartEcosystemsTest {
     }
 
     private Path plugin(final String name) throws IOException {
-        return plugin(name, described(name, 5));
+        return plugin(name, described(name, 6));
     }
 
     /** Answers by the plugin's name, recording where each was asked. */
@@ -84,6 +85,7 @@ class FirstStartEcosystemsTest {
                 return switch (plugin.name()) {
                     case "maven" ->
                             new Detection(
+                                    new ProjectKind("test", "Test"),
                                     List.of(
                                             new Finding(
                                                     Finding.Part.TOOLS,
@@ -94,7 +96,13 @@ class FirstStartEcosystemsTest {
                                                     Finding.Origin.CHECKOUT,
                                                     false,
                                                     "")),
-                                    List.of(new Unplaced("Dockerfile", 3, "a container\u001b[2J")));
+                                    List.of(),
+                                    List.of(
+                                            new Unplaced(
+                                                    "Dockerfile",
+                                                    3,
+                                                    "a container\u001b[2J",
+                                                    false)));
                     case "npm" ->
                             throw new EcosystemRefused(EcosystemRefused.Reason.NOT_RECOGNIZED, "");
                     case "pip" ->
@@ -128,7 +136,7 @@ class FirstStartEcosystemsTest {
                                                 .orElseThrow()
                                                 .version())
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("maven", maven, 5),
+                        org.assertj.core.groups.Tuple.tuple("maven", maven, 6),
                         org.assertj.core.groups.Tuple.tuple("old", old, null));
         assertThat(answer.plugins().getLast().refusal()).as("why it is not used").isNotNull();
         assertThat(answer.placing()).as("no checkout, nothing asked").isNull();
@@ -257,6 +265,7 @@ class FirstStartEcosystemsTest {
                         new InstalledEcosystems.Description("maven", root.resolve("maven"), null),
                         FirstStart.Asking.DETECTED,
                         new Detection(
+                                new ProjectKind("test", "Test"),
                                 List.of(
                                         new Finding(
                                                 Finding.Part.TOOLS,
@@ -267,6 +276,7 @@ class FirstStartEcosystemsTest {
                                                 Finding.Origin.CHECKOUT,
                                                 false,
                                                 "read\u0007here")),
+                                List.of(),
                                 List.of()),
                         // A control character is refused by File itself; a bidirectional
                         // override is not.
@@ -299,7 +309,8 @@ class FirstStartEcosystemsTest {
                 new FirstStart.Placing(
                         new InstalledEcosystems.Description("maven", root.resolve("maven"), null),
                         FirstStart.Asking.DETECTED,
-                        new Detection(List.of(), List.of()),
+                        new Detection(
+                                new ProjectKind("test", "Test"), List.of(), List.of(), List.of()),
                         List.of(new File(".m2/settings.xml", "<password>hunter2</password>", true)),
                         "");
 

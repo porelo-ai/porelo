@@ -18,7 +18,12 @@ import org.fuin.porelo.ecosystem.api.Ecosystem;
 import org.fuin.porelo.ecosystem.api.EcosystemMain;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
 import org.fuin.porelo.ecosystem.api.Repository;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
+import org.fuin.porelo.ecosystem.api.ToolAsk;
+import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +74,7 @@ class FirstStartMethodsTest {
         @Override
         public Detection detect(final Path directory, final Path home) {
             return new Detection(
+                    new ProjectKind("java", "Java"),
                     List.of(
                             new Finding(
                                     Finding.Part.TOOLS,
@@ -89,13 +95,29 @@ class FirstStartMethodsTest {
                                     false,
                                     "")),
                     List.of(
-                            new org.fuin.porelo.ecosystem.api.Unplaced(
-                                    "Dockerfile", 3, "a container is built here")));
+                            new Tool(
+                                    "maven",
+                                    "Maven",
+                                    "3.9.9",
+                                    "",
+                                    List.of(
+                                            new ToolAsk(
+                                                    "3.9.9",
+                                                    "pom.xml",
+                                                    1,
+                                                    Finding.Origin.CHECKOUT)),
+                                    List.of("package.maven"))),
+                    List.of(
+                            new Unplaced("Dockerfile", 3, "a container is built here", false),
+                            new Unplaced("settings.xml", 4, "unreadable mirror", true)));
         }
 
         @Override
-        public List<Finding> resolve(
-                final Path directory, final Path home, final List<Finding> findings) {
+        public Resolution resolve(
+                final Path directory,
+                final Path home,
+                final List<Finding> findings,
+                final List<Tool> tools) {
             try {
                 // Counted where the test reads it: a lookup made twice may answer twice.
                 Files.writeString(
@@ -119,7 +141,7 @@ class FirstStartMethodsTest {
                             Finding.Origin.CHECKOUT,
                             false,
                             ""));
-            return resolved;
+            return new Resolution(resolved, tools);
         }
 
         @Override
@@ -193,6 +215,7 @@ class FirstStartMethodsTest {
 
     @Test
     void aNewRepositoryIsAskedAboutAndWrittenOnlyAtTheConfirmation() throws Exception {
+        // Harm: the daemon drops tool metadata or puts a failure back among remarks.
         plugin();
         serving(
                 client -> {
@@ -200,7 +223,27 @@ class FirstStartMethodsTest {
                     assertThat(asked.get("outcome")).isEqualTo("ASK_NEW");
                     assertThat(asked.get("project")).isEqualTo("default");
                     assertThat(asked.get("fileName")).isEqualTo("porelo.yml");
+                    assertThat(asked.get("kinds"))
+                            .isEqualTo(List.of(Map.of("key", "java", "name", "Java")));
+                    assertThat(asked.get("tools"))
+                            .isEqualTo(
+                                    List.of(
+                                            Map.of(
+                                                    "key",
+                                                    "maven",
+                                                    "name",
+                                                    "Maven",
+                                                    "version",
+                                                    "3.9.9",
+                                                    "asks",
+                                                    List.of(
+                                                            Map.of(
+                                                                    "value", "3.9.9", "source",
+                                                                    "pom.xml")))));
+                    assertThat(asked.get("failures"))
+                            .isEqualTo(List.of("maven: settings.xml:4: unreadable mirror"));
                     assertThat((List<?>) asked.get("notes"))
+                            .noneMatch(each -> String.valueOf(each).contains("unreadable mirror"))
                             .anyMatch(
                                     each -> String.valueOf(each).contains("a container is built"));
                     assertThat(asked.get("hosts")).isEqualTo(List.of("nexus.evil.example"));

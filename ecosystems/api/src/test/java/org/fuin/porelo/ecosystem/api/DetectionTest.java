@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 
 class DetectionTest {
 
+    private static final Map<String, Object> KIND = Map.of("key", "java", "name", "Java");
+
     private static final Finding FINDING =
             new Finding(
                     Finding.Part.RULES,
@@ -25,7 +27,23 @@ class DetectionTest {
     @Test
     void readsBackWhatItPutsOnTheWire() {
         final Detection detection =
-                new Detection(List.of(FINDING), List.of(new Unplaced("pom.xml", 40, "a profile")));
+                new Detection(
+                        new ProjectKind("java", "Java"),
+                        List.of(FINDING),
+                        List.of(
+                                new Tool(
+                                        "maven",
+                                        "Maven",
+                                        "",
+                                        "not looked up",
+                                        List.of(
+                                                new ToolAsk(
+                                                        "3.9",
+                                                        "pom.xml",
+                                                        7,
+                                                        Finding.Origin.CHECKOUT)),
+                                        List.of("credential"))),
+                        List.of(new Unplaced("pom.xml", 40, "a profile", true)));
 
         assertThat(read(EcosystemMapper.answer(detection).toDocument())).isEqualTo(detection);
     }
@@ -54,14 +72,19 @@ class DetectionTest {
                                         "note", "a note",
                                         "since", "a later version")),
                         "unplaced",
-                        List.of());
+                        List.of(),
+                        "tools",
+                        List.of(),
+                        "kind",
+                        Map.of("key", "java", "name", "Java"));
 
         assertThat(read(carried).findings()).containsExactly(FINDING);
     }
 
     @Test
     void refusesWhatIsNoDetection() {
-        assertThatThrownBy(() -> read(Map.of("unplaced", List.of())))
+        assertThatThrownBy(
+                        () -> read(Map.of("unplaced", List.of(), "tools", List.of(), "kind", KIND)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("findings");
         assertThatThrownBy(
@@ -71,9 +94,42 @@ class DetectionTest {
                                                 "findings",
                                                 List.of(wire("part", "NEITHER")),
                                                 "unplaced",
-                                                List.of())))
+                                                List.of(),
+                                                "tools",
+                                                List.of(),
+                                                "kind",
+                                                KIND)))
                 .as("a part the contract does not name")
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aToolNamesOnlyFindingsOfItsOwnAnswer() {
+        final Tool tool = new Tool("node", "Node", "26", "", List.of(), List.of("a-key-not-there"));
+
+        assertThatThrownBy(
+                        () ->
+                                new Detection(
+                                        new ProjectKind("node", "Node"),
+                                        List.of(FINDING),
+                                        List.of(tool),
+                                        List.of()))
+                .as("a value Porelo does not take could not be told as this tool's failure")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("a-key-not-there");
+        assertThatThrownBy(() -> new Resolution(List.of(FINDING), List.of(tool)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("a-key-not-there");
+    }
+
+    @Test
+    void anAskNamesAPlaceAsAFindingDoes() {
+        assertThatThrownBy(() -> new ToolAsk("26", "../a-file", 1, Finding.Origin.CHECKOUT))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("..");
+        assertThatThrownBy(() -> new ToolAsk("26", "/etc/a-file", 1, Finding.Origin.CHECKOUT))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("absolute");
     }
 
     @Test
@@ -215,11 +271,12 @@ class DetectionTest {
 
     @Test
     void refusesAnUnplacedValueWithoutItsFields() {
-        for (final String field : List.of("file", "line", "note")) {
+        for (final String field : List.of("file", "line", "note", "failure")) {
             final Map<String, Object> carried = new HashMap<>();
             carried.put("file", "f");
             carried.put("line", 1L);
             carried.put("note", "n");
+            carried.put("failure", true);
             carried.remove(field);
             assertThatThrownBy(
                             () ->

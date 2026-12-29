@@ -28,6 +28,7 @@ import org.fuin.porelo.ecosystem.api.Ecosystem;
 import org.fuin.porelo.ecosystem.api.EcosystemMain;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
 import org.fuin.porelo.ecosystem.api.Repository;
 import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -85,6 +86,7 @@ class ProposalMethodsTest {
                 throw new java.io.UncheckedIOException(ex);
             }
             return new Detection(
+                    new ProjectKind("test", "Test"),
                     List.of(
                             new Finding(
                                     Finding.Part.TOOLS,
@@ -113,6 +115,7 @@ class ProposalMethodsTest {
                                     Finding.Origin.YOURS,
                                     false,
                                     "")),
+                    List.of(),
                     List.of());
         }
 

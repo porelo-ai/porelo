@@ -24,6 +24,7 @@ import org.fuin.porelo.core.project.file.Image;
 import org.fuin.porelo.core.project.file.RepositoryImageReader;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -69,11 +70,13 @@ class ToolsDraftTest {
         made.add(
                 "maven",
                 new Detection(
+                        new ProjectKind("test", "Test"),
                         List.of(
                                 finding("package.git", "", "Dockerfile"),
                                 finding("run.java", JAVA, ".tool-versions"),
                                 finding("env.JAVA_HOME", "/opt/java", "pom.xml"),
                                 finding("maven.version", "3.9.9", "pom.xml")),
+                        List.of(),
                         List.of()));
         made.answer();
         return ToolsDraft.of(made);
@@ -132,7 +135,9 @@ class ToolsDraftTest {
         made.add(
                 "maven",
                 new Detection(
+                        new ProjectKind("test", "Test"),
                         List.of(finding("container.postgres:16", "postgres:16", "DbTest.java")),
+                        List.of(),
                         List.of()));
         made.answer();
         final ToolsDraft draft = ToolsDraft.of(made);
@@ -155,7 +160,9 @@ class ToolsDraftTest {
         made.add(
                 "maven",
                 new Detection(
+                        new ProjectKind("test", "Test"),
                         List.of(finding("run.java", JAVA, "pom.xml\negress:\n  domains: [x]")),
+                        List.of(),
                         List.of()));
         made.answer();
 
@@ -258,7 +265,11 @@ class ToolsDraftTest {
         final ProjectProposal made = new ProjectProposal("shop", null, null, null);
         made.add(
                 "maven",
-                new Detection(List.of(finding("maven.version", "3.9.9", "pom.xml")), List.of()));
+                new Detection(
+                        new ProjectKind("test", "Test"),
+                        List.of(finding("maven.version", "3.9.9", "pom.xml")),
+                        List.of(),
+                        List.of()));
         made.answer();
         final DefaultProject.Entry entry =
                 new DefaultProject(context).add("https://forge.example/acme/far.git", "far", "");

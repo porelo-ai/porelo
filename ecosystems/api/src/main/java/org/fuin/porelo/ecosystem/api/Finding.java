@@ -59,20 +59,26 @@ public record Finding(
         if (key.isBlank()) {
             throw new IllegalArgumentException("a finding needs a key");
         }
-        if (file.isEmpty() ? origin != Origin.MACHINE : file.isBlank()) {
-            throw new IllegalArgumentException("finding '" + key + "' needs a file");
-        }
-        if (file.startsWith("/") && origin != Origin.MACHINE) {
-            throw new IllegalArgumentException("finding '" + key + "' has an absolute file");
-        }
-        if (java.util.Arrays.asList(file.split("/")).contains("..")) {
-            throw new IllegalArgumentException("finding '" + key + "' has a file with ..");
-        }
         if (unknown && !value.isEmpty()) {
             throw new IllegalArgumentException("finding '" + key + "' is unknown and has a value");
         }
+        checkPlace("finding '" + key + "'", file, line, origin);
+    }
+
+    /** Refuses a place that names no file where one is needed, one outside, or no line. */
+    static void checkPlace(
+            final String what, final String file, final int line, final Origin origin) {
+        if (file.isEmpty() ? origin != Origin.MACHINE : file.isBlank()) {
+            throw new IllegalArgumentException(what + " needs a file");
+        }
+        if (file.startsWith("/") && origin != Origin.MACHINE) {
+            throw new IllegalArgumentException(what + " has an absolute file");
+        }
+        if (java.util.Arrays.asList(file.split("/")).contains("..")) {
+            throw new IllegalArgumentException(what + " has a file with ..");
+        }
         if (line < 0 || (file.isEmpty() && line != 0)) {
-            throw new IllegalArgumentException("finding '" + key + "' has line " + line);
+            throw new IllegalArgumentException(what + " has line " + line);
         }
     }
 }

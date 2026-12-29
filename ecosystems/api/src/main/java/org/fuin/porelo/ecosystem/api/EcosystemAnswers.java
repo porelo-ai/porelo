@@ -46,9 +46,10 @@ final class EcosystemAnswers
         final Path home = path(call.request().home(), "home");
         final List<Finding> findings =
                 given("findings", () -> EcosystemMapper.findings(call.request().findings()));
-        return new ResolveAnswer(
-                EcosystemMapper.wireFindings(
-                        answering(() -> ecosystem.resolve(directory, home, findings))));
+        final List<Tool> tools =
+                given("tools", () -> EcosystemMapper.tools(call.request().tools()));
+        return EcosystemMapper.answer(
+                answering(() -> ecosystem.resolve(directory, home, findings, tools)));
     }
 
     @Override

@@ -21,7 +21,11 @@ import org.fuin.porelo.ecosystem.api.NotOffered;
 import org.fuin.porelo.ecosystem.api.Offer;
 import org.fuin.porelo.ecosystem.api.OfferGone;
 import org.fuin.porelo.ecosystem.api.Offers;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
 import org.fuin.porelo.ecosystem.api.Repository;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
+import org.fuin.porelo.ecosystem.api.ToolAsk;
 import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
@@ -35,11 +39,16 @@ import org.jspecify.annotations.Nullable;
  * PORELO_ECOSYSTEM_STUB_ANSWERS} names, and holds the contract's answers as they go on the wire:
  *
  * <pre>
- * {"detect": {"findings": [{"part": "TOOLS", "key": "java.version", "value": "25", "file": "pom.xml", "line": 14,
+ * {"detect": {"kind": {"key": "java", "name": "Java"},
+ *             "findings": [{"part": "TOOLS", "key": "java.version", "value": "25", "file": "pom.xml", "line": 14,
  *                           "origin": "CHECKOUT", "unknown": false, "note": ""}],
- *             "unplaced": []},
+ *             "tools": [{"key": "java", "name": "Java", "version": "25", "failure": "",
+ *                        "asks": [{"value": "25", "file": "pom.xml", "line": 14, "origin": "CHECKOUT"}],
+ *                        "findings": ["java.version"]}],
+ *             "unplaced": [{"file": "pom.xml", "line": 40, "note": "…", "failure": false}]},
  *  "resolve": {"findings": [{"part": "TOOLS", "key": "run.java", "value": "RUN …", "file": "pom.xml", "line": 14,
- *                            "origin": "CHECKOUT", "unknown": false, "note": ""}]},
+ *                            "origin": "CHECKOUT", "unknown": false, "note": ""}],
+ *              "tools": []},
  *  "configure": {"files": [{"path": ".stub/settings", "content": "…", "ownerOnly": false}]},
  *  "offered": {"offers": [{"id": "corp", "address": "https://127.0.0.1:8443/maven/", "addressFrom": "YOURS",
  *                          "kind": "basic", "login": "builder", "header": "", "file": ".m2/settings.xml", "line": 7,
@@ -51,12 +60,14 @@ import org.jspecify.annotations.Nullable;
  *  "end": {"code": 3, "says": "java.lang.IllegalStateException: …"}}
  * </pre>
  *
- * Without {@code detect} it recognizes nothing, without {@code resolve} it cannot say, without
- * {@code configure} it writes no file, and without {@code offered} it offers no credential. An
- * offer's id is answered a secret from {@code secrets}, and is gone when it has none or only typed
- * offers, as an id no offer has is. It opens no connection, {@code resolve} included. A {@code
- * refuse} refuses every call, and an {@code end} prints what it says and ends the process with its
- * code at any call, unanswered. A file it cannot read or understand is {@code Unreadable}.
+ * A {@code detect} without a {@code kind} is of the kind "Stub", tools left out are none, and an
+ * unplaced value without {@code failure} is a remark. Without {@code detect} it recognizes nothing,
+ * without {@code resolve} it cannot say, without {@code configure} it writes no file, and without
+ * {@code offered} it offers no credential. An offer's id is answered a secret from {@code secrets},
+ * and is gone when it has none or only typed offers, as an id no offer has is. It opens no
+ * connection, {@code resolve} included. A {@code refuse} refuses every call, and an {@code end}
+ * prints what it says and ends the process with its code at any call, unanswered. A file it cannot
+ * read or understand is {@code Unreadable}.
  */
 public final class StubEcosystem implements Ecosystem {
 
@@ -131,7 +142,13 @@ public final class StubEcosystem implements Ecosystem {
         }
         try {
             return new Detection(
+                    detect.get("kind") instanceof Map<?, ?> kind
+                            ? new ProjectKind(
+                                    held(kind, "key", String.class),
+                                    held(kind, "name", String.class))
+                            : new ProjectKind("stub-ecosystem", "Stub ecosystem"),
                     listed(detect, "findings", StubEcosystem::finding),
+                    tools(detect),
                     listed(detect, "unplaced", StubEcosystem::unplaced));
         } catch (IllegalArgumentException ex) {
             throw unreadable(ex.getMessage());
@@ -139,13 +156,17 @@ public final class StubEcosystem implements Ecosystem {
     }
 
     @Override
-    public List<Finding> resolve(
-            final Path directory, final Path home, final List<Finding> findings) {
+    public Resolution resolve(
+            final Path directory,
+            final Path home,
+            final List<Finding> findings,
+            final List<Tool> tools) {
         if (!(read().get("resolve") instanceof Map<?, ?> resolve)) {
             throw new FunctionNotSupported("resolve");
         }
         try {
-            return listed(resolve, "findings", StubEcosystem::finding);
+            return new Resolution(
+                    listed(resolve, "findings", StubEcosystem::finding), tools(resolve));
         } catch (IllegalArgumentException ex) {
             throw unreadable(ex.getMessage());
         }
@@ -237,7 +258,33 @@ public final class StubEcosystem implements Ecosystem {
 
     private static Unplaced unplaced(final Map<?, ?> one) {
         return new Unplaced(
-                held(one, "file", String.class), line(one), held(one, "note", String.class));
+                held(one, "file", String.class),
+                line(one),
+                held(one, "note", String.class),
+                one.get("failure") != null && held(one, "failure", Boolean.class));
+    }
+
+    private static List<Tool> tools(final Map<?, ?> from) {
+        return from.get("tools") == null ? List.of() : listed(from, "tools", StubEcosystem::tool);
+    }
+
+    private static Tool tool(final Map<?, ?> one) {
+        return new Tool(
+                held(one, "key", String.class),
+                held(one, "name", String.class),
+                held(one, "version", String.class),
+                held(one, "failure", String.class),
+                listed(one, "asks", StubEcosystem::ask),
+                ((List<?>) held(one, "findings", List.class))
+                        .stream().map(String::valueOf).toList());
+    }
+
+    private static ToolAsk ask(final Map<?, ?> one) {
+        return new ToolAsk(
+                held(one, "value", String.class),
+                held(one, "file", String.class),
+                line(one),
+                Finding.Origin.valueOf(held(one, "origin", String.class)));
     }
 
     private static File file(final Map<?, ?> one) {

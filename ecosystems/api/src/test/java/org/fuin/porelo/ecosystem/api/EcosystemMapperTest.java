@@ -67,7 +67,8 @@ class EcosystemMapperTest {
     @Test
     void aLineBeyondAnIntIsRefused() {
         final var beyond =
-                new org.fuin.porelo.contracts.adapter.ecosystem.Unplaced("f", 4294967297L, "n");
+                new org.fuin.porelo.contracts.adapter.ecosystem.Unplaced(
+                        "f", 4294967297L, "n", false);
         assertThatThrownBy(() -> EcosystemMapper.own(beyond))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("line");

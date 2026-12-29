@@ -40,6 +40,15 @@ class InstalledEcosystemTest {
 
     private static final Path HOME = Path.of("/people/one");
 
+    private static final Tool JAVA =
+            new Tool(
+                    "java",
+                    "Java",
+                    "25",
+                    "",
+                    List.of(new ToolAsk("[25,26)", "pom.xml", 14, Finding.Origin.CHECKOUT)),
+                    List.of("java.version"));
+
     @TempDir Path directory;
 
     private static final Contract LATER_ECOSYSTEM =
@@ -65,8 +74,13 @@ class InstalledEcosystemTest {
                     .isEqualTo(1);
             assertThat(plugin.description().serves("build-tool", "resolve")).isFalse();
             assertThat(plugin.detect(directory, HOME))
-                    .isEqualTo(new Detection(List.of(), List.of()));
-            assertThatThrownBy(() -> plugin.resolve(directory, HOME, List.of()))
+                    .isEqualTo(
+                            new Detection(
+                                    new ProjectKind("java", "Java"),
+                                    List.of(),
+                                    List.of(),
+                                    List.of()));
+            assertThatThrownBy(() -> plugin.resolve(directory, HOME, List.of(), List.of()))
                     .isInstanceOfSatisfying(
                             FunctionNotSupported.class,
                             refused -> {
@@ -94,8 +108,8 @@ class InstalledEcosystemTest {
                                         List.of(LATER_ECOSYSTEM)))
                 .isInstanceOf(EcosystemException.class)
                 .hasMessageContaining(
-                        "The adapter fake describes Ecosystem 5.3; this Porelo serves Ecosystem 5.0"
-                                + " to 5.2")
+                        "The adapter fake describes Ecosystem 6.3; this Porelo serves Ecosystem 6.0"
+                                + " to 6.2")
                 .hasMessageContaining(executable.toString());
         assertThat(Files.readAllLines(log)).containsExactly("Describe");
         assertThat(run()).isEmptyDirectory();
@@ -125,7 +139,9 @@ class InstalledEcosystemTest {
                                     List.of()));
             final Map<String, Object> empty =
                     Map.of(
+                            "kind", Map.of("key", "java", "name", "Java"),
                             "findings", List.of(),
+                            "tools", List.of(),
                             "unplaced", List.of(),
                             "files", List.of());
             ScriptedPlugin.serve(
@@ -184,7 +200,9 @@ class InstalledEcosystemTest {
                                     HOME.toString()));
             assertThat(detection.unplaced())
                     .containsExactly(
-                            new Unplaced("pom.xml", 40, "a profile activated by a property"));
+                            new Unplaced("pom.xml", 40, "a profile activated by a property", true));
+            assertThat(detection.kind()).isEqualTo(new ProjectKind("java", "Java"));
+            assertThat(detection.tools()).containsExactly(JAVA);
 
             assertThat(
                             plugin.configure(
@@ -291,7 +309,7 @@ class InstalledEcosystemTest {
 
     @Test
     void refusesAPluginOfAnotherContractVersionNamingTheProgram() throws IOException {
-        for (final String version : List.of("4.0", "6.0", "5.1", "5", "4294967301.0")) {
+        for (final String version : List.of("5.0", "7.0", "6.1", "6", "4294967302.0")) {
             final Path executable = named("fake", Version.class, version);
             assertThatThrownBy(() -> new InstalledEcosystem(executable, run()))
                     .as("version %s, older or newer, is refused alike", version)
@@ -475,7 +493,7 @@ class InstalledEcosystemTest {
     }
 
     @Test
-    void aResolveIsGivenThePluginsOwnFindingsAndItsAnswerIsFindings() throws IOException {
+    void aResolveIsGivenThePluginsOwnFindingsAndToolsAndAnswersBoth() throws IOException {
         final Finding asked =
                 new Finding(
                         Finding.Part.TOOLS,
@@ -488,7 +506,20 @@ class InstalledEcosystemTest {
                         "");
         try (InstalledEcosystem plugin = InstalledEcosystem.forResolve(fake(), run(), Map.of())) {
 
-            assertThat(plugin.resolve(Path.of("/work/project"), HOME, List.of(asked)))
+            final Resolution resolution =
+                    plugin.resolve(Path.of("/work/project"), HOME, List.of(asked), List.of(JAVA));
+
+            assertThat(resolution.tools())
+                    .as("the tools it was given, with the version it chose")
+                    .containsExactly(
+                            new Tool(
+                                    "java",
+                                    "Java",
+                                    "25.0.1",
+                                    "",
+                                    JAVA.asks(),
+                                    List.of("run.java.version")));
+            assertThat(resolution.findings())
                     .as("what it was given and where crossed the socket, and its answer came back")
                     .containsExactlyElementsOf(
                             List.of(
@@ -517,7 +548,10 @@ class InstalledEcosystemTest {
     void aPluginWithoutResolveCannotSayWhichIsNeverNothingFound() throws IOException {
         try (InstalledEcosystem plugin =
                 InstalledEcosystem.forResolve(named("fake", DescribeOnly.class), run(), Map.of())) {
-            assertThatThrownBy(() -> plugin.resolve(Path.of("/work/project"), HOME, List.of()))
+            assertThatThrownBy(
+                            () ->
+                                    plugin.resolve(
+                                            Path.of("/work/project"), HOME, List.of(), List.of()))
                     .as(
                             "a describe that leaves resolve out is never asked, and the function is named")
                     .isInstanceOf(org.fuin.porelo.wire.adapter.FunctionNotSupported.class)
@@ -526,7 +560,10 @@ class InstalledEcosystemTest {
         try (InstalledEcosystem plugin =
                 InstalledEcosystem.forResolve(
                         withoutAShell("fake", ReportsEnvironment.class), run(), Map.of())) {
-            assertThatThrownBy(() -> plugin.resolve(Path.of("/work/project"), HOME, List.of()))
+            assertThatThrownBy(
+                            () ->
+                                    plugin.resolve(
+                                            Path.of("/work/project"), HOME, List.of(), List.of()))
                     .as("a plugin that keeps the interface's default answers NotSupported")
                     .isInstanceOf(org.fuin.porelo.wire.adapter.FunctionNotSupported.class)
                     .hasMessageContaining("resolve");
@@ -558,6 +595,7 @@ class InstalledEcosystemTest {
                                             Path.of("/work/slow"),
                                             HOME,
                                             List.of(),
+                                            List.of(),
                                             java.time.Duration.ofSeconds(1)))
                     .isInstanceOf(EcosystemException.class)
                     .hasMessageContaining("did not answer within 1 seconds");
@@ -579,7 +617,7 @@ class InstalledEcosystemTest {
                         withoutAShell("fake", ReportsProxy.class), run(), given)) {
 
             // Names and a comparison only: a red run must not print a value.
-            assertThat(plugin.resolve(Path.of("/work"), HOME, List.of()))
+            assertThat(plugin.resolve(Path.of("/work"), HOME, List.of(), List.of()).findings())
                     .extracting(Finding::key, Finding::value)
                     .as("each proxy setting given, as given, and no other variable, a blank none")
                     .containsExactlyInAnyOrder(
@@ -624,27 +662,32 @@ class InstalledEcosystemTest {
 
         @Override
         public Detection detect(final Path directory, final Path home) {
-            return new Detection(List.of(), List.of());
+            return new Detection(new ProjectKind("java", "Java"), List.of(), List.of(), List.of());
         }
 
         @Override
-        public List<Finding> resolve(
-                final Path directory, final Path home, final List<Finding> findings) {
-            return System.getenv().entrySet().stream()
-                    .map(
-                            each ->
-                                    new Finding(
-                                            Finding.Part.TOOLS,
-                                            "env." + each.getKey(),
-                                            VALUE.equals(each.getValue())
-                                                    ? "as given"
-                                                    : "another value",
-                                            "",
-                                            0,
-                                            Finding.Origin.MACHINE,
-                                            false,
-                                            ""))
-                    .toList();
+        public Resolution resolve(
+                final Path directory,
+                final Path home,
+                final List<Finding> findings,
+                final List<Tool> tools) {
+            final List<Finding> own =
+                    System.getenv().entrySet().stream()
+                            .map(
+                                    each ->
+                                            new Finding(
+                                                    Finding.Part.TOOLS,
+                                                    "env." + each.getKey(),
+                                                    VALUE.equals(each.getValue())
+                                                            ? "as given"
+                                                            : "another value",
+                                                    "",
+                                                    0,
+                                                    Finding.Origin.MACHINE,
+                                                    false,
+                                                    ""))
+                            .toList();
+            return new Resolution(own, List.of());
         }
 
         @Override
@@ -823,6 +866,8 @@ class InstalledEcosystemTest {
         @Override
         public Detection detect(final Path directory, final Path home) {
             return new Detection(
+                    new ProjectKind("java", "Java"),
+                    List.of(),
                     List.of(),
                     System.getenv().entrySet().stream()
                             .map(
@@ -830,7 +875,8 @@ class InstalledEcosystemTest {
                                             new Unplaced(
                                                     "environment",
                                                     0,
-                                                    each.getKey() + "=" + each.getValue()))
+                                                    each.getKey() + "=" + each.getValue(),
+                                                    false))
                             .toList());
         }
 
@@ -978,10 +1024,23 @@ class InstalledEcosystemTest {
             final Thread spewing = Thread.ofPlatform().daemon().unstarted(() -> spew(out));
             final Map<String, Object> read =
                     Map.of(
+                            "kind",
+                            Map.of("key", "java", "name", "Java"),
+                            "tools",
+                            List.of(),
                             "findings",
                             List.of(),
                             "unplaced",
-                            List.of(Map.of("file", "f", "line", 0, "note", "all of it was read")));
+                            List.of(
+                                    Map.of(
+                                            "file",
+                                            "f",
+                                            "line",
+                                            0,
+                                            "note",
+                                            "all of it was read",
+                                            "failure",
+                                            false)));
             ScriptedPlugin.serve(
                     arguments[1],
                     server -> {
@@ -1084,6 +1143,10 @@ class InstalledEcosystemTest {
                                     } else {
                                         answering.document(
                                                 Map.of(
+                                                        "kind",
+                                                        Map.of("key", "java", "name", "Java"),
+                                                        "tools",
+                                                        List.of(),
                                                         "findings",
                                                         List.of(
                                                                 Map.of(
@@ -1206,6 +1269,10 @@ class InstalledEcosystemTest {
                                     (received, answering) ->
                                             answering.document(
                                                     Map.of(
+                                                            "kind",
+                                                            Map.of("key", "java", "name", "Java"),
+                                                            "tools",
+                                                            List.of(),
                                                             "findings",
                                                             List.of(finding),
                                                             "unplaced",
@@ -1279,6 +1346,10 @@ class InstalledEcosystemTest {
                                 (received, answering) ->
                                         answering.document(
                                                 Map.of(
+                                                        "kind",
+                                                        Map.of("key", "java", "name", "Java"),
+                                                        "tools",
+                                                        List.of(),
                                                         "findings",
                                                         List.of(
                                                                 Map.of(

@@ -17,6 +17,7 @@ import org.fuin.porelo.ecosystem.api.Ecosystem;
 import org.fuin.porelo.ecosystem.api.EcosystemMain;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
 import org.fuin.porelo.ecosystem.api.Repository;
 import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.fuin.porelo.telemetry.TelemetryInMemory;
@@ -68,6 +69,7 @@ class EcosystemsMethodTest {
         @Override
         public Detection detect(final Path directory, final Path home) {
             return new Detection(
+                    new ProjectKind("test", "Test"),
                     List.of(
                             new Finding(
                                     Finding.Part.TOOLS,
@@ -78,7 +80,8 @@ class EcosystemsMethodTest {
                                     Finding.Origin.CHECKOUT,
                                     false,
                                     directory.toString())),
-                    List.of(new Unplaced("Dockerfile", 3, "a container is built here")));
+                    List.of(),
+                    List.of(new Unplaced("Dockerfile", 3, "a container is built here", false)));
         }
 
         @Override
@@ -156,7 +159,7 @@ class EcosystemsMethodTest {
                                                     "contract",
                                                     "Ecosystem",
                                                     "version",
-                                                    Long.valueOf(5),
+                                                    Long.valueOf(6),
                                                     "functions",
                                                     List.of("detect", "configure"),
                                                     "credentialKinds",

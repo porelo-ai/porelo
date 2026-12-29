@@ -419,22 +419,27 @@ public final class InstalledEcosystem implements AutoCloseable {
      *
      * @param directory The directory it read.
      * @param home The home it read.
-     * @param findings What its {@link #detect} answered, and no other plugin's.
-     * @return The findings that replace those, or empty when the plugin cannot say.
+     * @param findings The findings its {@link #detect} answered, and no other plugin's.
+     * @param tools The tools it answered with them.
+     * @return The findings and the tools that replace those.
      * @throws EcosystemRefused When it refuses.
-     * @throws EcosystemException When it failed, took longer, or answered something that is not
-     *     findings.
+     * @throws EcosystemException When it failed, took longer, or answered something that is not a
+     *     resolution.
      */
-    public List<Finding> resolve(
-            final Path directory, final Path home, final List<Finding> findings) {
-        return resolve(directory, home, findings, resolveLimit(limits));
-    }
-
-    /** As {@link #resolve(Path, Path, List)}, within a bound a test can wait out. */
-    List<Finding> resolve(
+    public Resolution resolve(
             final Path directory,
             final Path home,
             final List<Finding> findings,
+            final List<Tool> tools) {
+        return resolve(directory, home, findings, tools, resolveLimit(limits));
+    }
+
+    /** As {@link #resolve(Path, Path, List, List)}, within a bound a test can wait out. */
+    Resolution resolve(
+            final Path directory,
+            final Path home,
+            final List<Finding> findings,
+            final List<Tool> tools,
             final Duration limit) {
         description().requireCall(EcosystemContracts.BUILD_TOOL, "Resolve");
         return asked(
@@ -444,10 +449,11 @@ public final class InstalledEcosystem implements AutoCloseable {
                                 new ResolveRequest(
                                         directory.toString(),
                                         home.toString(),
-                                        EcosystemMapper.wireFindings(findings)),
+                                        EcosystemMapper.wireFindings(findings),
+                                        EcosystemMapper.wireTools(tools)),
                                 bounds),
-                answer -> EcosystemMapper.findings(answer.findings()),
-                why -> " answered something that is not findings: " + why);
+                EcosystemMapper::resolution,
+                why -> " answered something that is not a resolution: " + why);
     }
 
     /**

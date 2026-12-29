@@ -6,8 +6,10 @@ package org.fuin.porelo.ecosystem.api;
  * @param file Where it is, relative to the directory or the home.
  * @param line Its line, 0 when the file has no line for it.
  * @param note What it is.
+ * @param failure Whether it is a failure no tool's {@link Tool#failure} says: a file that could not
+ *     be read, or something the project needs and the plugin cannot set up. False for a remark.
  */
-public record Unplaced(String file, int line, String note) {
+public record Unplaced(String file, int line, String note, boolean failure) {
 
     /**
      * Constructor.

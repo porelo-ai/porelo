@@ -24,6 +24,9 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.ecosystem.api.*;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
+import org.fuin.porelo.ecosystem.api.Resolution;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -221,7 +224,10 @@ class ProjectInitCommandTest {
         assertThat(err.toString())
                 .contains("Porelo changes no project file")
                 .contains(
-                        "add this entry:\nrepositories:\n  sample:\n    central: https://example.org/sample.git\n");
+                        "add this entry:\n"
+                                + "repositories:\n"
+                                + "  sample:\n"
+                                + "    central: https://example.org/sample.git\n");
     }
 
     @Test
@@ -356,9 +362,8 @@ class ProjectInitCommandTest {
         assertThat((List<Object>) answer.get("notes"))
                 .as("a plugin built before the lookup cannot say, which is never nothing found")
                 .containsExactly(
-                        "healthy could not look up what it read: the program healthy does not serve the"
-                                + " function resolve; what it read"
-                                + " stands");
+                        "healthy could not look up what it read: the program healthy does not serve"
+                                + " the function resolve; what it read stands");
     }
 
     @Test
@@ -994,7 +999,8 @@ class ProjectInitCommandTest {
 
         assertThat(asked)
                 .as(
-                        "a checkout may name any address: no question, the person's secret goes nowhere")
+                        "a checkout may name any address: no question, the person's secret goes"
+                                + " nowhere")
                 .isEmpty();
         assertThat(context().credentialRegistry().all()).isEmpty();
         assertThat(vaultHolds()).containsOnlyKeys("a");
@@ -1195,6 +1201,7 @@ class ProjectInitCommandTest {
             if (name.startsWith("offering"))
                 // What it offers is asked by its own function; it names no credential here.
                 return new Detection(
+                        new ProjectKind("test", "Test"),
                         List.of(
                                 new Finding(
                                         Finding.Part.RULES,
@@ -1205,6 +1212,7 @@ class ProjectInitCommandTest {
                                         Finding.Origin.CHECKOUT,
                                         false,
                                         "")),
+                        List.of(),
                         List.of());
             if (!Files.exists(checkout.resolve("settings.xml")))
                 throw new EcosystemRefused(EcosystemRefused.Reason.NOT_RECOGNIZED, "");
@@ -1215,6 +1223,7 @@ class ProjectInitCommandTest {
                 throw new IllegalStateException(ex);
             }
             return new Detection(
+                    new ProjectKind("test", "Test"),
                     List.of(
                             new Finding(
                                     Finding.Part.RULES,
@@ -1225,6 +1234,7 @@ class ProjectInitCommandTest {
                                     Finding.Origin.CHECKOUT,
                                     false,
                                     "")),
+                    List.of(),
                     List.of());
         }
 
@@ -1292,7 +1302,8 @@ class ProjectInitCommandTest {
         }
 
         @Override
-        public List<Finding> resolve(Path checkout, Path home, List<Finding> findings) {
+        public Resolution resolve(
+                Path checkout, Path home, List<Finding> findings, List<Tool> tools) {
             try {
                 // Seen by a test that no lookup was made.
                 Files.writeString(home.resolve("looked-up"), "");
@@ -1312,7 +1323,7 @@ class ProjectInitCommandTest {
                             Finding.Origin.CHECKOUT,
                             false,
                             ""));
-            return resolved;
+            return new Resolution(resolved, tools);
         }
 
         @Override

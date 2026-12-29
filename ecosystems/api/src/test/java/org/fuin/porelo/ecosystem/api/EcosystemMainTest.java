@@ -98,7 +98,11 @@ class EcosystemMainTest {
                     @Override
                     public Detection detect(
                             final java.nio.file.Path directory, final java.nio.file.Path home) {
-                        return new Detection(java.util.List.of(), java.util.List.of());
+                        return new Detection(
+                                new ProjectKind("java", "Java"),
+                                java.util.List.of(),
+                                java.util.List.of(),
+                                java.util.List.of());
                     }
 
                     @Override

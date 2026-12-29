@@ -6,6 +6,7 @@ import org.fuin.porelo.contracts.adapter.ecosystem.DetectAnswer;
 import org.fuin.porelo.contracts.adapter.ecosystem.FindingPart;
 import org.fuin.porelo.contracts.adapter.ecosystem.OfferKind;
 import org.fuin.porelo.contracts.adapter.ecosystem.OfferedCredentialsAnswer;
+import org.fuin.porelo.contracts.adapter.ecosystem.ResolveAnswer;
 import org.fuin.porelo.contracts.adapter.ecosystem.SettingsOrigin;
 
 /**
@@ -21,13 +22,26 @@ final class EcosystemMapper {
     static DetectAnswer answer(final Detection own) {
         return new DetectAnswer(
                 wireFindings(own.findings()),
-                own.unplaced().stream().map(EcosystemMapper::wire).toList());
+                own.unplaced().stream().map(EcosystemMapper::wire).toList(),
+                new org.fuin.porelo.contracts.adapter.ecosystem.ProjectKind(
+                        own.kind().key(), own.kind().name()),
+                wireTools(own.tools()));
     }
 
     static Detection detection(final DetectAnswer wire) {
         return new Detection(
+                new ProjectKind(wire.kind().key(), wire.kind().name()),
                 findings(wire.findings()),
+                tools(wire.tools()),
                 wire.unplaced().stream().map(EcosystemMapper::own).toList());
+    }
+
+    static ResolveAnswer answer(final Resolution own) {
+        return new ResolveAnswer(wireFindings(own.findings()), wireTools(own.tools()));
+    }
+
+    static Resolution resolution(final ResolveAnswer wire) {
+        return new Resolution(findings(wire.findings()), tools(wire.tools()));
     }
 
     static OfferedCredentialsAnswer answer(final Offers own) {
@@ -52,6 +66,60 @@ final class EcosystemMapper {
         return wire.stream().map(EcosystemMapper::own).toList();
     }
 
+    static List<org.fuin.porelo.contracts.adapter.ecosystem.Tool> wireTools(final List<Tool> own) {
+        return own.stream().map(EcosystemMapper::wire).toList();
+    }
+
+    static List<Tool> tools(final List<org.fuin.porelo.contracts.adapter.ecosystem.Tool> wire) {
+        return wire.stream().map(EcosystemMapper::own).toList();
+    }
+
+    static org.fuin.porelo.contracts.adapter.ecosystem.Tool wire(final Tool own) {
+        return new org.fuin.porelo.contracts.adapter.ecosystem.Tool(
+                own.key(),
+                own.name(),
+                own.version(),
+                own.failure(),
+                own.asks().stream()
+                        .map(
+                                each ->
+                                        new org.fuin.porelo.contracts.adapter.ecosystem.ToolAsk(
+                                                each.value(),
+                                                each.file(),
+                                                each.line(),
+                                                wire(each.origin())))
+                        .toList(),
+                own.findings());
+    }
+
+    static Tool own(final org.fuin.porelo.contracts.adapter.ecosystem.Tool wire) {
+        return new Tool(
+                wire.key(),
+                wire.name(),
+                wire.version(),
+                wire.failure(),
+                wire.asks().stream()
+                        .map(
+                                each ->
+                                        new ToolAsk(
+                                                each.value(),
+                                                each.file(),
+                                                line(each.line()),
+                                                own(each.origin())))
+                        .toList(),
+                wire.findings());
+    }
+
+    private static org.fuin.porelo.contracts.adapter.ecosystem.Origin wire(
+            final Finding.Origin own) {
+        return org.fuin.porelo.contracts.adapter.ecosystem.Origin.valueOf(own.name());
+    }
+
+    private static Finding.Origin own(
+            final org.fuin.porelo.contracts.adapter.ecosystem.Origin wire) {
+        return Finding.Origin.valueOf(wire.name());
+    }
+
     static org.fuin.porelo.contracts.adapter.ecosystem.Finding wire(final Finding own) {
         return new org.fuin.porelo.contracts.adapter.ecosystem.Finding(
                 FindingPart.valueOf(own.part().name()),
@@ -59,7 +127,7 @@ final class EcosystemMapper {
                 own.value(),
                 own.file(),
                 own.line(),
-                org.fuin.porelo.contracts.adapter.ecosystem.Origin.valueOf(own.origin().name()),
+                wire(own.origin()),
                 own.unknown(),
                 own.note());
     }
@@ -71,18 +139,18 @@ final class EcosystemMapper {
                 wire.value(),
                 wire.file(),
                 line(wire.line()),
-                Finding.Origin.valueOf(wire.origin().name()),
+                own(wire.origin()),
                 wire.unknown(),
                 wire.note());
     }
 
     static org.fuin.porelo.contracts.adapter.ecosystem.Unplaced wire(final Unplaced own) {
         return new org.fuin.porelo.contracts.adapter.ecosystem.Unplaced(
-                own.file(), own.line(), own.note());
+                own.file(), own.line(), own.note(), own.failure());
     }
 
     static Unplaced own(final org.fuin.porelo.contracts.adapter.ecosystem.Unplaced wire) {
-        return new Unplaced(wire.file(), line(wire.line()), wire.note());
+        return new Unplaced(wire.file(), line(wire.line()), wire.note(), wire.failure());
     }
 
     static org.fuin.porelo.contracts.adapter.ecosystem.Offer wire(final Offer own) {

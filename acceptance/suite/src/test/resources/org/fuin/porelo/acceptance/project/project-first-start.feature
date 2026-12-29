@@ -71,11 +71,12 @@ Feature: The first start finds what a repository needs
             cat > "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-ecosystem/answers.json" <<'JSON'
             {"detect":{"findings":[
               {"part":"TOOLS","key":"java.version","value":"25","file":"pom.xml","line":1,"origin":"CHECKOUT","unknown":false,"note":""}
-            ],"unplaced":[]},
+            ],"tools":[{"key":"java","name":"Java","version":"","failure":"not looked up","asks":[{"value":"25","file":"pom.xml","line":1,"origin":"CHECKOUT"}],"findings":["java.version"]}],
+              "unplaced":[{"file":"build.xml","line":2,"note":"cannot read the build settings","failure":true}]},
              "resolve":{"findings":[
               {"part":"TOOLS","key":"run.java","value":"RUN echo fetched-by-the-stub","file":"pom.xml","line":1,"origin":"CHECKOUT","unknown":false,"note":""},
               {"part":"TOOLS","key":"env.STUB_HOME","value":"/opt/stub","file":"pom.xml","line":1,"origin":"CHECKOUT","unknown":false,"note":""}
-            ]}}
+            ],"tools":[{"key":"java","name":"Java","version":"","failure":"download unavailable","asks":[{"value":"25","file":"pom.xml","line":1,"origin":"CHECKOUT"}],"findings":["run.java","env.STUB_HOME"]}]}}
             JSON
             """
         Then it exits zero
@@ -85,9 +86,20 @@ Feature: The first start finds what a repository needs
             porelo task start probe --agent stub --dry-run 2>&1 | grep -c 'fetched-by-the-stub' | sed 's/^/fetched at a dry run: /'
             """
         Then its output contains "fetched at a dry run: 0"
+        When a script runs:
+            """
+            cd ~/first-start-resolve/tool
+            porelo task start probe --agent stub --dry-run > ~/first-start-resolve/dry.out 2>&1 || true
+            grep -c 'Java: not looked up' ~/first-start-resolve/dry.out | sed 's/^/unresolved tool: /'
+            grep -c 'build.xml:2: cannot read the build settings' ~/first-start-resolve/dry.out | sed 's/^/unreadable file: /'
+            """
+        Then its output contains "unresolved tool: 1"
+        And its output contains "unreadable file: 1"
         Given a terminal on the machine
         When I run "cd ~/first-start-resolve/tool && porelo task start probe --agent stub --detach --clearance deny"
-        Then the terminal shows "image line  RUN echo fetched-by-the-stub"
+        Then the terminal shows "Java: download unavailable"
+        And the terminal shows "build.xml:2: cannot read the build settings"
+        And the terminal shows "image line  RUN echo fetched-by-the-stub"
         And the terminal shows "image env  STUB_HOME=/opt/stub"
         # Nothing here builds a container or names a host of its own, so a yes is the default.
         And the terminal shows "[Y/n]"

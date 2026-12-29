@@ -10,9 +10,12 @@ import static org.fuin.porelo.app.task.FirstStartDraft.repositoryHash;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.app.account.EcosystemLookup;
 import org.fuin.porelo.app.account.ProjectProposal;
@@ -24,13 +27,14 @@ import org.fuin.porelo.app.task.FirstStart.Ecosystems;
 import org.fuin.porelo.app.task.FirstStart.Found;
 import org.fuin.porelo.app.task.FirstStart.Outcome;
 import org.fuin.porelo.app.task.FirstStart.Placing;
-import org.fuin.porelo.app.task.FirstStart.Unanswered;
 import org.fuin.porelo.app.task.FirstStartDraft.OwnFile;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.EcosystemException;
 import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystems;
+import org.fuin.porelo.ecosystem.api.ProjectKind;
+import org.fuin.porelo.ecosystem.api.Tool;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 
@@ -132,7 +136,12 @@ final class FirstStartDetection {
      */
     private Placing ask(
             final InstalledEcosystems.Description plugin, final Path here, final Path home) {
-        final Detection none = new Detection(List.of(), List.of());
+        final Detection none =
+                new Detection(
+                        new ProjectKind(plugin.name(), plugin.name()),
+                        List.of(),
+                        List.of(),
+                        List.of());
         try {
             return new Placing(
                     plugin, Asking.DETECTED, detector.detect(plugin, here, home), List.of(), "");
@@ -196,27 +205,24 @@ final class FirstStartDetection {
             final String origin,
             final @Nullable Map<String, String> proxies) {
         final List<String> notes = new ArrayList<>();
+        final Reports reports = new Reports();
         final List<InstalledEcosystems.Description> plugins;
         try {
             plugins = installed();
         } catch (EcosystemException ex) {
-            return Answer.plain(
-                    Outcome.NO_PLUGIN,
-                    "",
-                    List.of("the installed ecosystem adapters could not be listed"));
+            reports.failures.add("the installed ecosystem adapters could not be listed");
+            return reports.finish(Answer.plain(Outcome.NO_PLUGIN, "", notes), null);
         }
         final List<InstalledEcosystems.Description> usable = new ArrayList<>();
-        final List<String> missing = new ArrayList<>();
         for (final InstalledEcosystems.Description each : plugins) {
             if (each.refusal() == null) {
                 usable.add(each);
             } else {
-                missing.add(printable(each.name() + " is not used: " + each.refusal()));
+                reports.failures.add(printable(each.name() + " is not used: " + each.refusal()));
             }
         }
-        notes.addAll(missing);
         if (usable.isEmpty()) {
-            return Answer.plain(Outcome.NO_PLUGIN, "", notes);
+            return reports.finish(Answer.plain(Outcome.NO_PLUGIN, "", notes), null);
         }
         final String upstream = CheckoutProject.upstream(origin, top);
         final String repository = draft.repositoryName(top);
@@ -225,26 +231,17 @@ final class FirstStartDetection {
             // A repository with no origin is reached where a task in 'default' reaches it.
             proposal = new ProjectProposal(repository, upstream, null, null);
         } catch (IllegalArgumentException ex) {
-            return Answer.plain(
-                    Outcome.NOTHING_RECOGNIZED,
-                    "",
-                    List.of(printable("'" + repository + "' can name no repository")));
+            reports.failures.add(printable("'" + repository + "' can name no repository"));
+            return reports.finish(Answer.plain(Outcome.NOTHING_RECOGNIZED, "", notes), null);
         }
         final List<Found> found = new ArrayList<>();
-        final List<String> disagreements = new ArrayList<>();
-        boolean answered = false;
         try {
             for (final InstalledEcosystems.Description each : usable) {
                 final Path home = context.paths().xdg().home();
                 final Placing asked = ask(each, here, home);
-                if (asked.outcome() == Asking.FAILED) {
-                    missing.add(asked.note());
-                } else {
-                    answered = true;
-                }
                 if (asked.outcome() != Asking.DETECTED) {
                     if (!asked.note().isEmpty()) {
-                        notes.add(asked.note());
+                        reports.failures.add(asked.note());
                     }
                     continue;
                 }
@@ -253,18 +250,16 @@ final class FirstStartDetection {
                     final EcosystemLookup.Looked looked =
                             lookedUp(each, here, home, detection, proxies);
                     if (looked.note() != null) {
-                        notes.add(printable(looked.note()));
+                        reports.failures.add(printable(looked.note()));
                     }
                     detection = looked.detection();
                 }
+                reports.add(each.name(), detection);
                 proposal.add(each.name(), detection);
             }
             // Before the draft is made: one that cannot be made still says these.
             proposal.notesForAPerson().forEach(each -> notes.add(printable(each)));
-            proposal.disagreementsForAPerson().forEach(each -> disagreements.add(printable(each)));
-            notes.addAll(disagreements);
             final String text = repositoryDraft(String.valueOf(proposal.answer().get("draft")));
-            proposal.refusals().forEach(each -> notes.add(printable(each)));
             proposal.tools()
                     .forEach(
                             one ->
@@ -310,31 +305,31 @@ final class FirstStartDetection {
                                                     true,
                                                     "")));
             if (!proposal.applies() && found.isEmpty()) {
-                return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", notes)
-                        .without(new Unanswered(missing, answered, disagreements));
+                reports.noFile = true;
+                return reports.finish(
+                        Answer.plain(Outcome.NOTHING_RECOGNIZED, "", notes), proposal);
             }
             final List<String> hosts =
                     proposal.hosts().stream().map(FirstStart::printable).toList();
             final List<String> onlyHere =
                     proposal.checkoutHosts().stream().map(FirstStart::printable).toList();
-            notes.add(
-                    "this repository stays in 'default': its history comes from the checkout, and"
-                            + " approved work goes back there");
             // The same yes allows what a person's own file beside it asks, so it is shown too.
             final OwnFile override;
             try {
                 override = override(top);
             } catch (ProjectException | IOException ex) {
-                final List<String> why = new ArrayList<>(missing);
-                why.add(
+                reports.noFile = true;
+                reports.failures.add(
                         printable(
                                 OVERRIDE_FILE
                                         + " in this checkout does not read: "
                                         + ex.getMessage()));
-                why.addAll(disagreements);
-                return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", why)
-                        .without(new Unanswered(missing, answered, disagreements));
+                return reports.finish(
+                        Answer.plain(Outcome.NOTHING_RECOGNIZED, "", notes), proposal);
             }
+            notes.add(
+                    "this repository stays in 'default': its history comes from the checkout, and"
+                            + " approved work goes back there");
             if (override != null) {
                 override.text()
                         .lines()
@@ -363,24 +358,121 @@ final class FirstStartDetection {
                                                         "")));
             }
             final String hash = repositoryHash(text, override);
-            return new Answer(
-                    Outcome.ASK_NEW,
-                    List.copyOf(found),
-                    hosts,
-                    FirstStart.outsideCuratedSets(context, onlyHere),
-                    text,
-                    hash,
-                    repository,
-                    top.resolve(REPOSITORY_FILE),
-                    List.copyOf(notes),
-                    upstream,
-                    new Unanswered(missing, answered, disagreements));
+            return reports.finish(
+                    new Answer(
+                            Outcome.ASK_NEW,
+                            List.copyOf(found),
+                            hosts,
+                            FirstStart.outsideCuratedSets(context, onlyHere),
+                            text,
+                            hash,
+                            repository,
+                            top.resolve(REPOSITORY_FILE),
+                            List.copyOf(notes),
+                            upstream),
+                    proposal);
         } catch (ProjectException | IllegalArgumentException ex) {
             // Its words may repeat what it was told: a plugin's answer is a stranger's input.
-            notes.add(
+            reports.noFile = true;
+            reports.failures.add(
                     "an ecosystem adapter's answer makes no repository file, so none is proposed");
-            return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", notes)
-                    .without(new Unanswered(missing, answered, disagreements));
+            return reports.finish(Answer.plain(Outcome.NOTHING_RECOGNIZED, "", notes), proposal);
+        }
+    }
+
+    /** Reports survive every outcome; rejected values are assigned before tools are merged. */
+    private static final class Reports {
+        private final Map<String, ProjectKind> kinds = new LinkedHashMap<>();
+
+        private record Supplied(String plugin, Tool tool) {}
+
+        private final List<Supplied> tools = new ArrayList<>();
+        private boolean noFile;
+        private final List<String> failures = new ArrayList<>();
+
+        void add(final String plugin, final Detection detection) {
+            final ProjectKind kind =
+                    new ProjectKind(
+                            printable(detection.kind().key()), printable(detection.kind().name()));
+            kinds.putIfAbsent(kind.key(), kind);
+            detection.tools().forEach(tool -> tools.add(new Supplied(plugin, tool)));
+        }
+
+        private record ToolKey(String key, String version, String failure) {}
+
+        Answer finish(final Answer answer, final @Nullable ProjectProposal proposal) {
+            final List<ProjectProposal.NotTaken> notTaken =
+                    proposal == null ? List.of() : proposal.notTaken();
+            if (proposal != null) {
+                failures.addAll(proposal.failuresForAPerson());
+            }
+            final Map<ToolKey, FirstStart.Tool> merged = new LinkedHashMap<>();
+            final Set<String> said = new HashSet<>();
+            for (final Supplied supplied : tools) {
+                final Tool tool = supplied.tool();
+                // Merged as they are shown, so that two texts that read alike are one.
+                final Set<String> why = new LinkedHashSet<>();
+                if (!tool.failure().isBlank()) {
+                    why.add(printable(tool.failure()));
+                }
+                boolean rejected = false;
+                for (final var value : notTaken) {
+                    if (matches(supplied, value)) {
+                        rejected = true;
+                        // A value left to be written by hand explains nothing to a failed tool.
+                        if (value.failure() || why.isEmpty()) {
+                            why.add(printable(value.text()));
+                        }
+                    }
+                }
+                if (noFile && why.isEmpty()) {
+                    why.add("no repository file was proposed");
+                }
+                said.addAll(why);
+                final String version =
+                        rejected || noFile || tool.version().isBlank()
+                                ? ""
+                                : printable(tool.version());
+                final ToolKey key =
+                        new ToolKey(printable(tool.key()), version, String.join("; ", why));
+                final FirstStart.Tool previous = merged.get(key);
+                final Set<FirstStart.Ask> asks =
+                        new LinkedHashSet<>(previous == null ? List.of() : previous.asks());
+                tool.asks()
+                        .forEach(
+                                ask ->
+                                        asks.add(
+                                                new FirstStart.Ask(
+                                                        printable(ask.value()),
+                                                        printable(ask.file()))));
+                merged.put(
+                        key,
+                        new FirstStart.Tool(
+                                key.key(),
+                                previous == null ? printable(tool.name()) : previous.name(),
+                                version,
+                                key.failure(),
+                                List.copyOf(asks)));
+            }
+            for (final var value : notTaken) {
+                if (value.failure() && tools.stream().noneMatch(tool -> matches(tool, value))) {
+                    failures.add(value.text());
+                }
+            }
+            return answer.reported(
+                    List.copyOf(kinds.values()),
+                    List.copyOf(merged.values()),
+                    failures.stream()
+                            .map(FirstStart::printable)
+                            .filter(text -> !said.contains(text))
+                            .distinct()
+                            .toList());
+        }
+
+        private static boolean matches(
+                final Supplied supplied, final ProjectProposal.NotTaken value) {
+            return supplied.plugin().equals(value.plugin())
+                    && supplied.tool().findings().contains(value.key());
         }
     }
 }
