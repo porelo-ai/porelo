@@ -1768,6 +1768,10 @@ It is refused only as `NoSuchPush` or `MovedSinceReview`.
 
 ### Review limits and pagination
 
+Every review the daemon sends (`Review`) names in `base` the full commit it was read against, "" for the whole
+history, and in `baseBranch` the branch that commit was taken from. `baseBranch` is absent where the caller named
+`against`, where there is no base, and where the repository's default branch cannot be told.
+
 A review the daemon sends (`Review`) is one answer of at most 4 MiB. When the whole patch does not
 fit, its `diff` ends at a file boundary, never inside a file, and its `cut` says so: how many files' patches
 are shown and omitted, the omitted paths, and the `porelo gate review` command that prints the whole review

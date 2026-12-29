@@ -432,6 +432,15 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
         return live != null ? live : readFrom(context.paths().tasks().taskRecord(container));
     }
 
+    /**
+     * What a task's work is reviewed against when nobody names it.
+     *
+     * @param ref The ref of the mirror; {@code HEAD} where a task without a record has no branch.
+     * @param branch The branch's short name, or {@code null} for a mirror whose HEAD is on none or
+     *     on a task's own branch.
+     */
+    public record Against(String ref, @Nullable String branch) {}
+
     /** Returns the review base; tasks predating the record retain the mirror's default. */
     public static String reviewAgainst(PoreloContext context, Project project, String task) {
         final TaskIdentity identity = TaskHistory.forPush(context, project.name(), task);
@@ -446,23 +455,71 @@ public record TaskBase(String branch, String source, @Nullable Path checkout) {
             Project project,
             String task,
             org.fuin.porelo.gate.GitGate gate) {
+        final Against recorded = recordedAgainst(context, project, task, gate);
+        return recorded == null ? "HEAD" : recorded.ref();
+    }
+
+    /**
+     * Returns what a task's work is reviewed against, with its branch, both from one reading: a
+     * mirror whose HEAD moves right after still answers one branch with its own commit.
+     *
+     * @param context The machine.
+     * @param project The project.
+     * @param task The pending work's name.
+     * @param gate The repository's gate.
+     * @return The ref and the branch.
+     * @throws ProjectException If the recorded base is gone from the mirror.
+     */
+    public static Against against(
+            final PoreloContext context,
+            final Project project,
+            final String task,
+            final GitGate gate) {
+        final Against recorded = recordedAgainst(context, project, task, gate);
+        if (recorded != null) {
+            return recorded;
+        }
+        final String branch = defaultBranch(context, gate);
+        return new Against(branch == null ? "HEAD" : "refs/heads/" + branch, branch);
+    }
+
+    /** What the task's record names, or {@code null} for a task without one. */
+    private static @Nullable Against recordedAgainst(
+            final PoreloContext context,
+            final Project project,
+            final String task,
+            final GitGate gate) {
         final TaskBase own = waiting(gate.mirror(), task);
         // A rescue outlives its task's records; its base is kept under its task's name.
         final String owner =
-                own == null && task.endsWith(org.fuin.porelo.gate.GitGate.RESCUED)
-                        ? task.substring(
-                                0, task.length() - org.fuin.porelo.gate.GitGate.RESCUED.length())
+                own == null && task.endsWith(GitGate.RESCUED)
+                        ? task.substring(0, task.length() - GitGate.RESCUED.length())
                         : task;
         final TaskBase pending = owner.equals(task) ? own : waiting(gate.mirror(), owner);
-        final String ref =
-                pending == null ? reviewAgainst(context, project, task) : pending.ref(owner);
-        if (!"HEAD".equals(ref) && !gate.resolves(ref)) {
+        final Against found;
+        if (pending != null) {
+            found = new Against(pending.ref(owner), pending.branch());
+        } else {
+            final TaskIdentity identity = TaskHistory.forPush(context, project.name(), task);
+            final TaskBase base = identity == null ? null : recorded(context, identity.container());
+            if (identity == null || base == null) {
+                return null;
+            }
+            found = new Against(base.ref(identity.task()), base.branch());
+        }
+        if (!gate.resolves(found.ref())) {
             throw new ProjectException(
                     "the recorded starting branch "
-                            + ref
+                            + found.ref()
                             + " is absent; fetch it before reviewing, or name --against explicitly");
         }
-        return ref;
+        return found;
+    }
+
+    /** The branch a mirror's HEAD names, or none where it is detached or names a task's branch. */
+    private static @Nullable String defaultBranch(final PoreloContext context, final GitGate gate) {
+        final String name = branchOf(context.runner(), gate.mirror());
+        return name == null || name.isEmpty() || gate.taskBranch(name) ? null : name;
     }
 
     /**

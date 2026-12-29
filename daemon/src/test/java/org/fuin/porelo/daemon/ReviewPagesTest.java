@@ -101,6 +101,8 @@ class ReviewPagesTest {
                 Map.of(
                         "commit",
                         "f".repeat(40),
+                        "base",
+                        "",
                         "diff",
                         diff.toString(),
                         "log",
@@ -234,6 +236,8 @@ class ReviewPagesTest {
                 RecordOf.of(
                         ReviewAnswer.class,
                         Map.of(
+                                "base",
+                                "",
                                 "diff",
                                 a + b,
                                 "log",
@@ -259,6 +263,8 @@ class ReviewPagesTest {
                 RecordOf.of(
                         ReviewAnswer.class,
                         Map.of(
+                                "base",
+                                "",
                                 "diff",
                                 part("a.txt", "x", 3),
                                 "log",

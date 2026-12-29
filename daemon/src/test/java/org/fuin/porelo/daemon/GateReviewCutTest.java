@@ -405,6 +405,75 @@ class GateReviewCutTest {
     }
 
     @Test
+    void everyReviewNamesTheCommitAndTheBranchItWasReadAgainst() throws Exception {
+        // Harm: a client that opens the changed files compares them with a moved branch and shows
+        // a person other changes than those they approve.
+        final Push push = push();
+        push.write("small.txt", "small\n");
+        push.commit("small");
+        push.send();
+        final String base = push.capturedBase();
+
+        final Map<String, Object> review = push.review(Map.of());
+
+        assertThat(review).doesNotContainKey("paged");
+        assertThat(review).containsEntry("base", base).containsEntry("baseBranch", "main");
+        in(
+                push.gate.mirror(),
+                "update-ref",
+                "refs/heads/main",
+                String.valueOf(review.get("commit")));
+        assertThat(
+                        push.page(
+                                Map.of(
+                                        "against",
+                                        base,
+                                        "part",
+                                        "diff",
+                                        "from",
+                                        0,
+                                        "commit",
+                                        review.get("commit"))))
+                .as("the base taken as 'against' gives the same review after main moved")
+                .containsEntry("text", review.get("diff"));
+        assertThat(push.review(Map.of("against", base)))
+                .as("a base the caller named has no branch")
+                .containsEntry("base", base)
+                .doesNotContainKey("baseBranch");
+    }
+
+    @Test
+    void aReviewOnLandedWorkNamesTheKeptCommitAndTheBranchItLandedOn() throws Exception {
+        final Push push = push();
+        push.write("landed.txt", "landed\n");
+        push.commit("landed");
+        push.send();
+        final String landed = push.gate.pendingWork("t").commit();
+        push.gate.keepBase("t", landed);
+        new org.fuin.porelo.app.model.TaskBase("develop", org.fuin.porelo.app.model.TaskBase.LANDED)
+                .writeForGate(push.gate.mirror(), "t");
+        push.write("own.txt", "own\n");
+        push.commit("own");
+        push.send();
+
+        assertThat(push.review(Map.of()))
+                .containsEntry("base", landed)
+                .containsEntry("baseBranch", "develop");
+    }
+
+    @Test
+    void aReviewWithoutABaseNamesNone() throws Exception {
+        // Harm: a client takes the whole history for a change against a branch.
+        final Push push = push();
+        push.write("small.txt", "small\n");
+        push.commit("small");
+        push.send();
+        in(push.gate.mirror(), "symbolic-ref", "HEAD", "refs/heads/none-yet");
+
+        assertThat(push.review(Map.of())).containsEntry("base", "").doesNotContainKey("baseBranch");
+    }
+
+    @Test
     void aReviewOnWorkNobodyAcceptedSaysSoToTheDaemonsCallerAndAtTheCommandLine() throws Exception {
         // Harm: a person approves work that stands on commits nobody read, and is never told.
         final Push push = push();
@@ -717,12 +786,13 @@ class GateReviewCutTest {
                 .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
     }
 
-    /** The fake runner, except for the gate's own Git, which reaches its real mirror. */
+    /** The fake runner, except for the gate's own Git and what its mirror's HEAD names. */
     private CommandRunner routed(PoreloPaths paths) {
         final String mirrors = paths.xdg().data().resolve("mirrors") + "/";
         return command ->
                 GitCalls.isGit(command)
-                                && command.arguments().contains("credential.helper=")
+                                && (command.arguments().contains("credential.helper=")
+                                        || command.arguments().contains("symbolic-ref"))
                                 && command.arguments().stream()
                                         .anyMatch(argument -> argument.startsWith(mirrors))
                         ? counted(command)

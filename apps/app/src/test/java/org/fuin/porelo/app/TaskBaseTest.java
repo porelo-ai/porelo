@@ -355,6 +355,34 @@ class TaskBaseTest {
     }
 
     @Test
+    void theBranchOfATaskWithoutARecordKeepsItsOwnCommitWhenTheMirrorsHeadMoves() throws Exception {
+        // Harm: a review names one branch and shows the changes against another.
+        final Path mirror = checkoutMirror();
+        final org.fuin.porelo.gate.GitGate gate =
+                new org.fuin.porelo.gate.GitGate(
+                        runner, mirror, org.fuin.porelo.gate.GateMode.GATEKEEPING, null);
+        git(mirror, "symbolic-ref", "HEAD", "refs/heads/main");
+        final String main = git(mirror, "rev-parse", "refs/heads/main");
+
+        final TaskBase.Against against = TaskBase.against(context(), project(""), "none", gate);
+        git(mirror, "symbolic-ref", "HEAD", "refs/heads/elsewhere");
+
+        assertThat(against.branch()).isEqualTo("main");
+        assertThat(gate.reviewBase(against.ref())).as("read after HEAD moved").isEqualTo(main);
+    }
+
+    @Test
+    void aMirrorWhoseHeadIsATasksOwnBranchNamesNone() throws Exception {
+        final Path mirror = checkoutMirror();
+        final org.fuin.porelo.gate.GitGate gate =
+                new org.fuin.porelo.gate.GitGate(
+                        runner, mirror, org.fuin.porelo.gate.GateMode.GATEKEEPING, null);
+        git(mirror, "symbolic-ref", "HEAD", "refs/heads/porelo/other");
+
+        assertThat(TaskBase.against(context(), project(""), "none", gate).branch()).isNull();
+    }
+
+    @Test
     void workRescuedFromARemovedTaskIsReviewedAgainstThatTasksBase() throws Exception {
         // Harm: compared with main, the review shows the other task's commits as the rescue's.
         final Path mirror = checkoutMirror();

@@ -943,6 +943,16 @@ public class GitGate {
     }
 
     /**
+     * Tells whether a branch is one a task's work is pushed to, by the project's scheme.
+     *
+     * @param branch The branch's short name.
+     * @return Whether it is.
+     */
+    public boolean taskBranch(final String branch) {
+        return repository.taskBranch("refs/heads/" + branch);
+    }
+
+    /**
      * Captures a default comparison base so every part of a review uses the same objects.
      *
      * <p>For a base Porelo chose: a mirror made empty has none, and its review is the whole

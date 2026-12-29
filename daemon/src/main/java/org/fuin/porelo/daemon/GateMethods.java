@@ -553,6 +553,8 @@ final class GateMethods implements GateServer {
      * @param name The pending push's name.
      * @param head The commit waiting under it.
      * @param against The base, or {@code null} for the whole history.
+     * @param baseBranch The branch the base was taken from, or {@code null} where the caller named
+     *     the base, there is none or it lies on no branch.
      * @param ignoreLineEndings Whether whitespace at line endings is ignored in the diff.
      * @param ciPaths Where CI definitions sit: what the installed forge adapters declare and what
      *     the project file lists.
@@ -564,6 +566,7 @@ final class GateMethods implements GateServer {
             String name,
             GitGate.Waiting head,
             @Nullable String against,
+            @Nullable String baseBranch,
             boolean ignoreLineEndings,
             List<String> ciPaths,
             @Nullable String unacceptedBase) {
@@ -605,23 +608,27 @@ final class GateMethods implements GateServer {
         // A base the client named that names nothing is refused, never taken as none.
         final String asked = request.against();
         final String named = asked == null || asked.isBlank() ? null : asked;
-        final String recorded =
+        final TaskBase.Against recorded =
                 named == null
-                        ? TaskBase.reviewAgainst(
+                        ? TaskBase.against(
                                 context,
                                 GateOpening.project(request.project(), context),
                                 name,
                                 gate)
                         : null;
-        final String against = named == null ? gate.reviewBase(recorded) : gate.namedBase(named);
+        final String against =
+                named != null
+                        ? gate.namedBase(named)
+                        : gate.reviewBase(java.util.Objects.requireNonNull(recorded).ref());
         return new Reading(
                 gate,
                 name,
                 head,
                 against,
+                recorded == null || against == null ? null : recorded.branch(),
                 Boolean.TRUE.equals(request.ignoreLineEndings()),
                 ciPaths(request.project(), context),
-                recorded == null ? null : TaskBase.unacceptedBase(gate, recorded, against));
+                recorded == null ? null : TaskBase.unacceptedBase(gate, recorded.ref(), against));
     }
 
     /** Where CI definitions sit for the project of a call: its adapters' and its own. */
@@ -908,6 +915,7 @@ final class GateMethods implements GateServer {
                         name,
                         gate.pendingWork(name),
                         base == null ? null : gate.namedBase(base),
+                        null,
                         request.ignoreLineEndings(),
                         ciPaths(request.project(), context),
                         null);
@@ -965,6 +973,8 @@ final class GateMethods implements GateServer {
         final ReviewAnswer whole =
                 ReviewAnswer.builder()
                         .commit(head.commit())
+                        .base(against == null ? "" : against)
+                        .baseBranch(reading.baseBranch())
                         .diff(review.patch())
                         .log(gate.log(head, against))
                         .commits(commits(reading))

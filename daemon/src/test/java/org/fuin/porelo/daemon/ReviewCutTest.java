@@ -37,6 +37,8 @@ class ReviewCutTest {
         return RecordOf.of(
                 ReviewAnswer.class,
                 Map.of(
+                        "base",
+                        "",
                         "diff",
                         diff,
                         "log",
