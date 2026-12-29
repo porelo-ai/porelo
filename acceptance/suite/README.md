@@ -25,7 +25,7 @@ there - or assert the absence of one, which is half of every such behavior.
 
 Steps come from the kit; the two vocabularies - a person watching, a script nobody watches - are
 described there. This module adds its fixture cleanup hooks and the steps of a task's runs at a pull
-request (`pr-review.feature`, run alone with `-Dcucumber.filter.tags=@pr-review`): what the stub forge
+request (`pr-review-1.feature` and `pr-review-2.feature`, selected with `-Dcucumber.filter.tags=@pr-review`): what the stub forge
 adapter answers and what it wrote, what the stub agent submits in a run, and what the owner account
 releases. Every write of the adapter's answers and every read of its write log goes through
 `ForgeStub`, whose file formats are each one method; the pages it writes are the review profile's
@@ -38,6 +38,12 @@ scenario's token alone, so a reviewer's start fetches the head the facts name.
 **A feature that takes four minutes or more on a leg carries `@long`.** Features are handed to the accounts one after
 another, and `LongFeaturesFirst` hands out those with the tag first, so none of them begins when the other accounts are
 nearly done. The timeline a leg keeps shows which ones are that long; a missing tag costs time and nothing else.
+
+**A run can select one part of the feature files with `-Dporelo.acceptance.part=i/n`.** Both numbers are positive,
+and `i` is at most `n`; for example, `2/4` selects the second of four parts. An absent or empty value runs all
+features. Files are sorted by path, with `@long` files first, then dealt to the parts in turn, continuing across
+both groups. Every file belongs to exactly one part, and its scenarios stay together. The largest features are
+split into files of two to four scenarios so several accounts can run their parts beside each other.
 
 **A scenario that starts a task in an offline project carries `@offline-task`**, and a run under gVisor
 (`leg --runtime gvisor`) takes those alone. One that cannot work under gVisor by design carries `@standard-runtime`

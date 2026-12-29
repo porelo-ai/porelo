@@ -23,7 +23,7 @@ class LegTimeLimitTest {
     private static final Pattern LIMITS =
             Pattern.compile(
                     "(?s)\\n    legs:\\n.*?\\n        timeout-minutes: (\\d+)\\n"
-                            + ".*?- name: Build, install and run the acceptance suite on [^\\n]*\\n"
+                            + ".*?- name: Install and run the acceptance suite on [^\\n]*\\n"
                             + "              timeout-minutes: (\\d+)\\n");
 
     @Test

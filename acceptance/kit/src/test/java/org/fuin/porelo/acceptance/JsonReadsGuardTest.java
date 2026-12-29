@@ -75,13 +75,17 @@ class JsonReadsGuardTest {
                     Map.entry(
                             "task/task-new-checkout.feature",
                             "the start's refusal and the approval's lines"),
-                    Map.entry("task/task-parts.feature", "the start's refusal"),
+                    Map.entry("task/task-parts-1.feature", "the start's refusal"),
+                    Map.entry("task/task-parts-2.feature", "the start's refusal"),
                     Map.entry("task/task-refused.feature", "the start's refusal"),
                     Map.entry("task/task-repository-image.feature", "the start's notices"),
                     Map.entry(
                             "task/task-signs-for-a-listed-service.feature", "the start's refusal"),
                     Map.entry("task/task-source-builds.feature", "the status page's source lines"),
-                    Map.entry("task/task-subtrees.feature", "the start's lines and refusal"));
+                    Map.entry("task/task-subtrees-1.feature", "the start's lines and refusal"),
+                    Map.entry("task/task-subtrees-2.feature", "the start's lines and refusal"),
+                    Map.entry("task/task-subtrees-3.feature", "the start's lines and refusal"),
+                    Map.entry("task/task-subtrees-4.feature", "the start's lines and refusal"));
 
     /** The one-line comment a feature named in {@link #PRINTED_FORM} carries. */
     static final String FORM_COMMENT = "# Reads porelo's printed form";

@@ -150,6 +150,12 @@ public final class Leg {
      */
     static final String BINARIES = "ci/leg-binaries";
 
+    /**
+     * What the suite needs beside {@link #BINARIES} and no package carries: sent home with them,
+     * and named in no manifest, so the publish job never takes one.
+     */
+    static final String TEST_BINARIES = "ci/leg-test-binaries";
+
     /** Installs the build into the account, as a package would; from the tree's root. */
     static final String INSTALL_SCRIPT = "ci/leg-install.sh";
 
@@ -170,34 +176,202 @@ public final class Leg {
     }
 
     /**
-     * Runs a leg.
+     * What a leg is asked to do.
      *
-     * @param machines Where the machine comes from - rented, or already here.
      * @param os Which operating system's snapshot to boot.
      * @param providerOverride Server types to try, in order; empty lets the build kind choose.
      * @param credential The key to connect with.
      * @param archive A tar of the working tree.
-     * @param keep Whether to leave the machine running, to look at a failure.
+     * @param keep Whether to leave the machines running, to look at a failure.
      * @param into Where to put the built binaries, or {@code null} to leave them on the machine.
+     * @param built What an earlier leg's {@code into} holds, installed in place of a build, or
+     *     {@code null} to build.
      * @param suite The repository to run the acceptance suite from, or {@code null} not to.
      * @param accounts How many accounts run the suite's features beside each other; 1 runs them in
      *     order.
+     * @param machines How many machines share the features, with one more for what restarts its
+     *     machine; 0 runs everything on one.
      * @param gvisor Whether the suite runs only the scenarios with a task in an offline project,
      *     those tasks under gVisor.
-     * @throws IOException If any step fails, saying which.
      */
-    public static void run(
-            Machines machines,
+    record Order(
             String os,
             List<String> providerOverride,
             Credential credential,
             Path archive,
             boolean keep,
             @Nullable Path into,
+            @Nullable Path built,
             @Nullable Path suite,
             int accounts,
-            boolean gvisor)
+            int machines,
+            boolean gvisor) {}
+
+    /**
+     * Runs a leg.
+     *
+     * @param machines Where the machines come from - rented, or already here.
+     * @param order What to do.
+     * @throws IOException If any step fails, saying which.
+     */
+    static void run(final Machines machines, final Order order) throws IOException {
+        final Path suite = order.suite();
+        final Map<String, Beside.Part> parts = new java.util.LinkedHashMap<>();
+        if (order.machines() == 0 || suite == null) {
+            parts.put(order.os(), beside -> onOne(machines, order, beside, null, () -> suite));
+            new Beside().run(parts);
+            return;
+        }
+        final Path copies = Files.createTempDirectory("porelo-leg-parts");
+        // Compiled once, while the machines are rented and prepared: every part's own Maven would
+        // otherwise compile the same modules at the same time.
+        final java.util.concurrent.CountDownLatch compiled =
+                new java.util.concurrent.CountDownLatch(1);
+        parts.put(
+                "suite",
+                beside -> {
+                    if (beside.program(new ProcessBuilder(COMPILE_SUITE).directory(suite.toFile()))
+                            != 0) {
+                        throw new IOException("the acceptance suite does not compile");
+                    }
+                    compiled.countDown();
+                });
+        for (final Share share : Share.of(order.machines())) {
+            final Path copy = copies.resolve(share.name());
+            parts.put(
+                    share.name(),
+                    beside -> {
+                        try {
+                            onOne(
+                                    machines,
+                                    order,
+                                    beside,
+                                    share,
+                                    () -> {
+                                        beside.await(compiled);
+                                        // Each Maven writes its reports under its own tree.
+                                        copied(suite, copy, beside);
+                                        return copy;
+                                    });
+                        } finally {
+                            keepTimeline(copy, suite, share);
+                        }
+                    });
+        }
+        new Beside().run(parts);
+    }
+
+    /** Where a machine's suite runs from, asked for when the machine is ready. */
+    @FunctionalInterface
+    private interface Tree {
+        @Nullable Path get() throws IOException;
+    }
+
+    /** What the suite's own command compiles, and no test. */
+    private static final List<String> COMPILE_SUITE =
+            List.of(
+                    "./mvnw",
+                    "-B",
+                    "-q",
+                    "-pl",
+                    "acceptance/suite",
+                    "-am",
+                    "test-compile",
+                    "-s",
+                    "settings.xml",
+                    "-Djapicmp.skip=true");
+
+    /**
+     * What one machine of several runs.
+     *
+     * @param part Which part of the features, from 1; 0 for what restarts the machine.
+     * @param of How many parts there are.
+     */
+    record Share(int part, int of) {
+
+        /**
+         * The shares of a leg: every part of the features once, and the restarts.
+         *
+         * @param machines How many machines share the features.
+         * @return The shares.
+         */
+        static List<Share> of(final int machines) {
+            return java.util.stream.IntStream.rangeClosed(0, machines)
+                    // The restarts last: they are the shortest, so they may wait for room.
+                    .mapToObj(part -> new Share((part + 1) % (machines + 1), machines))
+                    .toList();
+        }
+
+        String name() {
+            return part == 0 ? "restarts" : "features-" + part + "-of-" + of;
+        }
+
+        /** Its one pass of {@link #suitePasses} or {@link #gvisorPasses}. */
+        List<String> pass(final List<List<String>> passes) {
+            final List<String> options =
+                    new java.util.ArrayList<>(part == 0 ? passes.getLast() : passes.getFirst());
+            if (part > 0) {
+                options.add("-Dporelo.acceptance.part=" + part + "/" + of);
+            }
+            options.add(COMPILED);
+            return List.copyOf(options);
+        }
+    }
+
+    /**
+     * Has the compiler go by the files' times alone: it otherwise compares their absolute paths,
+     * and a copied tree would be compiled again whole.
+     */
+    private static final String COMPILED = "-Dmaven.compiler.useIncrementalCompilation=false";
+
+    private static void copied(final Path tree, final Path copy, final Beside beside)
             throws IOException {
+        final int status =
+                beside.program(
+                        new ProcessBuilder(
+                                "cp", "-a", tree.toAbsolutePath().toString(), copy.toString()));
+        if (status != 0) {
+            throw new IOException("could not copy the tree the suite runs from to " + copy);
+        }
+    }
+
+    /** Puts a part's timeline where the workflow keeps it; a part that ran nothing has none. */
+    private static void keepTimeline(final Path copy, final Path suite, final Share share)
+            throws IOException {
+        final Path made = copy.resolve(TIMELINE);
+        if (!Files.isDirectory(made)) {
+            return;
+        }
+        final Path kept = suite.resolve(TIMELINE).resolve(share.name());
+        Files.createDirectories(kept);
+        try (var files = Files.list(made)) {
+            for (final Path file : files.filter(Files::isRegularFile).toList()) {
+                Files.copy(
+                        file,
+                        kept.resolve(file.getFileName()),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+    }
+
+    private static final String TIMELINE = "acceptance/suite/target/acceptance-timeline";
+
+    /** Everything one machine does, from renting it to giving it back. */
+    private static void onOne(
+            final Machines machines,
+            final Order order,
+            final Beside beside,
+            final @Nullable Share share,
+            final Tree tree)
+            throws IOException {
+        final String os = order.os();
+        final Credential credential = order.credential();
+        final boolean keep = order.keep();
+        final Path into = order.into();
+        final Path built = order.built();
+        final boolean gvisor = order.gvisor();
+        // What restarts its machine runs as the build user alone.
+        final int accounts = share != null && share.part() == 0 ? 1 : order.accounts();
         final List<String> users = accounts(accounts);
         // root, so this run's key can be given to the build user. The image carries whatever key
         // built it, which is not the key a workflow holds - and a leg that assumed otherwise waited
@@ -205,16 +379,21 @@ public final class Leg {
         // worst reason: the same key had built the image.
         final Spec spec =
                 new Spec(
-                        "porelo-leg-" + os + "-" + machines.runId(),
+                        "porelo-leg-"
+                                + os
+                                + "-"
+                                + machines.runId()
+                                + (share == null ? "" : "-" + share.name()),
                         os,
                         Kind.AMD64_BUILD,
                         "root",
                         credential,
                         keep,
                         1,
-                        providerOverride);
-        try (Lease lease = machines.acquire(spec);
+                        order.providerOverride());
+        try (Lease lease = beside.rented(() -> machines.acquire(spec));
                 Stopping stopping = Stopping.on(lease)) {
+            beside.goOn();
             lease.awaitSsh();
 
             step("giving this run's key access to the build user");
@@ -254,7 +433,7 @@ public final class Leg {
 
             try (Ssh build = Ssh.to(lease.address(), USER, credential, lease.hostKey())) {
                 step("sending the working tree");
-                build.upload(archive, "/tmp/tree.tar");
+                build.upload(order.archive(), "/tmp/tree.tar");
                 run(
                         build,
                         "rm -rf "
@@ -314,20 +493,13 @@ public final class Leg {
                         underTheUnit(properties)
                                 + " && echo 'rootless podman set up its namespace under the unit'");
 
-                step("building");
-                // How much of the CPU the host gave to others during the build: a build that took
-                // five times its usual time with its threads busy could not be told from a slow
-                // host without it.
-                final CpuSteal beforeBuild = CpuSteal.parse(build.run(CpuSteal.READ).out());
-                streamed(
-                        build,
-                        build(System.getenv("GITHUB_RUN_ID"), System.getenv("GITHUB_RUN_NUMBER")),
-                        "building");
-                System.out.println(
-                        "cpu during the build: "
-                                + CpuSteal.between(
-                                        beforeBuild,
-                                        CpuSteal.parse(build.run(CpuSteal.READ).out())));
+                beside.goOn();
+                if (built == null) {
+                    buildThere(build);
+                } else {
+                    step("sending the binaries an earlier job built");
+                    send(build, built);
+                }
 
                 // Entirely in the user's own directories, with no sudo. Porelo scans
                 // ~/.local/share/porelo/providers before /usr/share and resolves hooks from
@@ -376,6 +548,7 @@ public final class Leg {
                                 .all()
                                 .strip());
 
+                beside.goOn();
                 if (users.size() > 1) {
                     step(
                             "preparing "
@@ -394,6 +567,7 @@ public final class Leg {
                     fetch(build, into);
                 }
 
+                final Path suite = tree.get();
                 if (suite != null) {
                     step("what a person does at a terminal");
                     HostServices.around(
@@ -404,6 +578,8 @@ public final class Leg {
                             },
                             environment ->
                                     acceptance(
+                                            beside,
+                                            share,
                                             suite,
                                             lease.address(),
                                             lease.hostKey(),
@@ -431,6 +607,22 @@ public final class Leg {
                 System.out.println("-- kept, so it can be looked at; it is billing until swept");
             }
         }
+    }
+
+    private static void buildThere(final Ssh build) throws IOException {
+        step("building");
+        // How much of the CPU the host gave to others during the build: a build that took
+        // five times its usual time with its threads busy could not be told from a slow
+        // host without it.
+        final CpuSteal beforeBuild = CpuSteal.parse(build.run(CpuSteal.READ).out());
+        streamed(
+                build,
+                build(System.getenv("GITHUB_RUN_ID"), System.getenv("GITHUB_RUN_NUMBER")),
+                "building");
+        System.out.println(
+                "cpu during the build: "
+                        + CpuSteal.between(
+                                beforeBuild, CpuSteal.parse(build.run(CpuSteal.READ).out())));
     }
 
     /** Where the restart grant goes. */
@@ -482,6 +674,8 @@ public final class Leg {
      * Credential} records: writing it to a file made its exact bytes matter, and a stray carriage
      * return failed as "error in libcrypto" naming neither the file nor the reason.
      *
+     * @param beside What ends it when another part of the leg fails.
+     * @param share What this machine runs, or {@code null} for everything.
      * @param repository Where to run Maven.
      * @param address The machine.
      * @param hostKey The host key the machine was made with, which the suite's kit accepts alone.
@@ -492,6 +686,8 @@ public final class Leg {
      * @throws IOException If the suite fails, or proves nothing.
      */
     private static void acceptance(
+            Beside beside,
+            @Nullable Share share,
             Path repository,
             String address,
             HostKey hostKey,
@@ -500,12 +696,24 @@ public final class Leg {
             boolean gvisor,
             Map<String, String> environment)
             throws IOException {
+        if (share != null) {
+            step(share.name() + (gvisor ? ", only " + GVISOR_ONLY + ", under gVisor" : ""));
+            suite(
+                    beside,
+                    repository,
+                    address,
+                    hostKey,
+                    credential,
+                    share.part() == 0 ? Map.of() : environment,
+                    share.pass(gvisor ? gvisorPasses(users) : suitePasses(users)));
+            return;
+        }
         if (gvisor) {
             final List<List<String>> passes = gvisorPasses(users);
             step("only " + GVISOR_ONLY + ", their tasks under gVisor");
-            suite(repository, address, hostKey, credential, environment, passes.getFirst());
+            suite(beside, repository, address, hostKey, credential, environment, passes.getFirst());
             step("those that restart the machine, alone");
-            suite(repository, address, hostKey, credential, Map.of(), passes.getLast());
+            suite(beside, repository, address, hostKey, credential, Map.of(), passes.getLast());
             return;
         }
         // Features beside each other, one account each, and then what touches the whole machine,
@@ -517,9 +725,9 @@ public final class Leg {
                 "left out: @upgrade, which needs a published predecessor that speaks HTTP, and "
                         + PACKAGE_ONLY
                         + ", which needs the machine-wide package");
-        suite(repository, address, hostKey, credential, environment, passes.getFirst());
+        suite(beside, repository, address, hostKey, credential, environment, passes.getFirst());
         step("what touches the whole machine, alone");
-        suite(repository, address, hostKey, credential, Map.of(), passes.getLast());
+        suite(beside, repository, address, hostKey, credential, Map.of(), passes.getLast());
     }
 
     /**
@@ -573,8 +781,7 @@ public final class Leg {
     /** Gives readiness only to the process that runs the prepared scenarios. */
     static ProcessBuilder suiteRunner(
             Path repository, List<String> command, Map<String, String> environment) {
-        final ProcessBuilder runner =
-                new ProcessBuilder(command).directory(repository.toFile()).inheritIO();
+        final ProcessBuilder runner = new ProcessBuilder(command).directory(repository.toFile());
         runner.environment().remove("PORELO_ACCEPTANCE_HOST_SERVICES");
         runner.environment().putAll(environment);
         return runner;
@@ -627,6 +834,7 @@ public final class Leg {
     /**
      * Runs the Cucumber suite once.
      *
+     * @param beside What ends it when another part of the leg fails.
      * @param repository Where to run Maven.
      * @param address The machine.
      * @param hostKey The host key the machine was made with, which the suite's kit accepts alone.
@@ -636,6 +844,7 @@ public final class Leg {
      * @throws IOException If the suite fails, or proves nothing.
      */
     private static void suite(
+            Beside beside,
             Path repository,
             String address,
             HostKey hostKey,
@@ -647,14 +856,7 @@ public final class Leg {
         // Both passes include @slow: excluding it left the expensive scenarios untested everywhere.
         final ProcessBuilder maven = suiteRunner(repository, command, environment);
         maven.environment().put("PORELO_ACCEPTANCE_KEY", credential.material());
-        final int status;
-        try {
-            status = maven.start().waitFor();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new IOException("interrupted running the acceptance suite", ex);
-        }
-        if (status != 0) {
+        if (beside.program(maven) != 0) {
             throw new IOException("the acceptance suite failed");
         }
         proved(repository.resolve("acceptance/suite/target/failsafe-reports"));
@@ -772,8 +974,10 @@ public final class Leg {
                         "cd "
                                 + REPO
                                 + " && tar -czf /tmp/binaries.tar.gz "
-                                + String.join(
-                                        " ", binaries.stream().map(AgentLeg::quote).toList()));
+                                + String.join(" ", binaries.stream().map(AgentLeg::quote).toList())
+                                + " $(cat "
+                                + TEST_BINARIES
+                                + ")");
         if (made.status() != 0) {
             throw new IOException("could not pack the binaries: " + made.all());
         }
@@ -803,6 +1007,54 @@ public final class Leg {
             manifest.append(name).append('\n');
         }
         Files.writeString(into.resolve(MANIFEST), manifest.toString());
+    }
+
+    /**
+     * Puts what an earlier leg sent home where a build of this tree would have left it.
+     *
+     * @param ssh The connection to the machine.
+     * @param built The folder {@link #fetch} filled.
+     * @throws IOException If a binary the tree names is missing here or did not arrive.
+     */
+    private static void send(final Ssh ssh, final Path built) throws IOException {
+        final Path archive = Files.createTempFile("porelo-built", ".tar.gz");
+        try {
+            final Process tar =
+                    new ProcessBuilder(
+                                    "tar", "-czf", archive.toString(), "-C", built.toString(), ".")
+                            .inheritIO()
+                            .start();
+            if (tar.waitFor() != 0) {
+                throw new IOException("could not pack " + built);
+            }
+            ssh.upload(archive, "/tmp/built.tar.gz");
+        } catch (final InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted packing " + built, ex);
+        } finally {
+            Files.deleteIfExists(archive);
+        }
+        run(ssh, unpackBuilt());
+    }
+
+    /**
+     * Unpacks what was built elsewhere and refuses a list with a file missing. The execute bit is
+     * set here, since an artifact between two jobs carries none.
+     *
+     * @return The command.
+     */
+    static String unpackBuilt() {
+        return "cd "
+                + REPO
+                + " && tar -xzf /tmp/built.tar.gz && rm -f /tmp/built.tar.gz"
+                + " && cat "
+                + BINARIES
+                + " "
+                + TEST_BINARIES
+                + " | while read -r f; do [ -n \"$f\" ] || continue;"
+                + " [ -s \"$f\" ] || { echo \"$f is not among the built binaries\"; exit 1; };"
+                + " case \"$f\" in *.cdx.json|*/THIRD-PARTY-NOTICES) ;; *) chmod 0755 \"$f\" ;; esac;"
+                + " done";
     }
 
     /**

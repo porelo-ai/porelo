@@ -77,6 +77,10 @@ public final class Main {
                 """
             Usage: leg      --os <ubuntu|fedora> --repo <dir> [--key <file>] [--keep]
                             [--fetch <dir>] [--acceptance] [--type <t,t...>] [--accounts <n>]
+                            [--built <dir>] - installs what an earlier leg's --fetch sent
+                            home instead of building; with it
+                            [--machines <n>] shares the features over n machines and runs what
+                            restarts a machine on one more
                             [--runtime gvisor] - with it the suite runs only the scenarios with
                             a task in an offline project, and each such task under gVisor
                    deploy   --vm <user@host> --key <file> [--repo <dir>] [--skip-build]
@@ -198,6 +202,8 @@ public final class Main {
         boolean acceptance = false;
         String types = null;
         int accounts = 1;
+        String built = null;
+        int parts = 0;
         boolean gvisor = false;
         for (int at = 1; at < args.length; at++) {
             switch (args[at]) {
@@ -214,6 +220,15 @@ public final class Main {
                         return 2;
                     }
                     accounts = Integer.parseInt(count);
+                }
+                case "--built" -> built = value(args, ++at);
+                case "--machines" -> {
+                    final String count = value(args, ++at);
+                    if (!count.matches("[1-9]")) {
+                        complain.accept("--machines needs a number from 1 to 9, not " + count);
+                        return 2;
+                    }
+                    parts = Integer.parseInt(count);
                 }
                 case "--acceptance" -> acceptance = true;
                 case "--runtime" -> {
@@ -236,18 +251,32 @@ public final class Main {
             complain.accept("leg needs --os and --repo");
             return 2;
         }
+        // Several machines would each build the same tree, and only the suite can be shared out.
+        if (parts > 0 && (built == null || !acceptance)) {
+            complain.accept("--machines needs --built and --acceptance");
+            return 2;
+        }
+        if (built != null && into != null) {
+            complain.accept("--fetch sends home what this leg builds, and --built builds nothing");
+            return 2;
+        }
+        System.setOut(PartLines.over(System.out));
         try (Machines machines = open.get()) {
             Leg.run(
                     machines,
-                    os,
-                    providerOverride(types),
-                    Credential.of(System.getenv(SSH_KEY), key == null ? null : Path.of(key)),
-                    archiveOf(Path.of(repo)),
-                    keep,
-                    into == null ? null : Path.of(into),
-                    acceptance ? Path.of(repo) : null,
-                    accounts,
-                    gvisor);
+                    new Leg.Order(
+                            os,
+                            providerOverride(types),
+                            Credential.of(
+                                    System.getenv(SSH_KEY), key == null ? null : Path.of(key)),
+                            archiveOf(Path.of(repo)),
+                            keep,
+                            into == null ? null : Path.of(into),
+                            built == null ? null : Path.of(built),
+                            acceptance ? Path.of(repo) : null,
+                            accounts,
+                            parts,
+                            gvisor));
         }
         return 0;
     }

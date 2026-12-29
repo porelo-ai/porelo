@@ -32,6 +32,8 @@
         <!-- Features at a time; more than one needs as many accounts in porelo.acceptance.users. -->
         <porelo.acceptance.parallelism>1</porelo.acceptance.parallelism>
         <porelo.acceptance.parallel>false</porelo.acceptance.parallel>
+        <!-- Whole feature files assigned to one machine: i/n, with 1 <= i <= n. Empty runs all. -->
+        <porelo.acceptance.part/>
         <!-- true ends the run at its first failed scenario; the legs set it, a run by hand wants every fault. -->
         <porelo.acceptance.failFast>false</porelo.acceptance.failFast>
         <!-- gvisor runs the tasks of offline projects under gVisor; empty leaves every project file as it is. -->
@@ -106,6 +108,7 @@
                         <porelo.acceptance.as>${porelo.acceptance.as}</porelo.acceptance.as>
                         <porelo.acceptance.key>${porelo.acceptance.key}</porelo.acceptance.key>
                         <porelo.acceptance.users>${porelo.acceptance.users}</porelo.acceptance.users>
+                        <porelo.acceptance.part>${porelo.acceptance.part}</porelo.acceptance.part>
                         <porelo.acceptance.failFast>${porelo.acceptance.failFast}</porelo.acceptance.failFast>
                         <porelo.acceptance.runtime>${porelo.acceptance.runtime}</porelo.acceptance.runtime>
                         <!-- A feature's scenarios in order on one thread, so it keeps its account;

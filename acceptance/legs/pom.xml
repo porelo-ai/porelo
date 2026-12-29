@@ -19,6 +19,19 @@
          changes ci/leg-build.sh and this module in the same commit, and no released tool knows the layout.
          Renting, ssh and the sweep stay in porelo-machines, which every repository shares. Not published. -->
 
+    <dependencyManagement>
+        <dependencies>
+            <!-- The same Cucumber graph as the kit, including its parser and tag evaluator. -->
+            <dependency>
+                <groupId>io.cucumber</groupId>
+                <artifactId>cucumber-bom</artifactId>
+                <version>${cucumber.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
     <dependencies>
 
         <dependency>
@@ -31,6 +44,18 @@
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-testing</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Evaluate the actual pass filters against parsed scenarios, including inherited tags. -->
+        <dependency>
+            <groupId>io.cucumber</groupId>
+            <artifactId>tag-expressions</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.cucumber</groupId>
+            <artifactId>gherkin</artifactId>
             <scope>test</scope>
         </dependency>
 

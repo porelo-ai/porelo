@@ -264,9 +264,17 @@ own, and that is how the workflows here run a leg, a sweep and the pinned GraalV
 
 **A leg** rents a machine booted from a snapshot, builds the product there and runs the acceptance
 suite. Its features run under eight accounts beside each other (`--accounts 8`), the long ones (`@long`)
-first, and what touches the whole machine (`@restart`) runs alone afterwards. The unit tests of the modules the suite
-needs are left out: the `Build and unit tests` job runs them on the same commit, and a leg run by hand has no such job
-beside it. Every image comes through a pull-through cache on
+first, and what touches the whole machine (`@restart`) runs alone afterwards. A suite invocation can select whole
+feature files with `-Dporelo.acceptance.part=i/n`: paths are sorted, long files first, and dealt to the `n` parts in
+turn. Each file runs in one part; an absent or empty value runs all files. The largest features are split into
+files of two to four scenarios to share the work across accounts and parts.
+
+In the workflow the job `Native build` rents one machine per system, builds there and hands the binaries on, and the
+leg takes them with `--built <directory>`. `--machines 3` then shares the features out over three machines beside each
+other and runs `@restart` on a fourth; one part's failure ends the others. Each output line opens with its part, such as
+`[features-2-of-4]`, and each part's timeline lies in a folder of that name. `PassCoverageTest` fails on a scenario that
+no pass takes. The unit tests of the modules the suite needs are left out: the `Unit tests` jobs run them on the same
+commit, and a leg run by hand has no such job beside it. Every image comes through a pull-through cache on
 the machine, so no account waits on Docker Hub. Before ordinary features, the leg runs
 [the host-services listener script](https://github.com/porelo-ai/porelo/blob/main/acceptance/suite/src/test/host-services/listener.sh)
 with `up` through its root SSH connection.
