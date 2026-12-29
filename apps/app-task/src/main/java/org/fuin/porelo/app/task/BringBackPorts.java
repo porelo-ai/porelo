@@ -230,6 +230,13 @@ interface BringBackPorts {
     void nameTaken(TaskReservations.ContainerNameTaken taken);
 
     /**
+     * The task this start brings back and no other.
+     *
+     * @return It as it was checked, or {@code null} for whichever has the request's name.
+     */
+    @Nullable CheckedTask again();
+
+    /**
      * Returns why a start whose vault cannot be read is refused.
      *
      * @return The reason.

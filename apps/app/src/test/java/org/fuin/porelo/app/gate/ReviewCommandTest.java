@@ -166,6 +166,16 @@ class ReviewCommandTest {
         }
 
         @Override
+        public @Nullable SecurityClass recordedClass(final String container) {
+            return null;
+        }
+
+        @Override
+        public @Nullable String id(final String container) {
+            return null;
+        }
+
+        @Override
         public boolean taken(final String task) {
             return false;
         }

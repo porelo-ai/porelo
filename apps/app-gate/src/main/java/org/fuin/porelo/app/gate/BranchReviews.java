@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -29,6 +30,7 @@ import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.PullRequestState;
 import org.fuin.porelo.gate.review.ReviewNeed;
 import org.fuin.porelo.gate.review.Right;
+import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
 
@@ -41,9 +43,6 @@ import org.jspecify.annotations.Nullable;
  * once for one pull request never make two tasks.
  */
 public final class BranchReviews {
-
-    /** What a review may do whose changes of code wait for approval. */
-    public static final List<Right> RIGHTS = CheckoutReview.GUARDED;
 
     private static final String UNREADABLE_CHECKOUT = "its repository's address cannot be read: ";
 
@@ -252,6 +251,22 @@ public final class BranchReviews {
      */
     public record At(Path top, URI pullRequest) {}
 
+    /**
+     * A task known to review a pull request, as its records said it in one look.
+     *
+     * @param task The task.
+     * @param id The id Porelo recorded of its container, or {@code null} without one.
+     * @param pullRequest The pull request's address as its start wrote it.
+     * @param securityClass The class it recorded, or {@code null} when nothing says it.
+     * @param parts What it may do.
+     */
+    public record Reviewer(
+            TaskTarget.CheckoutTask task,
+            @Nullable String id,
+            String pullRequest,
+            @Nullable SecurityClass securityClass,
+            TaskParts parts) {}
+
     /** One pull request of one checkout, however its address is written. */
     private record Key(Path top, String pullRequest) {
 
@@ -267,12 +282,18 @@ public final class BranchReviews {
 
         private final String task;
 
-        private final TaskTarget.@Nullable CheckoutTask again;
+        private final SecurityClass securityClass;
+
+        private final @Nullable Reviewer again;
 
         private Starting(
-                final At at, final String task, final TaskTarget.@Nullable CheckoutTask again) {
+                final At at,
+                final String task,
+                final SecurityClass securityClass,
+                final @Nullable Reviewer again) {
             this.at = at;
             this.task = task;
+            this.securityClass = securityClass;
             this.again = again;
         }
 
@@ -286,12 +307,30 @@ public final class BranchReviews {
         }
 
         /**
-         * Returns the task that is run again.
+         * Returns the task that is run again, of the class asked for.
          *
          * @return It, or {@code null} for a new one.
          */
-        public TaskTarget.@Nullable CheckoutTask again() {
+        public @Nullable Reviewer again() {
             return again;
+        }
+
+        /**
+         * Returns the review's class.
+         *
+         * @return It.
+         */
+        public SecurityClass securityClass() {
+            return securityClass;
+        }
+
+        /**
+         * Returns what the task of a new review may do.
+         *
+         * @return The rights of its class.
+         */
+        public List<Right> rights() {
+            return CheckoutReview.rightsIn(securityClass);
         }
 
         /**
@@ -300,18 +339,7 @@ public final class BranchReviews {
          * @return It: as given, or as the task that is run again recorded it.
          */
         public String pullRequest() {
-            return again == null
-                    ? at.pullRequest().toString()
-                    : reviews.recorded(again, at.pullRequest());
-        }
-
-        /**
-         * Whether the task that is run again is an online one, whose comments go out at once.
-         *
-         * @return It.
-         */
-        public boolean online() {
-            return again != null && parts.securityClass(again.container()) == SecurityClass.ONLINE;
+            return again == null ? at.pullRequest().toString() : again.pullRequest();
         }
 
         /** Lets the next start of this pull request in. */
@@ -374,7 +402,7 @@ public final class BranchReviews {
         String task = begun;
         if (begun == null) {
             final List<TaskTarget.CheckoutTask> reviewing =
-                    tasks.stream().filter(each -> reviews.reviews(each, url)).toList();
+                    tasks.stream().filter(each -> reviews.reviewer(each, url) != null).toList();
             final Optional<TaskTarget.CheckoutTask> works =
                     reviewing.stream().filter(this::works).findFirst();
             if (works.isPresent()) {
@@ -443,11 +471,13 @@ public final class BranchReviews {
      * is closed.
      *
      * @param at The pull request, as {@link #at} settled it.
+     * @param securityClass The review's class; a task that reviewed it before runs again only in
+     *     its own.
      * @return The review.
      * @throws RunPlaceCheck.Refused By the name the contract gives it; nothing is kept out then.
      */
-    public Starting start(final At at) {
-        final Starting begun = begin(at);
+    public Starting start(final At at, final SecurityClass securityClass) {
+        final Starting begun = begin(at, securityClass);
         boolean settled = false;
         try {
             requireOpen(at.pullRequest());
@@ -460,17 +490,20 @@ public final class BranchReviews {
         }
     }
 
-    private Starting begin(final At at) {
+    private Starting begin(final At at, final SecurityClass securityClass) {
         synchronized (starting) {
+            final List<Reviewer> before = reviews.reviewers(at.top(), at.pullRequest());
             final String begun = starting.get(Key.of(at));
             if (begun != null) {
+                // One being made may have recorded no class yet; one that has refuses by it.
+                before.stream()
+                        .filter(each -> each.task().task().equals(begun))
+                        .filter(each -> each.securityClass() != null)
+                        .forEach(each -> requireClass(each, securityClass));
                 throw working(begun);
             }
-            final List<TaskTarget.CheckoutTask> before =
-                    reviews.reviewing(at.top(), at.pullRequest());
             if (before.size() > 1) {
-                final List<String> names =
-                        before.stream().map(TaskTarget.CheckoutTask::task).toList();
+                final List<String> names = before.stream().map(each -> each.task().task()).toList();
                 throw refused(
                         "SeveralReviews",
                         Map.of("url", at.pullRequest().toString(), "tasks", names),
@@ -478,17 +511,42 @@ public final class BranchReviews {
                                 + String.join(", ", names)
                                 + "; remove all but one");
             }
-            final TaskTarget.CheckoutTask again = before.isEmpty() ? null : before.getFirst();
-            if (again != null && works(again)) {
-                throw working(again.task());
+            final Reviewer again = before.isEmpty() ? null : before.getFirst();
+            if (again != null) {
+                requireClass(again, securityClass);
+                if (works(again.task())) {
+                    throw working(again.task().task());
+                }
             }
             final String task =
                     again != null
-                            ? again.task()
+                            ? again.task().task()
                             : reviews.free(at.pullRequest(), Set.copyOf(starting.values()));
             starting.put(Key.of(at), task);
-            return new Starting(at, task, again);
+            return new Starting(at, task, securityClass, again);
         }
+    }
+
+    /** Refuses a task of another class than the one asked for, or of one that nothing says. */
+    private static void requireClass(final Reviewer reviewer, final SecurityClass asked) {
+        final SecurityClass has = reviewer.securityClass();
+        if (has == asked) {
+            return;
+        }
+        final String task = reviewer.task().task();
+        final String word = has == null ? "" : has.name().toLowerCase(Locale.ROOT);
+        throw refused(
+                "ReviewKeepsClass",
+                Map.of("task", task, "securityClass", word),
+                has == null
+                        ? task
+                                + " reviews it, and whether it is guarded or online cannot be"
+                                + " read; remove it to have a new review"
+                        : task
+                                + " reviews it and is "
+                                + word
+                                + ", and a task keeps its class; start it as that, or remove it"
+                                + " to have one of the other class");
     }
 
     private static RunPlaceCheck.Refused working(final String task) {

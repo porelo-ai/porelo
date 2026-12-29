@@ -1382,6 +1382,12 @@ public final class TaskLaunch {
 
             /** {@inheritDoc} */
             @Override
+            public @Nullable CheckedTask again() {
+                return options.again();
+            }
+
+            /** {@inheritDoc} */
+            @Override
             public void credentialRefusal(final @Nullable CredentialRefusal refusal) {
                 credentialRefusal = refusal;
             }

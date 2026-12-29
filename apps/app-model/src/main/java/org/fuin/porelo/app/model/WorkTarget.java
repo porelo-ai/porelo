@@ -295,6 +295,26 @@ public record WorkTarget(
     }
 
     /**
+     * Returns the class a task's record names, for a caller that takes none for granted: {@link
+     * #recorded} answers guarded for a record without one.
+     *
+     * @param context The machine.
+     * @param container The task's container.
+     * @return It, or {@code null} when there is no record or it names no class.
+     * @throws ProjectException When the record cannot be read.
+     */
+    public static @Nullable SecurityClass recordedClass(
+            final PoreloContext context, final String container) {
+        final Path live = context.paths().tasks().containerState(container);
+        final Path state =
+                Files.exists(live.resolve(FILE))
+                        ? live
+                        : context.paths().tasks().taskRecord(container);
+        final Map<?, ?> doc = documentIn(state);
+        return doc != null && doc.containsKey(CLASS) ? targetIn(doc).securityClass() : null;
+    }
+
+    /**
      * Forgets what an earlier task of a container's name recorded, before a new one records its
      * own: a task without a gate records nothing, and is guarded.
      *
@@ -497,21 +517,36 @@ public record WorkTarget(
 
     /** Reads a record; none is {@code null}, and one that does not read is refused. */
     public static @Nullable WorkTarget readFrom(final Path state) {
+        final Map<?, ?> doc = documentIn(state);
+        return doc == null ? null : targetIn(doc);
+    }
+
+    private static @Nullable Map<?, ?> documentIn(final Path state) {
         final Path file = state.resolve(FILE);
         if (!Files.exists(file)) {
             return null;
         }
         try {
-            if (Json.parse(Files.readString(file)) instanceof Map<?, ?> doc
-                    && doc.get("kind") instanceof String kind
+            if (Json.parse(Files.readString(file)) instanceof Map<?, ?> doc) {
+                return doc;
+            }
+        } catch (final IOException ex) {
+            throw new UncheckedIOException("could not read where the task's work goes", ex);
+        } catch (final JsonException ex) {
+            throw unreadable();
+        }
+        throw unreadable();
+    }
+
+    private static WorkTarget targetIn(final Map<?, ?> doc) {
+        try {
+            if (doc.get("kind") instanceof String kind
                     && doc.get("address") instanceof String address
                     && doc.get("branch") instanceof String branch) {
                 return new WorkTarget(
                         Kind.valueOf(kind), address, branch, classIn(doc), pullRequestIn(doc));
             }
-        } catch (final IOException ex) {
-            throw new UncheckedIOException("could not read where the task's work goes", ex);
-        } catch (final JsonException | IllegalArgumentException ex) {
+        } catch (final IllegalArgumentException ex) {
             throw unreadable();
         }
         throw unreadable();

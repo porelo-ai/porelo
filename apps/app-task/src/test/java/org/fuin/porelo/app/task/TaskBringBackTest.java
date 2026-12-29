@@ -19,12 +19,16 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.model.TaskBase;
+import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.core.project.file.ProjectReader;
+import org.fuin.porelo.gate.review.Right;
+import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
@@ -718,6 +722,99 @@ class TaskBringBackTest {
         assertThat(notices.lines).isEmpty();
     }
 
+    // Harm: the person starts a guarded review, and an online task that took its name in between
+    // sends its comments at once.
+    @Test
+    void aTaskOtherThanTheOneCheckedIsNotBroughtBack(@TempDir final Path dir) throws Exception {
+        final TaskParts parts = TaskParts.anothersWork(java.util.Set.of(Right.REPLY));
+        final java.util.Map<String, SecurityClass> classes =
+                java.util.Map.of("guarded", SecurityClass.GUARDED, "online", SecurityClass.ONLINE);
+        final String id = "c0ffee".repeat(10) + "abcd";
+        final java.util.Map<String, Changing> changes = new java.util.LinkedHashMap<>();
+        changes.put(
+                "replaced",
+                record -> org.fuin.porelo.wire.Sidecar.recordId(record, "a".repeat(64)));
+        changes.put(
+                "of the other class",
+                record ->
+                        new WorkTarget(
+                                        WorkTarget.Kind.FORGE,
+                                        "https://forge.example/acme/p.git",
+                                        "",
+                                        classes.get("online"))
+                                .writeTo(record));
+        changes.put(
+                "without a class",
+                record ->
+                        Files.writeString(
+                                record.resolve(WorkTarget.FILE),
+                                "{\"kind\":\"FORGE\",\"address\":\"a\",\"branch\":\"\"}"));
+        changes.put(
+                "with other rights",
+                record ->
+                        RunPlace.recordParts(
+                                record,
+                                TaskParts.anothersWork(java.util.Set.of(Right.REPLY, Right.PUSH))));
+        changes.put("unchanged", record -> {});
+        for (final var change : changes.entrySet()) {
+            final Path own = Files.createDirectory(dir.resolve(change.getKey().replace(' ', '-')));
+            final PoreloContext context = context(own);
+            final Path record =
+                    Files.createDirectories(context.paths().tasks().taskRecord(CONTAINER));
+            org.fuin.porelo.wire.Sidecar.recordId(record, id);
+            new WorkTarget(WorkTarget.Kind.FORGE, "https://forge.example/acme/p.git", "")
+                    .writeTo(record);
+            RunPlace.recordParts(record, parts);
+            final Ports ports = new Ports();
+            ports.again = new CheckedTask(id, classes.get("guarded"), parts);
+            ports.beforeReserved =
+                    () -> {
+                        try {
+                            change.getValue().in(record);
+                        } catch (IOException ex) {
+                            throw new java.io.UncheckedIOException(ex);
+                        }
+                    };
+            runner.answering("ps", UP);
+
+            final BringBackOutcome outcome =
+                    bringWithRunEnded(context, request(own).prompt("go on").build(), ports, true);
+
+            assertThat(ports.reserved).as(change.getKey()).containsExactly(CONTAINER);
+            assertThat(outcome)
+                    .as(change.getKey())
+                    .isEqualTo(
+                            "unchanged".equals(change.getKey())
+                                    ? new BringBackOutcome.Rerun(CONTAINER, "p")
+                                    : new BringBackOutcome.Refused(
+                                            CONTAINER, "p", StartRefusal.RIGHTS_CHANGED, null));
+        }
+    }
+
+    // Harm: a new task is made, with rights nobody chose, for a review that was to run again.
+    @Test
+    void aCheckedTaskThatIsGoneIsRefusedAndNotMadeAnew(@TempDir final Path dir) throws Exception {
+        final Ports ports = new Ports();
+        ports.again =
+                new CheckedTask(
+                        "a".repeat(64),
+                        SecurityClass.GUARDED,
+                        TaskParts.anothersWork(java.util.Set.of(Right.REPLY)));
+        runner.answering("ps", "");
+
+        assertThat(bring(context(dir), request(dir).prompt("go on").build(), ports, false))
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.RIGHTS_CHANGED, null));
+        assertThat(notices.lines).singleElement().asString().contains("was removed");
+    }
+
+    /** What happens to a task's record while its start is checked. */
+    @FunctionalInterface
+    private interface Changing {
+        void in(Path record) throws IOException;
+    }
+
     // Harm: a review that is run again reads the pull request as it was, and what the person left
     // undecided stays held without a word.
     @Test
@@ -1214,6 +1311,12 @@ class TaskBringBackTest {
 
         boolean certifiedAhead;
 
+        /** The one task the start may bring back, or {@code null}. */
+        @org.jspecify.annotations.Nullable CheckedTask again;
+
+        /** What another start or removal does right before the name is reserved. */
+        Runnable beforeReserved = () -> {};
+
         /** What the task's start recorded, or {@code null} for no record. */
         @org.jspecify.annotations.Nullable TaskProfile kept;
 
@@ -1290,6 +1393,11 @@ class TaskBringBackTest {
         }
 
         @Override
+        public @org.jspecify.annotations.Nullable CheckedTask again() {
+            return again;
+        }
+
+        @Override
         public void credentialRefusal(
                 final TaskLaunch.@org.jspecify.annotations.Nullable CredentialRefusal refusal) {
             credentialRefusals.add(refusal);
@@ -1339,6 +1447,7 @@ class TaskBringBackTest {
         @Override
         public void reserveTask(
                 final Project project, final String container, final PrintWriter err) {
+            beforeReserved.run();
             reserved.add(container);
             if (taken != null) {
                 throw taken;

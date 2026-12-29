@@ -1,0 +1,2 @@
+title: "The daemon's `StartReview` starts an online review or runs one again with `online: true`, and refuses the class the reviewing task does not have as `ReviewKeepsClass`, in both directions"
+type: added

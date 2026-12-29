@@ -6,6 +6,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.account.DefaultProject;
@@ -13,8 +14,9 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.BranchReviews;
 import org.fuin.porelo.app.gate.RunPlaceCheck;
 import org.fuin.porelo.app.model.GateSupport;
-import org.fuin.porelo.app.model.TaskTarget;
+import org.fuin.porelo.app.model.OnlineStart;
 import org.fuin.porelo.app.model.WorkOrigin;
+import org.fuin.porelo.app.task.CheckedTask;
 import org.fuin.porelo.app.task.ReviewerTaskStart;
 import org.fuin.porelo.app.task.RunEndedReading;
 import org.fuin.porelo.app.task.StartNeeds;
@@ -33,11 +35,13 @@ import org.fuin.porelo.contracts.http.Call;
 import org.fuin.porelo.contracts.http.ContractException;
 import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.gate.review.Right;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Answers what a window asks of a checkout's reviews: which pull requests are open from a branch,
- * and the start of a guarded review of one, as {@code porelo review} makes it.
+ * and the start of a review of one, guarded or online, as {@code porelo review} makes it.
  */
 final class CheckoutReviewMethods {
 
@@ -46,12 +50,18 @@ final class CheckoutReviewMethods {
      *
      * @param reviews Settles which pull request and which task; one for the server's whole life.
      * @param agents The names of the agents installed.
+     * @param certifying Refuses with {@link StartNeeds.Missing} while no key of the person
+     *     certifies an online review's task.
+     * @param pushing Refuses with {@link StartNeeds.Missing} or {@link ProjectException} while an
+     *     online review of a checkout, named by its top folder, could not push to its forge.
      * @param joining Adds a checkout to {@code default}, as a start in it does.
      * @param starting Answers a start.
      */
     record Parts(
             BranchReviews reviews,
             Supplier<List<String>> agents,
+            Runnable certifying,
+            Consumer<Path> pushing,
             Joining joining,
             TaskStartMethods.Starting starting) {
 
@@ -71,13 +81,17 @@ final class CheckoutReviewMethods {
                             return List.copyOf(installed.names());
                         }
                     },
-                    (top, pullRequest) -> {
+                    () -> StartNeeds.of(context).refuseUncertified(),
+                    top ->
+                            StartNeeds.of(context)
+                                    .refuseOnline(OnlineStart.ofCheckout(context, top).address()),
+                    (top, pullRequest, rights) -> {
                         // Before the checkout is added: a start that lacks a credential adds none.
                         StartNeeds.of(context)
                                 .refusePullRequest(
                                         pullRequest,
                                         GateSupport.byName(context, DefaultProject.NAME).reviews(),
-                                        Set.copyOf(BranchReviews.RIGHTS));
+                                        rights);
                         return WorkOrigin.fromCheckout(context, top);
                     },
                     starting);
@@ -93,10 +107,11 @@ final class CheckoutReviewMethods {
          *
          * @param top The checkout's top folder.
          * @param pullRequest The pull request to be reviewed.
+         * @param rights What the review may do there.
          * @return The project and the repository's name there.
          * @throws ProjectException When it cannot be a task's; nothing was added.
          */
-        WorkOrigin.Choice join(Path top, URI pullRequest);
+        WorkOrigin.Choice join(Path top, URI pullRequest, Set<Right> rights);
     }
 
     private final Parts parts;
@@ -139,6 +154,11 @@ final class CheckoutReviewMethods {
     /**
      * Answers {@code StartReview}; it returns when the agent's run ended.
      *
+     * <p>Without {@code online} the review is guarded. A task that reviewed the pull request before
+     * runs again only in the class it has; for the other one, and where its class cannot be read,
+     * the call is {@code ReviewKeepsClass}. An online review without a key that certifies its task
+     * ends with {@code certification_refused}. Nothing is made in either case.
+     *
      * @param call The call.
      * @param answers Where the answers go.
      * @throws IOException If an answer cannot be sent.
@@ -153,7 +173,13 @@ final class CheckoutReviewMethods {
         try {
             at = parts.reviews().at(checkout, request.url());
             requireAgent(request.agent());
-            review = parts.reviews().start(at);
+            review =
+                    parts.reviews()
+                            .start(
+                                    at,
+                                    TaskRequestMapper.on(request.online())
+                                            ? SecurityClass.ONLINE
+                                            : SecurityClass.GUARDED);
         } catch (final RunPlaceCheck.Refused ex) {
             throw RunPlaces.refusal(ex.refusal());
         }
@@ -168,26 +194,32 @@ final class CheckoutReviewMethods {
             final BranchReviews.Starting review,
             final Told told)
             throws IOException {
-        if (review.online()) {
-            told.nothingMade(
-                    StartRefusal.WRONG_USE,
-                    review.task()
-                            + " is an online task: its comments go out at once, and none waits for"
-                            + " your release. Run it again with 'porelo review "
-                            + at.pullRequest()
-                            + "' in the checkout, or remove it to have a guarded review here.");
-            return;
+        final boolean online = review.securityClass() == SecurityClass.ONLINE;
+        if (online) {
+            // Also for one run again: its start names no class, so it asks for no key.
+            try {
+                parts.certifying().run();
+            } catch (final StartNeeds.Missing ex) {
+                told.nothingMade(ex.reason(), String.valueOf(ex.getMessage()));
+                return;
+            }
         }
-        final TaskTarget.CheckoutTask again = review.again();
+        final BranchReviews.Reviewer again = review.again();
         final String project;
         final String repository;
         if (again != null) {
-            project = again.project();
-            repository = again.repository();
+            project = again.task().project();
+            repository = again.task().repository();
         } else {
             final WorkOrigin.Choice joined;
             try {
-                joined = parts.joining().join(at.top(), at.pullRequest());
+                if (online) {
+                    // Before the checkout is added, as the start that asks again comes after it.
+                    parts.pushing().accept(at.top());
+                }
+                joined =
+                        parts.joining()
+                                .join(at.top(), at.pullRequest(), Set.copyOf(review.rights()));
             } catch (final StartNeeds.Missing ex) {
                 told.nothingMade(ex.reason(), String.valueOf(ex.getMessage()));
                 return;
@@ -207,11 +239,18 @@ final class CheckoutReviewMethods {
                                     repository,
                                     review.task(),
                                     review.pullRequest(),
-                                    again == null ? BranchReviews.RIGHTS : null,
+                                    again == null ? review.rights() : null,
+                                    again == null && online,
                                     TaskRequestMapper.orNull(request.agent()),
                                     request.text(),
                                     request.certify()),
-                            StartTold.NOTHING,
+                            again == null
+                                    ? StartTold.NOTHING
+                                    : StartTold.bringingBack(
+                                            new CheckedTask(
+                                                    again.id(),
+                                                    review.securityClass(),
+                                                    again.parts())),
                             told,
                             call.caller());
         } catch (final org.fuin.porelo.app.model.NoAgent refused) {

@@ -1,2 +1,2 @@
-title: "The daemon's `CheckoutPullRequests` lists the pull requests open from a checkout's branch with the tasks that review them, and `StartReview` starts a guarded review of one, as `porelo review` does"
+title: "The daemon's `CheckoutPullRequests` lists the pull requests open from a checkout's branch with the tasks that review them, and `StartReview` starts a review of one, as `porelo review` does"
 type: added

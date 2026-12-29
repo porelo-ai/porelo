@@ -990,6 +990,62 @@ class PoreloDaemonTest {
                 });
     }
 
+    // Harm: what a review checked of its task is lost on the way, and the start takes whichever
+    // task
+    // has the name now.
+    @Test
+    void aStartThatBringsBackACheckedTaskRefusesAnotherOfItsName(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = hooked(dir);
+        projectFile(dir);
+        final String id = "c0ffee0000000000000000000000000000000000000000000000000000000000";
+        runner.answering(
+                "ps",
+                "porelo-uc-shell\tUp 4 minutes\t1700000000\t0\tuc\tguarded\tuc\t\t" + id + "\n");
+        final Path record =
+                Files.createDirectories(context.paths().tasks().taskRecord("porelo-uc-shell"));
+        org.fuin.porelo.wire.Sidecar.recordId(record, id);
+        final org.fuin.porelo.gate.review.TaskParts parts =
+                org.fuin.porelo.gate.review.TaskParts.ownWork();
+        org.fuin.porelo.app.model.RunPlace.recordParts(record, parts);
+        final DaemonContracts contracts = new DaemonContracts(DaemonContracts.Rules.NONE);
+        final ReadingSweep sweep = new ReadingSweep(java.time.Duration.ofMinutes(1));
+        TaskMethods.add(
+                contracts,
+                context,
+                org.fuin.porelo.app.model.TaskInventory.deriving(context),
+                new org.fuin.porelo.app.task.TaskControl(context),
+                org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
+                sweep,
+                NoListings.NONE);
+        final List<Map<String, Object>> sent;
+        try {
+            sent =
+                    ScopedValue.where(
+                                    TaskStartMethods.TOLD,
+                                    org.fuin.porelo.app.task.StartTold.bringingBack(
+                                            new org.fuin.porelo.app.task.CheckedTask(
+                                                    "a".repeat(64),
+                                                    org.fuin.porelo.core.project.SecurityClass
+                                                            .GUARDED,
+                                                    parts)))
+                            .call(
+                                    () ->
+                                            ContractCalls.ask(
+                                                    contracts,
+                                                    "Start",
+                                                    Callers.PERSON,
+                                                    Map.of("project", PROJECT, "task", "shell"),
+                                                    false));
+        } finally {
+            sweep.close();
+        }
+
+        assertThat(sent.getLast())
+                .containsEntry("reason", "rights_changed")
+                .containsEntry("exitCode", 69L);
+    }
+
     @Test
     void startRunsTheAgentAgainInATaskUpWhoseRunEnded(@TempDir Path dir) throws Exception {
 

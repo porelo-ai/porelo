@@ -85,6 +85,11 @@ final class BringBackChecks {
             }
         }
         ports.reserveTask(project, container, err);
+        // Only now can no other task take its name: what its caller checked is looked at again.
+        final CheckedTask checked = ports.again();
+        if (checked != null && !checked.stands(context, project, container)) {
+            return TaskBringBack.notTheCheckedOne(reporter, container, project.name());
+        }
         // Refused by the launch: a stopped task needs 'ssh-keygen -Y' as a new one does. A running
         // one is only gone into, which needs no signature.
         if (!summary.running()

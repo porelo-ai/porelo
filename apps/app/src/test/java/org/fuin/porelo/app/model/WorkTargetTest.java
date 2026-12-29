@@ -144,6 +144,37 @@ class WorkTargetTest {
                 .isInstanceOf(ProjectException.class);
     }
 
+    // Harm: a caller that has to know the class takes a record that names none for guarded.
+    @Test
+    void theClassATaskRecordedIsOnlyWhatItsRecordNames() throws Exception {
+        final String task = "porelo-default_writer";
+        assertThat(WorkTarget.recordedClass(context, task)).as("no record").isNull();
+        final Path saved = Files.createDirectories(context.paths().tasks().taskRecord(task));
+        new WorkTarget(
+                        WorkTarget.Kind.FORGE,
+                        FORGE,
+                        "",
+                        org.fuin.porelo.core.project.SecurityClass.ONLINE)
+                .writeTo(saved);
+        assertThat(WorkTarget.recordedClass(context, task))
+                .as("kept only in its durable record")
+                .isEqualTo(org.fuin.porelo.core.project.SecurityClass.ONLINE);
+
+        final Path live = Files.createDirectories(context.paths().tasks().containerState(task));
+        new WorkTarget(WorkTarget.Kind.FORGE, FORGE, "").writeTo(live);
+        assertThat(WorkTarget.recordedClass(context, task))
+                .as("its live state first")
+                .isEqualTo(org.fuin.porelo.core.project.SecurityClass.GUARDED);
+
+        final String record =
+                "{\"kind\":\"FORGE\",\"address\":\"" + FORGE + "\",\"branch\":\"b\"%s}";
+        Files.writeString(live.resolve(WorkTarget.FILE), record.formatted(""));
+        assertThat(WorkTarget.recordedClass(context, task)).as("a record without one").isNull();
+        Files.writeString(live.resolve(WorkTarget.FILE), record.formatted(",\"class\":\"\""));
+        assertThatThrownBy(() -> WorkTarget.recordedClass(context, task))
+                .isInstanceOf(ProjectException.class);
+    }
+
     // Harm: work whose record is damaged goes to another place instead.
     @Test
     void aRecordThatDoesNotReadIsRefused() throws Exception {

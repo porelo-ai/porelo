@@ -166,6 +166,20 @@ final class TaskBringBack {
         return new BringBackOutcome.Refused(container, project, reason, action);
     }
 
+    /** Refuses a task that is gone, or is not the one its caller checked. */
+    static BringBackOutcome.Refused notTheCheckedOne(
+            final LaunchReporter reporter, final String container, final String project) {
+        return refused(
+                reporter,
+                container,
+                project,
+                StartRefusal.RIGHTS_CHANGED,
+                null,
+                container
+                        + " was removed, replaced or changed while its start was checked; nothing"
+                        + " was started, start it again");
+    }
+
     /**
      * Refuses bringing a task back because the container runtime could not be asked about it, which
      * says nothing about whether its container exists.
@@ -253,6 +267,9 @@ final class TaskBringBack {
                             .findFirst();
         } catch (CommandException ex) {
             return runtimeNotAsked(reporter, container, project.name(), ex.getMessage());
+        }
+        if (summary.isEmpty() && ports.again() != null) {
+            return notTheCheckedOne(reporter, container, project.name());
         }
         if (summary.isEmpty()) {
             if (parts.newTaskRefusal().apply(project.name(), request.task()).isEmpty()) {

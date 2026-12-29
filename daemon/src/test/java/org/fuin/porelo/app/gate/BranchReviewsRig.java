@@ -88,6 +88,11 @@ public final class BranchReviewsRig {
         made.put(container, Instant.ofEpochSecond(madeAt));
     }
 
+    /** Takes the class out of a task's record. */
+    public void classless(final String name) {
+        classes.remove("porelo-default_" + name);
+    }
+
     /** Returns what is under test over this machine. */
     public BranchReviews reviews() {
         return new BranchReviews(
@@ -177,7 +182,17 @@ public final class BranchReviewsRig {
 
         @Override
         public @Nullable SecurityClass securityClass(final String container) {
+            throw new AssertionError("a missing class would be taken for guarded");
+        }
+
+        @Override
+        public @Nullable SecurityClass recordedClass(final String container) {
             return classes.get(container);
+        }
+
+        @Override
+        public String id(final String container) {
+            return "id of " + container;
         }
 
         @Override

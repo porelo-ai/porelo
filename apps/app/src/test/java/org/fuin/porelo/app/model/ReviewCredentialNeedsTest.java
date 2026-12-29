@@ -296,6 +296,9 @@ class ReviewCredentialNeedsTest {
         final BranchReviews reviews = BranchReviews.of(context, task -> false);
         final BranchReviews.At at =
                 new BranchReviews.At(Path.of("target").toAbsolutePath(), URI.create(PULL_REQUEST));
-        return catchThrowableOfType(RunPlaceCheck.Refused.class, () -> reviews.start(at)).refusal();
+        return catchThrowableOfType(
+                        RunPlaceCheck.Refused.class,
+                        () -> reviews.start(at, org.fuin.porelo.core.project.SecurityClass.GUARDED))
+                .refusal();
     }
 }

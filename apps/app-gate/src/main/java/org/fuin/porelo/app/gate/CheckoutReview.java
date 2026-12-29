@@ -65,6 +65,15 @@ final class CheckoutReview {
         /** A task's recorded class, or {@code null} when none reads. */
         @Nullable SecurityClass securityClass(String container);
 
+        /**
+         * The class a task's record names, or {@code null} when it names none or does not read:
+         * never guarded for want of one, as {@link #securityClass} answers.
+         */
+        @Nullable SecurityClass recordedClass(String container);
+
+        /** The id Porelo recorded of a task's container, or {@code null} without one. */
+        @Nullable String id(String container);
+
         /** Whether a task of {@code default} has a name already. */
         boolean taken(String task);
 
@@ -116,6 +125,21 @@ final class CheckoutReview {
                         // As a place that does not read.
                         return null;
                     }
+                }
+
+                @Override
+                public @Nullable SecurityClass recordedClass(final String container) {
+                    try {
+                        return WorkTarget.recordedClass(context, container);
+                    } catch (RuntimeException ex) {
+                        // Not known, which refuses the review; never taken for guarded.
+                        return null;
+                    }
+                }
+
+                @Override
+                public @Nullable String id(final String container) {
+                    return context.recordedId(container);
                 }
 
                 @Override
@@ -238,7 +262,7 @@ final class CheckoutReview {
     }
 
     /** A task's pull request as its start wrote it, which every later run of it names again. */
-    String recorded(final TaskTarget.CheckoutTask task, final URI pullRequest) {
+    private String recorded(final TaskTarget.CheckoutTask task, final URI pullRequest) {
         final RunPlace place = parts.place(task.container());
         return place == null || place.pullRequest() == null
                 ? pullRequest.toString()
@@ -246,8 +270,40 @@ final class CheckoutReview {
     }
 
     /** The tasks of a checkout that review a pull request, the running ones first. */
-    List<TaskTarget.CheckoutTask> reviewing(final Path top, final URI pullRequest) {
+    private List<TaskTarget.CheckoutTask> reviewing(final Path top, final URI pullRequest) {
         return parts.tasks(top).stream().filter(each -> reviews(each, pullRequest)).toList();
+    }
+
+    /**
+     * The tasks of a checkout known to review a pull request, the running ones first; one whose
+     * class nothing says is among them.
+     */
+    List<BranchReviews.Reviewer> reviewers(final Path top, final URI pullRequest) {
+        return parts.tasks(top).stream()
+                .map(each -> reviewer(each, pullRequest))
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    /** What a task known to review a pull request recorded, or {@code null} for any other task. */
+    BranchReviews.@Nullable Reviewer reviewer(
+            final TaskTarget.CheckoutTask task, final URI pullRequest) {
+        // First, so a task that takes this one's place while its records are read has another id.
+        final String id = parts.id(task.container());
+        final RunPlace place = parts.place(task.container());
+        final String address = place == null ? null : place.pullRequest();
+        if (place == null || address == null || !same(address, pullRequest)) {
+            return null;
+        }
+        final SecurityClass recorded = parts.recordedClass(task.container());
+        final boolean itsRights =
+                recorded == null
+                        ? place.parts().equals(partsOf(ONLINE))
+                                || place.parts().equals(partsOf(GUARDED))
+                        : place.parts().equals(partsOf(rightsIn(recorded)));
+        return itsRights
+                ? new BranchReviews.Reviewer(task, id, address, recorded, place.parts())
+                : null;
     }
 
     private URI open(final Path top, final Choice choice) {
@@ -288,21 +344,31 @@ final class CheckoutReview {
      * Whether a task is one a review started at this pull request: another's work it reads, with
      * the rights of its class and nothing beside them.
      */
-    boolean reviews(final TaskTarget.CheckoutTask task, final URI pullRequest) {
+    private boolean reviews(final TaskTarget.CheckoutTask task, final URI pullRequest) {
         final RunPlace place = parts.place(task.container());
         if (place == null
                 || place.pullRequest() == null
-                || !identity(URI.create(place.pullRequest())).equals(identity(pullRequest))) {
+                || !same(place.pullRequest(), pullRequest)) {
             return false;
         }
         final SecurityClass recorded = parts.securityClass(task.container());
         if (recorded == null) {
             return false;
         }
-        return place.parts()
-                .equals(
-                        TaskParts.anothersWork(
-                                Set.copyOf(recorded == SecurityClass.ONLINE ? ONLINE : GUARDED)));
+        return place.parts().equals(partsOf(rightsIn(recorded)));
+    }
+
+    private static boolean same(final String recorded, final URI pullRequest) {
+        return identity(URI.create(recorded)).equals(identity(pullRequest));
+    }
+
+    /** What a new review of a class may do. */
+    static List<Right> rightsIn(final SecurityClass securityClass) {
+        return securityClass == SecurityClass.ONLINE ? ONLINE : GUARDED;
+    }
+
+    private static TaskParts partsOf(final List<Right> rights) {
+        return TaskParts.anothersWork(Set.copyOf(rights));
     }
 
     /**

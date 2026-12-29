@@ -308,6 +308,16 @@ class CheckoutReviewTest {
         }
 
         @Override
+        public @Nullable SecurityClass recordedClass(final String container) {
+            throw new AssertionError("the command takes a task without a class for guarded");
+        }
+
+        @Override
+        public @Nullable String id(final String container) {
+            throw new AssertionError("the command's start takes the task of its name");
+        }
+
+        @Override
         public boolean taken(final String task) {
             return names.contains(task);
         }

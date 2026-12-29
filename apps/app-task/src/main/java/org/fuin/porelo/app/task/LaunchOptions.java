@@ -64,6 +64,9 @@ public final class LaunchOptions {
 
     private final GoesOnIn.Reader pullRequests;
 
+    /** The task this start brings back and no other, or {@code null}. */
+    private final @Nullable CheckedTask again;
+
     private LaunchOptions(final Builder builder) {
         this.adapters = builder.adapters;
         this.nameNote = builder.nameNote;
@@ -86,6 +89,7 @@ public final class LaunchOptions {
         this.givenFilter = builder.givenFilter;
         this.runLines = builder.runLines;
         this.pullRequests = builder.pullRequests;
+        this.again = builder.again;
     }
 
     /**
@@ -217,6 +221,11 @@ public final class LaunchOptions {
         return pullRequests;
     }
 
+    /** The task this start brings back and no other, or {@code null} for the one of its name. */
+    @Nullable CheckedTask again() {
+        return again;
+    }
+
     /** Collects a launch's options, checking each as it is given. */
     public static final class Builder {
 
@@ -266,6 +275,8 @@ public final class LaunchOptions {
                 (project, repository, address) -> {
                     throw new IllegalStateException("nothing reads pull requests for this launch");
                 };
+
+        private @Nullable CheckedTask again;
 
         private Builder(final boolean taskNamed) {
             this.taskNamed = taskNamed;
@@ -507,6 +518,17 @@ public final class LaunchOptions {
          */
         public Builder readingPullRequests(final GoesOnIn.Reader reader) {
             this.pullRequests = Objects.requireNonNull(reader, "reader");
+            return this;
+        }
+
+        /**
+         * Brings back one checked task or nothing: neither another of its name nor a new one.
+         *
+         * @param checked The task, or {@code null} for the one of the request's name.
+         * @return This builder.
+         */
+        public Builder bringingBack(final @Nullable CheckedTask checked) {
+            this.again = checked;
             return this;
         }
 

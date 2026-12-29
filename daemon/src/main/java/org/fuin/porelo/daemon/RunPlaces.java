@@ -23,6 +23,7 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.ForgeRateLimited;
 import org.fuin.porelo.contracts.daemon.taskcontrol.NotACheckout;
 import org.fuin.porelo.contracts.daemon.taskcontrol.PageCursorRefused;
 import org.fuin.porelo.contracts.daemon.taskcontrol.PullRequestEnded;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ReviewKeepsClass;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ReviewWorking;
 import org.fuin.porelo.contracts.daemon.taskcontrol.SeveralReviews;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
@@ -342,6 +343,11 @@ final class RunPlaces {
                     new PullRequestEnded(text(refusal, "url"), text(refusal, "detail"));
             case "ReviewWorking" ->
                     new ReviewWorking(text(refusal, "task"), text(refusal, "detail"));
+            case "ReviewKeepsClass" ->
+                    new ReviewKeepsClass(
+                            text(refusal, "task"),
+                            text(refusal, "securityClass"),
+                            text(refusal, "detail"));
             case "SeveralReviews" ->
                     new SeveralReviews(
                             text(refusal, "url"),

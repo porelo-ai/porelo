@@ -490,6 +490,7 @@ final class TaskStart {
                         .readingPullRequests(RunPlaces.pullRequests(context))
                         .startingRuns(reviews::begin)
                         .whenRunBegins(begun)
+                        .bringingBack(told.again())
                         .nameHeld(nameNote(unnamed));
         if (!start.minutesGiven()) {
             // A task brought back from its inbox keeps the limit its own start recorded.

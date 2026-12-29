@@ -103,8 +103,8 @@ public final class ReviewerTaskStart {
     }
 
     /**
-     * Returns the start a client's call for a guarded review makes, as {@link #arguments} says it
-     * at the command line.
+     * Returns the start a client's call for a review makes, as {@link #arguments} says it at the
+     * command line.
      *
      * @param project The task's project.
      * @param repository Its repository there.
@@ -112,6 +112,8 @@ public final class ReviewerTaskStart {
      * @param pullRequest The pull request's address.
      * @param rights The rights of a new task, or {@code null} for one that is run again and keeps
      *     its own.
+     * @param online Whether a new task is online; one that is run again keeps its class, and a
+     *     start refuses the choice beside its name.
      * @param agent The agent, or {@code null} for the one a start takes.
      * @param added What the person adds to the prompt, or {@code null}.
      * @param certify Whether the person's own computer is asked for the task's certificate, or
@@ -124,6 +126,7 @@ public final class ReviewerTaskStart {
             final String task,
             final String pullRequest,
             final @Nullable List<Right> rights,
+            final boolean online,
             final @Nullable String agent,
             final @Nullable String added,
             final @Nullable Boolean certify) {
@@ -136,6 +139,7 @@ public final class ReviewerTaskStart {
                         rights == null
                                 ? null
                                 : rights.stream().map(ReviewerTaskStart::onTheWire).toList())
+                .online(online ? true : null)
                 .agent(agent)
                 .prompt(prompt(added))
                 .certify(certify)

@@ -5,13 +5,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.Consumer;
+import org.fuin.porelo.app.account.DefaultProject;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.BranchReviewsRig;
+import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.model.WorkOrigin;
+import org.fuin.porelo.app.task.CheckedTask;
+import org.fuin.porelo.app.task.StartTold;
+import org.fuin.porelo.app.testsupport.TestSshAgent;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.contracts.daemon.common.NoSuchPullRequest;
 import org.fuin.porelo.contracts.daemon.common.PlaceUnreadable;
@@ -27,6 +37,7 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.ForgeRateLimited;
 import org.fuin.porelo.contracts.daemon.taskcontrol.NotACheckout;
 import org.fuin.porelo.contracts.daemon.taskcontrol.PageCursorRefused;
 import org.fuin.porelo.contracts.daemon.taskcontrol.PullRequestEnded;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ReviewKeepsClass;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ReviewWorking;
 import org.fuin.porelo.contracts.daemon.taskcontrol.SeveralReviews;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
@@ -37,10 +48,18 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.StartsHeld;
 import org.fuin.porelo.contracts.http.Answers;
 import org.fuin.porelo.contracts.http.Caller;
 import org.fuin.porelo.contracts.http.InvalidParameter;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.gate.review.PullRequestState;
+import org.fuin.porelo.gate.review.TaskParts;
+import org.fuin.porelo.testing.FakeCommandRunner;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
 
 /** What a window hears of a checkout's reviews, and what it starts there. */
 class CheckoutReviewMethodsTest {
@@ -59,28 +78,47 @@ class CheckoutReviewMethodsTest {
 
     private final List<StartReviewAnswer> told = new ArrayList<>();
 
+    private final List<StartTold> settledBeside = new ArrayList<>();
+
+    private Runnable certifying = () -> {};
+
+    private Consumer<Path> pushing = top -> {};
+
+    private @Nullable Path joinsFor;
+
+    @RegisterExtension final TestSshAgent sshAgents = new TestSshAgent();
+
     private TaskStartMethods.Starting starting =
             (request, settled, answers, caller) -> {
                 started.add(request);
+                settledBeside.add(settled);
                 answers.more(StartAnswer.builder().line("made").build());
                 answers.last(
                         StartAnswer.builder().container("porelo-default_x").exitCode(0L).build());
             };
 
-    private final CheckoutReviewMethods calls =
-            new CheckoutReviewMethods(
-                    new CheckoutReviewMethods.Parts(
-                            rig.reviews(),
-                            () -> agents,
-                            (top, pullRequest) -> {
-                                if (joinRefused != null) {
-                                    throw joinRefused;
-                                }
-                                joined.add(top + " " + pullRequest);
-                                return new WorkOrigin.Choice("default", "shop", "added");
-                            },
-                            (request, settled, answers, caller) ->
-                                    starting.answer(request, settled, answers, caller)));
+    private final CheckoutReviewMethods calls = calls(rig);
+
+    private CheckoutReviewMethods calls(final BranchReviewsRig machine) {
+        return new CheckoutReviewMethods(
+                new CheckoutReviewMethods.Parts(
+                        machine.reviews(),
+                        () -> agents,
+                        () -> certifying.run(),
+                        top -> pushing.accept(top),
+                        (top, pullRequest, rights) -> {
+                            if (joinRefused != null) {
+                                throw joinRefused;
+                            }
+                            joined.add(top + " " + pullRequest);
+                            if (joinsFor != null) {
+                                return WorkOrigin.fromCheckout(machine(joinsFor), shop(joinsFor));
+                            }
+                            return new WorkOrigin.Choice("default", "shop", "added");
+                        },
+                        (request, settled, answers, caller) ->
+                                starting.answer(request, settled, answers, caller)));
+    }
 
     // Harm: a window offers to start a review that runs, or hides the task that has the findings.
     @Test
@@ -301,21 +339,274 @@ class CheckoutReviewMethodsTest {
         assertThat(started).isEmpty();
     }
 
-    // Harm: a button that promises comments that wait runs a task whose comments go out at once.
+    // Harm: an online review pushes code nobody looked at, or its comments wait unseen.
     @Test
-    void anOnlineReviewIsNotRunAgainFromTheWindow() throws IOException {
-        rig.review("quick", SEVEN, true, 10);
+    void aNewOnlineReviewIsAnOnlineTaskThatChangesNoCode() throws IOException {
+        start(Map.of("online", true));
 
-        start(Map.of());
+        final StartRequest request = started.getFirst();
+        assertThat(request.task()).isEqualTo("review-7");
+        assertThat(request.online()).isTrue();
+        assertThat(request.rights()).containsExactlyInAnyOrder(Right.REPLY, Right.OPEN_THREADS);
+        assertThat(joined).containsExactly("/shop " + SEVEN);
+        assertThat(settledBeside.getFirst().again()).as("no task to bring back").isNull();
+    }
+
+    // Harm: the start refuses the class beside the name of a task that is there, or brings back
+    // another task than the one whose class was looked at.
+    @Test
+    void aReviewRunAgainInItsClassNamesTheTaskCheckedAndNeitherClassNorRights() throws IOException {
+        for (final boolean online : List.of(true, false)) {
+            final BranchReviewsRig own = new BranchReviewsRig();
+            own.review("look", SEVEN, online, 10);
+            started.clear();
+            settledBeside.clear();
+
+            start(calls(own), SEVEN, Map.of("online", online));
+
+            final StartRequest request = started.getFirst();
+            assertThat(request.task()).isEqualTo("look");
+            assertThat(request.online()).isNull();
+            assertThat(request.rights()).as("those it has").isNull();
+            final Set<org.fuin.porelo.gate.review.Right> rights =
+                    new HashSet<>(
+                            Set.of(
+                                    org.fuin.porelo.gate.review.Right.REPLY,
+                                    org.fuin.porelo.gate.review.Right.OPEN_THREADS));
+            if (!online) {
+                rights.add(org.fuin.porelo.gate.review.Right.PUSH);
+            }
+            assertThat(settledBeside.getFirst().again())
+                    .isEqualTo(
+                            new CheckedTask(
+                                    "id of porelo-default_look",
+                                    online ? SecurityClass.ONLINE : SecurityClass.GUARDED,
+                                    TaskParts.anothersWork(rights)));
+        }
+        assertThat(joined).isEmpty();
+    }
+
+    // Harm: comments the person wanted to release go out at once, or wait though they should not.
+    @Test
+    void aReviewOfAnotherClassThanTheTasksIsRefusedInBothDirections() throws IOException {
+        rig.review("quick", SEVEN, true, 10);
+        for (final Map<String, Object> guarded :
+                List.<Map<String, Object>>of(Map.of(), Map.of("online", false))) {
+            assertKeepsClass("quick", "online", guarded);
+        }
+        final BranchReviewsRig other = new BranchReviewsRig();
+        other.review("look", SEVEN, false, 10);
+        assertKeepsClass(calls(other), "look", "guarded", Map.of("online", true));
 
         assertThat(started).isEmpty();
+        assertThat(joined).isEmpty();
+        assertThat(told).as("an error, never an answer").isEmpty();
+        start(Map.of("online", true));
+        assertThat(started).as("the refusal keeps no later start out").hasSize(1);
+    }
+
+    // Harm: a task nobody can say the class of is taken for a guarded one, or gets a second
+    // reviewer beside it.
+    @Test
+    void aTaskWhoseClassNothingSaysRunsInNeither() {
+        for (final boolean made : List.of(true, false)) {
+            final BranchReviewsRig own = new BranchReviewsRig();
+            own.review("look", SEVEN, made, 10);
+            own.classless("look");
+            own.page("", null, 7);
+            for (final boolean asked : List.of(true, false)) {
+                assertKeepsClass(calls(own), "look", "", Map.of("online", asked));
+            }
+            assertThat(
+                            calls(own)
+                                    .find(new CheckoutPullRequestsRequest("/shop", "fix", null))
+                                    .pullRequests())
+                    .as("the window names the task the start refuses for")
+                    .containsExactly(row(7, "look", false));
+        }
+        assertThat(started).isEmpty();
+        assertThat(joined).isEmpty();
+    }
+
+    // Harm: the checkout is added, or a task made, for an online review nobody can certify.
+    @Test
+    void anOnlineReviewWithoutTheKeyEndsBeforeAnythingIsMade(@TempDir final Path dir)
+            throws IOException {
+        certifying = CheckoutReviewMethods.Parts.of(keyless(dir), starting).certifying();
+
+        start(Map.of("online", true));
+        rig.review("quick", SEVEN, true, 10);
+        start(Map.of("online", true));
+
+        assertThat(told).extracting(StartReviewAnswer::task).containsExactly("review-7", "quick");
+        assertThat(told)
+                .allSatisfy(
+                        answer -> {
+                            assertThat(answer.start().reason()).isEqualTo("certification_refused");
+                            assertThat(answer.start().exitCode()).isEqualTo(65L);
+                            assertThat(answer.start().container()).isEmpty();
+                        });
+        assertThat(joined).isEmpty();
+        assertThat(started).isEmpty();
+
+        final BranchReviewsRig guarded = new BranchReviewsRig();
+        start(calls(guarded), SEVEN, Map.of());
+        assertThat(started).as("a guarded one needs no key").hasSize(1);
+    }
+
+    // Harm: a start that is refused for the missing credential leaves the checkout in 'default'.
+    @Test
+    void anOnlineReviewWithoutThePushCredentialLeavesNothingBehind(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext machine = machine(dir);
+        final Path shop = shop(dir);
+        final Path key = dir.resolve("key");
+        sshAgents.start(dir.resolve("agent"));
+        run(machine, "git", "init", "-q", "-b", "main", shop.toString());
+        run(
+                machine,
+                "git",
+                "-C",
+                shop.toString(),
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.org",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "one");
+        run(machine, "git", "-C", shop.toString(), "remote", "add", "origin", rig.central);
+        run(machine, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key.toString());
+        run(machine, "ssh-add", "-q", key.toString());
+        final CheckoutReviewMethods.Parts real = CheckoutReviewMethods.Parts.of(machine, starting);
+        certifying = real.certifying();
+        pushing = top -> real.pushing().accept(shop);
+        joinsFor = dir;
+
+        start(Map.of("online", true));
+
         assertThat(told).hasSize(1);
-        assertThat(told.getFirst().task()).isEqualTo("quick");
-        assertThat(told.getFirst().start().reason()).isEqualTo("wrong_use");
-        assertThat(told.getFirst().start().exitCode()).isEqualTo(64L);
-        assertThat(String.join("\n", Objects.requireNonNull(told.getFirst().start().output())))
-                .contains("quick is an online task")
-                .contains("porelo review " + SEVEN);
+        assertThat(told.getFirst().start().reason()).isEqualTo("credential_refused");
+        assertThat(told.getFirst().start().container()).isEmpty();
+        assertThat(joined).isEmpty();
+        assertThat(started).isEmpty();
+        assertThat(new DefaultProject(machine).entries()).isEmpty();
+        assertThat(dir.resolve("config")).doesNotExist();
+        assertThat(dir.resolve("data")).doesNotExist();
+
+        run(machine, "git", "-C", shop.toString(), "remote", "remove", "origin");
+        start(Map.of("online", true));
+        assertThat(told.getLast().start().reason()).isEqualTo("project_refused");
+        assertThat(joined).as("nowhere to push to").isEmpty();
+
+        start(Map.of());
+        assertThat(started).as("a guarded one pushes nowhere").hasSize(1);
+        assertThat(new DefaultProject(machine).entries()).hasSize(1);
+    }
+
+    private static Path shop(final Path dir) {
+        return dir.resolve("shop");
+    }
+
+    /** A machine with real programs, whose SSH agent listens in the folder. */
+    private static PoreloContext machine(final Path dir) {
+        final Map<String, String> environment =
+                Map.of(
+                        "PATH",
+                        System.getenv("PATH"),
+                        "SSH_AUTH_SOCK",
+                        dir.resolve("agent").toString());
+        return new PoreloContext(
+                        new ProcessCommandRunner(),
+                        new PoreloPaths(
+                                new XdgPaths(
+                                        dir.resolve("config"),
+                                        dir.resolve("data"),
+                                        dir.resolve("state"),
+                                        dir.resolve("run"),
+                                        dir.resolve("home")),
+                                dir.resolve("bin")),
+                        arguments -> 0)
+                .withEnvironment(environment::get);
+    }
+
+    private static void run(final PoreloContext machine, final String... command) {
+        machine.runner()
+                .runOrFail(
+                        Command.of(command)
+                                .withEnvironment(
+                                        Map.of(
+                                                "SSH_AUTH_SOCK",
+                                                String.valueOf(
+                                                        machine.environment()
+                                                                .apply("SSH_AUTH_SOCK")))));
+    }
+
+    // Harm: the person waits for a review to end that can never be run again in the class wanted.
+    @Test
+    void anotherClassIsSaidBeforeThatTheReviewWorks() {
+        rig.review("quick", SEVEN, true, 10);
+        rig.working.add("porelo-default_quick");
+
+        assertKeepsClass("quick", "online", Map.of());
+        assertThatThrownBy(() -> start(Map.of("online", true))).isInstanceOf(ReviewWorking.class);
+    }
+
+    // Harm: two calls at once give two reviewers, one of each class.
+    @Test
+    void whileOneIsBeingMadeTheOtherClassFindsItWorkingUntilItsClassIsRecorded()
+            throws IOException {
+        starting =
+                (request, settled, answers, caller) -> {
+                    started.add(request);
+                    assertThatThrownBy(() -> start(Map.of()))
+                            .as("no class recorded yet")
+                            .isInstanceOfSatisfying(
+                                    ReviewWorking.class,
+                                    ex -> assertThat(ex.task()).isEqualTo("review-7"));
+                    rig.review("review-7", SEVEN, true, 10);
+                    assertKeepsClass("review-7", "online", Map.of());
+                    assertThatThrownBy(() -> start(Map.of("online", true)))
+                            .isInstanceOf(ReviewWorking.class);
+                };
+
+        start(Map.of("online", true));
+
+        assertThat(started).hasSize(1);
+    }
+
+    private void assertKeepsClass(
+            final String task, final String securityClass, final Map<String, Object> asked) {
+        assertKeepsClass(calls, task, securityClass, asked);
+    }
+
+    private void assertKeepsClass(
+            final CheckoutReviewMethods methods,
+            final String task,
+            final String securityClass,
+            final Map<String, Object> asked) {
+        assertThatThrownBy(() -> start(methods, SEVEN, asked))
+                .as("%s at %s, a task of class '%s'", asked, task, securityClass)
+                .isInstanceOfSatisfying(
+                        ReviewKeepsClass.class,
+                        ex -> {
+                            assertThat(ex.task()).isEqualTo(task);
+                            assertThat(ex.securityClass()).isEqualTo(securityClass);
+                            assertThat(ex.detail()).contains(task);
+                        });
+    }
+
+    /** A machine of a person whose SSH agent is not there. */
+    private static PoreloContext keyless(final Path dir) {
+        return new PoreloContext(
+                        new FakeCommandRunner(),
+                        new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                        arguments -> 0)
+                .withEnvironment(name -> null);
     }
 
     // Harm: the window ends with an error it has no words for, though the start gave its reason.
@@ -370,10 +661,16 @@ class CheckoutReviewMethodsTest {
     }
 
     private void start(final String url, final Map<String, Object> beside) throws IOException {
+        start(calls, url, beside);
+    }
+
+    private void start(
+            final CheckoutReviewMethods methods, final String url, final Map<String, Object> beside)
+            throws IOException {
         final Map<String, Object> fields = new HashMap<>(beside);
         fields.put("checkout", "/shop");
         fields.put("url", url);
-        calls.start(
+        methods.start(
                 ContractCalls.call(new Caller.Owner("person"), StartReviewRequest::read, fields),
                 new Answers<StartReviewAnswer>() {
 

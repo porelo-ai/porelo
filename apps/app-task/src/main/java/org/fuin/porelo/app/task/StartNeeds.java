@@ -392,7 +392,7 @@ public final class StartNeeds {
      *
      * @throws Missing Naming the key.
      */
-    void refuseUncertified() {
+    public void refuseUncertified() {
         if (parts.certifiedElsewhere()) {
             return;
         }
