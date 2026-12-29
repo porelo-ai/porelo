@@ -701,31 +701,22 @@ jobs:
         runs-on: ubuntu-24.04
         # Four mirrors of three minutes for Ubuntu, four of five for Debian, and a fetch that is tried again for 15.
         timeout-minutes: 90
-        needs: [checks, build, build-arm64, packages-arm64, native-tests, proven, legs, gvisor-legs, native, client-macos,
-                client-windows]
+        needs: [packages-arm64, proven, leg-build, native]
         outputs:
             channel: ${{ steps.channel.outputs.channel }}
-        # With the legs passed, or taken from a proof and the binaries built on the runner; a release with its gVisor
-        # legs passed too, which no other push runs.
+        # As soon as the binaries are there, beside the tests: this job sends nothing, and 'checked' below holds back every
+        # upload until the tests have passed. The binaries come from the machine that built them for the legs, or, when the
+        # legs are taken from a proof or a dispatch on main publishes without tests, from the runner.
         # The arm64 packages passed as well, so a version is published for both architectures or for none: '!cancelled()'
         # lets this job start whatever a job in 'needs' answered, so each one is asked for its result.
-        # The unit tests on arm64 are asked for a release alone: a test that fails there turns the run red and holds up no
-        # snapshot, whose x86-64 packages other repositories wait for. The archives for macOS and Windows
-        # are asked for below.
-        # A forge that publishes no packages deploys jars after the Build alone. A dispatch on main with publish_only
-        # publishes after the native binaries and the arm64 packages, with no test run.
+        # A forge that publishes no packages deploys jars after the Build alone.
         if: >-
             !cancelled() && (needs.packages-arm64.result == 'success' || vars.PORELO_PUBLISH == 'false')
-            && ((needs.checks.result == 'success' && needs.build.result == 'success'
-                && needs.native-tests.result == 'success'
-                && (needs.legs.result == 'success'
+            && ((github.event_name == 'push'
+                && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+                && (needs.leg-build.result == 'success'
                     || (needs.proven.outputs.proven == 'yes' && needs.native.result == 'success')
-                    || vars.PORELO_PUBLISH == 'false')
-                && (!startsWith(github.ref, 'refs/tags/v')
-                    || (needs.gvisor-legs.result == 'success' && needs.build-arm64.result == 'success')
-                    || vars.PORELO_PUBLISH == 'false')
-                && github.event_name == 'push'
-                && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
+                    || vars.PORELO_PUBLISH == 'false'))
             || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true'
                 && github.ref == 'refs/heads/main' && needs.native.result == 'success'))
 
@@ -757,16 +748,6 @@ jobs:
                       echo "channel=snapshots" >> "$GITHUB_OUTPUT"
                   fi
 
-            - name: A release waited for everything
-              if: vars.PORELO_PUBLISH != 'false' && steps.channel.outputs.channel == 'releases'
-              env:
-                  NEEDS: ${{ toJSON(needs) }}
-              run: |
-                  set -eu
-                  . .github/scripts/publish-client.sh
-                  client_release "$NEEDS"
-                  echo "  $VERSION -> $(tail -1 "$GITHUB_OUTPUT")"
-
             # A cache of its own, restored first: the Build job never runs dist, so its cache lacks the packaging
             # plugins this job fetches, and restoring the Build job's newer save would fetch them all again.
             - name: The pinned GraalVM
@@ -792,15 +773,15 @@ jobs:
             # Nothing reaches Central or Artifactory until every check below has passed: a check that runs after one half is
             # published can only ever ship that half.
             #
-            # Plain jars, for the packaging to resolve, and nothing else. The unit tests passed in this
-            # run, on this commit, before this job could start; javadoc was built there too. The signed
+            # Plain jars, for the packaging to resolve, and nothing else. The unit tests run beside this job, on this
+            # commit; javadoc is built there too. The signed
             # jars are built once, by the job that publishes them. No clean: the checkout is fresh, and the
             # plugin would be one more download from Central at publish time.
             - name: Build and install
               if: vars.PORELO_PUBLISH != 'false'
               run: ./mvnw -B install -s settings.xml -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
 
-            # The binaries come from the ubuntu acceptance leg, or, when the legs were taken from a proof, from the job that
+            # The binaries come from the ubuntu machine that built them for the legs, or, when the legs were taken from a proof, from the job that
             # built them on the runner with this run's number.
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               if: vars.PORELO_PUBLISH != 'false'
@@ -886,6 +867,50 @@ jobs:
               with:
                   key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
 
+    # The one place that lets a run send anything: every check this run needs has passed. The packages are built beside those
+    # checks, so nothing after 'packages' starts without this job. The rule is .github/scripts/may-publish.sh.
+    checked:
+        name: Every check passed
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        needs: [checks, build, build-arm64, packages-arm64, native-tests, proven, leg-build, legs, gvisor-legs, native,
+                client-macos, client-windows]
+        # Whatever a job answered, so that one that failed is named here. Only where a run may publish.
+        if: >-
+            !cancelled() && ((github.event_name == 'push'
+                && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
+            || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true'
+                && github.ref == 'refs/heads/main'))
+        permissions:
+            contents: read
+            actions: read
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Every job this run publishes after
+              env:
+                  NEEDS: ${{ toJSON(needs) }}
+                  PUBLISH_ONLY: ${{ github.event.inputs.publish_only }}
+                  PUBLISHES: ${{ vars.PORELO_PUBLISH }}
+              run: |
+                  set -eu
+                  . .github/scripts/may-publish.sh
+                  may_publish "$NEEDS" "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$PUBLISH_ONLY" "$PUBLISHES"
+
+            # A person may repeat one part of a job alone, and 'needs' then answers for that part only.
+            - name: Every part of those jobs
+              if: github.server_url == 'https://github.com' && github.event_name == 'push'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  . .github/scripts/may-publish.sh
+                  gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
+                      --jq '.jobs[] | {name, conclusion, run_attempt}' >"$RUNNER_TEMP/jobs"
+                  parts_passed "$GITHUB_REF" <"$RUNNER_TEMP/jobs"
+
     # The jars, to Maven Central or a forge's own registry. A job of its own, so that repeating a failed upload of the packages
     # leaves it out: Central refuses a version it holds. Snapshots of the agent API among them, so an agent repository can
     # build without a checkout of this one.
@@ -897,9 +922,9 @@ jobs:
         name: Publish the jars
         runs-on: ubuntu-24.04
         timeout-minutes: 60
-        needs: [packages]
+        needs: [packages, checked]
         # '!cancelled()', since a job skipped before 'packages' would otherwise skip this one too.
-        if: ${{ !cancelled() && needs.packages.result == 'success' }}
+        if: ${{ !cancelled() && needs.packages.result == 'success' && needs.checked.result == 'success' }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -966,9 +991,10 @@ jobs:
         name: Publish
         runs-on: ubuntu-24.04
         timeout-minutes: 60
-        needs: [packages, jars]
+        needs: [packages, checked, jars]
         if: >-
-            !cancelled() && needs.packages.result == 'success' && needs.jars.result == 'success'
+            !cancelled() && needs.packages.result == 'success' && needs.checked.result == 'success'
+            && needs.jars.result == 'success'
             && vars.PORELO_PUBLISH != 'false'
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

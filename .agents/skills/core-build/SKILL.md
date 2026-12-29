@@ -79,9 +79,11 @@ description: porelo (core) build and publishing rules. Use when building, packag
   containers by the job `packages-arm64` on GitHub's arm64 runner, with no acceptance leg, and Publish uploads both
   architectures or neither.
 - **What is published is built in one job and uploaded in others**, from its artifact: `packages`, then `jars`, then
-  `deploy`, then `indexed`. So "Re-run failed jobs" finishes a release that broke off, with the same bytes and without
-  Maven Central. A file that moves with each release is uploaded before the last versioned one and never given to
-  `porelo-release artifactory left`.
+  `deploy`, then `indexed`. `packages` runs beside the tests; `checked` holds every upload but the client's snapshot
+  back until they passed, by `.github/scripts/may-publish.sh`, and a new job that checks the commit is added there. So
+  "Re-run failed jobs" finishes a release that broke off, with the same bytes and without Maven Central. A file that
+  moves with each release is uploaded before the last versioned one and never given to `porelo-release artifactory
+  left`.
 - **One commit runs green on the central forge and on a host's Forgejo, switched by forge variables, never by a branch
   in a workflow.** The legs, `proven` and the cancel of a failed commit's legs run only where `github.server_url` is
   GitHub's; `sweep.yml`, `artifactory-smoke.yml` and `delete-runs.yml` only where `PORELO_PUBLISH` is not `false`.
