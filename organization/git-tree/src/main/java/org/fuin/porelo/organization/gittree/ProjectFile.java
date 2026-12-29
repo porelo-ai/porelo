@@ -78,6 +78,13 @@ public final class ProjectFile implements ProjectFiles {
         this.memory = memory;
     }
 
+    @Override
+    public Fetched fetch(final String address) throws IOException {
+        return new FetchedProjectFile(
+                TreeRepository.fetch(address, runner, access),
+                (clone, keys) -> judged(clone, keys, address));
+    }
+
     /**
      * Reads the file.
      *

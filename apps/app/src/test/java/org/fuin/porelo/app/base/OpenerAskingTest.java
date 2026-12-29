@@ -11,6 +11,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.account.AccountConfig;
+import org.fuin.porelo.app.account.VaultOpening;
 import org.fuin.porelo.app.account.VaultPrompt;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -81,6 +82,25 @@ class OpenerAskingTest {
         assertThat(shown).hasSize(1);
         context.vaultSession().forgetAll();
         assertThat(context.opener()).as("nothing kept beyond this process").isEmpty();
+    }
+
+    /** Harm: two questions at one terminal, and a command that never ends behind a hidden one. */
+    @Test
+    void workBesideACommandAsksNobodyAndTheCommandItselfStillDoes() {
+        final PoreloContext context = context(answering("correct horse"));
+
+        VaultOpening.askingNobody(
+                () -> {
+                    context.openIfShut(true, false, new PrintWriter(said));
+                    return "";
+                });
+        assertThat(shown).isEmpty();
+        assertThat(context.opener()).isEmpty();
+
+        context.openIfShut(true, false, new PrintWriter(said));
+        assertThat(shown).hasSize(1);
+        assertThat(context.opener()).isPresent();
+        context.vaultSession().forgetAll();
     }
 
     @Test

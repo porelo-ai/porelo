@@ -72,6 +72,21 @@ public final class VaultOpening {
         this.file = context.paths().vault().vaultFile().toAbsolutePath();
     }
 
+    /** Set while work is done beside a command, where a question would reach nobody's eyes. */
+    private static final ScopedValue<Boolean> UNASKED = ScopedValue.newInstance();
+
+    /**
+     * Does work that opens the vault only as far as it is open already: no passphrase is asked for,
+     * and a kept one that no longer fits is left for the command itself to drop.
+     *
+     * @param work The work, whose thread alone asks nobody.
+     * @param <T> What it answers.
+     * @return Its answer.
+     */
+    public static <T> T askingNobody(final Supplier<T> work) {
+        return ScopedValue.where(UNASKED, true).call(work::get);
+    }
+
     private VaultFile vault() {
         return context.vault();
     }
@@ -246,7 +261,7 @@ public final class VaultOpening {
 
     /** As {@link PoreloContext#openIfShut(boolean, boolean, PrintWriter)}. */
     public void openIfShut(final boolean needed, final boolean unlock, final PrintWriter err) {
-        if (!needed || !vault().exists()) {
+        if (!needed || !vault().exists() || UNASKED.orElse(false)) {
             return;
         }
         // A kept passphrase that no longer opens the vault - changed elsewhere, or a vault replaced

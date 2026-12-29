@@ -402,7 +402,8 @@ final class TreeRepository implements AutoCloseable {
             clone.fill(address, access);
             return clone;
         } catch (IOException | RuntimeException ex) {
-            ReadTimings.result(ReadTimings.Result.UNREACHABLE);
+            if (!Thread.currentThread().isInterrupted())
+                ReadTimings.result(ReadTimings.Result.UNREACHABLE);
             clone.close();
             throw ex;
         }
@@ -446,7 +447,8 @@ final class TreeRepository implements AutoCloseable {
             clone.fill(address, access);
             return clone;
         } catch (IOException | RuntimeException ex) {
-            ReadTimings.result(ReadTimings.Result.UNREACHABLE);
+            if (!Thread.currentThread().isInterrupted())
+                ReadTimings.result(ReadTimings.Result.UNREACHABLE);
             clone.close();
             throw ex;
         }

@@ -178,6 +178,10 @@ public class ProcessCommandRunner implements CommandRunner {
                 // Called off: the program and everything it started end now, and the caller hears
                 // a cancellation, not a failure of the program's own.
                 end(process);
+                // The caller deletes the folder it ran in next.
+                process.onExit()
+                        .completeOnTimeout(process, OUTPUT_GRACE_MILLIS, TimeUnit.MILLISECONDS)
+                        .join();
                 Thread.currentThread().interrupt();
                 throw CommandException.cancelled(command, err.text());
             } finally {

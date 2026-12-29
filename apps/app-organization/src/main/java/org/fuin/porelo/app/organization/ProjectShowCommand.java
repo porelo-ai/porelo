@@ -96,20 +96,29 @@ public class ProjectShowCommand extends OrgReading {
         if (OrgAccess.repository(machine).isEmpty() && localFile != null) {
             return local(localFile, machine);
         }
-        final OrgAccess.Reading reading = display(machine, refresh);
-        final OrganizationQuestions state = reading.answers();
-        final Optional<OrganizationQuestions.Project> held =
-                state.getProjects().stream()
-                        .filter(each -> each.project().equals(project))
-                        .findFirst();
-        if (held.isPresent()) {
-            return filed(
-                    machine, reading, held.orElseThrow(), OrgAccess.ownLogin(machine).orElse(null));
+        try (ProjectShowSource early =
+                refresh && files == FORGE
+                        ? ProjectShowSource.start(machine, opener, project)
+                        : null) {
+            final OrgAccess.Reading reading = display(machine, refresh);
+            final OrganizationQuestions state = reading.answers();
+            final Optional<OrganizationQuestions.Project> held =
+                    state.getProjects().stream()
+                            .filter(each -> each.project().equals(project))
+                            .findFirst();
+            if (held.isPresent()) {
+                return filed(
+                        machine,
+                        reading,
+                        held.orElseThrow(),
+                        OrgAccess.ownLogin(machine).orElse(null),
+                        early);
+            }
+            if (localFile != null) {
+                return local(localFile, machine);
+            }
+            throw new Refused(Refused.NOT_FOUND, "no such project", state.revision());
         }
-        if (localFile != null) {
-            return local(localFile, machine);
-        }
-        throw new Refused(Refused.NOT_FOUND, "no such project", state.revision());
     }
 
     @Override
@@ -180,7 +189,8 @@ public class ProjectShowCommand extends OrgReading {
             final AccountContext machine,
             final OrgAccess.Reading reading,
             final OrganizationQuestions.Project held,
-            final @Nullable String login)
+            final @Nullable String login,
+            final @Nullable ProjectShowSource early)
             throws IOException {
         final OrganizationQuestions state = reading.answers();
         final List<OrganizationQuestions.Member> members =
@@ -246,9 +256,13 @@ public class ProjectShowCommand extends OrgReading {
         }
         final List<OrganizationQuestions.SigningKey> keys = state.signingKeys(project);
         final String address = state.getProjectRepository(project).orElseThrow();
-        final Instant began = Instant.now();
+        final ProjectFiles.Read prepared =
+                early == null ? null : early.read(machine, state, login, keys);
+        final Instant began = prepared == null || early == null ? Instant.now() : early.began();
         final ProjectFiles.Read read =
-                files.read(machine, OrgAccess.reached(machine, address), keys);
+                prepared == null
+                        ? files.read(machine, OrgAccess.reached(machine, address), keys)
+                        : prepared;
         keep(machine, ProjectNumbers.Outcome.of(address, began, read));
         final Project file = read.project();
         final List<Map<String, @Nullable Object>> names = file == null ? List.of() : names(file);

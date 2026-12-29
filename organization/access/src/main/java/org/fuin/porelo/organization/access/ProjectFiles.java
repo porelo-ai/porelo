@@ -131,6 +131,32 @@ public interface ProjectFiles {
      */
     Read read(String address, List<SigningKey> keys) throws IOException;
 
+    /** A fetched repository whose project file has not been read or judged. */
+    interface Fetched extends AutoCloseable {
+        /**
+         * Judges and remembers the file only with the keys of a completed organization check.
+         *
+         * @param keys The keys that check found.
+         * @return The same verdict as an ordinary read.
+         * @throws IOException When the file or its accepted state cannot be read or kept.
+         */
+        Read judge(List<SigningKey> keys) throws IOException;
+
+        /** Removes the fetched copy, including when it was never judged. */
+        @Override
+        void close() throws IOException;
+    }
+
+    /**
+     * Fetches without parsing, judging, remembering, or displaying the project's file. The caller
+     * owns the returned copy and closes it even when the organization check refuses it.
+     *
+     * @param address An address named by an already checked organization state.
+     * @return The fetched copy, still unread.
+     * @throws IOException When the copy cannot be made.
+     */
+    Fetched fetch(String address) throws IOException;
+
     /** Transfers the fetched objects and main ref into an initialized checkout. */
     @FunctionalInterface
     interface Copy {
