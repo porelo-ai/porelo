@@ -733,19 +733,23 @@ final class TaskBringBack {
                                 + ex.getMessage());
             }
         }
+        final org.fuin.porelo.app.messaging.TaskConversations conversations =
+                new org.fuin.porelo.app.messaging.TaskConversations(context);
         final String outside =
-                new org.fuin.porelo.app.messaging.TaskConversations(context)
-                        .enroll(
-                                project,
-                                container,
-                                recordedProfile == null ? null : recordedProfile.agent(),
-                                ports.steps());
+                conversations.enroll(
+                        project,
+                        container,
+                        recordedProfile == null ? null : recordedProfile.agent(),
+                        ports.steps());
         if (outside != null) {
             TaskLaunch.warn(
                     reporter.notices(),
                     StartLines.PREFIX + outside,
-                    "       it starts again, outside the conversation; its messages wait until it is"
-                            + " in");
+                    conversations.comesInLater()
+                            ? "       it starts again and is not in its chat yet; Porelo takes it in"
+                                    + " by itself as soon as it can, and its messages wait until then"
+                            : "       it starts again, outside the conversation; its messages wait"
+                                    + " until it is in");
         }
         // A task made before its box opened to its agent, or before agents were told about it, gets
         // both now; and its guide as this version writes it, where its container mounts one.

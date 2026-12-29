@@ -1,11 +1,17 @@
 package org.fuin.porelo.app.messaging;
 
+import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.TaskIdentity;
+import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectInventory;
@@ -22,6 +28,7 @@ import org.fuin.porelo.contracts.messaging.transport.Where;
 import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.wire.TaskProfile;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -61,7 +68,13 @@ public final class TaskConversations {
     /** What a start exits with when a task cannot take part. */
     private static final int NOT_ENROLLED = 69;
 
+    /** Beside a mailbox's record: why its task, which runs, is not in its conversation yet. */
+    static final String OUTSIDE = "conversation-outside";
+
     private int refusedWith = NOT_ENROLLED;
+
+    /** Whether the last refusal was a temporary one of the transport's own. */
+    private boolean comesInLater;
 
     /**
      * Constructor.
@@ -114,13 +127,168 @@ public final class TaskConversations {
     @Nullable
     public String enroll(
             Project project, String container, @Nullable String agent, StartSteps steps) {
-        return enroll(
-                project,
-                container,
-                TaskChats.of(context, project.name(), container),
-                agent,
-                steps,
-                ReadingTasks.readsAnothersWork(context, container));
+        final String outside =
+                enroll(
+                        project,
+                        container,
+                        TaskChats.of(context, project.name(), container),
+                        agent,
+                        steps,
+                        ReadingTasks.readsAnothersWork(context, container));
+        // One refused for now stays waiting whatever a later try meets, such as a vault that locks.
+        if (outside == null || comesInLater || waits(container)) {
+            outside(container, outside);
+        }
+        return outside;
+    }
+
+    /**
+     * Says whether the transport refused the last {@link #enroll} only for now, so that the daemon
+     * takes the task in by itself once the transport allows it.
+     *
+     * @return {@code true} after such a refusal.
+     */
+    public boolean comesInLater() {
+        return comesInLater;
+    }
+
+    private boolean waits(final String container) {
+        return Files.isRegularFile(
+                new Mailbox(context.paths().messaging().mailbox(container))
+                        .record()
+                        .resolve(OUTSIDE));
+    }
+
+    /**
+     * Forgets that a task waits to be taken into its conversation: it stopped, and its next start
+     * takes it in. Asks no transport.
+     *
+     * @param container The task.
+     */
+    public void stopWaiting(final String container) {
+        outside(container, null);
+    }
+
+    /** Keeps why a task is not in its conversation yet, or forgets it with {@code null}. */
+    private void outside(final String container, final @Nullable String why) {
+        final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox(container));
+        final Path file = mailbox.record().resolve(OUTSIDE);
+        try {
+            if (why == null) {
+                Files.deleteIfExists(file);
+            } else if (mailbox.exists()) {
+                TransportRoster.whole(file, why.strip().replaceAll("\\s+", " "));
+            }
+        } catch (IOException ex) {
+            ProgramLog.failed(
+                    "porelo: why "
+                            + container
+                            + " is not in its conversation could not be kept: "
+                            + ex.getMessage(),
+                    "why a task is not in its conversation could not be kept",
+                    ex);
+        }
+    }
+
+    /**
+     * Returns why a mailbox's task is not in its conversation yet.
+     *
+     * @param mailbox The task's mailbox.
+     * @return In a person's words, or "" when nothing says it is outside.
+     */
+    static String outside(final Mailbox mailbox) throws IOException {
+        try {
+            return Files.readString(mailbox.record().resolve(OUTSIDE), StandardCharsets.UTF_8)
+                    .strip();
+        } catch (NoSuchFileException ex) {
+            return "";
+        }
+    }
+
+    /**
+     * Takes each task into its conversation whose start the transport refused for now, and forgets
+     * the refusal of one that does not run any more: its next start takes it in.
+     *
+     * @param runs Whether a task runs, asked under its name's lock, which a start holds until it is
+     *     over.
+     * @param failed Told, by a key of its own, each task that still cannot come in, and why.
+     * @return Each task that came in.
+     */
+    List<String> joinWaiting(
+            final java.util.function.Predicate<String> runs,
+            final java.util.function.BiConsumer<String, String> failed) {
+        final List<String> joined = new java.util.ArrayList<>();
+        for (final String container : waiting()) {
+            try {
+                final Project project = projectOf(context, container, null);
+                if (project == null) {
+                    continue;
+                }
+                final TaskProfile profile =
+                        TaskProfile.readFrom(context.paths().tasks().containerState(container));
+                // Under the name's lock a stop and a start take too: a stopped task never comes in.
+                final java.util.Optional<String> asked =
+                        new TaskReservations(context)
+                                .mutate(
+                                        container,
+                                        () -> {
+                                            if (!runs.test(container)) {
+                                                outside(container, null);
+                                                return java.util.Optional.<String>empty();
+                                            }
+                                            return java.util.Optional.of(
+                                                    java.util.Objects.requireNonNullElse(
+                                                            enroll(
+                                                                    project,
+                                                                    container,
+                                                                    profile == null
+                                                                            ? null
+                                                                            : profile.agent(),
+                                                                    new StartSteps(step -> {})),
+                                                            ""));
+                                        });
+                if (asked.isEmpty()) {
+                    continue;
+                }
+                final String why = asked.get();
+                if (why.isEmpty()) {
+                    joined.add(container);
+                } else {
+                    failed.accept(container + " in", container + " is not in its chat yet: " + why);
+                }
+            } catch (TaskReservations.ContainerNameTaken ex) {
+                // A start of it runs, and takes it in itself.
+            } catch (IOException ex) {
+                failed.accept(
+                        container + " in",
+                        container + " is not in its chat yet: " + ex.getMessage());
+            } catch (RuntimeException ex) {
+                // Its words are not passed on: a process's output may quote what it was lent.
+                failed.accept(
+                        container + " in",
+                        container + " is not in its chat yet: the transport could not be run");
+            }
+        }
+        return joined;
+    }
+
+    /** The tasks whose start the transport refused for now. */
+    private List<String> waiting() {
+        final Path mailboxes = context.paths().messaging().mailboxes();
+        if (!Files.isDirectory(mailboxes)) {
+            return List.of();
+        }
+        final List<String> waiting = new java.util.ArrayList<>();
+        try (var each = Files.newDirectoryStream(mailboxes)) {
+            for (final Path mailbox : each) {
+                if (!outside(new Mailbox(mailbox)).isEmpty()) {
+                    waiting.add(mailbox.getFileName().toString());
+                }
+            }
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        return waiting;
     }
 
     /**
@@ -145,6 +313,7 @@ public final class TaskConversations {
             @Nullable String agent,
             StartSteps steps,
             boolean readsAnothersWork) {
+        comesInLater = false;
         if (readsAnothersWork) {
             // Nothing it reads has been reviewed: none of it reaches a room or a peer.
             steps.noConversation(NO_CONVERSATION_FOR_A_READER);
@@ -213,6 +382,7 @@ public final class TaskConversations {
             } catch (TransportLifecycle.Refused ex) {
                 steps.failed(StartStep.Step.CONVERSATION, ex.cause());
                 refusedWith = ex.vaultShut() || ex.beingTakenOut() ? ex.code() : NOT_ENROLLED;
+                comesInLater = ex.code() == TransportSend.TEMPORARY && !ex.beingTakenOut();
                 return "the task cannot take part in the project's "
                         + scheme
                         + " conversation: "
@@ -438,6 +608,7 @@ public final class TaskConversations {
      * @param project The task's project as its records name it, or {@code null} when they are gone.
      */
     public void retire(PoreloContext context, String container, @Nullable String project) {
+        outside(container, null);
         final var selected = TaskRecipients.lookup(context, container, project);
         String owner =
                 selected instanceof TaskIdentities.Found found ? found.identity().project() : null;

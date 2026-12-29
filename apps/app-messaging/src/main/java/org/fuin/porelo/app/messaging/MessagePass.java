@@ -280,6 +280,10 @@ public final class MessagePass {
                             : queues(mailbox);
             for (final String transport : queued) {
                 final TransportSend.Result result = send.send(mailbox, transport);
+                final String waiting =
+                        result.waiting().isEmpty() && !result.deferred().isEmpty()
+                                ? TaskConversations.outside(mailbox)
+                                : result.waiting();
                 sent.put(transport, result);
                 for (final String message : result.sent()) {
                     record.append(
@@ -297,9 +301,9 @@ public final class MessagePass {
                             message,
                             "",
                             "",
-                            result.waiting().isEmpty()
+                            waiting.isEmpty()
                                     ? transport
-                                    : transport + ": " + result.waiting().replaceAll("\\s+", " "),
+                                    : transport + ": " + waiting.replaceAll("\\s+", " "),
                             "",
                             MessageRead.joined(record.markOf(message), sending));
                 }

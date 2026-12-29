@@ -24,6 +24,9 @@ import org.jspecify.annotations.Nullable;
  * its start, which covers the machine that was off, once a minute while it runs, and when the vault
  * opens, since a locked vault reads no secret and so leaves nothing.
  *
+ * <p>It also takes in each running task whose start the transport refused for now, such as a chat
+ * server that allows no more sign-ins for a while.
+ *
  * <p>Only where the transport said the task leaves, as a stop: elsewhere a retire would end the
  * account for good.
  */
@@ -124,17 +127,18 @@ public final class TaskRoomSweep implements AutoCloseable {
         final Set<String> failing = new java.util.HashSet<>();
         try {
             final Set<String> runs = running();
-            left =
-                    new TaskConversations(context)
-                            .sweep(
-                                    context,
-                                    task -> runs.contains(task) || here(task),
-                                    (key, sentence) -> {
-                                        failing.add(key);
-                                        if (told.add(key)) {
-                                            log.accept(sentence + "; tried again at each sweep");
-                                        }
-                                    });
+            final java.util.function.BiConsumer<String, String> failed =
+                    (key, sentence) -> {
+                        failing.add(key);
+                        if (told.add(key)) {
+                            log.accept(sentence + "; tried again at each sweep");
+                        }
+                    };
+            final TaskConversations conversations = new TaskConversations(context);
+            left = conversations.sweep(context, task -> runs.contains(task) || here(task), failed);
+            conversations
+                    .joinWaiting(task -> running().contains(task), failed)
+                    .forEach(task -> log.accept(task + " is in its chat now"));
         } catch (RuntimeException ex) {
             // Said once for as long as it lasts, not every minute.
             failing.add(SWEEP);

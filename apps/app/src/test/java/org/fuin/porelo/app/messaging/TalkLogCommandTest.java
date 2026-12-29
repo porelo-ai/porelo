@@ -36,6 +36,20 @@ class TalkLogCommandTest {
     private final StringWriter out = new StringWriter();
 
     @Test
+    void saysThatTheTaskIsNotInItsChatYetAndWhy(@TempDir final Path dir) throws IOException {
+        // Harm: a person waits for an answer to a message nobody can get.
+        final PoreloContext context = context(dir);
+        final Mailbox mailbox = mailbox(context, TASK);
+        Files.writeString(
+                mailbox.record().resolve(TaskConversations.OUTSIDE), "too many sign-ins, wait");
+
+        assertThat(execute(context, TASK)).isZero();
+
+        assertThat(out.toString())
+                .contains("is not in its chat yet", "too many sign-ins, wait", "no message yet");
+    }
+
+    @Test
     void matchesTheRecordedIdWhenAMessageFileNameWasReused(@TempDir final Path dir)
             throws IOException {
         // Harm: a reused file name must not attribute an earlier message to a later audience.

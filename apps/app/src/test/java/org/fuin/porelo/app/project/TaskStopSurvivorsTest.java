@@ -361,6 +361,30 @@ class TaskStopSurvivorsTest {
         assertThat(err.toString()).as("nothing dies on the record").doesNotContain("Exception");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"panic", "stop"})
+    void aStoppedTaskNoLongerWaitsForItsChat(String how, @TempDir Path dir) throws IOException {
+        // Harm: its log says Porelo keeps trying to take it in, which nothing does any more.
+        final PoreloContext context = context(dir);
+        final var mailbox =
+                new org.fuin.porelo.app.mailbox.Mailbox(
+                        context.paths().messaging().mailbox(CONTAINER));
+        mailbox.create();
+        final Path waits = mailbox.record().resolve("conversation-outside");
+        Files.writeString(waits, "too many sign-ins");
+        runner.initially("running");
+
+        PoreloCli.commandLine(context)
+                .setOut(new PrintWriter(new StringWriter()))
+                .setErr(new PrintWriter(new StringWriter()))
+                .execute(
+                        how.equals("panic")
+                                ? new String[] {"panic"}
+                                : new String[] {"task", "stop", CONTAINER});
+
+        assertThat(waits).doesNotExist();
+    }
+
     @Test
     void aNameThatIsNoContainerNameNeverReachesAnotherTasksRecordedId(@TempDir Path dir)
             throws IOException {

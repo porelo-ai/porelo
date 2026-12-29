@@ -2503,6 +2503,8 @@ The audience fields come from the retained message, matched by file name and the
 
 Malformed audience metadata refuses without printing its content. An empty record writes no JSON lines. The table stays unchanged.
 
+Where the transport could not take the task into its chat for now, such as a chat server that allows no more sign-ins for a while, a first line says so with the server's words, and so does the detail of each message that waits. `porelod` takes the task in by itself, looking once a minute; the line is gone then, or once the task stops.
+
 ### talk join
 
 `porelo talk join --project PROJECT --conversation NAME PERSON`

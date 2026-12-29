@@ -83,6 +83,15 @@ public class TalkLogCommand implements Callable<Integer>, PoreloFactory.ContextA
             out.flush();
             return 0;
         }
+        final String outside = TaskConversations.outside(mailbox);
+        if (!outside.isEmpty()) {
+            out.println(
+                    TerminalText.line(
+                            container
+                                    + " is not in its chat yet, and Porelo keeps trying to take it"
+                                    + " in: "
+                                    + outside));
+        }
         if (entries.isEmpty()) {
             out.println("no message yet");
             out.flush();

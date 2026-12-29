@@ -495,6 +495,31 @@ class SenderMarkWiringTest {
     }
 
     @Test
+    void aMessageThatWaitsSaysThatItsTaskIsNotInItsChatYet() throws IOException {
+        // Harm: a message waits for minutes, and nothing a person can read says why.
+        final Path filter = dir.resolve("filter");
+        executable(filter);
+        final Mailbox mailbox = releasedUnsigned(dir, "reviewer");
+        Files.writeString(
+                mailbox.record().resolve("conversation-outside"), "too many sign-ins, wait 274 s");
+
+        atOwnWork(
+                        runner,
+                        filter,
+                        new TransportDirectory(List.of(dir.resolve("none"))),
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                .run(mailbox, REVIEWER, KEYLESS, PeerKeys.NONE, moderation());
+
+        assertThat(lines(mailbox, "m-1.json", MessageRecord.DEFERRED))
+                .singleElement()
+                .satisfies(
+                        line ->
+                                assertThat(line.get("detail"))
+                                        .asString()
+                                        .contains("too many sign-ins, wait 274 s"));
+    }
+
+    @Test
     void aReleasedUnsignedMessageASendCarriesKeepsItsVerdictOnTheSentLine() throws IOException {
         // The sending task itself carries no mark here: only the kept verdict can put it there.
         final Path filter = dir.resolve("filter");

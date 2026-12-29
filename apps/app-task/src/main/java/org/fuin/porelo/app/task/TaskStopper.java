@@ -900,6 +900,9 @@ final class TaskStopper {
                 }
             }
         }
+        if (gone || observed == ContainerState.TERMINAL) {
+            new TaskConversations(context).stopWaiting(container);
+        }
         // Out of its rooms where its next start brings it back, or a room counts it as running. Not
         // in a bulk stop: a panic asks no transport anything.
         if (!purge
