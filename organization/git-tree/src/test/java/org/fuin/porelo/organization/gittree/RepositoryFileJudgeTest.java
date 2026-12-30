@@ -386,7 +386,8 @@ class RepositoryFileJudgeTest {
         Files.createSymbolicLink(repo.resolve(PATH), Path.of("elsewhere.yml"));
         final String linked = commit("alice", "Put a link in its place");
         final String merge = unsignedMerge(linked, taken, linked);
-        Files.delete(repo.resolve(PATH));
+        // Out of the index too: where Git makes no links, it keeps a link's mode for the file.
+        git("rm", "-q", PATH);
         change(PATH, "settings: current\n", "alice");
 
         unsigned(judge(taken), merge, null);
@@ -402,7 +403,8 @@ class RepositoryFileJudgeTest {
         Files.createSymbolicLink(repo.resolve(PATH), Path.of("elsewhere.yml"));
         final String linked = commit("alice", "Put a link in its place");
         unsignedMerge(linked, taken, linked);
-        Files.delete(repo.resolve(PATH));
+        // Out of the index too: where Git makes no links, it keeps a link's mode for the file.
+        git("rm", "-q", PATH);
         Files.writeString(repo.resolve(PATH), "settings: current\n");
         final String anew = commit("carol", SIGNS_ANEW);
 
