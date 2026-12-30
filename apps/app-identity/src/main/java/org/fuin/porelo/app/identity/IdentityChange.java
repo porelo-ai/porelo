@@ -44,6 +44,11 @@ public final class IdentityChange {
      */
     static final int DEFAULT_DAYS = 30;
 
+    /**
+     * Stands before a renewal's id in the note beside the card, so a first card's is no renewal.
+     */
+    static final String RENEWED = "renew ";
+
     /** The longest public key file read. */
     private static final long PUBLIC_KEY_LIMIT = 16 * 1024;
 
@@ -357,15 +362,54 @@ public final class IdentityChange {
         return taken ? PersonCard.read(text, "the organization's card") : card;
     }
 
+    /**
+     * Keeps a card renewed on a machine without an organization, in place of the one it was made
+     * from, unless that one or the machine's settings changed since they were read.
+     *
+     * @param from The card it was made from.
+     * @param renewed The new card.
+     * @param id The id it was asked under, or {@code null}.
+     * @throws Refused 65 {@code moved-on} when the card kept here is another one by now, or the
+     *     machine has an organization.
+     * @throws IOException When the card cannot be kept.
+     */
+    void keepRenewed(final PersonCard from, final String renewed, final @Nullable String id)
+            throws Refused, IOException {
+        final IdentityStore store = new IdentityStore(context);
+        final boolean taken =
+                FileLocks.holding(
+                        OrganizationForge.settingsLock(context),
+                        () -> {
+                            if (!keeps(from) || !IdentityOrganization.namesNone(context)) {
+                                return false;
+                            }
+                            store.keep(renewed);
+                            if (id != null) {
+                                store.madeUnder(RENEWED + id);
+                            }
+                            return true;
+                        });
+        if (!taken) {
+            throw new Refused(
+                    65,
+                    "moved-on",
+                    "the card kept here or this machine's organization changed meanwhile; nothing"
+                            + " was renewed, so run it again");
+        }
+    }
+
+    private boolean keeps(final PersonCard card) throws IOException {
+        final Optional<PersonCard> now = new IdentityStore(context).card();
+        return now.isPresent()
+                && now.get().body().equals(card.body())
+                && now.get().signatures().equals(card.signatures());
+    }
+
     /** Whether this machine still has the organization that was read, and keeps this card. */
     private boolean stillThere(
             final PersonCard card, final IdentityOrganization.Reading organization)
             throws IOException {
-        final Optional<PersonCard> now = new IdentityStore(context).card();
-        return now.isPresent()
-                && now.get().body().equals(card.body())
-                && now.get().signatures().equals(card.signatures())
-                && IdentityOrganization.names(context, organization.address());
+        return keeps(card) && IdentityOrganization.names(context, organization.address());
     }
 
     /**

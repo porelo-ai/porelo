@@ -81,6 +81,54 @@ class TaskCertifyStockCommandTest {
     }
 
     @Test
+    void aProjectOfNoOrganizationFillsItsStockWithThePersonsCard() throws Exception {
+        final Path file = context.paths().projects().defaultProjectFile("own");
+        java.nio.file.Files.createDirectories(file.getParent());
+        java.nio.file.Files.writeString(
+                file,
+                "project:\n  name: own\n  security_class: guarded\n"
+                        + "image:\n  from: ubuntu:24.04\n");
+        final String[] stock = {
+            "--stock",
+            "own",
+            "--for",
+            PURPOSE,
+            "--count",
+            "1",
+            "--until",
+            Instant.now().plus(Duration.ofDays(2)).toString(),
+            "--whole-project"
+        };
+
+        assertThat(run(stock)).as(err.toString()).isEqualTo(65);
+        assertThat(err.toString()).contains("porelo identity create");
+        assertThat(KeyStock.of(context).left("own", PURPOSE)).isEmpty();
+
+        final java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        new org.fuin.porelo.app.account.IdentityStore(context)
+                .keep(
+                        org.fuin.porelo.vault.PersonCard.write(
+                                "alice",
+                                "Alice",
+                                "",
+                                new org.fuin.porelo.vault.SigningKey(
+                                        java.util.Base64.getDecoder()
+                                                .decode(
+                                                        org.fuin.porelo.vault.OpenSshPrivateKey
+                                                                .seedBase64(
+                                                                        java.nio.file.Files
+                                                                                .readString(
+                                                                                        dir.resolve(
+                                                                                                "person")))),
+                                        "person"),
+                                today,
+                                today.plusDays(30),
+                                null));
+        assertThat(run(stock)).as(err.toString()).isZero();
+        assertThat(KeyStock.of(context).left("own", PURPOSE)).hasSize(1);
+    }
+
+    @Test
     void theCommandFillsAStockForThisMachineAndEndsItWithEnd() {
         final String until = Instant.now().plus(Duration.ofDays(2)).toString();
 

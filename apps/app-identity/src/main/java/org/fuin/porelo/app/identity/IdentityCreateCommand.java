@@ -150,8 +150,14 @@ public class IdentityCreateCommand implements Callable<Integer>, AccountContext.
                                 + AnswerText.printable(
                                         new IdentityStore(machine).cardFile().toString()));
                 out.println(
-                        "next: name your organization with porelo setup, or found one with porelo"
-                                + " org create");
+                        "valid until "
+                                + PersonCard.read(String.valueOf(answer.get("card")), "the card")
+                                        .expires()
+                                + "; renew it with porelo identity renew");
+                out.println(
+                        "to work in an organization, name it with porelo setup, or found one with"
+                                + " porelo org create; without one your card certifies the tasks of"
+                                + " your own projects");
             }
             publicKey(out, answer);
         }
@@ -566,8 +572,12 @@ public class IdentityCreateCommand implements Callable<Integer>, AccountContext.
         final Object forge = answer.get("forge");
         if (!(forge instanceof Map<?, ?> known && Boolean.TRUE.equals(known.get("key_listed")))) {
             out.println(
-                    "add this key to your forge's account, as an authentication and as a signing"
-                            + " key"
+                    (answer.get("revision") == null
+                                    ? "for an organization, or where a forge is to show your"
+                                            + " signatures as verified, "
+                                    : "")
+                            + "add this key to your forge's account, as an authentication and as a"
+                            + " signing key"
                             + (forge instanceof Map<?, ?> page
                                             && page.get("account_url") instanceof String url
                                     ? ": " + AnswerText.printable(url)

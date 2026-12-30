@@ -79,6 +79,61 @@ class TaskSignatureCheckTest {
     }
 
     @Test
+    void aProjectOfNoOrganizationIsJudgedByItsPersonsOwnCard() throws Exception {
+        final Path file = context.paths().projects().defaultProjectFile("demo");
+        Files.createDirectories(file.getParent());
+        Files.writeString(
+                file,
+                "project:\n  name: demo\n  security_class: guarded\n"
+                        + "image:\n  from: ubuntu:24.04\n");
+        final byte[] form = form();
+        final byte[] own =
+                Base64.getUrlDecoder().decode(signed("person", "task:demo:fix", "-5m:+1d", form));
+        final byte[] strangers =
+                Base64.getUrlDecoder().decode(signed("stranger", "task:demo:fix", "-5m:+1d", form));
+
+        assertThat(refusal(form, own))
+                .as("without a card")
+                .isEqualTo(TaskSignatureCheck.Reason.PROJECT_NOT_LISTED);
+
+        final org.fuin.porelo.vault.SigningKey key =
+                new org.fuin.porelo.vault.SigningKey(
+                        Base64.getDecoder()
+                                .decode(
+                                        OpenSshPrivateKey.seedBase64(
+                                                Files.readString(dir.resolve("person")))),
+                        "person");
+        final java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        new org.fuin.porelo.app.account.IdentityStore(context)
+                .keep(
+                        org.fuin.porelo.vault.PersonCard.write(
+                                "alice", "Alice", "", key, today, today.plusDays(30), null));
+        assertThat(TaskSignatureCheck.check(context, SERVICE, "demo", form, own).task())
+                .isEqualTo("fix");
+        assertThat(refusal(form, strangers))
+                .isEqualTo(TaskSignatureCheck.Reason.CERTIFIER_NOT_LISTED);
+
+        PlacedFixture.record(context, "demo", PlacedFixture.key("bob", strangersKey()));
+        assertThat(refusal(form, own))
+                .as("once the organization has it")
+                .isEqualTo(TaskSignatureCheck.Reason.CERTIFIER_NOT_LISTED);
+    }
+
+    private String strangersKey() throws Exception {
+        return Files.readString(dir.resolve("stranger.pub")).strip();
+    }
+
+    private TaskSignatureCheck.@org.jspecify.annotations.Nullable Reason refusal(
+            final byte[] form, final byte[] blob) throws Exception {
+        try {
+            TaskSignatureCheck.check(context, SERVICE, "demo", form, blob);
+        } catch (final TaskSignatureCheck.Refused ex) {
+            return ex.reason();
+        }
+        return null;
+    }
+
+    @Test
     void aVerifierThatCannotRunIsNeitherARefusalNorAnAnswer() throws Exception {
         PlacedFixture.record(context, "demo", PlacedFixture.key("alice", person));
         final byte[] form = form();

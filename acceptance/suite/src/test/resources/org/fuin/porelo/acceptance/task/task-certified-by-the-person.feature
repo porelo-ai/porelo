@@ -1,4 +1,5 @@
 # Reads porelo's facts as --json fields: the task's row of porelo task list --json.
+# Reads porelo's printed form: what a start that nobody certifies tells the person.
 @slow @long
 Feature: A start through the daemon has the person's own computer certify its task
 
@@ -117,6 +118,81 @@ Feature: A start through the daemon has the person's own computer certify its ta
         Then its output contains "clear 0"
         And its output does not contain "unfinished"
         And its output does not contain "the vault file is still there"
+
+    Scenario: in a project of no organization the person's own identity card certifies its tasks
+        When a script runs:
+            """
+            base=$(mktemp -d)
+            kept="${XDG_CONFIG_HOME:-$HOME/.config}/porelo/identity"
+            [ ! -e "$kept" ] || mv "$kept" "$base/kept"
+            unset SSH_AUTH_SOCK SSH_AGENT_PID
+            put_back() {
+                for each in $(porelo task list --json | python3 -c 'import json, sys
+            for row in json.load(sys.stdin)["tasks"]:
+                if row["project"] == "certifying": print(row["task"])'); do
+                    porelo task remove "porelo-certifying_$each" --force > /dev/null 2>&1
+                done
+                porelo task certify --stock certifying --for nightly --end > /dev/null 2>&1
+                rm -rf "$kept"
+                [ ! -e "$base/kept" ] || mv "$base/kept" "$kept"
+                ssh-agent -k > /dev/null 2>&1
+                rm -rf "$base"
+            }
+            trap put_back EXIT
+            ssh-keygen -q -t ed25519 -N '' -C other -f "$base/other"
+            ssh-keygen -q -t ed25519 -N '' -C person -f "$base/person"
+            eval "$(ssh-agent -a "$base/agent")" > /dev/null
+            ssh-add -q "$base/other"
+            ssh-add -q "$base/person"
+
+            signer() {
+                python3 - "$1" "$base/person.pub" <<'PY'
+            import glob, json, os, subprocess, sys
+            wanted = subprocess.run(["ssh-keygen", "-lf", sys.argv[2]], check=True, capture_output=True,
+                                    text=True).stdout.split()[1]
+            state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+            records = [json.load(open(each)) for each in glob.glob(state + "/porelo/task-certificates/*.json")]
+            mine = [each for each in records if each["task"].startswith(sys.argv[1]) and each["signed_by"] == wanted]
+            print(sys.argv[1], "certified by the card's key:", bool(mine))
+            PY
+            }
+            start() {
+                timeout 900 porelo task start "$1" --project certifying --repository certifying --agent stub \
+                    --detach --clearance deny < /dev/null 2>&1
+                porelo task status "porelo-certifying_$1" --json | python3 -c \
+                    'import json, sys; print(sys.argv[1], "certified:", json.load(sys.stdin)["certified"])' "$1"
+            }
+            stock() {
+                porelo task certify --stock certifying --for nightly --count 1 --repository certifying \
+                    --until "$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)" < /dev/null 2>&1 | tr '\n' ' '
+                echo
+            }
+            start uncarded
+            echo "stock without a card: $(stock)"
+
+            porelo identity create --login person --name Person --key "$base/person.pub" < /dev/null
+            porelo identity renew < /dev/null; echo "renewed: $?"
+            start carded
+            signer carded
+            echo "stock with a card: $(stock)"
+            timeout 900 porelo task start --project certifying --repository certifying --agent stub --detach \
+                --clearance deny --certified-ahead nightly --caller-key "caller-$(date +%s%N)" --json < /dev/null
+            echo "started from the stock: $?"
+            signer ahead-
+            podman exec --user agent porelo-certifying_carded sh -c 'cd /workspace && echo more >> README.md &&
+                git add README.md && git -c user.email=agent@localhost -c user.name=agent commit -qm "acceptance: more" &&
+                timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF"'; echo "pushed: $?"
+            """
+        Then its output contains "the task starts without a certificate"
+        And its output contains "run 'porelo identity create'"
+        And its output contains "uncarded certified: False"
+        And its output contains "renewed: 0"
+        And its output contains "carded certified: True"
+        And its output contains "carded certified by the card's key: True"
+        And its output contains "1 certified key left"
+        And its output contains "started from the stock: 0"
+        And its output contains "ahead- certified by the card's key: True"
+        And its output contains "pushed: 0"
 
     Scenario: a start in default through the daemon, as a window asks it, needs no certificate and asks for none
         When a script runs:

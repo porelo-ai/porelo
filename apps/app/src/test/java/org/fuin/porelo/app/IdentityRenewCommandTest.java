@@ -132,6 +132,52 @@ class IdentityRenewCommandTest {
         assertThat(registry.answer().get("card_refused")).isNotEqualTo(true);
     }
 
+    /**
+     * Without this a person of no organization could certify nothing once their first card ended.
+     */
+    @Test
+    void withoutAnOrganizationTheCardIsRenewedHereWithTheSameKeyAlone() throws Exception {
+        java.nio.file.Files.delete(registry.paths.xdg().config().resolve("organization.yml"));
+        final IdentityStore store = new IdentityStore(registry.context());
+        store.keep(
+                PersonCard.write(
+                        "alice",
+                        "Alice",
+                        "alice@example.org",
+                        registry.keys.get("alice"),
+                        today().minusDays(60),
+                        today().minusDays(30),
+                        null));
+
+        store.madeUnder("r1");
+
+        assertThat(renew("r1")).as(registry.err::toString).isZero();
+
+        final Map<?, ?> answer = registry.answer();
+        assertThat(answer.get("again")).as("the card was made under that id").isEqualTo(false);
+        assertThat(answer.get("id")).isEqualTo("r1");
+        assertThat(answer.get("revision")).isNull();
+        assertThat(answer.get("expires")).isEqualTo(today().plusDays(30).toString());
+        final PersonCard card = kept();
+        assertThat(card.login()).isEqualTo("alice");
+        assertThat(card.name()).isEqualTo("Alice");
+        assertThat(card.email()).isEqualTo("alice@example.org");
+        assertThat(card.fingerprint()).isEqualTo(registry.pin("alice"));
+        assertThat(card.expires()).isEqualTo(today().plusDays(30));
+        assertThat(card.signedAsItMustBe()).isTrue();
+
+        assertThat(renew("r1")).as("the same id answers the same change").isZero();
+        assertThat(registry.answer().get("again")).isEqualTo(true);
+
+        assertThat(renew("r3")).as("another id renews again").isZero();
+        assertThat(registry.answer().get("again")).isEqualTo(false);
+
+        registry.agent("bob");
+        final String before = java.nio.file.Files.readString(store.cardFile());
+        assertThat(renew("r2")).as("the agent does not hold the card's key").isEqualTo(69);
+        assertThat(java.nio.file.Files.readString(store.cardFile())).isEqualTo(before);
+    }
+
     @Test
     void aCardPastItsEndOrCloseToItIsShownAsDue() throws Exception {
         for (final int left : new int[] {-3, 7, 8}) {

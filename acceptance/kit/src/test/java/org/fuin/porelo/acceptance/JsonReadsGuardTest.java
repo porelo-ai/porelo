@@ -38,6 +38,9 @@ class JsonReadsGuardTest {
                     Map.entry(
                             "credentials/package-credentials.feature",
                             "the start's line on a repository"),
+                    Map.entry(
+                            "task/task-certified-by-the-person.feature",
+                            "what a start that nobody certifies tells the person"),
                     Map.entry("task/task-commands.feature", "the commands' printed pages"),
                     Map.entry("task/task-list-watch.feature", "the list a person watches"),
                     Map.entry(

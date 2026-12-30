@@ -110,12 +110,36 @@ class TaskCertifyingTest {
                                                 TaskCertifying.renewing(
                                                         TaskCertification.NO_PROJECT,
                                                         line,
-                                                        List.of()))
+                                                        new ProjectCertifiers.Answer.Listed(
+                                                                List.of())))
                                         .isEqualTo(List.of(person));
-                                assertThat(TaskCertifying.renewing("demo", line, List.of()))
+                                assertThat(
+                                                TaskCertifying.renewing(
+                                                        "demo",
+                                                        line,
+                                                        new ProjectCertifiers.Answer.Own(person)))
+                                        .isEqualTo(List.of(person));
+                                assertThat(
+                                                TaskCertifying.renewing(
+                                                        "demo",
+                                                        line,
+                                                        new ProjectCertifiers.Answer.Own(other)))
+                                        .as("its gate trusts the key it was started with alone")
+                                        .isEmpty();
+                                assertThat(
+                                                TaskCertifying.renewing(
+                                                        "demo",
+                                                        line,
+                                                        new ProjectCertifiers.Answer.Listed(
+                                                                List.of())))
                                         .as("a project without certifiers: no key may")
                                         .isEmpty();
-                                assertThat(TaskCertifying.renewing("demo", line, List.of(other)))
+                                assertThat(
+                                                TaskCertifying.renewing(
+                                                        "demo",
+                                                        line,
+                                                        new ProjectCertifiers.Answer.Listed(
+                                                                List.of(other))))
                                         .isEqualTo(List.of(other));
                             });
             assertThat(

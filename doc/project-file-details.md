@@ -326,8 +326,10 @@ shape, and the service itself decides what it does with the signature. The servi
 ([What a task may call of a service](#what-a-task-may-call-of-a-service)). Where the project's file is on that machine it judges a service
 only when the project lists it (`ServiceNotSigned` otherwise), and a file that is found but cannot be read answers
 `CheckImpossible`. Where there is no file the list is not consulted, since the namespace already binds the service and
-`SignFor` signs only for a listed one, and the signature is judged as always: a name that is no project of the
-organization is refused as `SignatureRefused` with `projectNotListed`, and `InvalidParameter` is for a malformed name
+`SignFor` signs only for a listed one, and the signature is judged as always: by the project's keys in the
+organization, or, for a project of no organization whose file is on that machine, by the key of the person's own
+[identity card](commands-details.md#task-signing-keys-and-certificates). Any other name, and such a project without a
+card that holds, is refused as `SignatureRefused` with `projectNotListed`, and `InvalidParameter` is for a malformed name
 alone. It so knows which task of which project wrote; where the check cannot run it answers `CheckImpossible`, never a
 task.
 `SignFor` and `ToolsGranted` are marked `x-mcp: false`: they are porelo-mcp's own calls, never tools the agent sees, and

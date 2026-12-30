@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.GivenToken;
+import org.fuin.porelo.app.account.IdentityStore;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.CardException;
@@ -73,8 +74,19 @@ public class IdentityRenewCommand implements Callable<Integer>, AccountContext.A
             }
             final IdentityChange change = new IdentityChange(machine);
             final PersonCard held = change.card();
+            // A renewal begun for an organization is filed there; a new one needs none.
             final IdentityOrganization.Reading organization =
-                    IdentityOrganization.required(machine, opener, given);
+                    again != null
+                            ? IdentityOrganization.required(machine, opener, given)
+                            : IdentityOrganization.requiredIfAny(machine, opener, given);
+            if (organization == null) {
+                final boolean made =
+                        id != null
+                                && new IdentityStore(machine)
+                                        .madeUnderId(IdentityChange.RENEWED + id);
+                answer(here(made ? cardText(held) : renewedHere(machine, change, held)), made);
+                return 0;
+            }
             if (again != null) {
                 final IdentityChange.Filed filed =
                         change.file(organization, again, base, change.socket());
@@ -130,6 +142,52 @@ public class IdentityRenewCommand implements Callable<Integer>, AccountContext.A
         }
     }
 
+    /**
+     * Renews the card where no organization holds one: a card of the same person and key takes its
+     * place here, and there is nothing to file it in.
+     */
+    private String renewedHere(
+            final AccountContext machine, final IdentityChange change, final PersonCard held)
+            throws IdentityChange.Refused, IOException {
+        if (change.revoked(held.key(), null)) {
+            throw new IdentityChange.Refused(
+                    65,
+                    "revoked",
+                    "the card's key " + held.fingerprint() + " is revoked on this machine");
+        }
+        final AgentKey own = IdentityChange.servedKey(machine, held.fingerprint(), change.socket());
+        final String text =
+                IdentityChange.signed(
+                        held.login(),
+                        held.name(),
+                        held.email(),
+                        own,
+                        IdentityChange.today(),
+                        machine.account().cardDays(),
+                        null);
+        change.keepRenewed(held, text, id);
+        return text;
+    }
+
+    /** What is answered of a card renewed here: no operation is kept, since nothing is filed. */
+    private IdentityOperation here(final String card) {
+        final String fingerprint = PersonCard.read(card, "the card").fingerprint();
+        return new IdentityOperation(
+                id == null ? "" : id,
+                IdentityOperation.RENEW,
+                fingerprint,
+                fingerprint,
+                card,
+                true,
+                null,
+                true,
+                false);
+    }
+
+    private static String cardText(final PersonCard card) {
+        return card.body() + String.join("", card.signatures());
+    }
+
     /** Before anything is signed or noted: the store would refuse a card of the earlier key. */
     private static void refuseAChangedKey(
             final IdentityOrganization.Reading organization, final PersonCard card)
@@ -159,14 +217,20 @@ public class IdentityRenewCommand implements Callable<Integer>, AccountContext.A
                 PersonCard.read(operation.card(), "the operation's card").expires().toString();
         final Map<String, @Nullable Object> answer = operation.answer(again);
         answer.remove("predecessor");
+        answer.put("id", operation.id().isEmpty() ? null : operation.id());
         answer.put("expires", expires);
         IdentityChange.print(
                 spec,
                 json,
                 answer,
                 List.of(
-                        "renew " + operation.id() + ": valid until " + expires,
-                        "organization at " + operation.revision()),
+                        "renew "
+                                + (operation.id().isEmpty() ? "" : operation.id() + ": ")
+                                + "valid until "
+                                + expires,
+                        operation.revision() == null
+                                ? "the card is kept here; this machine has no organization"
+                                : "organization at " + operation.revision()),
                 null);
     }
 }

@@ -29,12 +29,12 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
     interface Ports {
 
         /**
-         * Returns the keys that may certify the project's.
+         * Says whose keys certify the project's tasks.
          *
          * @param project The project.
-         * @return Them.
+         * @return The answer.
          */
-        List<String> certifiers(Project project);
+        ProjectCertifiers.Answer certifying(Project project);
 
         /**
          * Says whether this start drew a certified key from a stock.
@@ -190,7 +190,11 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
         final CredentialWiring.CredentialPlumbing plumbing = input.wired().plumbing();
         // Certified before its git is set up, so a task with a key signs from its first commit;
         // one whose starter's agent holds no certifier's key starts as it did, unsigned.
-        final List<String> certifiers = workspace == null ? List.of() : ports.certifiers(project);
+        final ProjectCertifiers.Answer certifying =
+                workspace == null
+                        ? new ProjectCertifiers.Answer.Listed(List.of())
+                        : ports.certifying(project);
+        final List<String> certifiers = certifying.keys();
         final TaskCertification.Issued issued =
                 ports.drawn()
                         ? ports.takenFromStock(project)
@@ -211,6 +215,22 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
                             System.getProperty("user.name", ""),
                             certifiers,
                             Objects.requireNonNull(input.workedOn()).name()));
+        }
+        if (issued == null) {
+            final String why =
+                    switch (certifying) {
+                        case ProjectCertifiers.Answer.Nobody nobody -> nobody.why();
+                        case ProjectCertifiers.Answer.Own own ->
+                                workspace == null
+                                        ? null
+                                        : "no ssh agent of yours signs with the key of your"
+                                                + " identity card (ssh-add it)";
+                        case ProjectCertifiers.Answer.Listed listed -> null;
+                    };
+            if (why != null) {
+                notices.notice(
+                        Notice.warning("porelo: the task starts without a certificate: " + why));
+            }
         }
         if (workspace != null) {
             if (issued != null) {

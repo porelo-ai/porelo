@@ -31,7 +31,6 @@ import org.fuin.porelo.app.certify.KeyRelease;
 import org.fuin.porelo.app.certify.RemoteStart;
 import org.fuin.porelo.app.certify.TaskCertification;
 import org.fuin.porelo.app.model.GateSupport;
-import org.fuin.porelo.app.model.ProjectMembers;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;
@@ -364,7 +363,7 @@ public final class KeyStock {
                     } catch (RuntimeException ex) {
                         throw new NoSuchProject(project);
                     }
-                    return ProjectMembers.certifiers(context, project);
+                    return ProjectCertifiers.of(context).certifying(project).keys();
                 });
     }
 

@@ -5335,9 +5335,10 @@ public final class TaskLaunch {
                                 new ContainerCreation.Ports() {
                                     /** {@inheritDoc} */
                                     @Override
-                                    public java.util.List<String> certifiers(
+                                    public ProjectCertifiers.Answer certifying(
                                             final Project project) {
-                                        return TaskCertifying.certifiers(context, project);
+                                        return ProjectCertifiers.of(context)
+                                                .certifying(project.name());
                                     }
 
                                     /** {@inheritDoc} */

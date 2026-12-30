@@ -14,6 +14,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.app.account.OrganizationProjects;
+import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.certify.RemoteStart;
 import org.fuin.porelo.core.process.BoundedPrograms;
@@ -252,7 +253,10 @@ public final class TaskSignatureCheck {
         return new Answer(principal, project, task, certificate.key());
     }
 
-    /** The keys the organization lists for the project today, every one it holds. */
+    /**
+     * The keys that certify the project's tasks today: every one the organization lists, or for a
+     * project of no organization on its person's own machine the key of their card.
+     */
     private static List<String> certifiers(final PoreloContext context, final String project)
             throws Refused, Impossible {
         final OrganizationProjects.Placed placed;
@@ -282,8 +286,7 @@ public final class TaskSignatureCheck {
                     "the organization's listing of " + project + " cannot be looked up");
         }
         if (placed == null) {
-            throw new Refused(
-                    Reason.PROJECT_NOT_LISTED, "the organization lists no project " + project);
+            return List.of(ownKey(context, project));
         }
         final List<String> keys = new ArrayList<>();
         for (final OrganizationProjects.Key key : placed.holding(LocalDate.now(ZoneOffset.UTC))) {
@@ -298,6 +301,27 @@ public final class TaskSignatureCheck {
                     "the organization lists no person's key for " + project);
         }
         return List.copyOf(keys);
+    }
+
+    /** The person's own key, for a project no organization placed here. */
+    private static String ownKey(final PoreloContext context, final String project)
+            throws Refused, Impossible {
+        final String unlisted = "the organization lists no project " + project;
+        if (ProjectSource.resolve(context, project).file() == null) {
+            throw new Refused(Reason.PROJECT_NOT_LISTED, unlisted);
+        }
+        return switch (ProjectCertifiers.of(context).certifying(project)) {
+            case ProjectCertifiers.Answer.Own own -> own.key();
+            case ProjectCertifiers.Answer.Nobody nobody -> {
+                if (nobody.unsaid()) {
+                    throw new Impossible(Cannot.LISTING_UNREADABLE, nobody.why());
+                }
+                throw new Refused(Reason.PROJECT_NOT_LISTED, unlisted + "; " + nobody.why());
+            }
+            // Placed since it was looked for: the next question finds its keys.
+            case ProjectCertifiers.Answer.Listed listed ->
+                    throw new Refused(Reason.PROJECT_NOT_LISTED, unlisted);
+        };
     }
 
     /**

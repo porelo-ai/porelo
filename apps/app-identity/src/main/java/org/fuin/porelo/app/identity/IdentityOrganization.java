@@ -325,6 +325,15 @@ public final class IdentityOrganization {
         }
     }
 
+    /** Whether the settings name no organization now; settings that do not read may name one. */
+    static boolean namesNone(final AccountContext context) throws IOException {
+        try {
+            return OrganizationForge.stated(context).isEmpty();
+        } catch (OrganizationQuestions.Refused ex) {
+            return false;
+        }
+    }
+
     private static String address(final String repository) {
         return org.fuin.porelo.organization.ForgeAddress.withoutUserinfoIn(repository);
     }

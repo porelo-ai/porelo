@@ -65,6 +65,8 @@ class ContainerCreationTest {
 
     private boolean drawn;
 
+    private ProjectCertifiers.Answer certifying = new ProjectCertifiers.Answer.Listed(List.of());
+
     private @Nullable String heldNow;
 
     private @Nullable RuntimeException profileFails;
@@ -116,9 +118,9 @@ class ContainerCreationTest {
         final ContainerCreation.Ports ports =
                 new ContainerCreation.Ports() {
                     @Override
-                    public List<String> certifiers(final Project project) {
+                    public ProjectCertifiers.Answer certifying(final Project project) {
                         seen.add("certifiers");
-                        return List.of();
+                        return certifying;
                     }
 
                     @Override
@@ -296,6 +298,30 @@ class ContainerCreationTest {
 
         assertThat(started.getFirst().environment()).doesNotContainKey("DISPLAY");
         assertThat(profileViews).containsExactly("null");
+    }
+
+    /** Without this a person believes a task's commits are signed when they are not. */
+    @Test
+    void aStartThatNobodyCertifiesSaysWhy() throws IOException {
+        for (final ProjectCertifiers.Answer answer :
+                List.of(
+                        new ProjectCertifiers.Answer.Nobody(false, "the reason"),
+                        new ProjectCertifiers.Answer.Own("ssh-ed25519 AAAA"))) {
+            world = new StepWorld(dir);
+            certifying = answer;
+
+            run(
+                    asked(
+                            request(),
+                            workspace(),
+                            TaskParts.ownWork(),
+                            Map.of(),
+                            new LinkedHashMap<>(),
+                            null));
+
+            assertThat(world.notices.lines)
+                    .anyMatch(line -> line.contains("starts without a certificate"));
+        }
     }
 
     @Test

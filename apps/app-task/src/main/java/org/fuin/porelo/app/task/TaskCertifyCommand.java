@@ -197,19 +197,27 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
                 java.util.Objects.requireNonNull(
                         identity, "a task's key requires a verified identity");
         final String name = owner.task();
+        final ProjectCertifiers.Answer certifying =
+                ProjectCertifiers.of(context).certifying(project.name());
         final List<String> certifiers =
-                TaskCertifying.renewing(
-                        projectName,
-                        held.get().certificate(),
-                        TaskCertification.NO_PROJECT.equals(projectName)
-                                ? List.of()
-                                : TaskCertifying.certifiers(context, project));
+                TaskCertifying.renewing(projectName, held.get().certificate(), certifying);
         if (certifiers.isEmpty()) {
             err.println(
-                    "porelo: no key of project "
-                            + projectName
-                            + "'s access file may certify "
-                            + name);
+                    "porelo: "
+                            + switch (certifying) {
+                                case ProjectCertifiers.Answer.Listed listed ->
+                                        "no key of project "
+                                                + projectName
+                                                + "'s access file may certify "
+                                                + name;
+                                case ProjectCertifiers.Answer.Own own ->
+                                        name
+                                                + " was certified by another key than your card's,"
+                                                + " and its gate trusts that one alone: start the"
+                                                + " task anew";
+                                case ProjectCertifiers.Answer.Nobody nobody ->
+                                        "nobody may certify " + name + ": " + nobody.why();
+                            });
             err.flush();
             return 65;
         }
@@ -390,10 +398,18 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
             }
             final List<String> certifiers = keys.certifiersOf(project);
             if (certifiers.isEmpty()) {
+                // Asked again only for the words: the keys above decided.
                 err.println(
-                        "porelo: no key of project "
-                                + project
-                                + "'s access file may certify its tasks");
+                        "porelo: "
+                                + (ProjectCertifiers.of(context).certifying(project)
+                                                instanceof ProjectCertifiers.Answer.Nobody nobody
+                                        ? "nobody may certify the tasks of "
+                                                + project
+                                                + ": "
+                                                + nobody.why()
+                                        : "no key of project "
+                                                + project
+                                                + "'s access file may certify its tasks"));
                 err.flush();
                 return 65;
             }

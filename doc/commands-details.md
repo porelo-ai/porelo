@@ -1190,6 +1190,19 @@ a task without a project), signed by your key through your own agent. A project'
 key of a person the [organization](project-file.md#how-the-file-reaches-a-machine) lists in it, a task without a project by the first
 Ed25519 key in your agent.
 
+**A project of no organization.** On your own machine its tasks are certified by the key of your
+[identity card](#identity-create), wherever that key stands in your agent:
+
+- The card must hold: signed by its key, not past its end, its key not revoked. A renewed card certifies again.
+- Without such a card, or with an agent that does not hold its key, a single task starts uncertified, and the start
+  says why. Without such a card filling a key stock and `VerifySignature` are refused, and the refusal names
+  `porelo identity create` or `porelo identity renew`.
+- Your card counts only once it was seen that no organization has the project. An organization that has it, that
+  is out of reach or whose listing does not read leaves the project without your key.
+- Once an organization takes the project, only the keys it names count. Where your card's key is not among them, a
+  key your card certified ahead starts no task any more, and a signature of a task it certified is refused.
+- On a host nobody's card certifies such a project.
+
 The task's commits are signed at its gate, so the agent never holds the key,
 and the gate judges every commit that arrives by `ssh-keygen -Y verify` at its arrival, not by the date
 it carries: a commit arriving after its certificate ended is refused, naming the end. Each verdict is
@@ -1207,7 +1220,7 @@ refusal names the line to run at your own computer, where your agent holds your 
 --host LOGIN@HOST --project PROJECT --repository REPOSITORY`; an agent on the host holding that key does as well.
 
 When
-the project's access file names no key that may certify it, the refusal says that instead.
+the organization's access file names no key that may certify the project, the refusal says that instead.
 
 ### Certification and verification marks
 
@@ -2120,7 +2133,7 @@ Exit 65 with `identity-exists` (another card is kept), `key-not-ed25519`, `revok
 
 `porelo identity renew [--id ID] [--base REVISION] [--json]`
 
-Gives the card a new term of 30 days from today (UTC), with the same key: signed through the agent and filed through the store, under the id given or one made as `ren-<UTC date>-<n>`. A card past its end may be renewed. Answers `{"revision", "id", "again", "of": "organization", "action": "renew", "fingerprint", "expires"}`. Exit 78 `no-organization`; 69 `cannot-say` when the store is out of reach and `no-key` when the agent does not serve the key; 65 `moved-on`, `exists`, `revoked` (with `who_may`), `no-identity`; 66 `operation-damaged`.
+Gives the card a new term of 30 days from today (UTC), with the same key: signed through the agent and filed through the store, under the id given or one made as `ren-<UTC date>-<n>`. A card past its end may be renewed. On a machine without an organization the new card takes the place of the one kept here and is filed nowhere: `revision` is `null`, and so is `id` when none was given; 65 `moved-on` when the card kept here or the machine's organization changed meanwhile. Answers `{"revision", "id", "again", "of": "organization", "action": "renew", "fingerprint", "expires"}`. Exit 78 `no-organization` for a renewal begun for an organization this machine no longer names; 69 `cannot-say` when the store is out of reach and `no-key` when the agent does not serve the key; 65 `moved-on`, `exists`, `revoked` (with `who_may`), `no-identity`; 66 `operation-damaged`.
 
 Where the organization's accepted card has the same login and key and ends later, it was renewed on another computer: `identity show` and `identity renew` keep that card here first, unless this machine's organization or its card was changed meanwhile.
 

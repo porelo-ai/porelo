@@ -38,7 +38,7 @@ import org.jspecify.annotations.Nullable;
  * organization, the revocation list and the forge. Only public values; the private key stays the
  * agent's.
  */
-final class IdentityFacts {
+public final class IdentityFacts {
 
     /** Where the person's agent is named. */
     static final String AGENT = "SSH_AUTH_SOCK";
@@ -146,7 +146,7 @@ final class IdentityFacts {
      * @throws IOException When the revocation list is there but cannot be read: a list skipped
      *     would answer every key as kept.
      */
-    static boolean revoked(
+    public static boolean revoked(
             final AccountContext context,
             final IdentityOrganization.@Nullable Reading organization,
             final String keyLine)

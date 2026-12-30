@@ -149,6 +149,7 @@ would change the answer.
 | An offline project never connects, and its agent still reaches its provider | no upstream or external egress, and once started no fetch; a start of one the organization names reads it first; declared `host_services` reach the host on TCP 443, and the agent's model calls go through the broker as in every class | [entry](#an-offline-project-never-connects-and-its-agent-still-reaches-its-provider) |
 | **Messages** | | |
 | A task holds no key and sees no address | one mailbox in the container; messages and commits signed on the host by the task's own certified key, never a login key | [entry](#a-task-holds-no-key-and-sees-no-address) |
+| A project of no organization is certified by its person's card | only on the person's own machine, and only once no organization is seen to have the project; anything unsaid leaves nobody | [entry](#a-project-of-no-organization-is-certified-by-its-persons-card) |
 | No model decides what a message may contain | rules accept or refuse, a person holds; a classifier may only ever hold | [entry](#no-model-decides-what-a-message-may-contain) |
 | A project's message rules are set once, in its project file | by class (project, room, others), defaults allow, allow, deny; the host keeps only holding a peer | [entry](#a-projects-message-rules-are-set-once-in-its-project-file) |
 | A task's message reaches the task it names | exact container, short task or Agent display name in this project here; people and unknown names reach no task; persons still see every message in the room | [entry](#a-tasks-message-reaches-the-task-it-names) |
@@ -1143,6 +1144,16 @@ says what one task may vouch for, and ending the task must not touch the person'
 A person may also certify keys ahead, for one purpose and until an end they chose, in a stock only they and their own agent reach
 (never a task, never an MCP client); a task that later takes one is traced by its certificate to the person who released that
 purpose, and the key's private half lies in the vault like any other.
+
+## A project of no organization is certified by its person's card
+
+Such a project has nobody who lists its keys, so the key of the person's identity card certifies its tasks. The card is
+the one place that names a person's key; the first key of the agent would change with the order the keys were added.
+Without a card that holds, a task starts uncertified as before, while a key stock and a service's check, which
+promise a certificate, are refused. A project of an organization never falls back to it: an organization out of reach,
+a listing that does not read and one that names no key all leave nobody. A message still needs the organization, since
+its receiver has no other word on whose key it is. **The cost:** with an organization named, a start in such a project
+reads it each time, and one out of reach leaves the task uncertified.
 
 ## No model decides what a message may contain
 

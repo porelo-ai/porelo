@@ -6,7 +6,6 @@ import java.util.List;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.certify.AgentCertifier;
 import org.fuin.porelo.app.certify.TaskCertification;
-import org.fuin.porelo.app.model.ProjectMembers;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;
 
@@ -15,10 +14,11 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A project's task is certified by one of its certifiers, its members with a current key,
  * through the starter's own agent when it holds one of their keys, or by the starting person's
- * machine when the start came from there. A task with no project is certified by the starting
- * person alone: from their machine, or by the first Ed25519 key their agent holds when they start
- * it here. Otherwise the task starts uncertified: its commits are not signed and its gate judges
- * nothing.
+ * machine when the start came from there. In a project of no organization, on the person's own
+ * machine, the certifier is the person's own card's key. A task with no project is certified by the
+ * starting person alone: from their machine, or by the first Ed25519 key their agent holds when
+ * they start it here. Otherwise the task starts uncertified: its commits are not signed and its
+ * gate judges nothing.
  */
 final class TaskCertifying {
 
@@ -29,29 +29,42 @@ final class TaskCertifying {
      *
      * @param context The machine.
      * @param project The project.
-     * @return Their keys, empty for a project of this machine alone.
+     * @return Their keys, empty when nobody may certify.
      */
     static List<String> certifiers(PoreloContext context, Project project) {
-        return ProjectMembers.certifiers(context, project.name());
+        return ProjectCertifiers.of(context).certifying(project.name()).keys();
     }
 
     /**
      * Returns the keys that may certify a task anew.
      *
      * <p>A task without a project is certified again by the key that certified it at its start,
-     * since its gate checks that one, whichever key the agent now holds first. A project's task is
-     * certified by its members' keys, and by no key when there are none.
+     * since its gate checks that one, whichever key the agent now holds first; and so is a task of
+     * a project of no organization, by no key once the person's card names another. A project's
+     * task is certified by its members' keys, and by no key when there are none.
      *
      * @param project The task's project, or {@link TaskCertification#NO_PROJECT}.
      * @param certificate The task's certificate as it holds it.
-     * @param certifiers The project's certifiers' keys.
+     * @param certifying Whose keys certify the project's tasks.
      * @return The keys, empty when no key may.
      */
-    static List<String> renewing(String project, String certificate, List<String> certifiers) {
+    static List<String> renewing(
+            String project, String certificate, ProjectCertifiers.Answer certifying) {
         if (TaskCertification.NO_PROJECT.equals(project)) {
-            return List.of(org.fuin.porelo.vault.SshCertificate.read(certificate).signer());
+            return List.of(signer(certificate));
         }
-        return certifiers;
+        if (certifying instanceof ProjectCertifiers.Answer.Own own
+                && !own.key().equals(signer(certificate))) {
+            return List.of();
+        }
+        return certifying.keys();
+    }
+
+    /** The key that certified a task, without its comment. */
+    static String signer(final String certificate) {
+        final String[] fields =
+                org.fuin.porelo.vault.SshCertificate.read(certificate).signer().split(" ");
+        return fields[0] + " " + fields[1];
     }
 
     /**
