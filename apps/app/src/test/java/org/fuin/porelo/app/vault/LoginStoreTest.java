@@ -104,7 +104,7 @@ class LoginStoreTest {
                                 found,
                                 stored,
                                 0,
-                                false);
+                                LoginSweeps.Waited.ENDED);
 
         assertThat(result).isSameAs(stored.get());
         assertThat(context.vault().read(PASSPHRASE.clone()).keySet()).containsExactly("example");

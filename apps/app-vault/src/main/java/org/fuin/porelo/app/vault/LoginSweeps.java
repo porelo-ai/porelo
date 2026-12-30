@@ -100,22 +100,39 @@ final class LoginSweeps {
         }
     }
 
+    /** How often a detached login's terminal is looked for. */
+    private static final java.time.Duration LOOK = java.time.Duration.ofMillis(500);
+
+    /** What ended the wait for a detached login. */
+    enum Waited {
+
+        /** Its container ended. */
+        ENDED,
+
+        /** Its terminal was closed. The container still runs, so what it wrote can be read. */
+        CLOSED,
+
+        /** Nobody finished it in time, so it was stopped. */
+        LIMIT
+    }
+
     /**
-     * Waits until a detached login's first process ends, at most for its limit, and stops it then.
+     * Waits until a detached login's first process ends or its terminal is closed, at most for its
+     * limit, and stops it then.
      *
      * @param context The machine.
      * @param podman The runtime.
      * @param host The runtime's host, which runs its command on this machine.
      * @param container The login container.
-     * @param limit How long it may run.
-     * @return {@code true} when it ended by itself; {@code false} when it was stopped.
+     * @param detached How long it may run, and whether a terminal is attached to it.
+     * @return What ended the wait.
      */
-    static boolean waited(
+    static Waited waited(
             final PoreloContext context,
             final org.fuin.porelo.runtime.container.ContainerRuntime podman,
             final org.fuin.porelo.runtime.container.RuntimeHost host,
             final String container,
-            final java.time.Duration limit) {
+            final AgentLogin.Detached detached) {
         final Thread waiting =
                 Thread.ofVirtual()
                         .start(
@@ -125,8 +142,19 @@ final class LoginSweeps {
                                                         host.commandLine(
                                                                 List.of("wait", container))));
         try {
-            if (waiting.join(limit)) {
-                return true;
+            final LoginTerminal terminal =
+                    new LoginTerminal(context.limits().machines(LoginTerminal.ANEW));
+            final java.time.Duration look = context.limits().polling(LOOK);
+            final long deadline = System.nanoTime() + detached.limit().toNanos();
+            while (deadline - System.nanoTime() > 0) {
+                final java.time.Duration left =
+                        java.time.Duration.ofNanos(Math.max(1, deadline - System.nanoTime()));
+                if (waiting.join(look.compareTo(left) < 0 ? look : left)) {
+                    return Waited.ENDED;
+                }
+                if (terminal.closed(detached.attached().test(container), System.nanoTime())) {
+                    return Waited.CLOSED;
+                }
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -141,7 +169,7 @@ final class LoginSweeps {
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         }
-        return false;
+        return Waited.LIMIT;
     }
 
     /**

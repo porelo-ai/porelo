@@ -105,8 +105,8 @@ public final class AgentLogin {
         FAILED,
 
         /**
-         * The person ended the login from its own terminal, with Porelo's detach key: its container
-         * is removed and nothing was stored.
+         * The person ended the login: from its own terminal with Porelo's detach key, or by closing
+         * the terminal a window had attached. Its container is removed and nothing was stored.
          */
         CANCELLED
     }
@@ -425,8 +425,12 @@ public final class AgentLogin {
      *
      * @param started Told the container's name once it runs.
      * @param limit How long it may run: one nobody finishes is stopped then, and its lock freed.
+     * @param attached Says whether a terminal is attached to the container of that name now.
      */
-    record Detached(java.util.function.Consumer<String> started, java.time.Duration limit) {}
+    record Detached(
+            java.util.function.Consumer<String> started,
+            java.time.Duration limit,
+            java.util.function.Predicate<String> attached) {}
 
     /** Runs the login once the preflight passed, with the vault's opener taken at its start. */
     @FunctionalInterface
@@ -756,7 +760,8 @@ public final class AgentLogin {
                                             new Detached(
                                                     started,
                                                     context.limits()
-                                                            .services(AgentSignInRuns.LIMIT)),
+                                                            .services(AgentSignInRuns.LIMIT),
+                                                    LoginTerminal::attached),
                                             out));
         } catch (RuntimeException ex) {
             return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));

@@ -463,10 +463,14 @@ warning, since no task finds it there.
   the foreground of the container's terminal, under a holding process that keeps the container a moment after
   the login ends, until what it wrote has been collected, and offers no shell; it answers the command that
   attaches to it.
-- The container is removed once the login's sign-in is collected, or after 30 minutes when nobody finished
-  it. It is no task: `List`, `Watch` and `Screen` never see it. `AgentSignInWait` returns when the agent's
-  sign-in ends, from a window or a terminal, at most after 30 minutes, and says whether the vault holds the
-  credential then, never judging by how the login exited; `AgentSignIns` gives each agent's state.
+- The container is removed once the login's sign-in is collected, when its terminal is closed, or after 30
+  minutes when nobody finished it. A terminal counts as closed once an attached one has been gone for two
+  seconds, so one made anew keeps the login; a login that had written its sign-in by then stores it, any other
+  stores nothing and ends `CANCELLED`. A login nobody attached to yet waits for its 30 minutes. It is no
+  task: `List`, `Watch` and `Screen` never see it.
+- `AgentSignInWait` returns when the agent's sign-in ends, from a window or a terminal, at most after 30
+  minutes, and says whether the vault holds the credential then, never judging by how the login exited;
+  `AgentSignIns` gives each agent's state.
 - A batch start asks `AgentSignIns` once and signs in each missing agent in turn before it starts its tasks.
   Neither starting nor waiting on a sign-in is offered to a task over MCP.
 

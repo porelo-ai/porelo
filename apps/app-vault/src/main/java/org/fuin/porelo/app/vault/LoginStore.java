@@ -362,6 +362,11 @@ final class LoginStore {
             };
         }
 
+        /** Lets the watch take nothing from now on; what it took before stays taken. */
+        synchronized void close() {
+            detached = true;
+        }
+
         /**
          * Runs what the watch does with a credential it found, unless a detach is recorded.
          *
@@ -624,7 +629,7 @@ final class LoginStore {
             final java.util.concurrent.atomic.AtomicReference<Credential> early,
             final java.util.concurrent.atomic.AtomicReference<Result> storedEarly,
             final int code,
-            final boolean abandoned) {
+            final LoginSweeps.Waited waited) {
         // LOOK FIRST, then judge the exit code. An agent whose login is "just run me" does not
         // stop when the login is done - it carries on into its own session, and a person who
         // has finished logging in leaves that session however they like. Ctrl-C is a perfectly
@@ -657,7 +662,13 @@ final class LoginStore {
             }
             credential = left;
         }
-        if (credential.isEmpty() && abandoned) {
+        if (credential.isEmpty() && waited == LoginSweeps.Waited.CLOSED) {
+            return failed(
+                    Outcome.CANCELLED,
+                    "the login's terminal was closed before the login had finished; its container"
+                            + " is removed and nothing was stored");
+        }
+        if (credential.isEmpty() && waited == LoginSweeps.Waited.LIMIT) {
             return failed(
                     Outcome.NOTHING_TO_COLLECT,
                     "nobody finished the sign-in within "

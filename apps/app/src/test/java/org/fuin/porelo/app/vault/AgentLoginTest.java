@@ -799,7 +799,8 @@ class AgentLoginTest {
                                                             .passphrase(PASSPHRASE.clone()),
                                                     new AgentLogin.Detached(
                                                             started::set,
-                                                            java.time.Duration.ofMillis(300)),
+                                                            java.time.Duration.ofMillis(300),
+                                                            container -> false),
                                                     new PrintWriter(out, true)));
 
             assertThat(result.outcome())
@@ -811,6 +812,104 @@ class AgentLoginTest {
         } finally {
             never.countDown();
         }
+    }
+
+    /** The command that started the login of {@link #leftAtItsTerminal}. */
+    private List<String> started = List.of();
+
+    /** Runs a detached login that ends only by its container's removal, watched by the look. */
+    private AgentLogin.Result leftAtItsTerminal(
+            final Path dir,
+            final java.util.function.Predicate<String> attached,
+            final java.util.Optional<org.fuin.porelo.agent.api.Credential> written)
+            throws Exception {
+        final java.util.concurrent.CountDownLatch never =
+                new java.util.concurrent.CountDownLatch(1);
+        final PoreloContext context =
+                new PoreloContext(
+                                runner,
+                                context(dir).paths(),
+                                command -> {
+                                    if (command.contains("run")) {
+                                        started = List.copyOf(command);
+                                    }
+                                    if (command.contains("wait")) {
+                                        try {
+                                            never.await();
+                                        } catch (InterruptedException ex) {
+                                            Thread.currentThread().interrupt();
+                                        }
+                                    }
+                                    return 0;
+                                })
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+        context.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
+        try {
+            return org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                    java.time.Duration.ofSeconds(60),
+                    () ->
+                            new LoginRun(context, AgentLogin.Parts.of(context))
+                                    .run(
+                                            new AgentLogin.Signing(
+                                                    "example",
+                                                    definition(dir, "paste-code"),
+                                                    // Seen by the last look alone, not the watch.
+                                                    directory ->
+                                                            directory.endsWith("collected")
+                                                                    ? written
+                                                                    : java.util.Optional.empty()),
+                                            List.of("example-cli", "auth", "login"),
+                                            dir.toString(),
+                                            org.fuin.porelo.vault.VaultFile.Opener.passphrase(
+                                                    PASSPHRASE.clone()),
+                                            new AgentLogin.Detached(
+                                                    container -> {},
+                                                    java.time.Duration.ofSeconds(50),
+                                                    attached),
+                                            new PrintWriter(out, true)));
+        } finally {
+            never.countDown();
+        }
+    }
+
+    @Test
+    void aLoginWhoseWindowTerminalIsClosedEndsAndRemovesItsContainer(@TempDir Path dir)
+            throws Exception {
+
+        // It ran on for its 30 minutes, holding the agent's lock: the person who had closed the
+        // terminal could not sign in again until then.
+        final java.util.concurrent.atomic.AtomicInteger looks =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        final AgentLogin.Result result =
+                leftAtItsTerminal(
+                        dir, container -> looks.incrementAndGet() == 1, java.util.Optional.empty());
+
+        assertThat(result.outcome()).as(result.detail()).isEqualTo(AgentLogin.Outcome.CANCELLED);
+        assertThat(runner.lines())
+                .as("its container is removed")
+                .anyMatch(line -> line.startsWith("podman rm"));
+        // Its holding shell ignores a stop's own signal while the login runs: measured, the removal
+        // took more than ten seconds.
+        assertThat(started).containsSequence("--stop-signal", "KILL");
+    }
+
+    @Test
+    void aLoginThatHadFinishedWhenItsTerminalWasClosedIsStored(@TempDir Path dir) throws Exception {
+
+        // The person signs in and closes the terminal at once, before the watch looked.
+        final java.util.concurrent.atomic.AtomicInteger looks =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        final AgentLogin.Result result =
+                leftAtItsTerminal(
+                        dir,
+                        container -> looks.incrementAndGet() == 1,
+                        java.util.Optional.of(
+                                org.fuin.porelo.agent.api.Credential.of("oauth", "at-made-here")));
+
+        assertThat(result.outcome()).as(result.detail()).isEqualTo(AgentLogin.Outcome.STORED);
+        assertThat(context(dir).vault().read(PASSPHRASE)).containsKey("example");
     }
 
     @Test

@@ -1,0 +1,2 @@
+title: "Closing the terminal of an agent's sign-in started from a window ends that sign-in within seconds and removes its container, so a new one can be started at once; a sign-in that had finished by then is stored"
+type: fixed

@@ -306,7 +306,7 @@ final class LoginRun {
                                                             exited)));
 
             final int ran;
-            boolean abandoned = false;
+            LoginSweeps.Waited waited = LoginSweeps.Waited.ENDED;
             if (detached == null) {
                 ran = context.exec().applyAsInt(host.commandLine(arguments));
             } else {
@@ -319,7 +319,7 @@ final class LoginRun {
                 // Named once it runs, so a second start is given a container it can attach to.
                 Files.writeString(named, container);
                 detached.started().accept(container);
-                abandoned = !waited(context, podman, host, container, detached.limit());
+                waited = waited(context, podman, host, container, detached);
                 ran = 0;
             }
             // A login still running when 'podman run' returned was left with the detach key. Seen
@@ -347,6 +347,10 @@ final class LoginRun {
             // moment late is a login stored all the same.
             ended.set(true);
             settle(watcher, context.limits());
+            if (waited == LoginSweeps.Waited.CLOSED) {
+                // The last look below decides alone: a watch that hangs stores nothing behind it.
+                ending.close();
+            }
             // The login's own exit, as the holding process recorded it: 'podman run' ends with
             // the stop that followed.
             final int code = exited.get() != null ? exited.get() : ran;
@@ -383,7 +387,7 @@ final class LoginRun {
                     early,
                     storedEarly,
                     code,
-                    abandoned);
+                    waited);
 
         } catch (java.io.IOException | RuntimeException ex) {
             return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));
@@ -605,7 +609,10 @@ final class LoginRun {
         // removed rather than kept: it exists for the seconds a login takes.
         final List<String> arguments = new ArrayList<>(List.of("run"));
         if (detached != null) {
-            arguments.add("--detach");
+            // Killed when it is stopped: the shell that holds it takes no other signal while the
+            // login runs, and an abandoned one then stayed for the whole wait of a stop. What the
+            // login wrote is collected before.
+            arguments.addAll(List.of("--detach", "--stop-signal", "KILL"));
         } else {
             // Porelo's own way out of a login screen that ignores Ctrl-C: ends 'podman run'
             // and leaves the container running, which is how a detach is told apart below.

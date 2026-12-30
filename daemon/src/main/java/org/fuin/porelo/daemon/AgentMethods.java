@@ -158,7 +158,7 @@ final class AgentMethods implements AgentsServer {
                             ? List.of()
                             : host.orElseThrow()
                                     .commandLine(
-                                            // A closed terminal ends the watching, not the sign-in.
+                                            // The login ends with the terminal this runs in.
                                             List.of(
                                                     "attach",
                                                     "--sig-proxy=false",
