@@ -307,23 +307,6 @@ class MailboxGuideTest {
     }
 
     @Test
-    void leavesAFileThatDidNotChangeAlone(@TempDir final Path dir) throws IOException {
-        final Mailbox mailbox = new Mailbox(dir.resolve("porelo-p-t"));
-        mailbox.create();
-        MailboxGuide.write(
-                mailbox, Mail.none(), new MailboxGuide.Self("t", List.of(), "porelo-p-t"));
-        final var before = Files.getLastModifiedTime(mailbox.card());
-        Files.setLastModifiedTime(
-                mailbox.card(), java.nio.file.attribute.FileTime.fromMillis(1000));
-
-        MailboxGuide.write(
-                mailbox, Mail.none(), new MailboxGuide.Self("t", List.of(), "porelo-p-t"));
-
-        assertThat(Files.getLastModifiedTime(mailbox.card()).toMillis()).isEqualTo(1000);
-        assertThat(before).isNotNull();
-    }
-
-    @Test
     void aCardWrittenAgainNeverPassesThroughTheHostsHalf(@TempDir final Path dir)
             throws IOException {
         // Harm: on an SELinux host a card renamed in from there keeps the host's label, and the

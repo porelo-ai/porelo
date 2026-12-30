@@ -3,11 +3,15 @@ package org.fuin.porelo.app.messaging;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Mail;
@@ -32,6 +36,9 @@ import org.jspecify.annotations.Nullable;
  * </ul>
  */
 public final class MailboxGuide {
+
+    /** The lock file the card's writers take, beside the box the task sees and never in it. */
+    private static final String CARD_LOCK = ".card.lock";
 
     private MailboxGuide() {
         throw new UnsupportedOperationException("Utility class");
@@ -346,7 +353,9 @@ public final class MailboxGuide {
     }
 
     /**
-     * Writes both files into a task's box, each only when it changed.
+     * Writes both files into a task's box for its start: the guide only when it changed, the card
+     * always as a new file, so a pass of the daemon under way sees that it is not the one it read
+     * for.
      *
      * @param mailbox The task's mailbox, made already.
      * @param mail Whom the task can reach: its project's peers, its people and its other tasks.
@@ -354,6 +363,73 @@ public final class MailboxGuide {
      * @throws IOException Writing failed.
      */
     public static void write(final Mailbox mailbox, final Mail mail, final Self self)
+            throws IOException {
+        final String card = writeGuide(mailbox, mail, self);
+        FileLocks.holdingInside(
+                mailbox.root().resolve(CARD_LOCK),
+                () -> {
+                    GuideFile.put(mailbox.box(), mailbox.card(), card);
+                    return true;
+                });
+    }
+
+    /**
+     * The card a mailbox held at one moment; every card written is another file.
+     *
+     * @param file Which file it is; {@code null} for none.
+     * @param written When it was written; {@code null} for none.
+     */
+    record Held(@Nullable Object file, @Nullable FileTime written) {}
+
+    /**
+     * Returns the card a mailbox holds now, for a later {@link #write(Mailbox, Mail, Self,
+     * java.util.function.BooleanSupplier)} to see whether it still does.
+     *
+     * @param mailbox The task's mailbox.
+     * @return It.
+     */
+    static Held held(final Mailbox mailbox) {
+        try {
+            final BasicFileAttributes card =
+                    Files.readAttributes(
+                            mailbox.card(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return new Held(card.fileKey(), card.lastModifiedTime());
+        } catch (final IOException ex) {
+            return new Held(null, null);
+        }
+    }
+
+    /**
+     * Writes both files for a pass of the daemon, each only when it changed, and the card only
+     * while it may still be replaced: a task's start writes the same card, and the slower of the
+     * two would put back what the task had before.
+     *
+     * @param mailbox The task's mailbox, made already.
+     * @param mail Whom the task can reach.
+     * @param self The task's own names.
+     * @param replaces Whether the card may be replaced; asked under the card's lock.
+     * @throws IOException Writing failed.
+     */
+    static void write(
+            final Mailbox mailbox,
+            final Mail mail,
+            final Self self,
+            final java.util.function.BooleanSupplier replaces)
+            throws IOException {
+        final String card = writeGuide(mailbox, mail, self);
+        FileLocks.holdingInside(
+                mailbox.root().resolve(CARD_LOCK),
+                () -> {
+                    final boolean replaced = replaces.getAsBoolean();
+                    if (replaced) {
+                        put(mailbox, mailbox.card(), card);
+                    }
+                    return replaced;
+                });
+    }
+
+    /** Writes the guide when it changed, and returns what the card is to hold. */
+    private static String writeGuide(final Mailbox mailbox, final Mail mail, final Self self)
             throws IOException {
         mailbox.refuseLinks();
         put(mailbox, mailbox.guide(), text());
@@ -387,7 +463,7 @@ public final class MailboxGuide {
                 "a note from '"
                         + PersonNote.FROM
                         + "' is answered in your own output, never with a message");
-        put(mailbox, mailbox.card(), Json.write(card) + "\n");
+        return Json.write(card) + "\n";
     }
 
     private static void put(final Mailbox mailbox, final Path file, final String text)

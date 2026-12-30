@@ -573,8 +573,11 @@ public final class MessageWatch implements AutoCloseable {
         };
     }
 
-    /** What a pass moves with: its filter and its transports. */
-    private record Moving(MessagePass pass) {}
+    /**
+     * What a pass moves with: its filter and its transports, and the card each mailbox held before
+     * the pass read whom its task can reach.
+     */
+    private record Moving(MessagePass pass, java.util.Map<Path, MailboxGuide.Held> cards) {}
 
     private Moving prepared(final List<Path> mailboxes) {
         final MessagePass pass = pass();
@@ -583,7 +586,11 @@ public final class MessageWatch implements AutoCloseable {
         // its agent's answers waited for this timer, a minute. Registering a directory twice is the
         // same watch.
         mailboxWatcher.watch(mailboxes);
-        return new Moving(pass);
+        final java.util.Map<Path, MailboxGuide.Held> cards = new java.util.HashMap<>();
+        for (final Path mailbox : mailboxes) {
+            cards.put(mailbox, MailboxGuide.held(new Mailbox(mailbox)));
+        }
+        return new Moving(pass, cards);
     }
 
     /** Lets the pass act in each mailbox's conversation, then moves; within one read. */
@@ -622,11 +629,14 @@ public final class MessageWatch implements AutoCloseable {
                 // read; its own name keeps it from reading another project's holds.
                 final Mail reachable = watchPeers.peersOf(container);
                 // Whom it can reach changes as its project's tasks come and go; the guide beside it
-                // does not.
+                // does not. A card its start wrote since this pass began is the newer one.
                 MailboxGuide.write(
                         new Mailbox(mailbox),
                         reachable,
-                        watchPeers.self(container, watchPeers.projectOf(container)));
+                        watchPeers.self(container, watchPeers.projectOf(container)),
+                        () ->
+                                MailboxGuide.held(new Mailbox(mailbox))
+                                        .equals(prepared.cards().get(mailbox)));
                 final MessageSigners keys = watchPeers.keysOf(container);
                 final MessagePass.Report report =
                         prepared.pass()

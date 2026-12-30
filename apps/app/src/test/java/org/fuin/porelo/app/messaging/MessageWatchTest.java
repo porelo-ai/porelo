@@ -7,16 +7,20 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.vault.SigningKey;
 import org.fuin.porelo.vault.SshSignature;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Test for {@link MessageWatch}. */
 class MessageWatchTest {
@@ -162,6 +166,155 @@ class MessageWatchTest {
                     .as("nothing staged in its root")
                     .noneMatch(name -> name.startsWith(".guide"));
         }
+    }
+
+    // Harm: a task whose card lists nobody sends nothing to the other tasks of its conversation.
+    @ParameterizedTest(name = "the pass knew the container: {0}, the card was there before: {1}")
+    @CsvSource({"false, false", "true, false", "true, true"})
+    void a_pass_that_began_before_a_start_wrote_its_card_leaves_that_card(
+            final boolean known, final boolean before, @TempDir final Path dir) throws IOException {
+        final PoreloContext context = context(dir);
+        final String container = "porelo-plans_writer";
+        final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox(container));
+        mailbox.create();
+        if (before) {
+            // A task brought back: its start writes the card it had.
+            startWritesItsCard(mailbox, container);
+        }
+        final MessageWatch.Parts parts = MessageWatch.Parts.of(context);
+        final java.util.concurrent.atomic.AtomicInteger starts =
+                new java.util.concurrent.atomic.AtomicInteger();
+        // The pass asks for the task's own names after it read whom the task can reach: here the
+        // start writes its card in between.
+        final TransportLifecycle.Recipients startMeanwhile =
+                (name, project) -> {
+                    if (starts.getAndIncrement() == 0) {
+                        startWritesItsCard(mailbox, container);
+                    }
+                    return parts.recipients().lookup(name, project);
+                };
+
+        final int moved =
+                MessageWatch.of(
+                                with(
+                                        parts,
+                                        known ? Map.of(container, "plans") : Map.of(),
+                                        startMeanwhile),
+                                Duration.ofSeconds(60))
+                        .moveOnce();
+
+        assertThat(moved).as("the pass moved the mailbox").isEqualTo(1);
+        assertThat(starts.get()).as("the start came in between").isPositive();
+        assertThat(mailbox.card())
+                .as("the card the start wrote")
+                .content()
+                .contains("\"name\":\"reader\"", "\"room\":[\"Agent Writer\"]");
+    }
+
+    @Test
+    void a_start_that_writes_its_card_while_a_pass_replaces_it_has_the_last_word(
+            @TempDir final Path dir) throws IOException, InterruptedException {
+        final String container = "porelo-plans_writer";
+        final Mailbox mailbox = new Mailbox(context(dir).paths().messaging().mailbox(container));
+        mailbox.create();
+        final Thread start = new Thread(() -> startWritesItsCard(mailbox, container));
+
+        MailboxGuide.write(
+                mailbox,
+                Mail.none(),
+                new MailboxGuide.Self("writer", List.of(), container),
+                () -> {
+                    // The pass found the card as it was; the start comes before it is replaced.
+                    start.start();
+                    try {
+                        start.join(500);
+                    } catch (final InterruptedException ex) {
+                        throw new IllegalStateException(ex);
+                    }
+                    return true;
+                });
+        start.join(10_000);
+        assertThat(start.isAlive()).as("the start waits for good").isFalse();
+
+        assertThat(mailbox.card())
+                .as("the card the start wrote")
+                .content()
+                .contains("\"name\":\"reader\"");
+    }
+
+    @Test
+    void a_pass_leaves_a_card_that_did_not_change_alone(@TempDir final Path dir)
+            throws IOException {
+        // Harm: every pass, each second at worst, would write into every task's box.
+        final PoreloContext context = context(dir);
+        final Mailbox mailbox =
+                new Mailbox(context.paths().messaging().mailbox("porelo-plans_writer"));
+        mailbox.create();
+        final MessageWatch watch = new MessageWatch(context, Duration.ofSeconds(60));
+        watch.moveOnce();
+        final MailboxGuide.Held first = MailboxGuide.held(mailbox);
+
+        watch.moveOnce();
+
+        assertThat(first.file()).as("the pass wrote a card").isNotNull();
+        assertThat(MailboxGuide.held(mailbox)).as("the same file").isEqualTo(first);
+    }
+
+    @Test
+    void a_pass_replaces_a_card_nobody_wrote_since_it_began(@TempDir final Path dir)
+            throws IOException {
+        // Harm: a card kept for good names tasks that are gone.
+        final PoreloContext context = context(dir);
+        final String container = "porelo-plans_writer";
+        final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox(container));
+        mailbox.create();
+        startWritesItsCard(mailbox, container);
+
+        assertThat(new MessageWatch(context, Duration.ofSeconds(60)).moveOnce()).isEqualTo(1);
+
+        assertThat(mailbox.card()).as("the pass's own card").content().doesNotContain("reader");
+    }
+
+    private static void startWritesItsCard(final Mailbox mailbox, final String container) {
+        try {
+            MailboxGuide.write(
+                    mailbox,
+                    new Mail(List.of(new Mail.Peer("reader", "rooms:", Mail.Peer.VOUCHED))),
+                    new MailboxGuide.Self("writer", List.of("Agent Writer"), container));
+        } catch (final IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    private static MessageWatch.Parts with(
+            final MessageWatch.Parts parts,
+            final Map<String, String> labels,
+            final TransportLifecycle.Recipients recipients) {
+        return new MessageWatch.Parts(
+                parts.paths(),
+                parts.runner(),
+                parts.limits(),
+                parts.lifecycle(),
+                parts.conversations(),
+                parts.vaultOpen(),
+                parts.cache(),
+                parts.projects(),
+                () -> new ProjectNames.Read(labels, Map.of()),
+                parts.tasks(),
+                parts.candidates(),
+                recipients,
+                parts.reservations(),
+                parts.moderation(),
+                parts.signers(),
+                parts.nobody(),
+                parts.identities(),
+                parts.members(),
+                parts.reading(),
+                parts.vaultWait(),
+                parts.wake(),
+                parts.forgeTokens(),
+                parts.settings(),
+                parts.projectReader());
     }
 
     // Harm: each podman call costs a VM up to a second of CPU; asked again for every mailbox, an

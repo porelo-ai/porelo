@@ -1,0 +1,2 @@
+title: "A new task in a chat keeps the card that names the chat's room and other tasks; the daemon no longer replaces it with an empty one"
+type: fixed
