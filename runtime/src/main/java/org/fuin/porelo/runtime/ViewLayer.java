@@ -58,6 +58,10 @@ final class ViewLayer {
 
     private static final String DEBIAN_KEYRING = "/usr/share/keyrings/debian-archive-keyring.gpg";
 
+    private static final String DEBIAN_SOURCE = "/etc/apt/sources.list.d/porelo-debian.list";
+
+    private static final String DEBIAN_PREFERENCE = "/etc/apt/preferences.d/porelo-debian.pref";
+
     private ViewLayer() {}
 
     /**
@@ -93,7 +97,8 @@ final class ViewLayer {
             lines.add("# The browser is the distribution's own. Ubuntu has none that runs in a");
             lines.add(
                     "# container, so there Debian's comes, from a .list file: the apt steps point");
-            lines.add("# only .sources files at another mirror, and Debian's address must stay.");
+            lines.add("# only .sources files at another mirror, and Debian's address must stay");
+            lines.add("# until the browser is installed. Then the file goes.");
         }
         lines.add(Containerfile.aptRun(project));
         lines.add("    if command -v apt-get >/dev/null 2>&1; then \\");
@@ -156,6 +161,7 @@ final class ViewLayer {
                     "            porelo_packages=\""
                             + BROWSER
                             + "$porelo_beside\"; porelo_install; \\");
+            lines.add("            rm -f " + DEBIAN_SOURCE + " " + DEBIAN_PREFERENCE + "; \\");
             lines.add("        fi; \\");
         } else {
             lines.add("        porelo_packages='" + own + "'; porelo_install; \\");
@@ -178,7 +184,7 @@ final class ViewLayer {
                 "        esac; \\");
     }
 
-    /** Debian's archive beside Ubuntu's, preferred for the browser alone. */
+    /** Debian's archive beside Ubuntu's until the browser is installed, preferred for it alone. */
     private static List<String> debian() {
         return List.of(
                 "            printf '%s\\n' \\",
@@ -188,11 +194,11 @@ final class ViewLayer {
                 "                \"deb [signed-by="
                         + DEBIAN_KEYRING
                         + "] http://deb.debian.org/debian-security $porelo_suite-security main\" \\",
-                "                > /etc/apt/sources.list.d/porelo-debian.list; \\",
+                "                > " + DEBIAN_SOURCE + "; \\",
                 "            printf '%s\\n' \\",
                 "                'Package: *' 'Pin: release o=Debian' 'Pin-Priority: 100' '' \\",
                 "                'Package: chromium*' 'Pin: release o=Debian' 'Pin-Priority: 990' \\",
-                "                > /etc/apt/preferences.d/porelo-debian.pref; \\");
+                "                > " + DEBIAN_PREFERENCE + "; \\");
     }
 
     /**

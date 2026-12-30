@@ -1,0 +1,2 @@
+title: "The image of a project that asks for a browser on an Ubuntu base no longer keeps Debian's package source and preference once the browser is installed, so a finished image asks Ubuntu's archives alone; the next build of the image brings a newer browser"
+type: fixed

@@ -37,7 +37,8 @@ class ViewLayerTest {
     /**
      * Each package manager: writes down its call, and installs the programs of the packages named,
      * but for the one in the file {@code lacking}. An update fails once Debian's archive is there
-     * while the sources match the file {@code failing}.
+     * while the sources match the file {@code failing}. The browser's install copies Debian's
+     * source and preference, as they are at that moment, into the directory itself.
      */
     private static final String PACKAGE_MANAGER =
             """
@@ -57,7 +58,8 @@ class ViewLayerTest {
                     x11-utils) program=xdpyinfo ;;
                     imagemagick|ImageMagick) program=import ;;
                     openbox|setxkbmap|xdpyinfo|xdotool) program=$package ;;
-                    chromium) program=chromium; [ "${0##*/}" != dnf ] || program=chromium-browser ;;
+                    chromium) program=chromium; [ "${0##*/}" != dnf ] || program=chromium-browser
+                        cp etc/apt/*/porelo-debian.* . 2>/dev/null || : ;;
                     *) continue ;;
                 esac
                 if [ -e lacking ] && [ "$(cat lacking)" = "$program" ]; then continue; fi
@@ -264,7 +266,7 @@ class ViewLayerTest {
                 .doesNotContain("chromium");
         assertThat(installs(run).getLast()).isEqualTo(second);
         assertThat(debianList(directory)).containsExactlyElementsOf(debianLines(suite));
-        assertThat(directory.resolve("etc/apt/preferences.d/porelo-debian.pref"))
+        assertThat(directory.resolve("porelo-debian.pref"))
                 .hasContent(
                         """
                         Package: *
@@ -275,12 +277,18 @@ class ViewLayerTest {
                         Pin: release o=Debian
                         Pin-Priority: 990
                         """);
+        assertNothingOfDebianIsLeft(directory);
         assertThat(run(directory, "./usr/local/bin/chromium", "x").output()).endsWith(" x\n");
     }
 
+    private static void assertNothingOfDebianIsLeft(final Path directory) {
+        assertThat(directory.resolve("etc/apt/sources.list.d/porelo-debian.list")).doesNotExist();
+        assertThat(directory.resolve("etc/apt/preferences.d/porelo-debian.pref")).doesNotExist();
+    }
+
+    /** Debian's source at the moment of the browser's install. */
     private static List<String> debianList(final Path directory) throws Exception {
-        return Files.readAllLines(directory.resolve("etc/apt/sources.list.d/porelo-debian.list"))
-                .stream()
+        return Files.readAllLines(directory.resolve("porelo-debian.list")).stream()
                 .map(line -> line.replace("./usr/", "/usr/"))
                 .toList();
     }
@@ -321,6 +329,7 @@ class ViewLayerTest {
                 .as("the sources were pointed at the project's mirror: %s", run.output())
                 .contains("URIs: " + source);
         assertThat(debianList(directory)).containsExactlyElementsOf(debianLines("bookworm"));
+        assertNothingOfDebianIsLeft(directory);
     }
 
     @ParameterizedTest
