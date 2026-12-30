@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.app.PlantedLog;
+import org.fuin.porelo.app.TaskIdentityFixture;
 import org.fuin.porelo.app.account.AccountConfig;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -294,6 +295,78 @@ class McpWiringTest {
                         .contains("OTEL_SERVICE_NAME=porelo-mcp", "TRACEPARENT=" + span.trace());
             }
         }
+    }
+
+    // Harm: named by its container's short names, porelo-mcp throws every signature of it away.
+    @Test
+    void aTaskIsNamedByItsFullNamesAtItsStartAndItsResumeWhateverItsContainerIsCalled()
+            throws Exception {
+        stand(RUNS);
+        final PoreloContext context = context();
+        final String named =
+                org.fuin.porelo.core.project.ContainerName.encoded(
+                        "a-long-project", "a-long-task", "ap", "at", 1000);
+        assertThat(named).as("the short names alone").doesNotContain("long");
+        TaskIdentityFixture.running(
+                context.paths(), named, "a-long-project", "a-long-task", "1".repeat(64));
+        for (final Path record :
+                List.of(
+                        context.paths().tasks().containerState(named),
+                        context.paths().tasks().taskRecord(named))) {
+            final Path sidecar = record.resolve("sidecar.json");
+            Files.writeString(
+                    sidecar,
+                    Files.readString(sidecar)
+                            .replaceFirst("\\{", "{\"projectShort\":\"ap\",\"taskShort\":\"at\","));
+        }
+        try {
+            final McpWiring.Endpoint endpoint =
+                    McpWiring.open(
+                                    context,
+                                    named,
+                                    "a-long-project",
+                                    org.fuin.porelo.gate.review.TaskParts.ownWork())
+                            .orElseThrow();
+
+            McpWiring.start(context, endpoint);
+
+            assertThat(Files.readAllLines(dir.resolve("env")))
+                    .contains("PORELO_TASK_PRINCIPAL=task:a-long-project:a-long-task");
+            assertThat(Files.readAllLines(dir.resolve("args")))
+                    .as("one that does not know it is started as before")
+                    .noneMatch(argument -> argument.contains("a-long-task"));
+
+            McpWiring.stop(context, named);
+            Files.delete(dir.resolve("env"));
+            assertThat(
+                            McpWiring.resume(
+                                    context,
+                                    named,
+                                    "a-long-project",
+                                    () -> Optional.of(endpoint.token())))
+                    .isNull();
+            assertThat(Files.readAllLines(dir.resolve("env")))
+                    .contains("PORELO_TASK_PRINCIPAL=task:a-long-project:a-long-task");
+        } finally {
+            TaskLifecycle.stopHelpers(context.paths().tasks().containerState(named));
+        }
+    }
+
+    @Test
+    void aTaskWhoseRecordsDoNotReadIsNamedByNoPrincipal() throws Exception {
+        stand(RUNS);
+        final PoreloContext context = context();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
+
+        McpWiring.start(context, endpoint);
+
+        assertThat(Files.readString(dir.resolve("env"))).doesNotContain("PORELO_TASK_PRINCIPAL");
     }
 
     @Test

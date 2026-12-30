@@ -22,6 +22,7 @@ import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.messaging.TaskGuideText;
 import org.fuin.porelo.app.model.NoAgent;
+import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskLifecycle;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.Directories;
@@ -36,8 +37,9 @@ import org.jspecify.annotations.Nullable;
  * <p>Whether a task gets one is the daemon's, from the project's signed file, asked through {@link
  * McpDaemonSockets}: an empty answer starts nothing and changes nothing. What it is told follows
  * porelo-mcp's {@code doc/binding.md}: its arguments name the task, the socket it binds and the
- * daemon socket opened for it; its token comes as one line on standard input, never in an argument,
- * the environment or a log; and the task counts as started with it once it printed {@code ready}.
+ * daemon socket opened for it, and {@link #PRINCIPAL} its principal; its token comes as one line on
+ * standard input, never in an argument, the environment or a log; and the task counts as started
+ * with it once it printed {@code ready}.
  *
  * <p>The gateway reaches it as the destination {@link #DESTINATION}, {@code unix:<socket>}, adding
  * the token as {@code Authorization: Bearer <token>}; the agent in the task holds only its own
@@ -74,6 +76,13 @@ public final class McpWiring {
 
     /** Where its standard output goes, which the start reads {@code ready} from. */
     static final String OUT = "mcp.out";
+
+    /**
+     * The variable that names the principal it serves, as {@code SignFor} answers it. Out of the
+     * environment, since a porelo-mcp that does not know it ignores it, where it refuses an unknown
+     * option.
+     */
+    static final String PRINCIPAL = "PORELO_TASK_PRINCIPAL";
 
     /** What it logs, on its standard error. */
     static final String LOG = "mcp.log";
@@ -439,6 +448,7 @@ public final class McpWiring {
                             .redirectError(
                                     ProcessBuilder.Redirect.appendTo(state.resolve(LOG).toFile()));
             HelperEnvironment.trace(builder.environment(), BINARY);
+            principal(builder.environment(), context, endpoint.container());
             process = starter.start(builder);
         } catch (IOException ex) {
             write(state, endpoint.socket(), "failed", -1);
@@ -469,6 +479,23 @@ public final class McpWiring {
         process.onExit()
                 .thenAccept(ended -> ended(state, endpoint.socket(), pid, ended.exitValue()));
         return command;
+    }
+
+    /**
+     * Names the task by the full names of its records, as {@code SignFor} does: the container's
+     * name may hold short ones. A task whose records do not read gets none, and never one left in
+     * this process's own environment.
+     */
+    private static void principal(
+            Map<String, String> environment, PoreloContext context, String container) {
+        if (TaskIdentities.retained(context.paths(), container)
+                instanceof TaskIdentities.Found found) {
+            environment.put(
+                    PRINCIPAL,
+                    ServiceSigner.principal(found.identity().project(), found.identity().task()));
+        } else {
+            environment.remove(PRINCIPAL);
+        }
     }
 
     /** Runs between an end's look at the record and its write; a test holds a stop there. */
