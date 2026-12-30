@@ -216,17 +216,26 @@ public final class KeyStock {
     /**
      * What {@link #keyStock} answers.
      *
-     * @param wanted The keys that lack a certificate.
+     * @param pending The keys that lack a certificate, each with the end it may be certified until.
      * @param left How many certified keys are left that cover the release asked for.
      * @param certifiers The keys that may certify the project's keys, as a start gives them; empty
      *     for a project that names none.
      */
-    public record Wants(List<Wanted> wanted, int left, List<String> certifiers) {
+    public record Wants(List<Pending> pending, int left, List<String> certifiers) {
 
         /** Compact constructor: the lists are copied. */
         public Wants {
-            wanted = List.copyOf(wanted);
+            pending = List.copyOf(pending);
             certifiers = List.copyOf(certifiers);
+        }
+
+        /**
+         * Returns the keys that lack a certificate, without their ends.
+         *
+         * @return The keys.
+         */
+        public List<Wanted> wanted() {
+            return pending.stream().map(Pending::wanted).toList();
         }
     }
 
@@ -439,10 +448,7 @@ public final class KeyStock {
     public Wants keyStock(
             String project, String purpose, KeyRelease release, int count, Instant until) {
         final Made made = made(project, purpose, release, count, until);
-        return new Wants(
-                made.pending().stream().map(Pending::wanted).toList(),
-                made.covering(),
-                certifiers.apply(project));
+        return new Wants(made.pending(), made.covering(), certifiers.apply(project));
     }
 
     /**

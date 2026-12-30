@@ -222,7 +222,7 @@ final class TaskCertificatesMethods implements TaskCertificatesServer {
                                     until);
                     return KeyStockAnswer.builder()
                             .wanted(
-                                    wants.wanted().stream()
+                                    wants.pending().stream()
                                             .map(TaskCertificatesMethods::wanted)
                                             .toList())
                             .left(wants.left())
@@ -231,12 +231,15 @@ final class TaskCertificatesMethods implements TaskCertificatesServer {
                 });
     }
 
-    private static StockKey wanted(final KeyStock.Wanted wanted) {
+    /** A key as the contract says it: with its own end, which an earlier call may have chosen. */
+    static StockKey wanted(final KeyStock.Pending pending) {
+        final KeyStock.Wanted wanted = pending.wanted();
         return StockKey.builder()
                 .name(wanted.name())
                 .principal(wanted.principal())
                 .key(wanted.key())
                 .key_id(wanted.keyId())
+                .until(pending.until().toString())
                 .build();
     }
 

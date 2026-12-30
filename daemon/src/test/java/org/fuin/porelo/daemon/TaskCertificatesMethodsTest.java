@@ -108,6 +108,25 @@ class TaskCertificatesMethodsTest {
                 .isEqualTo("InvalidParameter");
     }
 
+    // Harm: a person certifies a key for longer than its end, and the whole call is refused.
+    @Test
+    void aKeyIsAnsweredWithTheEndItWasMadeWith() {
+        final Instant until = Instant.parse("2026-11-12T10:00:00Z");
+
+        assertThat(
+                        TaskCertificatesMethods.wanted(
+                                        new org.fuin.porelo.app.task.KeyStock.Pending(
+                                                new org.fuin.porelo.app.task.KeyStock.Wanted(
+                                                        "ahead-00000001",
+                                                        "task:demo:ahead-00000001",
+                                                        "ssh-ed25519 AAAA",
+                                                        "porelo task ahead-00000001"),
+                                                until))
+                                .toDocument())
+                .containsEntry("name", "ahead-00000001")
+                .containsEntry("until", until.toString());
+    }
+
     // Harm: a stock filled without a release, or with one that cannot be signed in, would make keys
     // the person never released for a repository.
     @Test
