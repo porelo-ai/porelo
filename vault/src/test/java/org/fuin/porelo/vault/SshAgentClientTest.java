@@ -403,8 +403,10 @@ class SshAgentClientTest {
     private static void withReply(Path dir, byte[] reply, Consumer<SshAgentClient> assertion)
             throws Exception {
         final Path socket = dir.resolve("agent.sock");
+        // An ordinary thread: on Windows a virtual one can miss what arrives on a new socket that
+        // got the number of one closed just before.
         try (var server = ServerSocketChannel.open(StandardProtocolFamily.UNIX);
-                var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                var executor = Executors.newSingleThreadExecutor()) {
             server.bind(UnixDomainSocketAddress.of(socket));
             final var peer =
                     executor.submit(
