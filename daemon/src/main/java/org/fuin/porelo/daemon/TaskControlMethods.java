@@ -35,6 +35,8 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.StartReviewAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartReviewRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StopAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StopRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StopStartAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StopStartRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.TailAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.TailRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlRoutes;
@@ -121,7 +123,8 @@ final class TaskControlMethods implements TaskControlServer {
                     REMOVE,
                     RESULT,
                     SCREEN,
-                    START_REVIEW ->
+                    START_REVIEW,
+                    STOP_START ->
                     Allowed.OWNER;
         };
     }
@@ -174,6 +177,11 @@ final class TaskControlMethods implements TaskControlServer {
     @Override
     public StopAnswer stop(final Call<StopRequest> call) {
         return TaskLifecycleMethods.stop(parts.control(), parts.reviews(), call.request().task());
+    }
+
+    @Override
+    public StopStartAnswer stopStart(final Call<StopStartRequest> call) throws IOException {
+        return TaskLifecycleMethods.stopStart(parts.context(), call.request().id());
     }
 
     @Override

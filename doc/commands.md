@@ -150,7 +150,7 @@ The `watch-builds` and `check-certificate` commands in the table are helpers run
 | Command | What you get |
 |---|---|
 | `porelo task start [TASK]` | Creates a task or starts a stopped one. |
-| `porelo task list [--json]` | Shows tasks and what each is doing; `--json` adds what holds your unattended starts. |
+| `porelo task list [--json]` | Shows tasks and what each is doing, and the starts under way or failed; `--json` adds what holds your unattended starts. |
 | `porelo task status TASK [--json]` | Shows one task and its work. |
 | `porelo task records --project PROJECT --since TIME [--json]` | Shows task records for a project. |
 | `porelo task reports TASK [--after N] [--json]` | Shows what a task reported back. |

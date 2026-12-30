@@ -55,6 +55,8 @@ final class ClaimFile {
      * @param begun Which start of the task was the last one, or "" before any. Every start gives a
      *     value of its own, also one that brings the same task back; what only keeps a running
      *     task's helpers leaves it.
+     * @param by What holds the name: the id of the start's record, {@link #KEEPING} for what only
+     *     keeps a running task's helpers, or "" for a start without a record.
      */
     record Claim(
             String project,
@@ -66,7 +68,11 @@ final class ClaimFile {
             long pid,
             String started,
             @Nullable Branch branch,
-            String begun) {
+            String begun,
+            String by) {
+
+        /** What only keeps a running task's helpers holds its name as this; no start's id. */
+        static final String KEEPING = "keeping";
 
         /**
          * A claim of a name alone.
@@ -89,7 +95,7 @@ final class ClaimFile {
                 String id,
                 long pid,
                 String started) {
-            this(project, task, container, attempt, stage, id, pid, started, null, "");
+            this(project, task, container, attempt, stage, id, pid, started, null, "", "");
         }
 
         /**
@@ -100,7 +106,7 @@ final class ClaimFile {
          */
         Claim on(Branch claimed) {
             return new Claim(
-                    project, task, container, attempt, stage, id, pid, started, claimed, begun);
+                    project, task, container, attempt, stage, id, pid, started, claimed, begun, by);
         }
 
         /**
@@ -123,7 +129,7 @@ final class ClaimFile {
          */
         Claim held(long holder, String start) {
             return new Claim(
-                    project, task, container, attempt, stage, id, holder, start, branch, begun);
+                    project, task, container, attempt, stage, id, holder, start, branch, begun, by);
         }
 
         /**
@@ -134,7 +140,19 @@ final class ClaimFile {
          */
         Claim begun(String start) {
             return new Claim(
-                    project, task, container, attempt, stage, id, pid, started, branch, start);
+                    project, task, container, attempt, stage, id, pid, started, branch, start, by);
+        }
+
+        /**
+         * Returns this claim with what holds the name.
+         *
+         * @param holder A start's id, {@link #KEEPING} or "".
+         * @return A copy.
+         */
+        Claim by(String holder) {
+            return new Claim(
+                    project, task, container, attempt, stage, id, pid, started, branch, begun,
+                    holder);
         }
 
         /**
@@ -308,7 +326,8 @@ final class ClaimFile {
                                         text(map, "branch"),
                                         map.containsKey("address") ? text(map, "address") : "")
                                 : null,
-                        map.containsKey("begun") ? text(map, "begun") : "");
+                        map.containsKey("begun") ? text(map, "begun") : "",
+                        map.containsKey("by") ? text(map, "by") : "");
         final boolean unknown =
                 result.stage() == Stage.RETIRED
                         && result.project().isEmpty()
@@ -376,6 +395,9 @@ final class ClaimFile {
             map.put("started", value.started());
             if (!value.begun().isEmpty()) {
                 map.put("begun", value.begun());
+            }
+            if (!value.by().isEmpty()) {
+                map.put("by", value.by());
             }
             final Branch branch = value.branch();
             if (branch != null) {

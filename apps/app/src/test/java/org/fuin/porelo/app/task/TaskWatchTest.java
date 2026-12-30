@@ -119,13 +119,13 @@ class TaskWatchTest {
     void oneTaskChangingRedrawsItsRowAndNoOther() {
         final Recording terminal = new Recording();
         final TaskWatch view = new TaskWatch(new TaskWatch.Screen(terminal), null);
-        view.listed(machine("Up 1 minute"), List.of(), NOW);
+        view.listed(machine("Up 1 minute"), List.of(), List.of(), NOW);
         assertThat(terminal.drawn())
                 .as("the first list draws the screen: hint line, header, three rows")
                 .startsWith("enter")
                 .hasSize(1 + 5);
 
-        view.listed(machine("Exited (1) 3 seconds ago"), List.of(), NOW.plusSeconds(5));
+        view.listed(machine("Exited (1) 3 seconds ago"), List.of(), List.of(), NOW.plusSeconds(5));
 
         assertThat(terminal.drawn())
                 .as("only the row of the task that changed")
@@ -140,7 +140,7 @@ class TaskWatchTest {
     void aMinuteWithNoChangeWritesOnlyAges() {
         final Recording terminal = new Recording();
         final TaskWatch view = new TaskWatch(new TaskWatch.Screen(terminal), null);
-        view.listed(machine("Up 1 minute"), List.of(), NOW);
+        view.listed(machine("Up 1 minute"), List.of(), List.of(), NOW);
         terminal.drawn();
 
         view.tick(NOW.plus(Duration.ofMinutes(1)));
@@ -161,7 +161,7 @@ class TaskWatchTest {
         final List<TaskInventory.Task> tasks = new ArrayList<>(machine("Up 1 minute"));
         tasks.set(2, task("other", "ab", "Up 9 minutes", TaskInventory.Activity.WAITING));
 
-        view.listed(tasks, List.of(), NOW);
+        view.listed(tasks, List.of(), List.of(), NOW);
 
         final List<String> drawn = terminal.drawn();
         assertThat(drawn)
@@ -182,7 +182,7 @@ class TaskWatchTest {
     void aWaitingClearanceQuestionIsOneLineThatGoesWithItsVerdict() {
         final Recording terminal = new Recording();
         final TaskWatch view = new TaskWatch(new TaskWatch.Screen(terminal), null);
-        view.listed(machine("Up 1 minute"), List.of(), NOW);
+        view.listed(machine("Up 1 minute"), List.of(), List.of(), NOW);
         terminal.drawn();
 
         view.prompted(question("porelo-uc-build", "k1"), NOW);
@@ -203,7 +203,7 @@ class TaskWatchTest {
     void aQuestionGoesWhenItsDeadlinePasses() {
         final Recording terminal = new Recording();
         final TaskWatch view = new TaskWatch(new TaskWatch.Screen(terminal), null);
-        view.listed(machine("Up 1 minute"), List.of(), NOW);
+        view.listed(machine("Up 1 minute"), List.of(), List.of(), NOW);
         final Map<String, Object> asked = question("porelo-uc-build", "k1");
         asked.put("deadline", NOW.plusSeconds(30).toString());
         view.prompted(asked, NOW);
@@ -218,7 +218,7 @@ class TaskWatchTest {
     void underAProjectOnlyItsOwnTasksQuestionsAreCounted() {
         final Recording terminal = new Recording();
         final TaskWatch view = new TaskWatch(new TaskWatch.Screen(terminal), "uc");
-        view.listed(machine("Up 1 minute"), List.of(), NOW);
+        view.listed(machine("Up 1 minute"), List.of(), List.of(), NOW);
         final List<String> first = terminal.drawn();
 
         view.prompted(question("porelo-ab-other", "k2"), NOW);
@@ -242,7 +242,7 @@ class TaskWatchTest {
         final TaskWatch view =
                 new TaskWatch(
                         new TaskWatch.Screen(new TaskWatch.Ansi(new PrintWriter(screen))), null);
-        view.listed(machine("Up 1 minute"), List.of(), NOW);
+        view.listed(machine("Up 1 minute"), List.of(), List.of(), NOW);
         final String drawn = screen.toString();
 
         view.close();
@@ -261,12 +261,13 @@ class TaskWatchTest {
     void outputThatIsNoTerminalIsALineForEachChangeWithoutEscapes() {
         final StringWriter log = new StringWriter();
         final TaskWatch view = new TaskWatch(new TaskWatch.Log(new PrintWriter(log)), null);
-        view.listed(machine("Up 1 minute"), List.of(), NOW);
+        view.listed(machine("Up 1 minute"), List.of(), List.of(), NOW);
         view.tick(NOW.plus(Duration.ofMinutes(1)));
         final int listed = log.toString().length();
 
         view.listed(
                 machine("Exited (1) 3 seconds ago"),
+                List.of(),
                 List.of(),
                 Instant.parse("2026-11-12T10:02:00Z"));
         view.prompted(question("porelo-uc-build", "k1"), Instant.parse("2026-11-12T10:02:01Z"));

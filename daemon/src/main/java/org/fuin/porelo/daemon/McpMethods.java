@@ -46,6 +46,8 @@ final class McpMethods {
                     // identity.
                     "CheckoutPullRequests",
                     "StartReview",
+                    // Any start of the account, another project's too, for the person to end.
+                    "StopStart",
                     // Read with the person's forge credentials: the names of private repositories.
                     "ForgeRepositories",
                     "ForgeRepositoriesPage",

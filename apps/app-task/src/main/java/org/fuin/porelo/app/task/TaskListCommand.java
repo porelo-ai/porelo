@@ -66,8 +66,9 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
     @Option(
             names = "--json",
             description =
-                    "Answers a program as the daemon's List does: the tasks, and what holds this"
-                            + " account's unattended starts; needs no daemon.")
+                    "Answers a program as the daemon's List does: the tasks, the starts under way or"
+                            + " failed, and what holds this account's unattended starts; needs no"
+                            + " daemon.")
     private boolean json;
 
     @Spec private CommandSpec spec;
@@ -129,11 +130,19 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
         // Asked of the inventory rather than assembled here: the daemon answers the same question
         // for the interface, and two implementations of it would drift.
         final TaskInventory inventory = new TaskInventory(context);
+        // Before the tasks: a start whose task comes up in between is in one of the two.
+        final List<StartEntry> starts = StartsUnderWay.of(context).list();
         final List<TaskInventory.Task> tasks = TaskInventory.derivingOnce(context).tasks();
         // Named like a task and not listed: a container Porelo holds no id for. Said under every
         // listing, a project's too, since such a container has no project anything could read.
         final List<String> unlisted = inventory.unrecognized(tasks);
-        TaskListing.print(TaskListing.of(tasks, project), unlisted, java.time.Instant.now(), out);
+        TaskListing.print(
+                TaskListing.of(tasks, project),
+                TaskListing.startsOf(
+                        StartRows.of(starts, names(tasks), java.time.Instant.now()), project),
+                unlisted,
+                java.time.Instant.now(),
+                out);
         // Not a row: no container answers for it, and its name stays taken until it is removed.
         for (final TaskInventory.Gone gone : inventory.gone()) {
             if (project == null || project.equals(gone.project())) {
@@ -144,11 +153,17 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
         return 0;
     }
 
+    private static Set<String> names(final List<TaskInventory.Task> tasks) {
+        return tasks.stream()
+                .map(TaskInventory.Task::name)
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
     /**
      * Answers the listing once as one JSON object, from this process's own inventory and the
-     * account's own lasting state, with no daemon: tasks, unrecognized, startsHeld (an empty list
-     * being none), restartedAt where it reads, usageReached where the limit records read, and
-     * deputy.
+     * account's own lasting state, with no daemon: tasks, unrecognized, starts, startsHeld (an
+     * empty list being none), restartedAt where it reads, usageReached where the limit records
+     * read, and deputy.
      *
      * @param context The machine.
      * @param project The one project whose tasks are listed, or {@code null} for every task.
@@ -162,6 +177,8 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
             final PrintWriter out,
             final PrintWriter err) {
         final TaskInventory inventory = new TaskInventory(context);
+        // Before the tasks: a start whose task comes up in between is in one of the two.
+        final List<StartEntry> starts = StartsUnderWay.of(context).list();
         final List<TaskInventory.Task> found = TaskInventory.derivingOnce(context).tasks();
         final List<TaskInventory.Task> listed = TaskListing.of(found, project);
         final Map<String, Object> answer = new java.util.LinkedHashMap<>();
@@ -172,6 +189,12 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
                                 listed,
                                 inventory.rows(listed, line -> err.println("porelo: " + line))));
         answer.put("unrecognized", inventory.unrecognized(found));
+        answer.put(
+                "starts",
+                StartRows.documents(
+                        TaskListing.startsOf(
+                                StartRows.of(starts, names(found), java.time.Instant.now()),
+                                project)));
         final StartsHolds holds = new StartsHolds(context);
         answer.put("startsHeld", holds.holds().stream().map(StartsHolds.Hold::asMap).toList());
         final String at = holds.restartedAt();
@@ -273,6 +296,7 @@ public class TaskListCommand implements Callable<Integer>, PoreloFactory.Context
                         final WatchAnswer list = answer.value();
                         view.listed(
                                 TaskRows.read(list(list.toDocument().get("tasks"))),
+                                java.util.Objects.requireNonNullElse(list.starts(), List.of()),
                                 list.unrecognized(),
                                 clock.instant());
                         return true;

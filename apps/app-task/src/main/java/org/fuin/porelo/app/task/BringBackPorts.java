@@ -245,4 +245,7 @@ interface BringBackPorts {
 
     /** Releases the reservation of the task's name. */
     void releaseReservation();
+
+    /** Says that the task's container is started again from here on. */
+    default void bringsUp() {}
 }

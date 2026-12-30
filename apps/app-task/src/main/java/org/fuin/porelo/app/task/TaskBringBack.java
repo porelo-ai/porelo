@@ -775,6 +775,7 @@ final class TaskBringBack {
         // to be started again is everything that lives on the host, which is what resume does.
         final org.fuin.porelo.app.model.StartSteps steps = ports.steps();
         steps.at(container);
+        ports.bringsUp();
         steps.started(StartStep.Step.HELPERS);
         try {
             final java.util.concurrent.atomic.AtomicReference<@Nullable String> heldNow =

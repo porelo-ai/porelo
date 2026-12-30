@@ -246,6 +246,35 @@ class TaskAnswerCutsTest {
         assertThat(sent.more).as("only the first, the change was another task's").hasSize(1);
     }
 
+    // Harm: a task is told what the account starts elsewhere, or woken at each step of it.
+    @Test
+    void aTaskIsToldNoStartAndNothingOfItsChange() throws IOException {
+        final PoreloContext context = context();
+        own(context);
+        final Sent listed = new Sent();
+        final Sent watched = new Sent();
+
+        cut(context, OWN, "List", listed, "List", "Logs")
+                .last(
+                        list(List.of(task(OWN, "work"))).toBuilder()
+                                .starts(List.of(WatchedStartsTest.row("a", "STARTING", 0)))
+                                .build());
+        final Answers<? super WireRecord> watch = cut(context, OWN, "Watch", watched, "Watch");
+        for (final double share : List.of(0.1, 0.2)) {
+            watch.more(
+                    watch(List.of(task(OWN, "work"))).toBuilder()
+                            .starts(List.of(WatchedStartsTest.row("a", "STARTING", share)))
+                            .build());
+        }
+
+        assertThat(listed.last)
+                .singleElement()
+                .satisfies(answer -> assertThat(answer.toDocument()).doesNotContainKey("starts"));
+        assertThat(watched.more)
+                .singleElement()
+                .satisfies(answer -> assertThat(answer.toDocument()).doesNotContainKey("starts"));
+    }
+
     @Test
     void aWatchSendsNothingForAChangeTheSectionHides() throws IOException {
         final PoreloContext context = context();

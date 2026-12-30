@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.fuin.porelo.app.model.AgentWaiting;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RunningStart;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -132,6 +133,8 @@ final class TaskWatch implements AutoCloseable {
 
     private List<TaskInventory.Task> all = List.of();
 
+    private List<RunningStart> starts = List.of();
+
     private List<String> unrecognized = List.of();
 
     private boolean listed;
@@ -157,14 +160,17 @@ final class TaskWatch implements AutoCloseable {
      * Takes a list the daemon sent, which replaces the one held.
      *
      * @param tasks Every task on the machine.
+     * @param starts The starts under way and the failed ones.
      * @param unrecognized The containers named like tasks that are not listed.
      * @param now When it arrived.
      */
     synchronized void listed(
             final List<TaskInventory.Task> tasks,
+            final List<RunningStart> starts,
             final List<String> unrecognized,
             final Instant now) {
         this.all = List.copyOf(tasks);
+        this.starts = List.copyOf(starts);
         this.unrecognized = List.copyOf(unrecognized);
         this.listed = true;
         show(now);
@@ -231,22 +237,24 @@ final class TaskWatch implements AutoCloseable {
      */
     synchronized Frame frame(final Instant now) {
         final List<TaskInventory.Task> tasks = TaskListing.of(all, project);
+        final List<RunningStart> underWay = TaskListing.startsOf(starts, project);
         final List<Shown> shown =
-                tasks.stream()
-                        .map(
-                                task ->
-                                        new Shown(
-                                                task.name(),
-                                                TaskListing.row(task, now),
-                                                waitsForSomebody(task)))
-                        // Stable, so the listing's own order holds within each half.
-                        .sorted(Comparator.comparing((Shown task) -> !task.marked()))
-                        .toList();
-        return new Frame(
-                hint(tasks),
-                shown,
-                TaskListing.none(unrecognized),
-                TaskListing.notes(tasks, unrecognized));
+                new ArrayList<>(
+                        tasks.stream()
+                                .map(
+                                        task ->
+                                                new Shown(
+                                                        task.name(),
+                                                        TaskListing.row(task, now),
+                                                        waitsForSomebody(task)))
+                                // Stable, so the listing's own order holds within each half.
+                                .sorted(Comparator.comparing((Shown task) -> !task.marked()))
+                                .toList());
+        underWay.forEach(
+                start -> shown.add(new Shown(start.id(), TaskListing.row(start, now), false)));
+        final List<String> notes = new ArrayList<>(TaskListing.steps(underWay));
+        notes.addAll(TaskListing.notes(tasks, unrecognized));
+        return new Frame(hint(tasks), shown, TaskListing.none(unrecognized), notes);
     }
 
     @Override

@@ -411,6 +411,9 @@ public final class TaskLaunch {
     /** The task this start reserved last, for the answer when a stop calls it off. */
     private String reservedContainer = "";
 
+    /** What the task this start reserved last is known by as its own, once it let go of it. */
+    private TaskReservations.@Nullable ServedStart reservedBy;
+
     /** The project of the task this start reserved last. */
     private String reservedProject = "";
 
@@ -1214,27 +1217,147 @@ public final class TaskLaunch {
      */
     public @Nullable LaunchExisting startExisting(final StartNotices notices, boolean goingIn) {
         stopped = false;
+        broughtUp = false;
+        steps.reopen();
         final BringBackOutcome outcome;
+        final SaidLast saidLast = new SaidLast(notices);
         try {
             outcome =
                     new TaskBringBack(launchParts(), context, request, bringBackPorts())
-                            .bringBack(notices, goingIn);
+                            .bringBack(saidLast, goingIn);
+            if (outcome instanceof BringBackOutcome.Answered there
+                    && BringBackOutcome.RUNNING.equals(there.action())) {
+                // Another start brought it up meanwhile: it is not this one's to stop.
+                broughtUp = false;
+            }
             endIfStopped();
         } catch (RuntimeException ex) {
             if (!settledByStop()) {
+                steps.failedFor(
+                        StartRefusal.START_FAILED.word(),
+                        StartRefusal.START_FAILED.exitCode(),
+                        java.util.List.of(String.valueOf(ex.getMessage())));
                 throw ex;
             }
             return notBroughtBack(notices);
         }
-        return stopped ? notBroughtBack(notices) : answered(outcome);
+        if (stopped) {
+            return notBroughtBack(notices);
+        }
+        final LaunchExisting existing = answered(outcome);
+        if (existing != null && existing.code() == 0 && !steps.handedOver()) {
+            settledByStop();
+            return notBroughtBack(notices);
+        }
+        if (existing != null && existing.code() != 0) {
+            final StartRefusal reason =
+                    java.util.Objects.requireNonNullElse(
+                            existing.reason(), StartRefusal.START_FAILED);
+            steps.failedFor(reason.word(), existing.code(), saidLast.lines());
+        }
+        return existing;
     }
 
-    /** Lets go of a task whose bringing back a stop called off, which then stops it. */
+    /**
+     * Lets go of a task whose bringing back was called off. A stop of the task then stops it; where
+     * the start itself was stopped, the task is stopped here, with its work kept, unless it was
+     * running before: then it runs on as this start found it.
+     *
+     * @param notices Where the end is said.
+     */
     private LaunchExisting notBroughtBack(final StartNotices notices) {
         releaseReservation();
+        if (steps.calledOff() && broughtUp) {
+            stopBroughtBack();
+        }
         final StartResult.Failed ended = saidStopped(notices);
         return new LaunchExisting(
                 reservedContainer, reservedProject, ended.exitCode(), null, ended.reason());
+    }
+
+    /** Stops a task this start had begun to bring back, and says what of it still runs. */
+    private void stopBroughtBack() {
+        try {
+            final TaskReservations.ServedStart own = reservedBy;
+            // Decided under the name lock: another start that has the task since keeps it.
+            final TaskControl.Stopped ended =
+                    own == null
+                            ? null
+                            : new TaskReservations(context)
+                                    .mutateLeft(
+                                            reservedContainer,
+                                            own,
+                                            () -> new TaskControl(context).stop(reservedContainer))
+                                    .orElse(null);
+            if (ended == null) {
+                return;
+            }
+            if (ended.outcome() == TaskControl.Outcome.STILL_RUNNING
+                    || !ended.surviving().isEmpty()) {
+                steps.leftOver(
+                        reservedContainer
+                                + " could not be stopped whole"
+                                + (ended.detail() == null ? "" : ": " + ended.detail()));
+            }
+        } catch (final java.io.IOException | RuntimeException ex) {
+            steps.leftOver(reservedContainer + " may still run: " + ex.getMessage());
+        }
+    }
+
+    /** Whether this start began to bring its task's container up again. */
+    private boolean broughtUp;
+
+    /** Keeps the warnings a bring-back says since its last line of progress: why it was refused. */
+    private static final class SaidLast implements StartNotices {
+
+        /** The most lines that are kept. */
+        private static final int MOST = 20;
+
+        private final StartNotices notices;
+
+        private final java.util.ArrayDeque<String> lines = new java.util.ArrayDeque<>();
+
+        SaidLast(final StartNotices notices) {
+            this.notices = notices;
+        }
+
+        /** {@inheritDoc} */
+        @Override
+        public void notice(final Notice notice) {
+            if (notice.stream() == Notice.Stream.ERR) {
+                notice.text()
+                        .lines()
+                        .filter(line -> !line.isBlank())
+                        .map(
+                                line ->
+                                        line.startsWith(StartLines.PREFIX)
+                                                ? line.substring(StartLines.PREFIX.length())
+                                                : line.strip())
+                        .forEach(lines::add);
+                while (lines.size() > MOST) {
+                    lines.removeFirst();
+                }
+            } else if (notice.kind() == Notice.Kind.SAID) {
+                lines.clear();
+            }
+            notices.notice(notice);
+        }
+
+        /** {@inheritDoc} */
+        @Override
+        public void ended(final StartResult result) {
+            notices.ended(result);
+        }
+
+        /** {@inheritDoc} */
+        @Override
+        public void flush() {
+            notices.flush();
+        }
+
+        java.util.List<String> lines() {
+            return java.util.List.copyOf(lines);
+        }
     }
 
     private static @Nullable LaunchExisting answered(final BringBackOutcome outcome) {
@@ -1400,6 +1523,12 @@ public final class TaskLaunch {
     /** What bringing a task back asks of this launch. */
     private BringBackPorts bringBackPorts() {
         return new BringBackPorts() {
+            /** {@inheritDoc} */
+            @Override
+            public void bringsUp() {
+                broughtUp = true;
+            }
+
             /** {@inheritDoc} */
             @Override
             public java.util.function.Supplier<InstalledAgents> installedAgents() {
@@ -2225,7 +2354,9 @@ public final class TaskLaunch {
         reservedContainer = container;
         reservedProject = project.name();
         reservation =
-                new TaskReservations(context).start(project.name(), request.task(), container);
+                new TaskReservations(context)
+                        .start(project.name(), request.task(), container, steps.startId());
+        reservedBy = reservation.served();
     }
 
     /**
@@ -2333,6 +2464,7 @@ public final class TaskLaunch {
                         stock.draw(project.name(), purpose, name, startContainer(project), need);
                 if (drawn.isPresent()) {
                     this.drawn = drawn.get();
+                    steps.named(name);
                     drawnProject = project.name();
                     drawnContainer = startContainer(project);
                     drawnNeed = need;
@@ -2470,13 +2602,16 @@ public final class TaskLaunch {
         if (held != null && held.settle()) {
             stopped = true;
         }
+        if (steps.settle()) {
+            stopped = true;
+        }
         return stopped;
     }
 
     /** Ends a start here that a stop of its task called off, where no wait heard the interrupt. */
     private void endIfStopped() {
         final TaskReservations.Lease held = reservation;
-        if (held != null && held.calledOff()) {
+        if (held != null && held.calledOff() || steps.calledOff()) {
             throw new CalledOff(null);
         }
     }
@@ -2490,12 +2625,19 @@ public final class TaskLaunch {
 
     /** How a start ends that a stop of its task called off. */
     private StartResult.Failed stoppedWhileStarting() {
+        steps.stopped();
         return new StartResult.Failed(
-                StartRefusal.START_FAILED,
+                steps.calledOff() ? StartRefusal.START_STOPPED : StartRefusal.START_FAILED,
                 java.util.List.of(request.task() + " was stopped while it was being started"));
     }
 
     private void releaseLease() {
+        // Between a bring-back and a launch the start can still be called off, never while it lets
+        // go of its name.
+        steps.uninterrupted(this::releaseLeaseSettled);
+    }
+
+    private void releaseLeaseSettled() {
         settledByStop();
         final TaskReservations.Lease held = reservation;
         reservation = null;
@@ -2544,7 +2686,9 @@ public final class TaskLaunch {
         checkoutRefused = null;
         taskMade = false;
         namedFor = null;
+        steps.reopen();
         steps.logged(this::taskNamed);
+        progress = judged();
         if (request.checkout() == null) {
             steps.started(StartStep.Step.SOURCE);
         }
@@ -2562,6 +2706,7 @@ public final class TaskLaunch {
                 // Nothing failed: the start begins again.
                 steps.canceled();
             }
+            failedFor(result);
             steps.finish(result.exitCode());
             if (result.exitCode() == 0) {
                 // A preview, which makes no task; every other start said so when its task was up.
@@ -2627,6 +2772,10 @@ public final class TaskLaunch {
         } catch (RuntimeException ex) {
             steps.canceledBy(ex);
             steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
+            steps.failedFor(
+                    StartRefusal.START_FAILED.word(),
+                    StartRefusal.START_FAILED.exitCode(),
+                    java.util.List.of(String.valueOf(ex.getMessage())));
             steps.finish(70);
             throw ex;
         } finally {
@@ -2644,8 +2793,20 @@ public final class TaskLaunch {
     /** Hands a launch's end to its notices and ends its active stage with its exit code. */
     private StartResult ended(final StartNotices notices, final StartResult result) {
         notices.ended(result);
+        failedFor(result);
         steps.finish(result.exitCode());
         return result;
+    }
+
+    /** Keeps for the list of starts why this one was refused or failed; one that ran has none. */
+    private void failedFor(final StartResult result) {
+        switch (result) {
+            case StartResult.Refused refused ->
+                    steps.failedFor(refused.reason().word(), refused.exitCode(), refused.detail());
+            case StartResult.Failed failed ->
+                    steps.failedFor(failed.reason().word(), failed.exitCode(), failed.detail());
+            default -> {}
+        }
     }
 
     /**
@@ -3994,7 +4155,9 @@ public final class TaskLaunch {
             // rollback armed for the probe.
             settleNetworkBlock();
             releaseReservation();
+            steps.handedOver();
             steps.taskUp();
+            keepTimes(project.name());
             final StartNotices cleaningUp = reporter.notices();
             return new StartResult.Started(
                     after.started(
@@ -4238,7 +4401,19 @@ public final class TaskLaunch {
         reporter.endNow(result);
         // Before the clean-up, whose time is not the step's.
         steps.logEnded();
+        if (steps.calledOff()) {
+            // Whoever stops the start wants no task of it, not one kept to be brought back.
+            cleanup.removeOnRefusal();
+        }
         cleanup.cleanUp(container, result.exitCode(), keep, reporter.notices());
+        if (steps.calledOff() && (cleanUpFailed || taskMade && !cleanup.undone())) {
+            steps.leftOver(
+                    "not everything the start had made for "
+                            + container
+                            + " could be taken away; 'porelo task remove "
+                            + container
+                            + "' ends it");
+        }
         return result;
     }
 
@@ -5004,11 +5179,16 @@ public final class TaskLaunch {
                                                                                 repository),
                                                                         into,
                                                                         secrets,
+                                                                        TaskLaunch.this.count(),
                                                                         out,
                                                                         err)
                                                         : workspace()
                                                                 .readAll(
-                                                                        project, into, secrets, out,
+                                                                        project,
+                                                                        into,
+                                                                        secrets,
+                                                                        TaskLaunch.this.count(),
+                                                                        out,
                                                                         err);
                                         return new Enrolling.Reading(secrets.refused(), readable);
                                     }
@@ -7631,6 +7811,62 @@ public final class TaskLaunch {
      */
     public boolean earlierRescued() {
         return workspace != null && workspace.earlierRescued();
+    }
+
+    /**
+     * How far this start is, by the starts of its project before it; {@code null} for a preview.
+     */
+    private @Nullable StartProgress progress;
+
+    /** Has the start judged from its first step on; one whose project does not read is refused. */
+    private @Nullable StartProgress judged() {
+        if (request.dryRun()) {
+            return null;
+        }
+        final String project;
+        try {
+            project = context.projectReader().read(request.projectFile()).name();
+        } catch (final RuntimeException ex) {
+            // The start reads the file itself and says what is wrong with it.
+            return null;
+        }
+        final StartProgress judge = new StartProgress(times().of(project), System::nanoTime);
+        steps.judgedBy(judge);
+        return judge;
+    }
+
+    /** Keeps how long this start took, which the next ones of its project are judged by. */
+    private void keepTimes(final String project) {
+        final StartProgress judge = progress;
+        if (judge == null) {
+            return;
+        }
+        try {
+            times().keep(project, judge.taken());
+        } catch (final java.io.IOException ex) {
+            // The task is up: the next start is judged by the ones before this.
+        }
+    }
+
+    private StartTimes times() {
+        return new StartTimes(context.paths().xdg().state(), context.limits());
+    }
+
+    /** Tells the start's steps how many of its repositories are done. */
+    private WorkspaceSetup.RepositoryCount count() {
+        return new WorkspaceSetup.RepositoryCount() {
+            /** {@inheritDoc} */
+            @Override
+            public void reading(final java.util.List<String> names) {
+                steps.reading(names);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public void counted(final int done, final int of) {
+                steps.counted(done, of);
+            }
+        };
     }
 
     private WorkspaceSetup workspace() {

@@ -329,6 +329,32 @@ class CertifiedAheadStartTest {
                 .containsExactly(name);
     }
 
+    // Harm: a person sees a start under a name no task has, and cannot go into it.
+    @Test
+    void aStartThatDrawsAKeyIsListedAsANewTaskUntilItHasTheKeysName() throws Exception {
+        machine(1);
+        final String name = stock.left("p", PURPOSE).get(0).name();
+        final StartsUnderWay starts = StartsUnderWay.of(context);
+        final List<String> shown = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        try (StartUnderWay accepted =
+                        starts.begin(new StartEntry.Described("p", "", "", "", "SHELL", KEY));
+                StartSteps.Whole whole = StartSteps.Whole.begin().listedAt(accepted)) {
+            shown.add(starts.list().getFirst().described().display());
+            launch(
+                    launchWith(
+                            PURPOSE,
+                            null,
+                            KEY,
+                            step -> shown.add(starts.list().getFirst().described().display()),
+                            builder -> builder,
+                            whole));
+        }
+
+        assertThat(shown).startsWith("A new task").endsWith(name);
+        assertThat(starts.list().getFirst().described().task()).isEqualTo(name);
+    }
+
     @Test
     void aStartThatDrawsAKeyIsLoggedUnderTheNameItTookWithTheKey() throws Exception {
         // Harm: the lines name a task that never existed, and the real one has none.
@@ -805,6 +831,17 @@ class CertifiedAheadStartTest {
             final java.util.function.Consumer<org.fuin.porelo.app.model.StartStep> seen,
             final java.util.function.UnaryOperator<LaunchRequest.Builder> shape)
             throws IOException {
+        return launchWith(purpose, prompt, key, seen, shape, null);
+    }
+
+    private TaskLaunch launchWith(
+            final String purpose,
+            final @Nullable String prompt,
+            final String key,
+            final java.util.function.Consumer<org.fuin.porelo.app.model.StartStep> seen,
+            final java.util.function.UnaryOperator<LaunchRequest.Builder> shape,
+            final StartSteps.@Nullable Whole whole)
+            throws IOException {
         final Path file = Files.writeString(dir.resolve("project.yml"), projectFile);
         final LaunchRequest launchRequest =
                 shape.apply(
@@ -825,16 +862,18 @@ class CertifiedAheadStartTest {
                                         .repository("p")
                                         .prompt(prompt))
                         .build();
-        return new TaskLaunch(
-                context,
-                launchRequest,
+        final StartSteps steps =
                 new StartSteps(
                         step -> {
                             leftDuring.add(stock.left("p", PURPOSE).size());
                             heldDuring.add(heldByTasks());
                             seen.accept(step);
                         },
-                        new PrintWriter(new StringWriter())),
+                        new PrintWriter(new StringWriter()));
+        return new TaskLaunch(
+                context,
+                launchRequest,
+                whole == null ? steps : steps.within(whole),
                 new HostPerson(context),
                 null,
                 org.fuin.porelo.app.account.OrganizationProjects.of(context),

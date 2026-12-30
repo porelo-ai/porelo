@@ -429,6 +429,25 @@ final class WorkspaceSetup {
                                         + " against what its owner publishes, and start again."));
     }
 
+    /** Who is told how far the fetching of several repositories is. */
+    interface RepositoryCount {
+
+        /**
+         * Says which repositories are fetched, before the first count.
+         *
+         * @param names Their names, each once and in order.
+         */
+        void reading(java.util.List<String> names);
+
+        /**
+         * Says how many are done, read or left out: once with none, and after each one.
+         *
+         * @param done How many are done.
+         * @param of How many there are.
+         */
+        void counted(int done, int of);
+    }
+
     /**
      * Writes every repository of the project this machine carries, its own among them, into a
      * directory each under {@code into}, as its main stands once its gate brought it up to the
@@ -445,6 +464,8 @@ final class WorkspaceSetup {
      *
      * @param project The project.
      * @param into The directory to write them in; what it held is removed first.
+     * @param secrets What checks each for what the project refuses.
+     * @param count Who is told how many are done; never for a single one.
      * @param out Where each repository read is said, and those this machine does not carry.
      * @param err Where each one that could not be is said, with why.
      * @return The repositories written, by name, in the project's order.
@@ -453,6 +474,7 @@ final class WorkspaceSetup {
             Project project,
             java.nio.file.Path into,
             SecretCheck secrets,
+            RepositoryCount count,
             PrintWriter out,
             PrintWriter err) {
         OrganizationProjects.@Nullable Placed host;
@@ -479,18 +501,20 @@ final class WorkspaceSetup {
         if (!absent.isEmpty()) {
             out.println("not on this machine: " + String.join(", ", absent));
         }
-        return readAll(project, carried, into, secrets, out, err);
+        return readAll(project, carried, into, secrets, count, out, err);
     }
 
     /**
      * Writes the repositories asked for, of the project's, into a directory each under {@code
-     * into}, as {@link #readAll(Project, java.nio.file.Path, SecretCheck, PrintWriter,
-     * PrintWriter)} writes every one: for a task made read only on its one repository, that one.
+     * into}, as {@link #readAll(Project, java.nio.file.Path, SecretCheck, RepositoryCount,
+     * PrintWriter, PrintWriter)} writes every one: for a task made read only on its one repository,
+     * that one.
      *
      * @param project The project.
      * @param repositories The repositories to write, in order.
      * @param into The directory to write them in; what it held is removed first.
      * @param secrets What checks each for what the project refuses.
+     * @param count Who is told how many are done; never for a single one.
      * @param out Where each repository read is said.
      * @param err Where each one that could not be is said, with why.
      * @return The repositories written, by name, in the order asked.
@@ -500,6 +524,7 @@ final class WorkspaceSetup {
             java.util.List<Repository> repositories,
             java.nio.file.Path into,
             SecretCheck secrets,
+            RepositoryCount count,
             PrintWriter out,
             PrintWriter err) {
         // Whatever an earlier start of this name left is no reading of today's mains; the name is
@@ -516,57 +541,83 @@ final class WorkspaceSetup {
             err.flush();
             return java.util.List.of();
         }
+        final java.util.Map<String, Repository> each = new java.util.LinkedHashMap<>();
+        repositories.forEach(repository -> each.putIfAbsent(repository.name(), repository));
+        final boolean counting = each.size() > 1;
+        if (counting) {
+            count.reading(java.util.List.copyOf(each.keySet()));
+            count.counted(0, each.size());
+        }
         final java.util.List<String> read = new java.util.ArrayList<>();
-        final java.util.Set<String> seen = new java.util.HashSet<>();
-        for (final Repository each : repositories) {
-            if (!seen.add(each.name())) {
-                continue;
+        int done = 0;
+        for (final Repository repository : each.values()) {
+            final boolean goOn = readOne(project, repository, into, secrets, read, out, err);
+            done++;
+            if (counting) {
+                count.counted(done, each.size());
             }
-            // A name is a directory here: one that is not a plain name would be a path elsewhere.
-            if (!each.name().matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
-                err.println(
-                        "porelo: repository '"
-                                + each.name()
-                                + "' is not read: its name is no directory name");
-                continue;
-            }
-            try {
-                final org.fuin.porelo.gate.GitGate gate =
-                        GateSupport.gate(context, project, each, null, seed(project, each, out));
-                gate.initialize();
-                final String behind = gate.refresh();
-                if (!behind.isEmpty()) {
-                    err.println("porelo: " + each.name() + ": " + behind);
-                }
-                final String commit = gate.readMain(into.resolve(each.name()));
-                out.println(
-                        "read      "
-                                + each.name()
-                                + " at "
-                                + commit.substring(0, 12)
-                                + " into "
-                                + TaskRepositories.MOUNT
-                                + "/"
-                                + each.name());
-                read.add(each.name());
-                if (!secrets.check(each.name(), gate.mirror(), commit, null)) {
-                    // The project refuses: the rest is not read, the start ends.
-                    break;
-                }
-            } catch (RuntimeException ex) {
-                err.println(
-                        "porelo: repository '"
-                                + each.name()
-                                + "' is not read, and the task starts without it: "
-                                + ex.getMessage());
-                // Each repository's host for itself: the others may be at hosts this machine met.
-                hostKeyHint(String.valueOf(ex.getMessage()), each, err);
-                removePartial(into.resolve(each.name()), err);
+            if (!goOn) {
+                break;
             }
         }
         out.flush();
         err.flush();
         return java.util.List.copyOf(read);
+    }
+
+    /**
+     * Writes one repository, or says why it is left out.
+     *
+     * @return Whether the next one is read; not once the project refuses what a check found.
+     */
+    private boolean readOne(
+            final Project project,
+            final Repository each,
+            final java.nio.file.Path into,
+            final SecretCheck secrets,
+            final java.util.List<String> read,
+            final PrintWriter out,
+            final PrintWriter err) {
+        // A name is a directory here: one that is not a plain name would be a path elsewhere.
+        if (!each.name().matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
+            err.println(
+                    "porelo: repository '"
+                            + each.name()
+                            + "' is not read: its name is no directory name");
+            return true;
+        }
+        try {
+            final org.fuin.porelo.gate.GitGate gate =
+                    GateSupport.gate(context, project, each, null, seed(project, each, out));
+            gate.initialize();
+            final String behind = gate.refresh();
+            if (!behind.isEmpty()) {
+                err.println("porelo: " + each.name() + ": " + behind);
+            }
+            final String commit = gate.readMain(into.resolve(each.name()));
+            out.println(
+                    "read      "
+                            + each.name()
+                            + " at "
+                            + commit.substring(0, 12)
+                            + " into "
+                            + TaskRepositories.MOUNT
+                            + "/"
+                            + each.name());
+            read.add(each.name());
+            // Where the project refuses, the rest is not read and the start ends.
+            return secrets.check(each.name(), gate.mirror(), commit, null);
+        } catch (RuntimeException ex) {
+            err.println(
+                    "porelo: repository '"
+                            + each.name()
+                            + "' is not read, and the task starts without it: "
+                            + ex.getMessage());
+            // Each repository's host for itself: the others may be at hosts this machine met.
+            hostKeyHint(String.valueOf(ex.getMessage()), each, err);
+            removePartial(into.resolve(each.name()), err);
+            return true;
+        }
     }
 
     /** Takes away what a failed read left half written, so the task never sees half a tree. */

@@ -91,6 +91,244 @@ class StopWhileStartingCallsTest {
                 });
     }
 
+    // Harm: nobody sees a start until its container exists, or can end one before that.
+    @Test
+    void aStartIsListedBeforeItsContainerExistsAndStopStartLeavesNothingOfIt() throws Exception {
+        final CountDownLatch creating = new CountDownLatch(1);
+        runtime.state().during.put("create", () -> blockedAt(creating));
+
+        stoppedByItsId(
+                creating,
+                row -> {
+                    assertThat(runtime.state().tasks).isEmpty();
+                    assertThat(row)
+                            .containsEntry("project", PROJECT)
+                            .containsEntry("task", "t1")
+                            .containsEntry("state", "STARTING")
+                            .doesNotContainKey("container")
+                            .containsKey("step");
+                });
+    }
+
+    // Harm: a start ended by its id leaves a container that shows as a task nobody started.
+    @Test
+    void stopStartTakesAwayTheContainerItsStartMade() throws Exception {
+        stoppedByItsId(
+                preparing, row -> assertThat(row).containsEntry("container", "porelo-uc_t1"));
+    }
+
+    // Harm: the caller's connection breaks, so it takes the stopped start for a failure of the
+    // daemon and asks again, and the task somebody stopped is started anew.
+    @Test
+    void aStopBeforeTheNextStepIsSentStillAnswersTheCaller() throws Exception {
+        final CountDownLatch building = new CountDownLatch(1);
+        // The build's end is sent right after it, before the start looks for a stop.
+        runtime.state().building =
+                progress -> {
+                    building.countDown();
+                    // Goes on as work does that does not hear the interrupt.
+                    while (!Thread.currentThread().isInterrupted()) {
+                        Thread.onSpinWait();
+                    }
+                };
+        serving(
+                socket -> {
+                    final List<Map<String, Object>> answers =
+                            java.util.Collections.synchronizedList(new ArrayList<>());
+                    final FutureTask<Void> start =
+                            new FutureTask<>(
+                                    () -> {
+                                        try (DaemonClient client = new DaemonClient(socket)) {
+                                            client.callMore(
+                                                    "Start",
+                                                    Map.of(
+                                                            "project",
+                                                            PROJECT,
+                                                            "task",
+                                                            "t1",
+                                                            "repository",
+                                                            PROJECT,
+                                                            "noGate",
+                                                            true,
+                                                            "noAgent",
+                                                            true,
+                                                            "steps",
+                                                            true),
+                                                    answers::add);
+                                        }
+                                        return null;
+                                    });
+                    Thread.ofVirtual().start(start);
+                    assertThat(building.await(60, TimeUnit.SECONDS)).isTrue();
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        client.call("StopStart", Map.of("id", starts(client).getFirst().get("id")));
+                    }
+
+                    start.get(60, TimeUnit.SECONDS);
+                    assertThat(answers.getLast())
+                            .containsEntry("exitCode", 70L)
+                            .containsEntry("reason", "start_stopped");
+                    return null;
+                });
+    }
+
+    // Harm: a refused start is seen by its caller alone, or a preview by everybody.
+    @Test
+    void aRefusedStartIsListedWithItsNamedErrorAndADryRunIsNot() throws Exception {
+        serving(
+                socket -> {
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        client.call(
+                                "Start",
+                                Map.of(
+                                        "project",
+                                        PROJECT,
+                                        "task",
+                                        "t1",
+                                        "repository",
+                                        PROJECT,
+                                        "noGate",
+                                        true,
+                                        "noAgent",
+                                        true,
+                                        "dryRun",
+                                        true));
+                        assertThat(starts(client)).isEmpty();
+
+                        org.assertj.core.api.Assertions.assertThatThrownBy(
+                                () ->
+                                        client.call(
+                                                "Start",
+                                                Map.of(
+                                                        "project",
+                                                        "nowhere",
+                                                        "task",
+                                                        "t1",
+                                                        "repository",
+                                                        "r",
+                                                        "noAgent",
+                                                        true)));
+
+                        final Map<?, ?> row = starts(client).getFirst();
+                        assertThat(row.get("state")).isEqualTo("FAILED");
+                        assertThat(row.get("reason")).isEqualTo("start_failed");
+                        assertThat(row.get("refusal")).isInstanceOf(Map.class);
+                        assertThat(row.get("step")).isNull();
+                    }
+                    return null;
+                });
+    }
+
+    // Harm: an open window never shows a start that began after it, or keeps one that is over.
+    @Test
+    void watchSendsAStartsBeginAndItsEnd() throws Exception {
+        serving(
+                socket -> {
+                    final java.util.concurrent.BlockingQueue<Map<String, Object>> sent =
+                            new java.util.concurrent.LinkedBlockingQueue<>();
+                    final DaemonClient watcher = new DaemonClient(socket);
+                    Thread.ofPlatform()
+                            .daemon()
+                            .start(
+                                    () -> {
+                                        try {
+                                            watcher.callMore("Watch", Map.of(), sent::add);
+                                        } catch (final Exception closed) {
+                                            // The test closed it.
+                                        }
+                                    });
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        awaited(sent, 0);
+                        final FutureTask<Map<String, Object>> start =
+                                new FutureTask<>(() -> started(socket, "t1"));
+                        Thread.ofVirtual().start(start);
+
+                        final Object id = awaited(sent, 1).getFirst().get("id");
+                        client.call("StopStart", Map.of("id", id));
+
+                        awaited(sent, 0);
+                        start.get(60, TimeUnit.SECONDS);
+                    } finally {
+                        watcher.close();
+                    }
+                    return null;
+                });
+    }
+
+    private void stoppedByItsId(
+            final CountDownLatch reached,
+            final java.util.function.Consumer<Map<String, Object>> under)
+            throws Exception {
+        serving(
+                socket -> {
+                    final FutureTask<Map<String, Object>> start =
+                            new FutureTask<>(() -> started(socket, "t1"));
+                    Thread.ofVirtual().start(start);
+                    assertThat(reached.await(60, TimeUnit.SECONDS)).isTrue();
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        final Map<String, Object> row = starts(client).getFirst();
+                        under.accept(row);
+
+                        final Map<String, Object> id = Map.of("id", row.get("id"));
+                        assertThat(client.call("StopStart", id))
+                                .containsEntry("outcome", "STOPPED");
+
+                        assertThat(start.get(60, TimeUnit.SECONDS))
+                                .containsEntry("exitCode", 70L)
+                                .containsEntry("reason", "start_stopped");
+                        assertThat(runtime.state().tasks).isEmpty();
+                        assertThat(starts(client)).isEmpty();
+                        assertThat(client.call("StopStart", id))
+                                .containsEntry("outcome", "ALREADY_OVER");
+                    }
+                    return null;
+                });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> starts(final DaemonClient client) throws Exception {
+        return (List<Map<String, Object>>) client.call("List", Map.of()).get("starts");
+    }
+
+    /** The starts of the first answer that has as many as given. */
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> awaited(
+            final java.util.concurrent.BlockingQueue<Map<String, Object>> sent, final int count)
+            throws InterruptedException {
+        while (true) {
+            final Map<String, Object> answer = sent.poll(30, TimeUnit.SECONDS);
+            assertThat(answer).as("%s starts are sent", count).isNotNull();
+            final List<Map<String, Object>> starts =
+                    (List<Map<String, Object>>) answer.get("starts");
+            if (starts.size() == count) {
+                return starts;
+            }
+        }
+    }
+
+    private static void blockedAt(final CountDownLatch reached) {
+        reached.countDown();
+        try {
+            new CountDownLatch(1).await();
+        } catch (final InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new CalledOff(ex);
+        }
+    }
+
+    private void serving(final Starting work) throws Exception {
+        final Path socket = dir.resolve("porelod.sock");
+        try (DaemonSocket server = PoreloDaemon.serving(context, socket)) {
+            final Thread thread = Thread.ofVirtual().start(server);
+            try {
+                work.start(socket);
+            } finally {
+                server.close();
+                thread.join(java.time.Duration.ofSeconds(5));
+            }
+        }
+    }
+
     // Harm: the same for a review, whose pull request then counts as being reviewed for good.
     @Test
     void stopEndsAReviewThatIsStillBeingStarted() throws Exception {

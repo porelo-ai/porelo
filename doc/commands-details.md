@@ -212,14 +212,14 @@ At a terminal a shut vault asks for its passphrase; a script must unlock it firs
 | Command | What it does |
 |---|---|
 | `porelo task start [TASK]` | Creates a task, or brings back a stopped one with its workspace. |
-| `porelo task list [--json]` | Lists the tasks, with what each is doing and how long it has been in its state. `--json` answers a program once, as the daemon's `List` does and with no daemon: `tasks`, `unrecognized`, `startsHeld` (every hold of the account's unattended starts, `kind`, `id`, `since`, `by` and for kind `host` `reasons`; an empty list is none), `restartedAt` where it reads, `usageReached` (each agent and provider whose usage limit stands, `agent`, `provider`, `since` and `until` where the provider named a reset; empty on a fresh account, absent only when the records cannot be read) and `deputy` (`state` `NONE` while the account has none); it does not go with `--watch` (exit 64). |
+| `porelo task list [--json]` | Lists the tasks, with what each is doing and how long it has been in its state, and after them [the starts under way and those that failed](#starts-under-way). `--json` answers a program once, as the daemon's `List` does and with no daemon: `tasks`, `unrecognized`, `starts`, `startsHeld` (every hold of the account's unattended starts, `kind`, `id`, `since`, `by` and for kind `host` `reasons`; an empty list is none), `restartedAt` where it reads, `usageReached` (each agent and provider whose usage limit stands, `agent`, `provider`, `since` and `until` where the provider named a reset; empty on a fresh account, absent only when the records cannot be read) and `deputy` (`state` `NONE` while the account has none); it does not go with `--watch` (exit 64). |
 | `porelo task status TASK [--json]` | Everything known about one task, including unpushed work; `--json` answers a program, `absent` for none. |
 | `porelo task records --project PROJECT --since TIME [--json]` | A project's task records whose task ended at `TIME` or later, or works still, removed tasks' among them, oldest first: what each worked on, from when to when, its tool calls and its reports. |
 | `porelo task shown TASK [--save DIR] [--json]` | The pictures a task showed its person with `Show`, a removed task's too, oldest first: each one's number, time, kind, size in pixels and bytes, and the name the agent gave, as display text only. `--save DIR` writes Porelo's own copies into an existing directory as `<task>-<number>.<kind>`, never under the agent's name and never over a file already there; `--json` answers as the daemon's `Shown`. |
 | `porelo task reports TASK [--after N] [--json]` | What a task reported back with `Report`, a removed task's too, oldest first, the ones numbered after `N` (all by default), at most 1 MiB: with `--json` the answer of the daemon's `Reports`, `reports`, `last` and `more`. |
 | `porelo task logs TASK [LOG]` | Shows what the task's helpers on this machine wrote, and in `task.log` what an unattended agent printed. |
 | `porelo task logs TASK --zip [FILE] [--with-agent-output]` | Keeps the task's logs, its status, files and talk log in one archive readable by you only, with `SHA256SUMS`. |
-| `porelo task attach TASK` | Opens a running task's session. Ctrl+b then d leaves it without ending it. |
+| `porelo task attach TASK` | Opens a running task's session. Ctrl+b then d leaves it without ending it. While the task is still being started, it says so, waits and goes in once the start has ended; Ctrl+C ends only the wait. Where the start failed, it says so and ends with the start's exit code where that is known, otherwise 69. |
 | `porelo task stop TASK` | Stops a task and its helpers. Container and workspace stay. |
 | `porelo task remove TASK` | Removes a stopped task: container, state and workspace. |
 | `porelo task label TASK [CAPTION]` | Gives a task a caption. Not a rename. |
@@ -987,6 +987,29 @@ its activity is `working` until it is idle again, with the declaration kept. `en
 meaning. Completion adds no waiting reason and does not stop the container: `running` still answers
 whether the container is up. `task list`, `task status` (including `--json`) and the daemon's `List`
 and `Watch` carry the same state.
+
+### Starts under way
+
+A start is listed from the moment its arguments are accepted, before its container exists, whichever process of the
+account makes it: a terminal, the window or another program. A dry run is no start, and a start on another host is
+listed there.
+
+A start whose task has no name yet reads `A new task` until it has one. `task list` shows it as `Starting`, or `Starting 3 of 12` while its repositories are fetched, and one that failed as
+`Not started`. A line under the list names the step, with the time a start probably still takes where earlier ones of
+its project were measured, or the cause of a failure. `task list --json` and the daemon's
+`List` and `Watch` carry them as `starts`. `Watch` sends a change of one start at most once a second; its beginning,
+its failure and its end are sent at once.
+
+- **A start goes from the list when its task is up.** A task that fails later is a failed task, not a failed start.
+- **A failed start stays for 24 hours**, or until the next start of the same project and task, or of the same project
+  and the caller's own key. One whose process ended without a word counts as failed.
+- **`StopStart` with a start's `id` ends it**, and its process takes away what it made; a task that was being brought
+  back is stopped and keeps its work. It answers `STOPPED`, `ALREADY_OVER`, or `NOT_STOPPED` with why. The start's own
+  caller is told the reason `start_stopped` with exit code 70.
+- **Only the person's account sees and ends them.** A task's endpoint is told no start and is never offered
+  `StopStart`.
+- **The records hold no secret**: values of the open vault, what has the shape of a token or key, and the user in an
+  address are masked. They lie in `starts` in Porelo's state directory, readable by the account alone.
 
 ### Completion outcomes
 

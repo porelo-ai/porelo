@@ -16,6 +16,12 @@ Feature: An emergency stop holds every unattended start until the person lifts i
         Given a daemon of this scenario's own
         When a script runs:
             """
+            # What holds starts back now, apart from the refused starts, which the list names with the hold they met.
+            holds() {
+                ask_daemon 120 TaskControl/List 2>/dev/null | python3 -c '
+            import json, sys
+            print("holds " + sys.argv[1] + ":", [hold["kind"] for hold in json.loads(sys.stdin.readline())["startsHeld"]])' "$1"
+            }
             porelo panic >/dev/null 2>&1; echo "panic exit $?"
             porelo task start first --project held --repository held --agent stub --clearance deny -P "echo marker" >/dev/null 2>&1
             echo "command line exit $?"
@@ -23,20 +29,18 @@ Feature: An emergency stop holds every unattended start until the person lifts i
                 | grep -oE '"error":"[A-Za-z0-9.]+"' | sed 's/^/socket: /'
             systemctl --user restart porelo-acceptance-porelod.service 2>/dev/null || true
             sleep 2
-            ask_daemon 120 TaskControl/List 2>/dev/null \
-                | grep -oE '"kind":"emergency"' | head -1 | sed 's/^/after restart: /'
+            holds "after restart"
             podman ps -a --format '{{.Names}}' | grep -c 'porelo-held_' | sed 's/^/containers: /'
             porelo lift emergency; echo "lift exit $?"
-            ask_daemon 120 TaskControl/List 2>/dev/null \
-                | grep -oE '"kind":"emergency"' | head -1 | sed 's/^/after lift: /'
+            holds "after lift"
             echo done
             """
         Then it exits zero
         And its output contains "panic exit 0"
         And its output contains "command line exit 75"
         And its output contains 'socket: "error":"StartsHeld"'
-        And its output contains 'after restart: "kind":"emergency"'
+        And its output contains "holds after restart: ['emergency']"
         And its output contains "containers: 0"
         And its output contains "unattended starts of this account go on"
         And its output contains "lift exit 0"
-        And its output does not contain "after lift:"
+        And its output contains "holds after lift: []"

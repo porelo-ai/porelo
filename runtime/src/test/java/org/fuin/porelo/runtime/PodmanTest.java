@@ -1537,13 +1537,29 @@ class PodmanTest {
         // Through a shell, so the command is found on the PATH given here, as in the container.
         final List<String> command =
                 new java.util.ArrayList<>(List.of("/bin/sh", "-c", "exec \"$@\"", "start"));
-        command.addAll(start.subList(start.indexOf("box") + 1, start.size()));
+        final Path lock = dir.resolve("start.lock");
+        start.subList(start.indexOf("box") + 1, start.size()).stream()
+                .map(
+                        each ->
+                                each.replace(
+                                        Containerfile.TMUX_DIRECTORY + "/start.lock",
+                                        lock.toString()))
+                .forEach(command::add);
         final ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
         builder.environment().put("PATH", bin + ":" + System.getenv("PATH"));
         final Process process = builder.start();
         final String said = new String(process.getInputStream().readAllBytes(), UTF_8);
         final int exit = process.waitFor();
-        return new Started(exit, said, Files.exists(log) ? Files.readAllLines(log) : List.of());
+        if (Files.exists(lock)) {
+            // Whoever holds it until the session stands has looked for the last time.
+            new ProcessBuilder("flock", lock.toString(), "true").start().waitFor();
+        }
+        // How often it looked for the session it waits for is no matter.
+        final List<String> asked =
+                Files.exists(log)
+                        ? Files.readAllLines(log).stream().distinct().toList()
+                        : List.of();
+        return new Started(exit, said, asked);
     }
 
     private record Started(int exit, String said, List<String> asked) {}
@@ -1757,7 +1773,7 @@ class PodmanTest {
                     softly.assertThat(sha256(PodmanSessions.SESSION_START))
                             .as("SESSION_START changed")
                             .isEqualTo(
-                                    "01c5e11f51c4ff5b46a5f38559b07a5b337784552c0c3a43e08c3c9c898f5944");
+                                    "87df63195de801716d655daab92b7b9e0d26e49c153fe2f4617eb6a446864109");
                     softly.assertThat(sha256(PodmanSessions.ROOT_ALONE))
                             .as("ROOT_ALONE changed")
                             .isEqualTo(

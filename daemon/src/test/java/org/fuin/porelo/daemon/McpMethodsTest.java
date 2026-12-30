@@ -324,4 +324,10 @@ class McpMethodsTest {
     void aCheckoutsReviewsAreNeverOfferedToMcp() {
         assertThat(McpMethods.NEVER).contains("CheckoutPullRequests", "StartReview");
     }
+
+    // Harm: an agent ends the start somebody makes in another project.
+    @Test
+    void endingAStartIsNeverOfferedToMcp() {
+        assertThat(McpMethods.NEVER).contains("StopStart");
+    }
 }

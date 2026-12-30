@@ -39,6 +39,22 @@ class WorkspaceSetupTest {
     /** Runs before each git command of the context, as another writer would meanwhile. */
     private java.util.function.Consumer<Command> beforeGit = command -> {};
 
+    /** What the start is told while its repositories are fetched, in order. */
+    private final List<String> told = new ArrayList<>();
+
+    private final WorkspaceSetup.RepositoryCount counts =
+            new WorkspaceSetup.RepositoryCount() {
+                @Override
+                public void reading(final List<String> names) {
+                    told.add("reading " + String.join(" ", names));
+                }
+
+                @Override
+                public void counted(final int done, final int of) {
+                    told.add(done + "/" + of);
+                }
+            };
+
     /** A host ssh refuses, as one this machine never met. */
     private static final String UNMET = "unmet.example.org";
 
@@ -167,6 +183,7 @@ class WorkspaceSetupTest {
                                         project,
                                         new PrintWriter(new StringWriter()),
                                         new PrintWriter(new StringWriter())),
+                                counts,
                                 new PrintWriter(new StringWriter()),
                                 new PrintWriter(err));
 
@@ -183,6 +200,9 @@ class WorkspaceSetupTest {
                 .as("the project's own repository has nothing yet, and is named as not read")
                 .contains("repository 'shop' is not read");
         assertThat(into.resolve("shop")).doesNotExist();
+        assertThat(told)
+                .as("counted before the first and after each one, the one left out too")
+                .containsExactly("reading shop front back", "0/3", "1/3", "2/3", "3/3");
         // Written as the person, root in the container; the agent there is another uid. Whatever
         // umask the daemon runs with, every directory is entered and every file read by it.
         try (var each = Files.walk(into)) {
@@ -222,6 +242,7 @@ class WorkspaceSetupTest {
                                         project,
                                         new PrintWriter(new StringWriter()),
                                         new PrintWriter(new StringWriter())),
+                                counts,
                                 new PrintWriter(new StringWriter()),
                                 new PrintWriter(err));
 
@@ -289,6 +310,7 @@ class WorkspaceSetupTest {
                                 project,
                                 new PrintWriter(new StringWriter()),
                                 new PrintWriter(new StringWriter())),
+                        counts,
                         new PrintWriter(out),
                         new PrintWriter(err));
 
@@ -301,6 +323,9 @@ class WorkspaceSetupTest {
         assertThat(commands.lines())
                 .as("nothing is run for it")
                 .noneMatch(line -> line.contains("acme/core"));
+        assertThat(told)
+                .as("what this machine does not carry is no part of the count")
+                .containsExactly("reading shop front back", "0/3", "1/3", "2/3", "3/3");
         assertThat(into.resolve("core")).doesNotExist();
     }
 
@@ -328,6 +353,7 @@ class WorkspaceSetupTest {
                                         project,
                                         new PrintWriter(new StringWriter()),
                                         new PrintWriter(new StringWriter())),
+                                counts,
                                 new PrintWriter(new StringWriter()),
                                 new PrintWriter(err));
 
@@ -337,6 +363,34 @@ class WorkspaceSetupTest {
                 .contains("repository 'back' is not read")
                 .contains("repository 'shop' is not read");
         assertThat(tree(into)).as("nothing half written is left").containsExactly("");
+    }
+
+    // Harm: a start of one repository shows a count of one, or a doubled name a count never
+    // reached.
+    @Test
+    void oneRepositoryIsNotCountedHoweverOftenItIsNamed() throws Exception {
+        final Path front = upstream("front", "index.html");
+        final PoreloContext context = context();
+        final Project project = project(front, front);
+        final Repository row = java.util.Objects.requireNonNull(project.repository("front"));
+
+        final List<String> read =
+                new WorkspaceSetup(context, "one", null)
+                        .readAll(
+                                project,
+                                List.of(row, row),
+                                dir.resolve("state").resolve("one"),
+                                new SecretCheck(
+                                        context,
+                                        project,
+                                        new PrintWriter(new StringWriter()),
+                                        new PrintWriter(new StringWriter())),
+                                counts,
+                                new PrintWriter(new StringWriter()),
+                                new PrintWriter(new StringWriter()));
+
+        assertThat(read).containsExactly("front");
+        assertThat(told).as("no count for a single repository").isEmpty();
     }
 
     @Test
@@ -361,6 +415,7 @@ class WorkspaceSetupTest {
                                         project,
                                         new PrintWriter(new StringWriter()),
                                         new PrintWriter(new StringWriter())),
+                                counts,
                                 new PrintWriter(new StringWriter()),
                                 new PrintWriter(new StringWriter()));
 

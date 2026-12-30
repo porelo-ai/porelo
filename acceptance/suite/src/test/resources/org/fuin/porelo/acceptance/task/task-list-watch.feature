@@ -32,3 +32,46 @@ Feature: The task list that stays open
         Then the terminal shows "SAME-SETTINGS"
         And the terminal is back on its main screen with its cursor shown
         And a script runs "porelo task remove porelo-watched_shell --force"
+
+    Scenario: a start under way is seen from a second terminal and ended by its id, with nothing left of it
+        # The image's own line holds the start still for as long as the scenario looks at it: its container is not
+        # made yet, so the list can know of it only by its start.
+        Given a daemon of this scenario's own
+        And a project called "underway" of class "guarded" whose project file also says:
+            """
+            image:
+              from: "ubuntu:24.04"
+              run: |
+                RUN sleep 300
+            """
+        When a script runs:
+            """
+            set -e
+            for one in first second; do
+                source=~/underway/.git/$one-source
+                rm -rf "$source" && git init -q -b main "$source"
+                git -C "$source" -c user.name=T -c user.email=t@example.com commit -q --allow-empty -m "$one"
+            done
+            printf '%s\n' 'repositories:' '  first:' "    upstream: \"file://$HOME/underway/.git/first-source\"" \
+                '  second:' "    upstream: \"file://$HOME/underway/.git/second-source\"" >> ~/underway/project.yml
+            git -C ~/underway add project.yml && git -C ~/underway commit -q -m repositories
+            """
+        Then it exits zero
+        Given a terminal on the machine
+        When I run "porelo task start slow --project underway --repository first --agent stub --attach shell --detach --clearance deny; echo start-exit-$?"
+        Then within 120 seconds a script running "porelo task list --project underway | grep -E 'slow .*Starting'" exits zero
+        When a script runs:
+            """
+            podman ps -a --format '{{.Names}}' | grep -c '^porelo-underway_slow$' | sed 's/^/containers before: /'
+            id=$(porelo task list --json --project underway | tr -d ' \n' | sed 's/.*"starts":\[//' | grep -oE '"id":"[0-9a-f]{32}"' | head -1 | cut -d'"' -f4)
+            ask_daemon 120 TaskControl/StopStart "{\"id\":\"$id\"}" 2>/dev/null | tr -d ' \n' | grep -oE '"outcome":"[A-Z_]+"'
+            porelo task list --project underway | grep -c 'slow' | sed 's/^/rows after: /'
+            podman ps -a --format '{{.Names}}' | grep -c '^porelo-underway_slow$' | sed 's/^/containers after: /'
+            echo looked
+            """
+        Then its output contains "containers before: 0"
+        And its output contains '"outcome":"STOPPED"'
+        And its output contains "rows after: 0"
+        And its output contains "containers after: 0"
+        And within 60 seconds the terminal shows "slow was stopped while it was being started"
+        And within 60 seconds the terminal shows "start-exit-70"

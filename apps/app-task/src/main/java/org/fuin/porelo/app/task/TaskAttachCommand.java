@@ -14,6 +14,7 @@ import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.taskstate.AgentBinary;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskRepositories;
+import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.process.PersonWait;
 import org.fuin.porelo.core.process.StepLog;
@@ -151,14 +152,82 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
         return trimmed.isEmpty() || trimmed.equals("y") || trimmed.equals("yes");
     }
 
+    /** How often a name held by no start is looked at again before that is said. */
+    private static final int KEPT_LOOKS = 40;
+
+    /** The target a name of a task means, once no start of that very task is under way. */
+    private record Target(TaskTarget.Found found, boolean awaited) {}
+
+    private TaskTarget.Found resolved(final @org.jspecify.annotations.Nullable String name) {
+        return TaskTarget.resolve(
+                context,
+                name,
+                java.nio.file.Path.of("."),
+                TaskTarget.console(spec.commandLine().getOut()));
+    }
+
+    /**
+     * Finds the task that is meant. Its start is looked for first: until it ends the container may
+     * not exist, or not be whole.
+     *
+     * @param await The wait for a start.
+     * @param err Where a wait is said.
+     * @return The task; without a container and with the exit when a start failed, its reason said,
+     *     or when the name fits starts of several projects.
+     */
+    private Target target(final StartAwait await, final PrintWriter err) {
+        final String given = container == null || container.isBlank() ? null : container.strip();
+        if (given == null) {
+            return new Target(resolved(null), false);
+        }
+        StartAwait.Awaited start = await.ofContainer(given).orElse(null);
+        if (start == null) {
+            // Read before the task is looked up: a start that ends in between left its task.
+            final java.util.List<StartAwait.Awaited> named = await.ofTask(given);
+            final TaskTarget.Found found = resolved(given);
+            if (named.isEmpty()
+                    || found.container() != null
+                    || found.reason() == TaskIdentities.Reason.AMBIGUOUS) {
+                return new Target(found, false);
+            }
+            if (named.size() > 1) {
+                return new Target(
+                        new TaskTarget.Found(
+                                null,
+                                "several tasks called "
+                                        + given
+                                        + " are being started, in the projects "
+                                        + String.join(
+                                                ", ",
+                                                named.stream()
+                                                        .map(StartAwait.Awaited::project)
+                                                        .toList())
+                                        + "; name one by its container once 'porelo task list'"
+                                        + " shows it",
+                                TaskTarget.SEVERAL),
+                        false);
+            }
+            start = named.getFirst();
+        }
+        final StartAwait.Ended ended = await.await(start, err);
+        if (ended.code() != 0) {
+            return new Target(new TaskTarget.Found(null, "", ended.code()), true);
+        }
+        return new Target(resolved(ended.container() == null ? given : ended.container()), true);
+    }
+
     @Override
     public Integer call() {
-        final TaskTarget.Found found =
-                TaskTarget.resolve(
-                        context,
-                        container,
-                        java.nio.file.Path.of("."),
-                        TaskTarget.console(spec.commandLine().getOut()));
+        final StartAwait await = StartAwait.of(context);
+        final Target target = target(await, spec.commandLine().getErr());
+        final TaskTarget.Found found = target.found();
+        if (target.awaited() && found.container() == null && found.refusal().isEmpty()) {
+            // The wait said why.
+            return found.code();
+        }
+        if (target.awaited() && found.reason() == TaskIdentities.Reason.MISSING) {
+            return notUp(String.valueOf(container).strip(), spec.commandLine().getErr());
+        }
         if (found.reason() == TaskIdentities.Reason.MISSING && container != null) {
             final PrintWriter err = spec.commandLine().getErr();
             if (!ContainerName.isTask(container.strip())) {
@@ -193,10 +262,18 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             err.flush();
             return 69;
         }
-        final boolean running =
-                context.containers().poreloTasks().stream()
-                        .filter(task -> task.name().equals(container))
-                        .anyMatch(ContainerSummary::running);
+        final java.util.Optional<StartAwait.Awaited> begun = await.ofContainer(container);
+        if (begun.isPresent()) {
+            final StartAwait.Ended ended = await.await(begun.get(), err);
+            if (ended.code() != 0) {
+                return ended.code();
+            }
+        }
+        final boolean running = runs(context, container);
+        if (!running && (target.awaited() || begun.isPresent())) {
+            // Its start was this one's to wait for: no second one is offered.
+            return notUp(container, err);
+        }
         if (!running) {
             // Named as the two different things it can be. "Not running" sends somebody to starting
             // it again; "no such task" sends them to 'task list'.
@@ -301,13 +378,14 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             final boolean shown,
             final PrintWriter out,
             final PrintWriter err) {
+        final StartAwait await = StartAwait.of(context);
         try {
             // Before its agent works again: how its last run ended could not be told any more.
             RunSettling.of(context).keepIfEnded(container);
         } catch (java.io.IOException ex) {
             err.println("porelo: " + TaskStopper.unwritten(container, ex));
             err.flush();
-        } catch (org.fuin.porelo.app.taskstate.TaskReservations.ContainerNameTaken ex) {
+        } catch (TaskReservations.ContainerNameTaken ex) {
             // A start has it, which keeps it itself.
         }
         try {
@@ -344,13 +422,9 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
         }
         if (agent != null && !shown) {
             // An agent's session made anew: as at a start, only once the block is shown to hold.
-            final TaskResumer.SessionRefusal refused =
-                    new TaskResumer(context).sessionRefused(container);
-            if (refused != null) {
-                refused.lines().forEach(line -> err.println("porelo: " + line));
-                err.println("porelo: " + refused.task().of(container));
-                err.flush();
-                return StartRefusal.NETWORK_BLOCK_OPEN.exitCode();
+            final int refused = blockShown(context, await, container, err);
+            if (refused != 0) {
+                return refused;
             }
         }
         if (agent != null) {
@@ -377,6 +451,91 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
                                 out,
                                 err);
         return leftSession(context, container, left, out, err);
+    }
+
+    private static boolean runs(final PoreloContext context, final String container) {
+        return context.containers().poreloTasks().stream()
+                .filter(task -> task.name().equals(container))
+                .anyMatch(ContainerSummary::running);
+    }
+
+    /** Says that a start that was waited for left no running task. */
+    private static int notUp(final String name, final PrintWriter err) {
+        err.println(
+                "porelo: the start of "
+                        + name
+                        + " has ended and it is not running; 'porelo task list' shows what there"
+                        + " is");
+        err.flush();
+        return StartAwait.NOT_UP;
+    }
+
+    /**
+     * Waits for a start of the task that is under way.
+     *
+     * @return 0 when there is none, or once it ended and the task runs; otherwise the exit to end
+     *     with, the reason said.
+     */
+    private static int awaited(
+            final PoreloContext context,
+            final StartAwait await,
+            final String container,
+            final PrintWriter err) {
+        final java.util.Optional<StartAwait.Awaited> start = await.ofContainer(container);
+        if (start.isEmpty()) {
+            return 0;
+        }
+        final StartAwait.Ended ended = await.await(start.get(), err);
+        if (ended.code() != 0) {
+            return ended.code();
+        }
+        return runs(context, container) ? 0 : notUp(container, err);
+    }
+
+    /**
+     * Shows that the task's network block holds before an agent's session is made anew in it. A
+     * start that took the task's name just before is waited for, and the block then looked at
+     * again.
+     *
+     * @return 0 when it holds, otherwise the exit to end with, the reason said.
+     */
+    private static int blockShown(
+            final PoreloContext context,
+            final StartAwait await,
+            final String container,
+            final PrintWriter err) {
+        int looks = 0;
+        while (true) {
+            final TaskResumer.SessionRefusal refused;
+            try {
+                refused = new TaskResumer(context).sessionRefused(container);
+            } catch (final TaskReservations.ContainerNameTaken ex) {
+                final boolean held = await.ofContainer(container).isPresent();
+                // One that let go since is no longer seen, and what keeps the task's helpers holds
+                // its name for a moment: looked at again, never for ever.
+                if (!held
+                        && (++looks > KEPT_LOOKS
+                                || !ex.project.equals(ex.ownerProject)
+                                || !ex.task.equals(ex.ownerTask))) {
+                    throw ex;
+                }
+                if (!held && !await.paused()) {
+                    return TaskRunCommand.INTERRUPTED;
+                }
+                final int waited = awaited(context, await, container, err);
+                if (waited != 0) {
+                    return waited;
+                }
+                continue;
+            }
+            if (refused == null) {
+                return 0;
+            }
+            refused.lines().forEach(line -> err.println("porelo: " + line));
+            err.println("porelo: " + refused.task().of(container));
+            err.flush();
+            return StartRefusal.NETWORK_BLOCK_OPEN.exitCode();
+        }
     }
 
     /**

@@ -492,7 +492,7 @@ acts only on the caller itself or its own; naming none, or another, is refused w
 Any method naming a
 `project`, a read such as `Pending` or `Review` among them, answers only for the task's own
 project; naming none, or another, is refused with `ProjectNotItsOwn`, and `List` and `Watch` show only its project's
-tasks. Stopping every task stays a person's act.
+tasks, and no start under way. Stopping every task stays a person's act.
 
 ### Read scope
 

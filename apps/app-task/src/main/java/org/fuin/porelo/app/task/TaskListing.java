@@ -5,6 +5,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RunningStart;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RunningStartState;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartStep;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -127,6 +130,89 @@ final class TaskListing {
     }
 
     /**
+     * Returns the row of a start: under way, with how many repositories are fetched while they are,
+     * or failed.
+     *
+     * @param start The start.
+     * @param now The moment its age is measured against.
+     * @return Its row.
+     */
+    static Row row(final RunningStart start, final Instant now) {
+        final Long done = start.done();
+        final Long of = start.of();
+        final String state =
+                RunningStartState.FAILED.equals(start.state())
+                        ? "Not started"
+                        : done == null || of == null
+                                ? "Starting"
+                                : "Starting " + done + " of " + of;
+        return new Row(
+                start.display(),
+                start.project().isEmpty() ? "-" : start.project(),
+                "-",
+                state,
+                "-",
+                Age.compact(start.startedAt(), now),
+                0,
+                "");
+    }
+
+    /**
+     * Returns one line for each start: the step it is at and how long it probably still takes, or
+     * the step it failed at, and why.
+     *
+     * @param starts The starts.
+     * @return The lines; none for a start before its first step.
+     */
+    static List<String> steps(final List<RunningStart> starts) {
+        final List<String> lines = new ArrayList<>();
+        for (final RunningStart start : starts) {
+            final StartStep step = start.step();
+            if (!RunningStartState.FAILED.equals(start.state())) {
+                if (step != null) {
+                    lines.add("starting: " + start.display() + " - " + step.text() + left(start));
+                }
+                continue;
+            }
+            final List<String> detail = start.detail();
+            final String cause =
+                    step != null && !step.cause().isEmpty()
+                            ? step.cause()
+                            : detail == null || detail.isEmpty() ? "" : detail.getFirst();
+            lines.add(
+                    "not started: "
+                            + start.display()
+                            + (step == null ? "" : " - " + step.text())
+                            + (cause.isEmpty() ? "" : ": " + cause));
+        }
+        return lines;
+    }
+
+    private static String left(final RunningStart start) {
+        final Long seconds = start.secondsLeft();
+        if (seconds == null || seconds <= 0) {
+            return "";
+        }
+        return seconds < 60
+                ? ", about " + seconds + " s left"
+                : ", about " + Math.ceilDiv(seconds, 60L) + " min left";
+    }
+
+    /**
+     * Returns the starts of one project, or all of them.
+     *
+     * @param starts The starts.
+     * @param project The project, or {@code null} for all.
+     * @return Those of it.
+     */
+    static List<RunningStart> startsOf(
+            final List<RunningStart> starts, final @Nullable String project) {
+        return starts.stream()
+                .filter(start -> project == null || project.equals(start.project()))
+                .toList();
+    }
+
+    /**
      * Returns what the work is doing as a person reads it: the value's name in lower case, words
      * apart.
      *
@@ -196,16 +282,18 @@ final class TaskListing {
      * Prints the listing once.
      *
      * @param tasks The tasks.
+     * @param starts The starts under way and the failed ones.
      * @param unrecognized The containers named like tasks that are not listed.
      * @param now The moment ages are measured against.
      * @param out Where to print.
      */
     static void print(
             final List<TaskInventory.Task> tasks,
+            final List<RunningStart> starts,
             final List<String> unrecognized,
             final Instant now,
             final PrintWriter out) {
-        for (final String line : lines(tasks, unrecognized, now)) {
+        for (final String line : lines(tasks, starts, unrecognized, now)) {
             out.println(line);
         }
         out.flush();
@@ -215,23 +303,29 @@ final class TaskListing {
      * Returns the listing's lines.
      *
      * @param tasks The tasks.
+     * @param starts The starts under way and the failed ones.
      * @param unrecognized The containers named like tasks that are not listed.
      * @param now The moment ages are measured against.
      * @return The lines, as {@link #print} prints them.
      */
     static List<String> lines(
             final List<TaskInventory.Task> tasks,
+            final List<RunningStart> starts,
             final List<String> unrecognized,
             final Instant now) {
         final List<String> lines = new ArrayList<>();
-        if (tasks.isEmpty()) {
+        if (tasks.isEmpty() && starts.isEmpty()) {
             lines.add(none(unrecognized));
         } else {
             lines.add(header());
             for (final TaskInventory.Task task : tasks) {
                 lines.add(row(task, now).text());
             }
+            for (final RunningStart start : starts) {
+                lines.add(row(start, now).text());
+            }
         }
+        lines.addAll(steps(starts));
         lines.addAll(notes(tasks, unrecognized));
         return lines;
     }

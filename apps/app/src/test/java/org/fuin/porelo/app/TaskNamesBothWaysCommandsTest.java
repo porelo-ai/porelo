@@ -319,6 +319,7 @@ class TaskNamesBothWaysCommandsTest {
     private static String steady(String text) {
         return text.replaceAll(
                         "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "<id>")
+                .replaceAll("(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])", "<id>")
                 .replaceAll("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z", "<time>")
                 .replaceAll("\\d{8}T\\d{6,9}", "<time>");
     }

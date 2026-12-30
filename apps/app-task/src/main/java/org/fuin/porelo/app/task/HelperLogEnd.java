@@ -147,7 +147,24 @@ final class HelperLogEnd {
                                 .collect(Collectors.joining());
     }
 
+    /**
+     * Returns a text of one line or more as another process may read it: without the secrets given,
+     * what is masked by its shape and the user of an address.
+     *
+     * @param text The text.
+     * @param secrets The values that must not be said, beside what is masked by its shape.
+     * @return The text, its blank lines left out.
+     */
+    static String withheld(final String text, final Collection<String> secrets) {
+        return String.join("\n", masked(text, secrets));
+    }
+
     private static List<String> lines(final String text, final Collection<String> secrets) {
+        final List<String> all = masked(text, secrets);
+        return all.subList(Math.max(0, all.size() - LINES), all.size());
+    }
+
+    private static List<String> masked(final String text, final Collection<String> secrets) {
         // Cleaned first: an escape sequence inside a secret would hide it from the mask. Masked as
         // one text, since a key block spans lines.
         final Map<Boolean, List<String>> forms =
@@ -155,14 +172,10 @@ final class HelperLogEnd {
                         .flatMap(HelperLogEnd::forms)
                         .collect(Collectors.partitioningBy(form -> form.length() >= SHORTEST));
         final CommandMask brief = new CommandMask(forms.getOrDefault(false, List.of()));
-        final List<String> all =
-                new CommandMask(forms.getOrDefault(true, List.of()))
-                        .mask(CommandMask.withoutCutKey(cleaned(text)))
-                        .lines()
-                        .filter(line -> !line.isBlank())
-                        .toList();
-        return all.stream()
-                .skip(Math.max(0, all.size() - LINES))
+        return new CommandMask(forms.getOrDefault(true, List.of()))
+                .mask(CommandMask.withoutCutKey(cleaned(text)))
+                .lines()
+                .filter(line -> !line.isBlank())
                 .map(line -> shortened(brief.mask(withoutUsers(line.stripTrailing()))))
                 .toList();
     }

@@ -1,0 +1,2 @@
+title: "porelo task attach on a task that is still being started waits for its start and goes in, where it ended with exit 70 and the advice to choose another task name"
+type: fixed

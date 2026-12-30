@@ -30,6 +30,9 @@ public final class StartSteps implements TaskRunner.StartProgress {
     /** The start these are the steps of, where it is followed as a whole. */
     private @Nullable Whole whole;
 
+    /** Who judges how far the start is. */
+    private @Nullable Judge judge;
+
     /**
      * Creates a listener.
      *
@@ -58,6 +61,137 @@ public final class StartSteps implements TaskRunner.StartProgress {
      */
     public void at(String name) {
         this.container = name;
+        final Listed to = listed();
+        if (to != null) {
+            to.container(name);
+        }
+    }
+
+    /**
+     * Returns what names the start these are the steps of.
+     *
+     * @return The id of its record, or {@code null} when it has none.
+     */
+    public @Nullable String startId() {
+        final Listed to = listed();
+        return to == null ? null : to.id();
+    }
+
+    /**
+     * Says the name the start's task got, where it had none when the start was accepted.
+     *
+     * @param task The task's own name.
+     */
+    public void named(final String task) {
+        final Listed to = listed();
+        if (to != null) {
+            to.named(task);
+        }
+    }
+
+    private @Nullable Listed listed() {
+        final Whole of = whole;
+        return of == null ? null : of.listed;
+    }
+
+    private void told(final StartStep event) {
+        final Listed to = listed();
+        if (to != null) {
+            to.step(event);
+        }
+    }
+
+    /**
+     * Says that the task is handed to its session or its run, which is the start's good end and
+     * cannot be undone.
+     *
+     * @return {@code false} when the start was called off before, so that nothing may be handed on.
+     */
+    public boolean handedOver() {
+        final Listed to = listed();
+        return to == null || to.handedOver();
+    }
+
+    /**
+     * Says whether somebody asked that this start ends.
+     *
+     * @return Whether they did.
+     */
+    public boolean calledOff() {
+        final Listed to = listed();
+        return to != null && to.calledOff();
+    }
+
+    /**
+     * Lets nobody interrupt this start any more, and ends the interrupt of one who did.
+     *
+     * @return Whether somebody called the start off.
+     */
+    public boolean settle() {
+        final Listed to = listed();
+        return to != null && to.settle();
+    }
+
+    /**
+     * Runs what an interrupt must not cut short; the start can be called off after it as before.
+     *
+     * @param run What runs.
+     */
+    public void uninterrupted(final Runnable run) {
+        final Listed to = listed();
+        if (to == null || to.settled()) {
+            run.run();
+            return;
+        }
+        to.settle();
+        try {
+            run.run();
+        } finally {
+            to.reopen();
+        }
+    }
+
+    /** Says that a launch begins, which can be called off again. */
+    public void reopen() {
+        final Listed to = listed();
+        if (to != null) {
+            to.reopen();
+        }
+    }
+
+    /** Says that the start ends because somebody stopped it or its task. */
+    public void stopped() {
+        final Listed to = listed();
+        if (to != null) {
+            to.stopped();
+        }
+    }
+
+    /**
+     * Says what a start that was stopped could not take away.
+     *
+     * @param what What is left, for a person.
+     */
+    public void leftOver(final String what) {
+        final Listed to = listed();
+        if (to != null) {
+            to.leftOver(what);
+        }
+    }
+
+    /**
+     * Keeps why the start fails.
+     *
+     * @param reason The contract's word.
+     * @param exitCode Its exit code.
+     * @param detail The lines that say why.
+     */
+    public void failedFor(
+            final String reason, final int exitCode, final java.util.List<String> detail) {
+        final Listed to = listed();
+        if (to != null) {
+            to.failed(reason, exitCode, detail);
+        }
     }
 
     /**
@@ -84,6 +218,68 @@ public final class StartSteps implements TaskRunner.StartProgress {
     public StartSteps within(final Whole whole) {
         this.whole = whole;
         return this;
+    }
+
+    /**
+     * Says what is told of every step from here on, and of every repository counted, to judge how
+     * far the start is.
+     *
+     * @param judge Who is told.
+     * @return This.
+     */
+    public StartSteps judgedBy(final Judge judge) {
+        this.judge = judge;
+        return this;
+    }
+
+    /**
+     * Says which repositories the start fetches next, one after another, before the first count.
+     *
+     * @param names Their names, each once and in order.
+     */
+    public void reading(final java.util.List<String> names) {
+        final Judge to = judge;
+        if (to != null) {
+            to.reading(names);
+        }
+    }
+
+    /**
+     * Says how many of the repositories the start fetches are done, fetched or left out: once with
+     * none before the first, and after each one.
+     *
+     * @param done How many are done.
+     * @param of How many there are.
+     */
+    public void counted(final int done, final int of) {
+        final Judge to = judge;
+        if (to != null) {
+            to.counted(done, of);
+        }
+        final Listed at = listed();
+        if (at != null) {
+            at.counted(done, of);
+        }
+        measured();
+    }
+
+    private void tell(final StartStep event) {
+        final Judge to = judge;
+        if (to != null) {
+            to.step(event);
+        }
+        told(event);
+        measured();
+        consumer.accept(event);
+    }
+
+    /** Lists how far the start is, as judged by what ended so far. */
+    private void measured() {
+        final Judge by = judge;
+        final Listed to = listed();
+        if (by != null && to != null) {
+            to.measured(by.share(), by.secondsLeft(), by.laterSeconds());
+        }
     }
 
     /** Says that the start is done: its task is up, whatever runs in it from here on. */
@@ -121,7 +317,7 @@ public final class StartSteps implements TaskRunner.StartProgress {
         }
         final Whole of = whole;
         if (to != null && of != null) {
-            of.close();
+            of.logEnded();
         }
     }
 
@@ -213,7 +409,7 @@ public final class StartSteps implements TaskRunner.StartProgress {
         // A source that is added or failed ended its own step: nothing is left for the next stage.
         current = state == StartStep.State.STARTED ? event : null;
         log(StartStep.Step.CHECKOUT, state);
-        consumer.accept(event);
+        tell(event);
     }
 
     /**
@@ -455,7 +651,7 @@ public final class StartSteps implements TaskRunner.StartProgress {
         if (step != StartStep.Step.CONVERSATION || without.isEmpty()) {
             log(step, state);
         }
-        consumer.accept(event);
+        tell(event);
     }
 
     private void log(final StartStep.Step step, final StartStep.State state) {
@@ -615,6 +811,111 @@ public final class StartSteps implements TaskRunner.StartProgress {
     }
 
     /**
+     * Where a start is listed for every process of the account while it goes on, whether or not its
+     * steps are logged. It ends once, by the hand-over or by who began it, and nothing said after
+     * that changes it.
+     */
+    public interface Listed {
+
+        /**
+         * Returns what names the start.
+         *
+         * @return The id of its record.
+         */
+        String id();
+
+        /**
+         * Says the step it is at.
+         *
+         * @param step The step.
+         */
+        void step(StartStep step);
+
+        /**
+         * Says how many repositories are fetched, while they are; the next step ends it.
+         *
+         * @param done How many.
+         * @param of Of how many.
+         */
+        void counted(int done, int of);
+
+        /**
+         * Says how far the start is.
+         *
+         * @param share How much is done, from 0 to 1; a smaller one than before changes nothing.
+         * @param secondsLeft How long it probably still takes, or {@code null} when nothing was
+         *     measured.
+         * @param laterSeconds How much of it is after what goes on now, which does not pass by
+         *     waiting.
+         */
+        void measured(double share, @Nullable Long secondsLeft, long laterSeconds);
+
+        /**
+         * Says the name its task got.
+         *
+         * @param task The task's own name.
+         */
+        void named(String task);
+
+        /**
+         * Says that the task's container exists.
+         *
+         * @param name Its name.
+         */
+        void container(String name);
+
+        /**
+         * Keeps why the start fails, for its end.
+         *
+         * @param reason The contract's word.
+         * @param exitCode Its exit code.
+         * @param detail The lines that say why.
+         */
+        void failed(String reason, int exitCode, java.util.List<String> detail);
+
+        /**
+         * Ends it well, unless it was called off.
+         *
+         * @return Whether it ended well.
+         */
+        boolean handedOver();
+
+        /**
+         * Says whether somebody called it off.
+         *
+         * @return Whether they did.
+         */
+        boolean calledOff();
+
+        /**
+         * Takes no interrupt from here on, and ends the one of a call that came first.
+         *
+         * @return Whether somebody called it off.
+         */
+        boolean settle();
+
+        /**
+         * Says whether it takes no interrupt now.
+         *
+         * @return Whether it does not.
+         */
+        boolean settled();
+
+        /** Can be interrupted again, unless it was called off. */
+        void reopen();
+
+        /** Keeps that it ends because somebody stopped it or its task. */
+        void stopped();
+
+        /**
+         * Keeps what a start that was stopped could not take away.
+         *
+         * @param what What is left.
+         */
+        void leftOver(String what);
+    }
+
+    /**
      * One start in the step log, from the moment it is asked for until its task is up or it has
      * failed: the step around all its others, whose end says that the start is done. Within it
      * stands the time before the first of them. Used by one thread at a time.
@@ -629,6 +930,9 @@ public final class StartSteps implements TaskRunner.StartProgress {
 
         private boolean canceled;
 
+        /** Where the start is listed, or {@code null} for one that is not. */
+        private @Nullable Listed listed;
+
         private Whole() {
             whole = StepLog.current().started(StepLog.Name.START_TASK, this::named);
             request = StepLog.current().started(StepLog.Name.START_REQUEST, this::named);
@@ -641,6 +945,17 @@ public final class StartSteps implements TaskRunner.StartProgress {
          */
         public static Whole begin() {
             return new Whole();
+        }
+
+        /**
+         * Says where the start is listed; its end in the log is not its end in the list.
+         *
+         * @param listed Where it is listed, or {@code null} for a dry run.
+         * @return This.
+         */
+        public Whole listedAt(final @Nullable Listed listed) {
+            this.listed = listed;
+            return this;
         }
 
         private @Nullable String named() {
@@ -684,6 +999,10 @@ public final class StartSteps implements TaskRunner.StartProgress {
         /** Ends it where nothing said that it went well; writes nothing for one that has ended. */
         @Override
         public void close() {
+            logEnded();
+        }
+
+        private void logEnded() {
             end(
                     canceled || Thread.currentThread().isInterrupted()
                             ? StepLog.Result.CANCELED
@@ -694,5 +1013,52 @@ public final class StartSteps implements TaskRunner.StartProgress {
             request.ended(result);
             whole.ended(result);
         }
+    }
+
+    /** Who judges from a start's steps how far it is. */
+    public interface Judge {
+
+        /**
+         * Says that a step began or ended.
+         *
+         * @param step The step.
+         */
+        void step(StartStep step);
+
+        /**
+         * Says which repositories the start fetches next.
+         *
+         * @param names Their names, each once and in order.
+         */
+        void reading(java.util.List<String> names);
+
+        /**
+         * Says how many of them are done.
+         *
+         * @param done How many are done.
+         * @param of How many there are.
+         */
+        void counted(int done, int of);
+
+        /**
+         * Returns the part of the start that is done.
+         *
+         * @return From 0 to 1, never less than before.
+         */
+        double share();
+
+        /**
+         * Returns how long the start probably still takes.
+         *
+         * @return Whole seconds, or {@code null} where nothing was measured.
+         */
+        @Nullable Long secondsLeft();
+
+        /**
+         * Returns how long what comes after the step or the repository under way takes.
+         *
+         * @return Whole seconds, 0 where nothing was measured.
+         */
+        long laterSeconds();
     }
 }

@@ -442,6 +442,17 @@ class McpTaskSocketsTest {
         }
     }
 
+    // Harm: an agent ends the start of another project by an id it guessed or was told.
+    @Test
+    void aTaskCannotEndAStartUnderWay() throws Exception {
+        refused(
+                opened(HEAD + SECTION),
+                "StopStart",
+                Map.of("id", "0".repeat(32)),
+                "MethodNotFound",
+                Map.of("method", DaemonClient.path("StopStart")));
+    }
+
     @Test
     void aMethodTakenFromTheFileIsNotFoundAfterTheNextOpenOnTheSameSocket() throws Exception {
         // A resumed task kept the methods its file allowed when its socket was first opened.

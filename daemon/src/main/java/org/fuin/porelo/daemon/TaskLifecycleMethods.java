@@ -8,19 +8,25 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.task.RestartReturns;
 import org.fuin.porelo.app.task.ShownPicture;
 import org.fuin.porelo.app.task.ShownSvg;
+import org.fuin.porelo.app.task.StartEntry;
+import org.fuin.porelo.app.task.StartRows;
 import org.fuin.porelo.app.task.StartsHolds;
+import org.fuin.porelo.app.task.StartsUnderWay;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.task.TaskShown;
 import org.fuin.porelo.app.task.UsageStanding;
@@ -42,14 +48,17 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
 import org.fuin.porelo.contracts.daemon.taskcontrol.RemoveAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.RemoveRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ResultAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RunningStart;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ShowAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ShowRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StopAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StopStartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ViewNotClosed;
 import org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer;
 import org.fuin.porelo.contracts.http.Answers;
 import org.fuin.porelo.contracts.http.Call;
 import org.fuin.porelo.contracts.http.Caller;
+import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.ProgramLog;
 import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.core.project.Limits;
@@ -101,14 +110,45 @@ final class TaskLifecycleMethods {
 
     /** The document List and an unstreamed Watch answer, as 'porelo task list' prints its rows. */
     static Map<String, Object> listed(final PoreloContext context, final TaskInventory inventory) {
+        // The starts before the tasks: one whose task comes up in between is in one of the two.
+        final List<StartEntry> starts = StartsUnderWay.of(context).list();
         final List<TaskInventory.Task> found = inventory.tasks();
         final Map<String, Object> answer = new LinkedHashMap<>();
         answer.put(
                 "tasks",
                 afterRestart(context, found, inventory.rows(found, TaskLifecycleMethods::logged)));
         answer.put("unrecognized", inventory.unrecognized(found));
+        answer.put(
+                "starts", StartRows.documents(StartRows.of(starts, names(found), Instant.now())));
         held(context, answer, TaskLifecycleMethods::logged);
         return answer;
+    }
+
+    private static Set<String> names(final List<TaskInventory.Task> tasks) {
+        return tasks.stream().map(TaskInventory.Task::name).collect(Collectors.toSet());
+    }
+
+    /**
+     * Answers {@code StopStart}: ends a start under way, whichever process of the account makes it.
+     *
+     * @param context The machine.
+     * @param id The start.
+     * @return What became of it.
+     * @throws IOException When it cannot be asked to end.
+     */
+    static StopStartAnswer stopStart(final PoreloContext context, final String id)
+            throws IOException {
+        final StartsUnderWay.Stopping stopping;
+        try {
+            stopping = StartsUnderWay.of(context).stop(id);
+        } catch (final InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new CalledOff(ex);
+        }
+        return StopStartAnswer.builder()
+                .outcome(stopping.outcome().name())
+                .detail(stopping.detail())
+                .build();
     }
 
     /**
@@ -417,7 +457,11 @@ final class TaskLifecycleMethods {
             return;
         }
         List<String> previous = null;
+        final StartsUnderWay underWay = StartsUnderWay.of(context);
+        final WatchedStarts watched = new WatchedStarts(System::nanoTime);
         while (answers.open()) {
+            // Before the tasks, as List reads them.
+            final List<StartEntry> starts = underWay.list();
             final List<TaskInventory.Task> tasks = inventory.tasks();
             // Only on change - and "change" cannot include the age. The runtime's state
             // is a phrase carrying one: 'Up 3 seconds' becomes 'Up 4 seconds' a second
@@ -436,6 +480,11 @@ final class TaskLifecycleMethods {
             final Map<String, Object> answer = new LinkedHashMap<>();
             answer.put("tasks", rows);
             answer.put("unrecognized", unrecognized);
+            final List<RunningStart> due =
+                    watched.due(StartRows.of(starts, names(tasks), Instant.now()));
+            answer.put("starts", StartRows.documents(due));
+            // As documents: a record of the contract prints its members alone, never a value.
+            settled.add(String.valueOf(answer.get("starts")));
             // A hold set or lifted is a change; the host's last start moves with the clock only.
             held(context, answer, unreadable::add);
             settled.add(String.valueOf(answer.get("startsHeld")));

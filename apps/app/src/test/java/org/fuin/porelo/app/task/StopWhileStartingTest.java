@@ -69,6 +69,9 @@ class StopWhileStartingTest {
     private final List<TaskControl.Stopped> told =
             java.util.Collections.synchronizedList(new ArrayList<>());
 
+    /** The start {@link #listed} runs. */
+    private @Nullable StartUnderWay underWay;
+
     private PoreloContext context;
 
     private Path checkout;
@@ -118,6 +121,158 @@ class StopWhileStartingTest {
         assertThat(runtime.state().tasks).isEmpty();
         runtime.state().probing = null;
         assertThat(launch(running -> 0)).as("%s", said).isInstanceOf(StartResult.Started.class);
+    }
+
+    // Harm: Stop ends nothing for a start of another process, or leaves its container behind.
+    @Test
+    void aStopOfTheStartByItsIdTakesAwayAllItMade() throws Exception {
+        waitWhilePreparing();
+        final CompletableFuture<StartResult> start = inItsOwnThread(() -> listed(this::launchTask));
+        await(preparing);
+        final StartEntry under = StartsUnderWay.of(context).list().getFirst();
+        assertThat(under.container()).isEqualTo(CONTAINER);
+
+        assertThat(StartsUnderWay.of(context).stop(under.id()).outcome())
+                .isEqualTo(StartsUnderWay.Outcome.STOPPED);
+
+        assertThat(start.get(30, TimeUnit.SECONDS))
+                .isInstanceOfSatisfying(
+                        StartResult.Failed.class,
+                        failed ->
+                                assertThat(failed.reason()).isEqualTo(StartRefusal.START_STOPPED));
+        assertThat(helpers).isNotEmpty().noneMatch(ProcessHandle::isAlive);
+        assertThat(runtime.state().tasks).isEmpty();
+        assertThat(StartsUnderWay.of(context).list()).isEmpty();
+    }
+
+    // Harm: ending the bringing back of a task throws away the work in it, or lets it run on.
+    @Test
+    void aStopOfABringBackByItsIdKeepsTheTaskAndStopsIt() throws Exception {
+        assertThat(launch(running -> 0)).as("%s", said).isInstanceOf(StartResult.Started.class);
+        new TaskControl(context).stop(CONTAINER);
+        waitWhilePreparing();
+        final CompletableFuture<@Nullable LaunchExisting> start =
+                inItsOwnThread(() -> listed(steps -> task(steps).startExisting(notices(), false)));
+        await(preparing);
+
+        final String id = StartsUnderWay.of(context).list().getFirst().id();
+        assertThat(StartsUnderWay.of(context).stop(id).outcome())
+                .isEqualTo(StartsUnderWay.Outcome.STOPPED);
+
+        final LaunchExisting back = start.get(30, TimeUnit.SECONDS);
+        assertThat(back).isNotNull();
+        assertThat(back.reason()).isEqualTo(StartRefusal.START_STOPPED);
+        assertThat(runtime.state().tasks.get(CONTAINER).running).isFalse();
+        assertThat(helpers).isNotEmpty().noneMatch(ProcessHandle::isAlive);
+    }
+
+    // Harm: a container whose start was ended once it ran is kept, as a task nobody asked for.
+    @Test
+    void aStopOnceTheContainerRunsTakesItAwayToo() {
+        runtime.state().during.put("start", this::callOff);
+
+        final StartResult result = listed(this::launchTask);
+
+        assertThat(result)
+                .as("%s", said)
+                .isInstanceOfSatisfying(
+                        StartResult.Failed.class,
+                        failed ->
+                                assertThat(failed.reason()).isEqualTo(StartRefusal.START_STOPPED));
+        assertThat(runtime.state().tasks).isEmpty();
+        assertThat(StartsUnderWay.of(context).list()).isEmpty();
+    }
+
+    // Harm: Stop says stopped, and the task it was bringing back runs on.
+    @Test
+    void aStopOnceATaskIsBackStopsItAgain() {
+        assertThat(launch(running -> 0)).as("%s", said).isInstanceOf(StartResult.Started.class);
+        new TaskControl(context).stop(CONTAINER);
+
+        final LaunchExisting back =
+                listed(steps -> task(steps).startExisting(callingOffOnceItRuns(), false));
+
+        assertThat(back).isNotNull();
+        assertThat(back.reason()).isEqualTo(StartRefusal.START_STOPPED);
+        assertThat(runtime.state().tasks.get(CONTAINER).running).isFalse();
+        assertThat(StartsUnderWay.of(context).list()).isEmpty();
+    }
+
+    // Harm: ending a start that found its task running stops the task somebody works in.
+    @Test
+    void aStopOfAStartThatFoundItsTaskRunningLeavesItRunning() {
+        assertThat(launch(running -> 0)).as("%s", said).isInstanceOf(StartResult.Started.class);
+
+        listed(
+                steps -> {
+                    final TaskLaunch launch = task(steps);
+                    callOff();
+                    return launch.startExisting(notices(), true);
+                });
+
+        assertThat(runtime.state().tasks.get(CONTAINER).running).isTrue();
+    }
+
+    /** Asks the start under way to end, as its own look for a request does. */
+    private void callOff() {
+        java.util.Objects.requireNonNull(underWay, "a start is listed").callOff();
+    }
+
+    private StartNotices callingOffOnceItRuns() {
+        final PrintedNotices printed = notices();
+        return new StartNotices() {
+            @Override
+            public void notice(final Notice notice) {
+                printed.notice(notice);
+                if (runtime.state().tasks.get(CONTAINER).running) {
+                    callOff();
+                }
+            }
+
+            @Override
+            public void ended(final StartResult result) {
+                printed.ended(result);
+            }
+        };
+    }
+
+    // Harm: a start whose task runs is still listed, or a task's own failure makes it a failed one.
+    @Test
+    void aStartEndsWellOnceItsTaskIsHandedOver() {
+        final List<StartEntry> during = new ArrayList<>();
+        final StartResult result =
+                listed(
+                        steps ->
+                                task(steps)
+                                        .launch(
+                                                notices(),
+                                                running -> {
+                                                    during.addAll(
+                                                            StartsUnderWay.of(context).list());
+                                                    return 1;
+                                                }));
+
+        assertThat(result).as("%s", said).isInstanceOf(StartResult.Started.class);
+        assertThat(during).isEmpty();
+        assertThat(StartsUnderWay.of(context).list()).isEmpty();
+    }
+
+    private StartResult launchTask(final StartSteps steps) {
+        return task(steps).launch(notices(), running -> 0);
+    }
+
+    /** Runs a start that is listed, as the command line and the daemon have it. */
+    private <T extends @Nullable Object> T listed(
+            final java.util.function.Function<StartSteps, T> start) {
+        try (StartUnderWay accepted =
+                        StartsUnderWay.of(context)
+                                .begin(
+                                        new StartEntry.Described(
+                                                "default", "t1", "t1", "", "SHELL", ""));
+                StartSteps.Whole whole = StartSteps.Whole.begin().listedAt(accepted)) {
+            underWay = accepted;
+            return start.apply(steps().within(whole));
+        }
     }
 
     // Harm: a second click is refused, or interrupts the clean-up the first one began.
@@ -412,7 +567,15 @@ class StopWhileStartingTest {
         return new PrintedNotices(out, out);
     }
 
+    private StartSteps steps() {
+        return new StartSteps(step -> {}, new PrintWriter(said, true));
+    }
+
     private TaskLaunch task() {
+        return task(steps());
+    }
+
+    private TaskLaunch task(final StartSteps steps) {
         return new TaskLaunch(
                 context,
                 LaunchRequest.builder()
@@ -430,7 +593,7 @@ class StopWhileStartingTest {
                         .mode(TaskMode.SHELL)
                         .repository(WorkOrigin.fromCheckout(context, checkout).repository())
                         .build(),
-                new StartSteps(step -> {}, new PrintWriter(said, true)),
+                steps,
                 new HostPerson(context),
                 null);
     }

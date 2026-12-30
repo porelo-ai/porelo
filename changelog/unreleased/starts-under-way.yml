@@ -1,0 +1,2 @@
+title: "`porelo task list` and the daemon's `List` and `Watch` show a task's start from the moment it is accepted, whichever program makes it, and one that failed with its step and cause; the daemon's `StopStart` ends a start under way and takes away what it made"
+type: added

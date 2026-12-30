@@ -127,6 +127,51 @@ class LaunchStepLinesTest {
         everyStepEnded();
     }
 
+    // Harm: the count never reaches the start's steps, and a start of many repositories stands
+    // still.
+    @Test
+    void aStartThatReadsItsWholeProjectTellsItsStepsOfEveryRepository() throws Exception {
+        final Path project =
+                StartRunPinTest.projectFile(
+                        dir,
+                        StartRunPinTest.MINIMAL
+                                + """
+                                repositories:
+                                  front:
+                                  back:
+                                """);
+        final List<String> counted = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final StartSteps.Listed listed =
+                (StartSteps.Listed)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                getClass().getClassLoader(),
+                                new Class<?>[] {StartSteps.Listed.class},
+                                (proxy, method, arguments) -> {
+                                    if (method.getName().equals("counted")) {
+                                        counted.add(arguments[0] + " of " + arguments[1]);
+                                    }
+                                    return method.getReturnType() == boolean.class ? false : null;
+                                });
+
+        new TaskLaunch(
+                        StartRunPinTest.context(runner, dir),
+                        StartRunPinTest.request(project)
+                                .repository(null)
+                                .allRepositories(true)
+                                .mode(TaskMode.SHELL)
+                                .build(),
+                        steps().within(StartSteps.Whole.begin().listedAt(listed)))
+                .launch(
+                        notices(),
+                        running -> {
+                            throw new AssertionError("no start here runs");
+                        });
+
+        assertThat(counted)
+                .as("each repository, those left out too")
+                .containsExactly("0 of 3", "1 of 3", "2 of 3", "3 of 3");
+    }
+
     @Test
     void aRuntimeFailureEndsItsStepAsFailed() throws Exception {
         final IllegalStateException failure = new IllegalStateException("marker");

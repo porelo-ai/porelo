@@ -76,6 +76,9 @@ final class TaskStart {
     private final StartOutput answer;
     private @Nullable StartRefusal why;
 
+    /** This start in the account's list; {@code null} for a dry run and before it is accepted. */
+    private org.fuin.porelo.app.task.@Nullable StartUnderWay listed;
+
     /** The given file a screened start was refused for, or {@code null}. */
     private @Nullable String givenRefused;
 
@@ -215,7 +218,8 @@ final class TaskStart {
             final org.fuin.porelo.contracts.http.Caller caller,
             final Runnable begun)
             throws IOException {
-        try {
+        try (UncutAnswers<StartAnswer> uncut =
+                new UncutAnswers<>(replies, context.limits().services(UncutAnswers.UNREAD))) {
             new TaskStart(
                             context,
                             signIns,
@@ -223,7 +227,7 @@ final class TaskStart {
                             certificates,
                             request,
                             told,
-                            replies,
+                            uncut,
                             caller,
                             begun)
                     .run();
@@ -237,9 +241,126 @@ final class TaskStart {
         if (refusedAsWrongUse()) {
             return;
         }
-        try (org.fuin.porelo.app.model.StartSteps.Whole whole =
-                org.fuin.porelo.app.model.StartSteps.Whole.begin()) {
+        try (org.fuin.porelo.app.task.StartUnderWay accepted =
+                        on(request.dryRun())
+                                ? null
+                                : org.fuin.porelo.app.task.StartsUnderWay.of(context)
+                                        .begin(described());
+                org.fuin.porelo.app.model.StartSteps.Whole whole =
+                        org.fuin.porelo.app.model.StartSteps.Whole.begin().listedAt(accepted)) {
+            listed = accepted;
+            if (accepted == null) {
+                run(whole);
+            } else {
+                runListed(accepted, whole);
+            }
+        }
+    }
+
+    /** Runs a start that is listed, which keeps what it was refused with and can be stopped. */
+    private void runListed(
+            final org.fuin.porelo.app.task.StartUnderWay accepted,
+            final org.fuin.porelo.app.model.StartSteps.Whole whole)
+            throws IOException {
+        try {
             run(whole);
+        } catch (final IOException | RuntimeException ex) {
+            if (accepted.settle()) {
+                // Called off before anything of the task was made: the launch answers its own.
+                final StartResult.Refused stopped = stoppedByItsId();
+                nothingMade(stopped, stopped.exitCode());
+                return;
+            }
+            if (ex instanceof org.fuin.porelo.contracts.http.ContractException named) {
+                accepted.refused(
+                        named.error(),
+                        named.parameters(),
+                        java.util.Objects.requireNonNullElse(named.getMessage(), named.error()));
+            } else {
+                accepted.broke(ex);
+            }
+            overBeforeItsAnswer();
+            throw ex;
+        }
+    }
+
+    private StartResult.Refused stoppedByItsId() {
+        return new StartResult.Refused(
+                StartRefusal.START_STOPPED,
+                List.of(shown() + " was stopped while it was being started"),
+                false);
+    }
+
+    /** What a person is shown for this start's task, as far as it is known. */
+    private String shown() {
+        return java.util.stream.Stream.of(
+                        start.asks().named(),
+                        start.asks().repositoryNamed(),
+                        start.asks().projectNamed())
+                .filter(name -> !name.isEmpty())
+                .findFirst()
+                .orElse("the task");
+    }
+
+    /** What is started, as the call asks it; its task may not be named yet. */
+    private org.fuin.porelo.app.task.StartEntry.Described described() {
+        final org.fuin.porelo.wire.TaskMode mode = start.mode();
+        return new org.fuin.porelo.app.task.StartEntry.Described(
+                start.asks().projectNamed(),
+                start.asks().named(),
+                start.asks().named(),
+                java.util.Objects.requireNonNullElse(request.agent(), ""),
+                (mode != null
+                                ? mode
+                                : start.asks().noAgent()
+                                        ? org.fuin.porelo.wire.TaskMode.SHELL
+                                        : start.promptGiven() != null
+                                                ? org.fuin.porelo.wire.TaskMode.UNATTENDED
+                                                : org.fuin.porelo.wire.TaskMode.AGENT)
+                        .name(),
+                java.util.Objects.requireNonNullElse(start.callerKeyGiven(), ""));
+    }
+
+    /** Lists the start as its launch is asked: by the task's name and the mode it has now. */
+    private void named(final LaunchRequest asked) {
+        final org.fuin.porelo.app.task.StartUnderWay to = listed;
+        if (to == null) {
+            return;
+        }
+        final org.fuin.porelo.app.task.StartEntry.Described before = described();
+        // A start that draws a certified key is named by it, and says so once it has it.
+        final String purpose = request.certifiedAhead();
+        final String task = purpose == null || purpose.isEmpty() ? asked.task() : "";
+        to.accepted(
+                new org.fuin.porelo.app.task.StartEntry.Described(
+                        before.project(),
+                        task,
+                        task,
+                        before.agent(),
+                        asked.mode().name(),
+                        before.callerKey()));
+        to.endIfCalledOff();
+    }
+
+    /** Ends a start in the list before its caller hears of the end and asks for the list. */
+    private void overBeforeItsAnswer() {
+        final org.fuin.porelo.app.task.StartUnderWay to = listed;
+        if (to != null) {
+            to.over();
+        }
+    }
+
+    private void endIfStopped() {
+        final org.fuin.porelo.app.task.StartUnderWay to = listed;
+        if (to != null) {
+            to.endIfCalledOff();
+        }
+    }
+
+    private void refused(final StartResult.Refused refused, final int code) {
+        final org.fuin.porelo.app.task.StartUnderWay to = listed;
+        if (to != null) {
+            to.failed(refused.reason().word(), code, refused.detail());
         }
     }
 
@@ -265,6 +386,7 @@ final class TaskStart {
         if (projectRefused(org.fuin.porelo.app.task.TaskStarting.of(context))) {
             return;
         }
+        endIfStopped();
         final @Nullable String callerKey = start.callerKeyGiven();
         // Chosen once: the name the task runs under and the note about it are one value.
         final org.fuin.porelo.app.task.TaskNames.Chosen unnamed = unnamed(start.asks(), context);
@@ -274,6 +396,7 @@ final class TaskStart {
         final org.fuin.porelo.app.task.TaskStarting starting =
                 org.fuin.porelo.app.task.TaskStarting.of(context);
         final LaunchRequest asked = request(request, context, unnamed, caller, told);
+        named(asked);
         final TaskLaunch launch = launchOf(asked, unnamed, callerKey, whole);
         launching.set(launch);
         // A task that already exists is brought back, not created again - the same call the CLI
@@ -295,6 +418,9 @@ final class TaskStart {
             return;
         }
         credentialRefused(launch.credentialRefusal());
+        if (existing == null) {
+            endIfStopped();
+        }
         final int code = existing != null ? runExisting(existing, launch) : launchNew(launch);
         containerNameRefused(launch.containerNameTaken());
         callerKeyRefused(launch.callerKeyUsed());
@@ -438,7 +564,13 @@ final class TaskStart {
     }
 
     /** Says why nothing was created and answers as a start that would have created. */
-    private void nothingMade(final StartResult.Refused refused, final int code) throws IOException {
+    private void nothingMade(final StartResult.Refused given, final int exit) throws IOException {
+        final org.fuin.porelo.app.task.StartUnderWay to = listed;
+        // An interrupt left on the thread would break the answer off too.
+        final boolean stopped = to != null && to.settle();
+        final StartResult.Refused refused = stopped ? stoppedByItsId() : given;
+        final int code = stopped ? refused.exitCode() : exit;
+        refused(refused, code);
         answer.ended(refused);
         why = refused.reason();
         givenRefused = refused.given();
@@ -458,6 +590,7 @@ final class TaskStart {
         reply.action("CREATE");
         reply.output(output);
         answer.close();
+        overBeforeItsAnswer();
         progress.finish(reply);
         replies.last(reply.build());
     }
@@ -597,6 +730,8 @@ final class TaskStart {
         if (refused.isEmpty()) {
             return false;
         }
+        endIfStopped();
+        refused(refused.orElseThrow(), launch.credentialCheckCode());
         why = refused.orElseThrow().reason();
         givenRefused = refused.orElseThrow().given();
         containerNameRefused(launch.containerNameTaken());
@@ -608,6 +743,7 @@ final class TaskStart {
         reply.action("CREATE");
         reply.output(answer.lines());
         answer.close();
+        overBeforeItsAnswer();
         progress.finish(reply);
         replies.last(reply.build());
         return true;
@@ -713,7 +849,7 @@ final class TaskStart {
      * @return The word.
      */
     static String word(final StartRefusal reason) {
-        return reason.name().toLowerCase(java.util.Locale.ROOT);
+        return reason.word();
     }
 
     private int afterLaunch(final TaskLaunch launch, final TaskLaunch.Running running) {
@@ -954,6 +1090,7 @@ final class TaskStart {
                             .build());
         }
         answer.close();
+        overBeforeItsAnswer();
         progress.finish(reply);
         replies.last(reply.build());
     }

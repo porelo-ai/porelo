@@ -201,6 +201,9 @@ public enum StartRefusal {
     /** The start failed for a reason nothing else names. */
     START_FAILED(70),
 
+    /** Somebody ended the start while it was under way, by its id. */
+    START_STOPPED(70),
+
     /** The task was started without a prompt, so its agent has nothing to run. */
     NO_PROMPT(2),
 
@@ -315,5 +318,14 @@ public enum StartRefusal {
      */
     public int exitCode() {
         return exitCode;
+    }
+
+    /**
+     * The contract's word for this reason: its name in lower case.
+     *
+     * @return The word.
+     */
+    public String word() {
+        return name().toLowerCase(java.util.Locale.ROOT);
     }
 }

@@ -103,13 +103,21 @@ public final class PodmanSessions implements TaskSessions {
                 "porelo_owned / /etc /etc/porelo $read /run "
                         + Containerfile.TMUX_DIRECTORY
                         + " || exit 1",
-                "if ! tmux -S "
+                // Without the lock, two that find no session end each other's: held by the one
+                // that makes it until it stands or its maker, this shell's own process, is gone.
+                "live() { tmux -S "
                         + Containerfile.TMUX_SOCKET
                         + " has-session -t "
                         + Containerfile.SESSION
-                        + " 2>/dev/null; then",
+                        + " 2>/dev/null; }",
+                "exec 9>" + Containerfile.TMUX_DIRECTORY + "/start.lock || exit 1",
+                "flock 9 2>/dev/null || :",
+                "if ! live; then",
                 "  tmux -S " + Containerfile.TMUX_SOCKET + " kill-server 2>/dev/null || :",
+                "  (until live || ! kill -0 $$ 2>/dev/null; do sleep 0.1; done)"
+                        + " </dev/null >/dev/null 2>&1 &",
                 "fi",
+                "exec 9>&-",
                 "[ $# -eq 0 ] || set -- " + Containerfile.AS_AGENT + " \"$@\"",
                 "exec tmux -S "
                         + Containerfile.TMUX_SOCKET

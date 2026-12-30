@@ -162,6 +162,8 @@ final class TaskAnswerCuts {
                             .tasks(ofTheProject(caller, readsTheRun, list.tasks()))
                             // Whose they are is not known, so no task is told of them.
                             .unrecognized(List.of())
+                            // One may be another project's.
+                            .starts(null)
                             .build();
             case WatchAnswer watch when reads ->
                     WatchAnswer.builder()
@@ -172,6 +174,7 @@ final class TaskAnswerCuts {
                     watch.toBuilder()
                             .tasks(ofTheProject(caller, readsTheRun, watch.tasks()))
                             .unrecognized(List.of())
+                            .starts(null)
                             .build();
             default -> throw unexpected(answer);
         };

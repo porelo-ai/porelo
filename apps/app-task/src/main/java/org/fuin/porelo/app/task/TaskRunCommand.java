@@ -1043,7 +1043,15 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
 
     @Override
     public Integer call() {
-        return started(this::startOnceOrRefused, context.limits());
+        try {
+            return started(this::startOnceOrRefused, context.limits());
+        } finally {
+            // Once for all its tries: one the person answered with another way is no failed start.
+            final StartUnderWay accepted = listed;
+            if (accepted != null) {
+                accepted.over();
+            }
+        }
     }
 
     /**
@@ -1079,7 +1087,48 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
 
     private int startOnceOrSaid() {
         try {
-            return startOnce();
+            final int code = startOnce();
+            final StartUnderWay accepted = listed;
+            return code != 0
+                            && accepted != null
+                            && accepted.calledOff()
+                            && lastRefusal != StartRefusal.START_STOPPED
+                            && !answered()
+                    ? stoppedByItsId(accepted)
+                    : code;
+        } catch (RuntimeException ex) {
+            final StartUnderWay accepted = listed;
+            if (accepted != null && accepted.calledOff()) {
+                return stoppedByItsId(accepted);
+            }
+            return endedBy(ex);
+        } finally {
+            final StartSteps.Whole begun = whole;
+            whole = null;
+            if (begun != null) {
+                begun.close();
+            }
+        }
+    }
+
+    /** Whether a program was given this start's one answer already. */
+    private boolean answered() {
+        final StartAnswer answering = jsonAnswer();
+        return answering != null && answering.given();
+    }
+
+    /** Says that this start was stopped by its id before its launch could say so. */
+    private int stoppedByItsId(final StartUnderWay accepted) {
+        accepted.settle();
+        return refused(
+                spec.commandLine().getErr(),
+                StartRefusal.START_STOPPED,
+                task + " was stopped while it was being started");
+    }
+
+    private int endedBy(final RuntimeException failure) {
+        try {
+            throw failure;
         } catch (NoAgent noAgent) {
             return refused(
                     spec.commandLine().getErr(), StartRefusal.WRONG_USE, noAgent.getMessage());
@@ -1088,12 +1137,44 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     spec.commandLine().getErr(),
                     StartRefusal.RUN_PLACE_NOT_REACHED,
                     refusal.getMessage());
-        } finally {
-            final StartSteps.Whole begun = whole;
-            whole = null;
-            if (begun != null) {
-                begun.close();
+        } catch (RuntimeException ex) {
+            final StartUnderWay accepted = listed;
+            if (accepted != null) {
+                accepted.broke(ex);
             }
+            throw ex;
+        }
+    }
+
+    /** This command's start in the account's list, for all its tries; {@code null} before one. */
+    private @Nullable StartUnderWay listed;
+
+    /** Lists this start from now on, or says anew what it starts. */
+    private void accepted(final String project) {
+        // A start that draws a certified key is named by it, and says so once it has it.
+        final String name = certifiedAhead == null || certifiedAhead.isEmpty() ? task : "";
+        final StartEntry.Described described =
+                new StartEntry.Described(
+                        project,
+                        name,
+                        name,
+                        java.util.Objects.requireNonNullElse(agentName, ""),
+                        mode().name(),
+                        java.util.Objects.requireNonNullElse(callerKey, ""));
+        final StartUnderWay before = listed;
+        if (before == null) {
+            listed = StartsUnderWay.of(context).begin(described);
+        } else {
+            before.accepted(described);
+        }
+    }
+
+    /** Keeps for the list of starts why this one was refused. */
+    private void failedFor(
+            final StartRefusal reason, final int exit, final java.util.List<String> detail) {
+        final StartUnderWay accepted = listed;
+        if (accepted != null) {
+            accepted.failed(reason.word(), exit, detail);
         }
     }
 
@@ -1165,6 +1246,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 .ended(
                         new StartResult.Refused(
                                 reason, java.util.List.of(String.valueOf(detail)), nothingCreated));
+        failedFor(reason, reason.exitCode(), java.util.List.of(String.valueOf(detail)));
         lastRefusal = reason;
         refusals.accept(reason);
         return reason.exitCode();
@@ -1191,6 +1273,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         if (answering != null) {
             answering.refused(reason, exit, lines);
         }
+        failedFor(reason, exit, java.util.List.of(detail));
         lastRefusal = reason;
         refusals.accept(reason);
         return exit;
@@ -1211,6 +1294,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         if (answering != null) {
             answering.refused(reason, exit, lines);
         }
+        failedFor(reason, exit, lines);
         lastRefusal = reason;
         return exit;
     }
@@ -1663,6 +1747,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         if (restarted) {
             return restarted(out, err);
         }
+
         final StartSteps.Whole start = StartSteps.Whole.begin();
         whole = start;
 
@@ -1734,6 +1819,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         } catch (IllegalArgumentException ex) {
             // An option parse: --right and its kind, read from the arguments before the start.
             return refused(err, StartRefusal.WRONG_USE, ex.getMessage());
+        }
+        if (!dryRun) {
+            accepted(java.util.Objects.requireNonNullElse(projectName, ""));
+            start.listedAt(listed);
         }
         // Before a question and before a project is taken, which clones, fetches and records an
         // organization's: a start that cannot enter its task is refused as the launch refuses it.
@@ -2036,6 +2125,11 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         // Before the launch reads the repository's settings, so a draft taken here is in its image.
         if (!adaptersSpoken) {
             proposalOffered(read, err);
+        }
+
+        if (!dryRun) {
+            accepted(read.name());
+            java.util.Objects.requireNonNull(listed, "just listed").endIfCalledOff();
         }
 
         final StartPlaces check = places;
