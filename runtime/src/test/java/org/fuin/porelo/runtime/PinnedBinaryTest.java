@@ -101,6 +101,17 @@ class PinnedBinaryTest {
     }
 
     @Test
+    void aProgramThatCannotRunInTheImageIsRefusedNamingTheWayOut() {
+        runner.failing(PinnedBinary.CHECKED_BY, 3, "foreign\t/usr/local/bin/preview\n", "");
+
+        assertThat(podman.commands().pinnedBinary("box", "preview"))
+                .as("a start would end in the loader's own words, which name no way out")
+                .isEqualTo(
+                        new PinnedBinary.Unpinned(
+                                PinnedBinary.Reason.FOREIGN, "/usr/local/bin/preview"));
+    }
+
+    @Test
     void aCheckThatAnsweredNothingIsNoYes() {
 
         // A check that did not run must not read as a binary that passed it.

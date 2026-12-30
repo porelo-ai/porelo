@@ -50,7 +50,7 @@ public final class PinnedBinary {
             String.join(
                     "\n",
                     "unset BASH_ENV ENV",
-                    "PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH",
+                    "given=$PATH; PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH",
                     "refuse() { printf '%s\\t%s\\n' \"$1\" \"$2\"; exit " + REFUSED + "; }",
                     "record=" + RECORDS + "/$1",
                     "[ -f \"$record\" ] && [ ! -L \"$record\" ] || refuse unrecorded \"$1\"",
@@ -114,6 +114,18 @@ public final class PinnedBinary {
                     "    ! script \"$itarget\" || refuse unchecked \"$interp\"",
                     "fi",
                     "above \"$record\"; through \"$record\"",
+                    // Only where Alpine's C library is: a program built for another one ends there
+                    // before its first instruction, with 127 and words nobody understands.
+                    "for musl in /lib/ld-musl-*.so.1; do",
+                    "    [ -e \"$musl\" ] || break",
+                    "    home=~agent; set -- \"$path\" --version",
+                    "    [ -z \"$iarg\" ] || set -- \"$iarg\" \"$@\"",
+                    "    [ -z \"$interp\" ] || set -- \"$interp\" \"$@\"",
+                    "    timeout -k 2 20 setpriv --reuid=agent --regid=agent --init-groups -- \\",
+                    "        env HOME=\"$home\" PATH=\"$given\" \"$@\" </dev/null >/dev/null 2>&1",
+                    "    [ $? -ne 127 ] || refuse foreign \"$path\"",
+                    "    break",
+                    "done",
                     "if [ -n \"$interp\" ]; then",
                     "    printf 'run\\t%s\\n' \"$interp\"",
                     "    [ -z \"$iarg\" ] || printf 'run\\t%s\\n' \"$iarg\"",
@@ -189,6 +201,12 @@ public final class PinnedBinary {
         UNRECORDED(
                 "is not recorded in the image this task's container was made from, which"
                         + " predates the check; a new task's start builds an image that records it"),
+        /** The program cannot run in the image, which has another C library than it needs. */
+        FOREIGN(
+                "does not run in this image, which has the C library of Alpine (musl) and not the"
+                        + " one the program needs (glibc). Name a base image with glibc as"
+                        + " image.from, such as ubuntu:24.04; in this one only an agent built for"
+                        + " Alpine runs"),
         /** The check could not answer, which is not an answer of yes. */
         UNCHECKED("could not be checked");
 
@@ -308,6 +326,7 @@ public final class PinnedBinary {
                             case "changeable" -> Reason.CHANGEABLE;
                             case "moved" -> Reason.MOVED;
                             case "unrecorded" -> Reason.UNRECORDED;
+                            case "foreign" -> Reason.FOREIGN;
                             default -> Reason.UNCHECKED;
                         };
                 return new Unpinned(reason, output.substring(tab + 1));

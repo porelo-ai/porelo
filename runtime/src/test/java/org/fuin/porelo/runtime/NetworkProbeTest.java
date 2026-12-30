@@ -143,7 +143,7 @@ class NetworkProbeTest {
                         ProbeDns.DIG,
                         ProbeDns.SOCAT,
                         ProbeDns.OD,
-                        "/usr/bin/mktemp",
+                        "/bin/mktemp",
                         "/bin/rm");
     }
 

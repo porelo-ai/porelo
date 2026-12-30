@@ -167,3 +167,24 @@ Feature: A task's virtual screen, seen and driven through a command and no port
         When a script runs "porelo task view {task} --stdio < /dev/null 2>&1; echo view-exit-$?" about the task
         Then its output contains "no view was opened"
         And its output contains "view-exit-69"
+
+    @standard-runtime
+    Scenario: a task on Alpine starts with a screen and its browser
+        Given a project called "viewalpine" of class "offline" whose project file also says:
+            """
+            image:
+              from: "alpine:3.22"
+            view:
+              browser: true
+            """
+        When a task is started in "viewalpine" for the "stub" agent and left running
+        And the task's container runs:
+            """
+            for each in bash Xvnc openbox xdotool import chromium; do command -v $each > /dev/null || echo "missing: $each"; done
+            echo "display '$DISPLAY' of $(id -un) on $(. /etc/os-release; echo $ID)"
+            xdpyinfo > /dev/null && echo "the screen answers"
+            """
+        Then its output contains "' of agent on alpine"
+        And its output does not contain "display ''"
+        And its output does not contain "missing:"
+        And its output contains "the screen answers"

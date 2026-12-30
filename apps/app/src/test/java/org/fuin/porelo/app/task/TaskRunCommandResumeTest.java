@@ -3829,7 +3829,7 @@ class TaskRunCommandResumeTest extends TaskRunCommandSupport {
         // The token lets whoever has it read the repositories for as long as the task runs.
         final PoreloContext context = brokeredContext(dir);
         recordsNexus(context);
-        runner.answering("/usr/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
+        runner.answering("/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
         final Path helpers = Files.createDirectories(dir.resolve("helpers"));
         final Path placed = dir.resolve("placed");
         final Path said = dir.resolve("podman.said");

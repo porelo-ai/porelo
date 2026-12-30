@@ -120,7 +120,7 @@ class ResumeVaultOfferTest {
         LegacyTaskFixture.resolverAndProxy(state(), record);
         LegacyTaskFixture.record(context, TASK, "uc", "c0ffeec0ffee");
         runner.answering("ps", TASK + "\tExited (0)\t\t\tuc\tguarded\tuc\t\tc0ffeec0ffee\n");
-        runner.answering("/usr/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
+        runner.answering("/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
         runner.answering("container inspect --format {{.Id}}", "c0ffeec0ffee");
         // A live process: a resume takes the container's process with its start instant.
         runner.answering(

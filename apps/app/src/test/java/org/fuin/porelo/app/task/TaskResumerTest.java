@@ -2121,7 +2121,7 @@ class TaskResumerTest {
     private PoreloContext brokered(final PoreloContext context) throws Exception {
         final Path state = context.paths().tasks().containerState(CONTAINER);
         new TaskHelpers(List.of(services(context), broker(state, freePort()))).writeTo(state);
-        runner.answering("/usr/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
+        runner.answering("/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
         comesUp();
         return context;
     }
@@ -2383,9 +2383,9 @@ class TaskResumerTest {
         final Path state = context.paths().tasks().containerState(CONTAINER);
         bothTokens(state);
         if (code == 0) {
-            runner.answering("/usr/bin/cat /etc/hosts", hosts + "\n");
+            runner.answering("/bin/cat /etc/hosts", hosts + "\n");
         } else {
-            runner.failing("/usr/bin/cat /etc/hosts", code, "refused");
+            runner.failing("/bin/cat /etc/hosts", code, "refused");
         }
         try {
             final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
@@ -2490,7 +2490,7 @@ class TaskResumerTest {
             throws Exception {
         final Path state = context.paths().tasks().containerState(CONTAINER);
         new TaskHelpers(List.of(services(context), repositoryBroker(state, port))).writeTo(state);
-        runner.answering("/usr/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
+        runner.answering("/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
         comesUp();
         return context;
     }
@@ -2581,7 +2581,7 @@ class TaskResumerTest {
         final PoreloContext context = withRepositories(task("Exited (0)"), freePort());
         final Path state = context.paths().tasks().containerState(CONTAINER);
         Files.writeString(repositoryToken(state), REPOSITORY_TOKEN);
-        runner.answering("/usr/bin/cat /etc/hosts", "127.0.0.1 localhost\n");
+        runner.answering("/bin/cat /etc/hosts", "127.0.0.1 localhost\n");
         try {
             final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
 

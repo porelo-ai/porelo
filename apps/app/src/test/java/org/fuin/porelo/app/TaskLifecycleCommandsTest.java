@@ -164,7 +164,7 @@ class TaskLifecycleCommandsTest {
             throws IOException {
         Files.createDirectories(state);
         Files.writeString(state.resolve(TaskSecrets.PROVIDER_FILE), "a-token");
-        runner.answering("/usr/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
+        runner.answering("/bin/cat /etc/hosts", "169.254.1.2\thost.containers.internal\n");
         final java.util.List<String> all = new java.util.ArrayList<>(command);
         try (java.net.ServerSocket free =
                 new java.net.ServerSocket(0, 1, java.net.InetAddress.ofLiteral("127.0.0.1"))) {

@@ -861,10 +861,7 @@ public class TaskRunner {
      */
     public org.fuin.porelo.core.process.CommandResult hosts(final String container) {
         return podman.commands()
-                .ask(
-                        container,
-                        java.util.Map.of(),
-                        java.util.List.of("/usr/bin/cat", "/etc/hosts"));
+                .ask(container, java.util.Map.of(), java.util.List.of("/bin/cat", "/etc/hosts"));
     }
 
     /**

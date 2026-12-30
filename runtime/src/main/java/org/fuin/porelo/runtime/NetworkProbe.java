@@ -225,7 +225,7 @@ final class NetworkProbe implements TaskNetwork {
                             + ProbeDns.SOCAT
                             + " "
                             + ProbeDns.OD
-                            + " /usr/bin/mktemp /bin/rm; do",
+                            + " /bin/mktemp /bin/rm; do",
                     "  [ -x \"$tool\" ] || { printf 'missing\\t%s\\n' \"$tool\"; exit 0; }",
                     "done",
                     "connect() {",
@@ -239,7 +239,7 @@ final class NetworkProbe implements TaskNetwork {
                     "  while IFS= read -r l || [ -n \"$l\" ]; do printf '%s\\t%s\\n' \"$1\" \"$l\";"
                             + " done < \"$w/$1\"",
                     "}",
-                    "w=$(/usr/bin/mktemp -d) || { printf 'missing\\t%s\\n' 'a temporary directory';"
+                    "w=$(/bin/mktemp -d) || { printf 'missing\\t%s\\n' 'a temporary directory';"
                             + " exit 0; }",
                     "t=$(connect \"$host\" \"$open\"); printf 'control\\t%s\\t%s\\n' \"$?\" \"$t\"",
                     "( t=$(connect \"$host\" \"$port\"); printf '%s\\t%s\\n' \"$?\" \"$t\""

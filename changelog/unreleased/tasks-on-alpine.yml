@@ -1,0 +1,2 @@
+title: "A task starts from an image based on `alpine`, with and without `view`; an agent whose program is not built for Alpine's C library is refused there in words that name the way out"
+type: fixed

@@ -248,7 +248,53 @@ class ContainerfileTest {
                 .contains("&& split --version >/dev/null 2>&1 \\")
                 .contains(
                         "apk add --no-cache curl ca-certificates git openssh-client tmux setpriv"
-                                + " coreutils bind-tools socat;");
+                                + " coreutils bind-tools socat bash;");
+    }
+
+    @Test
+    void theAgentsUserIsMadeWithWhatTheBaseHas(@TempDir Path directory) throws Exception {
+        final String rendered =
+                Containerfile.render(
+                        Project.builder()
+                                .name("uc")
+                                .description("")
+                                .securityClass(SecurityClass.GUARDED)
+                                .baseImage("alpine:3.22")
+                                .imageSnippet(null)
+                                .build());
+        final int start = rendered.indexOf("RUN id -u agent") + "RUN ".length();
+        final String step = rendered.substring(start, rendered.indexOf("\n\n", start));
+
+        assertThat(madeWith(Files.createDirectories(directory.resolve("alpine")), step, "adduser"))
+                .isEqualTo("adduser -D -s /bin/bash agent\n");
+        // Debian's adduser is another program, which knows none of these options.
+        assertThat(
+                        madeWith(
+                                Files.createDirectories(directory.resolve("debian")),
+                                step,
+                                "adduser",
+                                "useradd"))
+                .isEqualTo("useradd --create-home --shell /bin/bash agent\n");
+    }
+
+    /** Runs the user's step on a base without the user, where only the named programs are there. */
+    private static String madeWith(final Path directory, final String step, final String... present)
+            throws Exception {
+        final Path called = directory.resolve("called");
+        for (final String tool : present) {
+            Files.writeString(
+                    directory.resolve(tool),
+                    "#!/bin/sh\necho \"" + tool + " $*\" >> '" + called + "'\n");
+            directory.resolve(tool).toFile().setExecutable(true);
+        }
+        final ProcessBuilder builder =
+                new ProcessBuilder("/bin/sh", "-c", step).redirectErrorStream(true);
+        builder.environment().put("PATH", directory.toString());
+        final Process process = builder.start();
+        final String output =
+                new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(process.waitFor()).as(output).isZero();
+        return Files.readString(called);
     }
 
     @Test
@@ -298,7 +344,7 @@ class ContainerfileTest {
                 .as("without it a task reaches neither its resolver nor its proxy")
                 .contains("&& [ -x /usr/bin/socat ]; then :;")
                 .contains("tmux util-linux bind9-dnsutils socat \\")
-                .contains("tmux setpriv coreutils bind-tools socat;")
+                .contains("tmux setpriv coreutils bind-tools socat bash;")
                 .contains("tmux util-linux bind-utils socat && dnf clean all;")
                 .contains("echo 'no curl/git/ssh/tmux/setpriv/dig/socat and no known package");
     }

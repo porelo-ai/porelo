@@ -56,6 +56,7 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
     if command -v curl >/dev/null 2>&1 && command -v git >/dev/null 2>&1 \
         && command -v ssh >/dev/null 2>&1 && command -v tmux >/dev/null 2>&1 \
         && command -v setpriv >/dev/null 2>&1 && split --version >/dev/null 2>&1 \
+        && [ -x /bin/bash ] \
         && [ -x /usr/bin/dig ] && [ -x /usr/bin/socat ]; then :; \
     elif command -v apt-get >/dev/null 2>&1; then \
         porelo_bound=180; porelo_log=/var/tmp/porelo-apt-log; mkdir -p /var/tmp; porelo_failing=; \
@@ -111,7 +112,7 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
         rm -rf /var/tmp/porelo-apt-warned "$porelo_log"; \
         apt-get install -y --no-install-recommends curl ca-certificates git openssh-client tmux util-linux bind9-dnsutils socat \
         && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \
-    elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates git openssh-client tmux setpriv coreutils bind-tools socat; \
+    elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates git openssh-client tmux setpriv coreutils bind-tools socat bash; \
     elif command -v dnf >/dev/null 2>&1; then dnf install -y curl ca-certificates git openssh-clients tmux util-linux bind-utils socat && dnf clean all; \
     else echo 'no curl/git/ssh/tmux/setpriv/dig/socat and no known package manager in ubuntu:24.04' >&2; exit 1; \
     fi
@@ -256,7 +257,11 @@ RUN mkdir -p /etc/porelo \
 # The agent never runs as root. A rootless podman user namespace already maps this
 # to an unprivileged host uid, so this is defense in depth rather than the only line.
 # No uid is pinned: 1000 is already taken on several common base images.
-RUN id -u agent >/dev/null 2>&1 || useradd --create-home --shell /bin/bash agent
+# Alpine has no useradd, and its adduser is another program than Debian's.
+RUN id -u agent >/dev/null 2>&1 \
+    || if command -v useradd >/dev/null 2>&1; then \
+        useradd --create-home --shell /bin/bash agent; \
+    else adduser -D -s /bin/bash agent; fi
 
 # Porelo's tmux server runs as root, in a directory only root reaches, so the agent
 # can neither connect to it nor plant what the next session starts with. Each pane
@@ -308,6 +313,6 @@ ENV PATH=/usr/local/bin:/usr/bin:/bin:/home/agent/.local/bin
 ENV LANG=C.UTF-8
 
 LABEL org.fuin.porelo.project="uc"
-LABEL org.fuin.porelo.recipe="eda5d4a850ae26ae"
+LABEL org.fuin.porelo.recipe="c507b83fec869c7e"
 LABEL org.fuin.porelo.security-class="guarded"
 LABEL org.fuin.porelo.settings=""

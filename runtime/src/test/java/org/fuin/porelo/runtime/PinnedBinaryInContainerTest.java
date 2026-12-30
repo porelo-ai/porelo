@@ -134,6 +134,28 @@ class PinnedBinaryInContainerTest {
                 .contains("build demo11: 1\n");
     }
 
+    @Test
+    void onlyInAnImageWithAlpinesLibraryAProgramThatCannotRunIsRefused() throws Exception {
+        final String output =
+                inContainer(
+                        List.of(
+                                "script /usr/local/bin/demo12 '#!/bin/sh'",
+                                "printf '%s\\n' '#!/bin/sh' 'exec /opt/absent' > /usr/local/bin/demo13",
+                                "chmod 0755 /usr/local/bin/demo13"),
+                        List.of("demo12", "demo13"),
+                        List.of("demo13"),
+                        List.of(
+                                "touch /lib/ld-musl-x86_64.so.1",
+                                check("demo12"),
+                                check("demo13")));
+
+        assertThat(output)
+                .as("elsewhere no program is run by the check")
+                .contains("== demo13\nrun\t/bin/sh\nrun\t/usr/local/bin/demo13\nexit=0")
+                .contains("== demo12\nrun\t/bin/sh\nrun\t/usr/local/bin/demo12\nexit=0")
+                .contains("== demo13\nforeign\t/usr/local/bin/demo13\nexit=3");
+    }
+
     /**
      * Runs the setup, the records' RUN steps each in its own shell, the checks, and what follows.
      */
