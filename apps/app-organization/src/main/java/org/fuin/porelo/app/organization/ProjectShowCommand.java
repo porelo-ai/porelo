@@ -13,6 +13,7 @@ import java.util.function.Function;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.OrganizationAccess;
+import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.core.process.ReadTimings;
 import org.fuin.porelo.core.project.AddressCredential;
 import org.fuin.porelo.core.project.Project;
@@ -40,9 +41,12 @@ public class ProjectShowCommand extends OrgReading {
     /** Says what each transport of a project is lent, or {@code null} where there are none. */
     private final @Nullable Function<Project, Map<String, Map<String, String>>> transports;
 
+    /** This machine's copy, or {@code null} for a program that judges by none. */
+    private final @Nullable ProjectCopy copy;
+
     /** Constructor for a program without transports: its answer leaves their part out. */
     public ProjectShowCommand() {
-        this(null);
+        this(null, null);
     }
 
     /**
@@ -50,10 +54,13 @@ public class ProjectShowCommand extends OrgReading {
      *
      * @param transports Says what each transport of a project is lent, or {@code null} for a
      *     program without transports.
+     * @param copy This machine's copy, taken anew once a newer file was read, or {@code null}.
      */
     public ProjectShowCommand(
-            final @Nullable Function<Project, Map<String, Map<String, String>>> transports) {
+            final @Nullable Function<Project, Map<String, Map<String, String>>> transports,
+            final @Nullable ProjectCopy copy) {
         this.transports = transports;
+        this.copy = copy;
     }
 
     @Option(
@@ -252,6 +259,11 @@ public class ProjectShowCommand extends OrgReading {
             answer.put("repositories", unread);
             unread.put("cause", ProjectNumbers.NOT_READ_YET);
             putLent(answer, null);
+            final OrganizationProjects.Placed placed =
+                    copy == null ? null : OrganizationProjects.of(machine).find(project);
+            if (placed != null) {
+                sayStillJudges(placed);
+            }
             return answer;
         }
         final List<OrganizationQuestions.SigningKey> keys = state.signingKeys(project);
@@ -264,6 +276,7 @@ public class ProjectShowCommand extends OrgReading {
                         ? files.read(machine, OrgAccess.reached(machine, address), keys)
                         : prepared;
         keep(machine, ProjectNumbers.Outcome.of(address, began, read));
+        takeHere(machine, read);
         final Project file = read.project();
         final List<Map<String, @Nullable Object>> names = file == null ? List.of() : names(file);
         final Map<String, @Nullable Object> repositories =
@@ -302,6 +315,40 @@ public class ProjectShowCommand extends OrgReading {
                                 !person.revoked()
                                         && (member
                                                 || !Organization.REFUSED.equals(person.state())));
+    }
+
+    private void sayStillJudges(final OrganizationProjects.Placed placed) {
+        saying("Porelo still judges " + project + " by revision " + placed.revision());
+    }
+
+    /** What is shown is what this machine judges by; where it cannot be, the person is told. */
+    private void takeHere(final AccountContext machine, final ProjectFiles.Read read)
+            throws IOException {
+        if (copy == null) {
+            return;
+        }
+        final OrganizationProjects.Placed placed = OrganizationProjects.of(machine).find(project);
+        if (placed == null || placed.revision().equals(read.revision())) {
+            return;
+        }
+        if (!ProjectFiles.READ.equals(read.state())) {
+            sayStillJudges(placed);
+            return;
+        }
+        final String why = copy.take(project);
+        if (why != null) {
+            saying("the file shown is not taken on this machine: " + why);
+            return;
+        }
+        final OrganizationProjects.Placed now = OrganizationProjects.of(machine).find(project);
+        if (now != null && !now.revision().equals(read.revision())) {
+            saying(
+                    "the file changed again meanwhile: Porelo judges "
+                            + project
+                            + " by revision "
+                            + now.revision()
+                            + ", not by the one shown");
+        }
     }
 
     /** Keeps the number for the organization's display, which this answer does not wait on. */

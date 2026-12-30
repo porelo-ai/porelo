@@ -1381,6 +1381,48 @@ class OrgReadingCommandsTest {
                 null);
     }
 
+    /** Shows demo with a copy of its file here, and answers what was asked to be taken anew. */
+    private List<String> shownWithACopy() throws Exception {
+        org.fuin.porelo.app.PlacedFixture.record(context(), "demo");
+        final List<String> taken = new ArrayList<>();
+        final ProjectShowCommand show =
+                new ProjectShowCommand(
+                        null,
+                        project -> {
+                            taken.add(project);
+                            return null;
+                        });
+        show.setContext(context());
+        final CommandLine line = new CommandLine(show);
+        err.getBuffer().setLength(0);
+        line.setOut(new PrintWriter(out));
+        line.setErr(new PrintWriter(err));
+        wire(line);
+        assertThat(line.execute("demo", "--refresh", "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+        return taken;
+    }
+
+    // Harm: a person reads the new file here while Porelo goes on refusing by the old one.
+    @Test
+    void aNewerFileShownIsTakenOnThisMachine() throws Exception {
+        opened();
+        projectFile = readWithOneRepository();
+
+        assertThat(shownWithACopy()).containsExactly("demo");
+    }
+
+    @Test
+    void aFileShownAsRefusedNamesTheRevisionThatStillCounts() throws Exception {
+        opened();
+        projectFile = new ProjectFile.Read(ProjectFile.REFUSED, null, null, "signed by nobody");
+
+        assertThat(shownWithACopy()).isEmpty();
+
+        assertThat(err.toString()).contains("Porelo still judges demo by revision c0");
+    }
+
     @Test
     void theBuiltInProjectAnswersFromThisMachineWithNoOrganizationField() throws Exception {
         // An interface reads the null organization fields as "the settings are not an

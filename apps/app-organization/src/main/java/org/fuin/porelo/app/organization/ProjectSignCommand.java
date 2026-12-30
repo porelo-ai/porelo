@@ -36,6 +36,23 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
                 throws IOException;
     }
 
+    /** This machine's copy, or {@code null} for a program that judges by none. */
+    private final @Nullable ProjectCopy copy;
+
+    /** Constructor for a program that keeps no copy of a project's file. */
+    public ProjectSignCommand() {
+        this(null);
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param copy This machine's copy, taken anew once the file is signed, or {@code null}.
+     */
+    public ProjectSignCommand(final @Nullable ProjectCopy copy) {
+        this.copy = copy;
+    }
+
     @Parameters(paramLabel = "PROJECT", description = "The project.")
     private String project = "";
 
@@ -66,7 +83,15 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
         if (!yes && (base() != null || id() != null)) {
             throw new Refused(Refused.USAGE, "--base and --id go with --yes", null);
         }
-        return yes ? super.answer(machine) : look(machine);
+        if (!yes) {
+            return look(machine);
+        }
+        final Map<String, @Nullable Object> answer = super.answer(machine);
+        final String why = copy == null ? null : copy.take(project);
+        if (why != null) {
+            saying("the file is signed, but not taken on this machine: " + why);
+        }
+        return answer;
     }
 
     private Map<String, @Nullable Object> look(final AccountContext machine) throws IOException {

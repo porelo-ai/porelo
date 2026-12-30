@@ -30,6 +30,7 @@ import org.fuin.porelo.app.organization.EcosystemsCommand;
 import org.fuin.porelo.app.organization.HostGiveUpCommand;
 import org.fuin.porelo.app.organization.OrgCommand;
 import org.fuin.porelo.app.organization.ProjectAddressCommand;
+import org.fuin.porelo.app.organization.ProjectCopy;
 import org.fuin.porelo.app.organization.ProjectCreateRepositoryCommand;
 import org.fuin.porelo.app.organization.ProjectInitCommand;
 import org.fuin.porelo.app.organization.ProjectListCommand;
@@ -53,6 +54,7 @@ import org.fuin.porelo.app.task.BuildCommand;
 import org.fuin.porelo.app.task.HostStartsCommands;
 import org.fuin.porelo.app.task.LiftCommand;
 import org.fuin.porelo.app.task.PanicCommand;
+import org.fuin.porelo.app.task.ProjectTaking;
 import org.fuin.porelo.app.task.ReviewerTaskStart;
 import org.fuin.porelo.app.task.StartNeeds;
 import org.fuin.porelo.app.task.TaskCommand;
@@ -228,11 +230,14 @@ public class PoreloCli implements Callable<Integer> {
                 // the vault's area does not reach.
                 .addSubcommand(HostStartsCommands.Hold.class)
                 .addSubcommand(HostStartsCommands.Release.class);
-        // What a project's transports are lent is the messaging area's to say, which the
-        // organization's does not depend on.
+        // What a project's transports are lent is the messaging area's to say, and taking its file
+        // on this machine the task's; the organization's depends on neither.
+        final ProjectCopy copy = name -> takenAgain(context, name);
         final ProjectShowCommand show =
-                new ProjectShowCommand(read -> LentTransports.lent(read, context));
+                new ProjectShowCommand(read -> LentTransports.lent(read, context), copy);
         show.setContext(context);
+        final ProjectSignCommand sign = new ProjectSignCommand(copy);
+        sign.setContext(context);
         // Storing a credential reaches the packages and transports, which the organization's area
         // does not depend on either.
         final ProjectInitCommand init =
@@ -249,7 +254,7 @@ public class PoreloCli implements Callable<Integer> {
                 .addSubcommand(ProjectMemberCommand.class)
                 .addSubcommand(ProjectAddressCommand.class)
                 .addSubcommand(ProjectRepositoryCommand.class)
-                .addSubcommand(ProjectSignCommand.class)
+                .addSubcommand(sign)
                 .addSubcommand(ProjectSignRepositoryFileCommand.class)
                 .addSubcommand(init)
                 .addSubcommand(ProjectVerifyCommand.class)
@@ -267,6 +272,17 @@ public class PoreloCli implements Callable<Integer> {
      * @param arguments The arguments after the limits line.
      */
     record Started(PoreloContext context, String[] arguments) {}
+
+    /** Takes a project's file on this machine again, or says why it was not taken. */
+    private static @org.jspecify.annotations.Nullable String takenAgain(
+            final PoreloContext context, final String project) {
+        try {
+            ProjectTaking.takeAgain(context, project);
+            return null;
+        } catch (final ProjectTaking.Refused ex) {
+            return ex.reason() + ": " + ex.getMessage();
+        }
+    }
 
     /**
      * Takes the limits line Porelo hands a program it starts, {@code porelo --limits <line> <verb>

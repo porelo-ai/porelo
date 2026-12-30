@@ -7,6 +7,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -386,6 +387,31 @@ public final class OrganizationProjects {
                     .map(name -> name.substring(0, name.length() - ".json".length()))
                     .sorted()
                     .toList();
+        }
+    }
+
+    /**
+     * Returns the record of a project placed here, whether or not it exists.
+     *
+     * @param name The project's name.
+     * @return Its file.
+     */
+    public Path recordOf(final String name) {
+        return directory.resolve(name + ".json");
+    }
+
+    /**
+     * Returns when a project was last placed here, by any process: each placing writes its record,
+     * an unchanged one too.
+     *
+     * @param name The project's name.
+     * @return When, or {@code null} where none is placed.
+     */
+    public @Nullable Instant placedAt(final String name) {
+        try {
+            return Files.getLastModifiedTime(recordOf(name)).toInstant();
+        } catch (final IOException ex) {
+            return null;
         }
     }
 

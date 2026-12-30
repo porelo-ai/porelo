@@ -717,18 +717,32 @@ The start and its dry run name each setting's source (`setting  + egress.domains
 
 ### Start-time verification
 
-A project of an organization is read at each start, and at nothing else. `porelo task start` asks the
+A project of an organization is read at each start, and between starts [as below](#between-starts). `porelo task start` asks the
 organization for the project's repository and for the keys of the people in it, fetches that repository, and judges
 the newest change to `project.yml`: its commit must be signed by the key of a person with the project's admin role,
 valid at that commit's date. A file it names is not judged, as [the decision](decisions.md#a-projects-own-file-is-judged-by-its-newest-change-alone)
 says.
 
 A file naming another project than the one asked for is refused. What passes is placed on this machine, at the commit judged, never at the tip, and a
-push between the judging and the fetch changes nothing. A task's settings stay what its start placed: what runs, a
-gate and a listing read that, and a change in the repository waits for the next start.
+push between the judging and the fetch changes nothing. The settings of a task that runs stay what its start took; a
+gate, a listing and every question about the project read the file placed last.
 
-The daemon's `CanStart` is asked at every change in a dialog, so it reads only for a project not on this machine yet, and
-the start has the last word.
+### Between starts
+
+A file changed and signed is taken without a start, judged exactly as at one:
+
+| When | What is taken |
+|---|---|
+| `porelo project sign PROJECT --yes` | the file just signed, at once, on the machine it was signed on |
+| `porelo project show PROJECT` | a file it read that is newer than the one placed here |
+| the daemon's `CanStart` | a project last taken more than 30 seconds ago, or 5 minutes on a host; within that time the last answer counts, since a dialog asks at every key typed |
+| the daemon's pass every 15 minutes | every project placed here; `PORELO_UPSTREAM_MINUTES` sets the minutes, `0` turns the pass off |
+
+On a host each reading takes the person's other forge tokens back, hence the longer time there. A project
+never placed on this machine is taken by its first question or start.
+
+A file that is not signed as it must be, or cannot be fetched, is not taken. `CanStart` then answers no, as a start would,
+and its words, like those of the two commands, name the revision Porelo still judges by; the pass says it once in the daemon's log. The start has the last word.
 
 ### Daemon credentials
 
@@ -759,8 +773,8 @@ reach it. A project file names no homeserver: one that declares settings under `
 
 ### Certifier refresh
 
-A key revoked in the organization counts until the project's next start. It stays a believed certifier of the
-project's messages on a machine until then: nothing reads the organization between starts. On a host, the host's file
+A key revoked in the organization counts until the project is next taken, by a start or [between
+starts](#between-starts). It stays a believed certifier of the project's messages on a machine until then. On a host, the host's file
 answers at once, because root keeps it current.
 
 ### Host placement files and fetch tokens
@@ -794,7 +808,7 @@ with its `source`. A person the organization does not list under that name gets 
 
 A project of this machine alone is this machine's business. Write its file by hand, or start a task in a checkout
 holding one: nothing judges it, and the person who wrote it runs it. `porelo project remove` takes it away again. A
-project the organization named goes when the organization no longer names it, at the next start of that name.
+project the organization named goes when the organization no longer names it, the next time it is taken.
 
 ## A key Porelo does not know
 

@@ -25,6 +25,7 @@ import org.fuin.porelo.app.account.ProjectSource;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.gate.TaskSigner;
+import org.fuin.porelo.app.identity.IdentityOrganization;
 import org.fuin.porelo.app.messaging.MessageSigners;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.HostForgeLending;
@@ -484,6 +485,71 @@ class ProjectTakingTest {
                 .matches(each -> String.valueOf(each.get("detail")).contains(tip));
     }
 
+    // Harm: a file whose record was not written is judged with the keys of the one before it.
+    @Test
+    void a_newer_file_whose_record_cannot_be_written_leaves_the_one_before_in_use()
+            throws Exception {
+        taking().taken("demo");
+        final String before = ProjectSource.resolve(context, "demo").commit();
+        commit("michael", FILE + "# changed\n");
+        final ProjectTaking taking = taking();
+        taking.recording =
+                placed -> {
+                    throw new IOException("no room");
+                };
+
+        assertThatThrownBy(() -> taking.taken("demo")).isInstanceOf(ProjectTaking.Refused.class);
+
+        final Path clone = context.paths().projects().organizationClone("demo");
+        assertThat(ProjectSource.resolve(context, "demo").commit()).isEqualTo(before);
+        assertThat(Files.readString(clone.resolve("project.yml"))).doesNotContain("# changed");
+    }
+
+    // Harm: a file nobody recorded is used under the revision and the keys of the one before it.
+    @Test
+    void a_copy_that_cannot_be_put_back_is_used_no_more_until_it_is_taken_again() throws Exception {
+        taking().taken("demo");
+        commit("michael", FILE + "# changed\n");
+        final Path clone = context.paths().projects().organizationClone("demo");
+        final ProjectTaking taking = taking();
+        taking.recording =
+                placed -> {
+                    Files.writeString(clone.resolve(".git/index.lock"), "");
+                    throw new IOException("no room");
+                };
+
+        assertThatThrownBy(() -> taking.taken("demo")).isInstanceOf(ProjectTaking.Refused.class);
+
+        assertThat(ProjectSource.resolve(context, "demo").file()).isNull();
+        Files.delete(clone.resolve(".git/index.lock"));
+        taking().taken("demo");
+        assertThat(ProjectSource.resolve(context, "demo").file()).isNotNull();
+    }
+
+    // Harm: a name typed letter by letter reads the organization anew at every letter.
+    @Test
+    void a_name_the_organization_does_not_know_is_asked_once_for_all_keys_typed() throws Exception {
+        final java.util.concurrent.atomic.AtomicInteger opened =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final IdentityOrganization.Opener opener = organization.opener();
+
+        for (int key = 0; key < 3; key++) {
+            new ProjectTaking(
+                            context,
+                            (machine, named) -> {
+                                opened.incrementAndGet();
+                                return opener.open(machine, named);
+                            },
+                            FetchAccess.NONE,
+                            new OrganizationProjects(
+                                    context.paths().projects().organizationProjects(), hostFiles))
+                    .takenToAsk("nobody");
+        }
+
+        assertThat(opened).hasValue(1);
+        assertThat(ProjectSource.resolve(context, "nobody").file()).isNull();
+    }
+
     private List<Map<String, Object>> applied() throws IOException {
         return EventLog.of(context).entries(null).stream()
                 .filter(each -> EventLog.PROJECT_APPLIED.equals(each.get("kind")))
@@ -645,8 +711,15 @@ class ProjectTakingTest {
         assertThat(ProjectSource.resolve(context, "demo").commit()).isEqualTo(newer.getFirst());
     }
 
+    /** As if the project had been placed this long ago. */
+    private void placedBefore(final java.time.Duration age) throws IOException {
+        Files.setLastModifiedTime(
+                context.paths().projects().organizationProjects().resolve("demo.json"),
+                java.nio.file.attribute.FileTime.from(java.time.Instant.now().minus(age)));
+    }
+
     @Test
-    void a_question_reads_nothing_about_a_project_already_here() throws Exception {
+    void a_question_reads_nothing_about_a_project_taken_a_moment_ago() throws Exception {
         taking().taken("demo");
         organization.outOfReach();
 
@@ -655,6 +728,118 @@ class ProjectTakingTest {
 
         assertThat(ProjectSource.resolve(context, "demo").outcome())
                 .isEqualTo(ProjectSource.Outcome.ORGANIZATION);
+    }
+
+    @Test
+    void a_question_takes_the_file_signed_since_with_no_start_between() throws Exception {
+        taking().taken("demo");
+        final String newer = commit("michael", FILE + "# changed\n");
+        placedBefore(java.time.Duration.ofMinutes(1));
+
+        taking().takenToAsk("demo");
+
+        assertThat(ProjectSource.resolve(context, "demo").commit()).isEqualTo(newer);
+    }
+
+    @Test
+    void a_question_on_a_host_leaves_the_persons_forge_token_alone_for_longer() throws Exception {
+        hostFile("", null);
+        taking().taken("demo");
+        final String older = ProjectSource.resolve(context, "demo").commit();
+        final String newer = commit("michael", FILE + "# changed\n");
+
+        placedBefore(java.time.Duration.ofMinutes(4));
+        taking().takenToAsk("demo");
+        assertThat(ProjectSource.resolve(context, "demo").commit()).isEqualTo(older);
+
+        placedBefore(java.time.Duration.ofMinutes(6));
+        taking().takenToAsk("demo");
+        assertThat(ProjectSource.resolve(context, "demo").commit()).isEqualTo(newer);
+    }
+
+    @Test
+    void a_question_about_an_unsigned_change_names_the_revision_that_still_counts()
+            throws Exception {
+        taking().taken("demo");
+        final String signed = ProjectSource.resolve(context, "demo").commit();
+        commit("alice", FILE + "# changed\n");
+        placedBefore(java.time.Duration.ofMinutes(1));
+
+        assertThatThrownBy(() -> taking().takenToAsk("demo"))
+                .isInstanceOfSatisfying(
+                        ProjectTaking.Refused.class,
+                        ex -> assertThat(ex.reason()).isEqualTo("refused-state"))
+                .hasMessageEndingWith("; Porelo still judges demo by revision " + signed);
+        assertThat(ProjectSource.resolve(context, "demo").commit()).isEqualTo(signed);
+    }
+
+    @Test
+    void a_refusal_answers_the_next_key_typed_with_no_further_token() throws Exception {
+        hostFile("", "", gate(SECRET));
+        helperGivesToken(SECRET);
+        taking().taken("demo");
+        commit("alice", FILE + "# changed\n");
+        git("update-server-info");
+        placedBefore(java.time.Duration.ofMinutes(6));
+        helperGivesToken(SECRET);
+
+        for (int key = 0; key < 3; key++) {
+            assertThatThrownBy(() -> taking().takenToAsk("demo"))
+                    .isInstanceOf(ProjectTaking.Refused.class)
+                    .hasMessageContaining("Porelo still judges demo by revision");
+        }
+
+        assertThat(asked).as("one for the start, one for all three questions").hasSize(2);
+    }
+
+    @Test
+    void a_project_never_taken_and_refused_asks_for_one_token_too() throws Exception {
+        commit("alice", FILE + "# nobody may\n");
+        hostFile("", "", gate(SECRET));
+        helperGivesToken(SECRET);
+
+        for (int key = 0; key < 3; key++) {
+            assertThatThrownBy(() -> taking().takenToAsk("demo"))
+                    .isInstanceOf(ProjectTaking.Refused.class);
+        }
+
+        assertThat(asked).hasSize(1);
+    }
+
+    @Test
+    void a_file_placed_after_a_refusal_ends_it_at_once() throws Exception {
+        taking().taken("demo");
+        commit("alice", FILE + "# changed\n");
+        placedBefore(java.time.Duration.ofMinutes(1));
+        assertThatThrownBy(() -> taking().takenToAsk("demo"))
+                .isInstanceOf(ProjectTaking.Refused.class);
+        final String anew = commit("michael", FILE + "# changed\n# signed\n");
+
+        taking().takenAgain("demo");
+        taking().takenToAsk("demo");
+
+        assertThat(ProjectSource.resolve(context, "demo").commit()).isEqualTo(anew);
+    }
+
+    @Test
+    void a_question_with_the_forge_out_of_reach_says_so_and_what_still_counts() throws Exception {
+        taking().taken("demo");
+        final String judged = ProjectSource.resolve(context, "demo").commit();
+        placedBefore(java.time.Duration.ofMinutes(1));
+        organization.outOfReach();
+
+        assertThatThrownBy(() -> taking().takenToAsk("demo"))
+                .isInstanceOfSatisfying(
+                        ProjectTaking.Refused.class,
+                        ex -> assertThat(ex.reason()).isEqualTo("cannot-say"))
+                .hasMessageEndingWith("; Porelo still judges demo by revision " + judged);
+    }
+
+    @Test
+    void taking_again_leaves_a_project_never_placed_here_to_its_first_start() throws Exception {
+        taking().takenAgain("demo");
+
+        assertThat(ProjectSource.resolve(context, "demo").file()).isNull();
     }
 
     @Test

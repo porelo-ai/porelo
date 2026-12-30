@@ -362,7 +362,7 @@ not a set.
 
 - The start fetches the project's repository and takes `project.yml` only when its newest change
   is signed by one of the project's admins, by the key your organization holds for them. A later
-  commit is picked up the same way, at the next start.
+  commit is picked up the same way, at the next start or shortly before it.
 
 - `--repository` names which of the project's repositories the task works on. A project with
   only its own repository has one, named after the project. Leave it out and Porelo refuses and

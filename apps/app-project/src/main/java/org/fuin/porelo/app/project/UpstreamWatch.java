@@ -12,13 +12,15 @@ import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectRepositorySummary;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.UpstreamRecords;
+import org.fuin.porelo.app.task.ProjectTaking;
 import org.fuin.porelo.core.process.BoundedCommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.UpstreamDistance;
 
 /**
- * Measures, on a schedule, how far each project has fallen behind its upstream.
+ * Measures, on a schedule, how far each project has fallen behind its upstream, and takes a
+ * project's own file anew where it changed.
  *
  * <p><strong>Why a timer and not a reply field.</strong> An interface re-reads the project list
  * after anything that could have changed it - a task started, a push approved - so a field that
@@ -46,6 +48,21 @@ public final class UpstreamWatch implements AutoCloseable {
 
     private volatile boolean running = true;
 
+    /** Takes a project placed here again when its file changed. */
+    private final Taking taking;
+
+    /** What was said last of each project whose file is not taken. */
+    private final java.util.Map<String, String> refusals = new java.util.HashMap<>();
+
+    /** Where a file that is not taken is said. */
+    private final java.util.function.Consumer<String> log;
+
+    /** Takes a project. */
+    @FunctionalInterface
+    interface Taking {
+        void take(String project) throws ProjectTaking.Refused;
+    }
+
     /** Where a host's files are; another place only in a test. */
     Path hostFiles = OrganizationProjects.HOST_FILES;
 
@@ -59,8 +76,24 @@ public final class UpstreamWatch implements AutoCloseable {
      * @param interval How often to look. Zero or negative means never.
      */
     public UpstreamWatch(PoreloContext context, Duration interval) {
+        this(
+                context,
+                interval,
+                project -> ProjectTaking.takeToAsk(context, project),
+                org.fuin.porelo.core.process.ProgramLog.lines(
+                        "porelod: ", "a project file is not taken"));
+    }
+
+    /** For a test, which has no organization to take a project from. */
+    UpstreamWatch(
+            final PoreloContext context,
+            final Duration interval,
+            final Taking taking,
+            final java.util.function.Consumer<String> log) {
         this.context = context;
         this.interval = interval;
+        this.taking = taking;
+        this.log = log;
     }
 
     /**
@@ -98,6 +131,7 @@ public final class UpstreamWatch implements AutoCloseable {
      */
     public int measureOnce() {
 
+        takeChanged();
         final UpstreamRecords records =
                 new UpstreamRecords(context.paths().projects().upstreamRecords());
         final ProjectInventory inventory = new ProjectInventory(context, hostFiles);
@@ -142,6 +176,42 @@ public final class UpstreamWatch implements AutoCloseable {
             }
         }
         return looked;
+    }
+
+    /**
+     * Takes each project of the organization placed here again, so that what a listing, a gate or a
+     * check of a signature reads is a file signed elsewhere since. One that is not taken is said in
+     * the program's log, once for as long as its words stay the same.
+     */
+    private void takeChanged() {
+        final List<String> names;
+        try {
+            names = OrganizationProjects.of(context).names();
+        } catch (final java.io.IOException ex) {
+            // The next pass tries again; no project has the empty name.
+            final String why = ex.getClass().getSimpleName() + ": " + ex.getMessage();
+            if (!why.equals(refusals.put("", why))) {
+                log.accept("no project file is taken, the projects here cannot be listed: " + why);
+            }
+            return;
+        }
+        refusals.keySet().retainAll(names);
+        for (final String name : names) {
+            try {
+                taking.take(name);
+                refusals.remove(name);
+            } catch (final ProjectTaking.Refused ex) {
+                notTaken(name, ex.reason() + ": " + ex.getMessage());
+            } catch (final RuntimeException ex) {
+                notTaken(name, String.valueOf(ex.getMessage()));
+            }
+        }
+    }
+
+    private void notTaken(final String name, final String why) {
+        if (!why.equals(refusals.put(name, why))) {
+            log.accept("the project file of " + name + " is not taken: " + why);
+        }
     }
 
     /**

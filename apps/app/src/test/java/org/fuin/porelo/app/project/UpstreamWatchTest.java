@@ -199,6 +199,62 @@ class UpstreamWatchTest {
         Files.writeString(centralFile, output);
     }
 
+    // Harm: a list and a gate go on by a file whose rights were taken back elsewhere, unsaid.
+    @Test
+    void thePassTakesEachPlacedProjectAndSaysOnceWhichIsNotTaken(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        PlacedFixture.record(context, "one");
+        PlacedFixture.record(context, "two");
+        final java.util.List<String> taken = new java.util.ArrayList<>();
+        final java.util.List<String> said = new java.util.ArrayList<>();
+        final UpstreamWatch watch =
+                new UpstreamWatch(
+                        context,
+                        Duration.ZERO,
+                        project -> {
+                            taken.add(project);
+                            if ("one".equals(project)) {
+                                throw new IllegalStateException("no forge");
+                            }
+                        },
+                        said::add);
+        watch.hostFiles = dir.resolve("host/projects");
+
+        watch.measureOnce();
+        watch.measureOnce();
+
+        assertThat(taken).containsExactly("one", "two", "one", "two");
+        assertThat(said)
+                .singleElement()
+                .asString()
+                .contains("one", "no forge")
+                .doesNotContain("two");
+    }
+
+    // Harm: no file signed since is taken any more, and nobody hears of it.
+    @Test
+    void thePassSaysOnceThatThePlacedProjectsCannotBeListed(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        PlacedFixture.record(context, "one");
+        final Path placed = context.paths().projects().organizationProjects();
+        final java.util.List<String> said = new java.util.ArrayList<>();
+        final UpstreamWatch watch =
+                new UpstreamWatch(context, Duration.ZERO, project -> {}, said::add);
+        watch.hostFiles = dir.resolve("host/projects");
+        final var mode = Files.getPosixFilePermissions(placed);
+        Files.setPosixFilePermissions(placed, java.util.Set.of());
+        try {
+            watch.measureOnce();
+            watch.measureOnce();
+        } finally {
+            Files.setPosixFilePermissions(placed, mode);
+        }
+
+        assertThat(said).singleElement().asString().contains("cannot be listed");
+    }
+
     @Test
     void theTimerRecordsWhatTheHostSaysOfCentral(@TempDir Path dir) throws Exception {
         // Recorded wrong, a client tells a person their work is at central while it is not.

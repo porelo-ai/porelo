@@ -3,9 +3,13 @@ package org.fuin.porelo.app.task;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.account.OrganizationAccess;
@@ -34,10 +38,10 @@ import org.jspecify.annotations.Nullable;
  * A start of an organization's project: reads its repository, judges its file, and places both
  * where everything else reads them.
  *
- * <p><strong>Every start reads, and otherwise only a question about a project not here
- * yet.</strong> A forge out of reach, or an organization known only from its last state, starts
+ * <p><strong>Every start reads; a question before one reads when the last reading is older than a
+ * moment.</strong> A forge out of reach, or an organization known only from its last state, starts
  * nothing: no security check rests on a stale state. What a running task, a gate or a listing reads
- * stays as the last start placed it.
+ * is what was placed last; a listing itself never reads.
  *
  * <p><strong>The clone stands at the revision judged, never at the tip.</strong> A push between the
  * judging and placing changes nothing here.
@@ -76,6 +80,34 @@ public final class ProjectTaking {
         public String reason() {
             return reason;
         }
+    }
+
+    /** The reason of a project that is placed and whose conversation cannot be told. */
+    private static final String NO_CONVERSATION = "no-conversation";
+
+    /** How long what was placed, or why nothing was, answers a question without reading again. */
+    private static final Duration ASKED_AGAIN = Duration.ofSeconds(30);
+
+    /** The same on a host, where each reading takes this person's other forge tokens back. */
+    private static final Duration ASKED_AGAIN_ON_A_HOST = Duration.ofMinutes(5);
+
+    /** The questions of this process, by the project's record: one reads, the others wait. */
+    private static final ConcurrentHashMap<Path, Asked> ASKED = new ConcurrentHashMap<>();
+
+    /** What the last question about a project met, guarded by its lock. */
+    private static final class Asked {
+
+        private final ReentrantLock lock = new ReentrantLock();
+
+        private @Nullable Refused refused;
+
+        private Instant when = Instant.EPOCH;
+
+        /** When the project was last placed as the refusal was met; another placing ends it. */
+        private @Nullable Instant placed;
+
+        /** When the organization last named no such project; one placed since ends it. */
+        private Instant unknown = Instant.EPOCH;
     }
 
     private final PoreloContext context;
@@ -130,7 +162,8 @@ public final class ProjectTaking {
     }
 
     /**
-     * What a question before a start does: takes a project only when none stands here yet.
+     * What a question before a start does: takes a project that is not here yet, and one that is
+     * when it was last taken longer than a moment ago.
      *
      * <p>An interface asks at every change in its dialog, down to a key typed. Reading at each
      * would fetch every time, and on a host take this person's other forge tokens back. The start
@@ -157,16 +190,145 @@ public final class ProjectTaking {
      */
     void takenToAsk(final String name) throws Refused {
         if (ProjectSource.resolve(context, name).file() == null) {
-            CalledOff.check();
-            // It fills a clone and records it: whoever asked may go, what is begun is ended.
-            ToTheEnd.of(
-                    Refused.class,
-                    () -> {
-                        taken(name);
-                        return Boolean.TRUE;
-                    });
-            CalledOff.check();
+            toTheEnd(() -> takenAnew(name, true));
+        } else if (isPlaced(name)) {
+            toTheEnd(() -> takenAnew(name, true));
         }
+    }
+
+    /**
+     * Takes a project again that an earlier start or question placed here, after its file has
+     * changed; one that never was is left for its first start.
+     *
+     * @param context The machine.
+     * @param name The project's name.
+     * @throws Refused By the contract's reasons, naming the revision that goes on counting.
+     */
+    public static void takeAgain(final PoreloContext context, final String name) throws Refused {
+        new ProjectTaking(
+                        context,
+                        IdentityOrganization::real,
+                        OrganizationAccess.lent(context),
+                        OrganizationProjects.of(context))
+                .takenAgain(name);
+    }
+
+    /**
+     * See {@link #takeAgain}.
+     *
+     * @param name The project's name.
+     * @throws Refused By the contract's reasons.
+     */
+    void takenAgain(final String name) throws Refused {
+        if (isPlaced(name)) {
+            toTheEnd(() -> takenAnew(name, false));
+        }
+    }
+
+    private boolean isPlaced(final String name) {
+        return !DefaultProject.is(name)
+                && name.matches(Project.NAME_PATTERN)
+                && projects.placedAt(name) != null;
+    }
+
+    /** What takes a project. */
+    @FunctionalInterface
+    private interface Taking {
+        void take() throws Refused;
+    }
+
+    /** It fills a clone and records it: whoever asked may go, what is begun is ended. */
+    private static void toTheEnd(final Taking taking) throws Refused {
+        CalledOff.check();
+        ToTheEnd.of(
+                Refused.class,
+                () -> {
+                    taking.take();
+                    return Boolean.TRUE;
+                });
+        CalledOff.check();
+    }
+
+    /**
+     * Takes a project once more, or for the first time.
+     *
+     * @param name The project's name.
+     * @param unlessRecent Whether what was found a moment ago is answer enough.
+     */
+    private void takenAnew(final String name, final boolean unlessRecent) throws Refused {
+        final Asked asked = ASKED.computeIfAbsent(projects.recordOf(name), at -> new Asked());
+        asked.lock.lock();
+        try {
+            final Instant placed = projects.placedAt(name);
+            if (unlessRecent) {
+                final Refused refused = asked.refused;
+                if (refused != null && java.util.Objects.equals(asked.placed, placed)) {
+                    if (isRecent(asked.when, ASKED_AGAIN)) {
+                        throw new Refused(
+                                refused.code(),
+                                refused.reason(),
+                                String.valueOf(refused.getMessage()));
+                    }
+                } else if (placed != null
+                        && isRecent(placed, isHosted(name) ? ASKED_AGAIN_ON_A_HOST : ASKED_AGAIN)) {
+                    return;
+                } else if (placed == null && isRecent(asked.unknown, ASKED_AGAIN)) {
+                    return;
+                }
+            }
+            try {
+                taken(name);
+                asked.refused = null;
+                asked.unknown = projects.placedAt(name) == null ? Instant.now() : Instant.EPOCH;
+            } catch (final Refused ex) {
+                // Placed, and refused for its conversation alone; any other refusal placed nothing,
+                // and what another process placed meanwhile ends it.
+                final boolean taken = NO_CONVERSATION.equals(ex.reason());
+                final Refused said = taken ? ex : stillJudged(name, ex);
+                asked.refused = said;
+                asked.when = Instant.now();
+                asked.placed = taken ? projects.placedAt(name) : placed;
+                throw said;
+            }
+        } finally {
+            asked.lock.unlock();
+        }
+    }
+
+    private static boolean isRecent(final Instant when, final Duration bound) {
+        final Duration age = Duration.between(when, Instant.now());
+        return !age.isNegative() && age.compareTo(bound) < 0;
+    }
+
+    private boolean isHosted(final String name) {
+        try {
+            return projects.host(name) != null;
+        } catch (final IOException ex) {
+            // The taking reads the same file and says that it does not read.
+            return false;
+        }
+    }
+
+    /** Nothing was placed: says by which revision this machine goes on judging. */
+    private Refused stillJudged(final String name, final Refused refused) {
+        final String revision;
+        try {
+            final OrganizationProjects.Placed placed = projects.find(name);
+            if (placed == null) {
+                return refused;
+            }
+            revision = placed.revision();
+        } catch (final IOException ex) {
+            return refused;
+        }
+        return new Refused(
+                refused.code(),
+                refused.reason(),
+                refused.getMessage()
+                        + "; Porelo still judges "
+                        + name
+                        + " by revision "
+                        + revision);
     }
 
     /**
@@ -305,37 +467,43 @@ public final class ProjectTaking {
                             // Before the checkout is filled: a record nobody can read stops here.
                             final OrganizationProjects.Placed before = projects.find(name);
                             was.set(before == null ? null : before.revision());
-                            final ProjectFiles.Placement placement =
-                                    (judged, copy) -> {
-                                        final String revision = judged.revision();
-                                        if (revision != null && namesItself(judged, name)) {
-                                            fill(clone, revision, copy);
-                                        }
-                                    };
-                            ProjectFiles.Read judged =
-                                    file.read(from, questionKeys(keys), placement);
-                            for (int left = tries - 1;
-                                    left > 0 && ProjectFiles.CANNOT_SAY.equals(judged.state());
-                                    left--) {
-                                judged = file.read(from, questionKeys(keys), placement);
+                            try {
+                                final ProjectFiles.Placement placement =
+                                        (judged, copy) -> {
+                                            final String revision = judged.revision();
+                                            if (revision != null && namesItself(judged, name)) {
+                                                fill(clone, revision, copy);
+                                            }
+                                        };
+                                ProjectFiles.Read judged =
+                                        file.read(from, questionKeys(keys), placement);
+                                for (int left = tries - 1;
+                                        left > 0 && ProjectFiles.CANNOT_SAY.equals(judged.state());
+                                        left--) {
+                                    judged = file.read(from, questionKeys(keys), placement);
+                                }
+                                final String revision = judged.revision();
+                                if (ProjectFiles.READ.equals(judged.state())
+                                        && revision != null
+                                        && namesItself(judged, name)) {
+                                    // Under the lock, in the order they were placed; before the
+                                    // record, so a crash between them repeats a line and loses
+                                    // none.
+                                    applied(name, address, judged, was.get());
+                                    recording.keep(
+                                            new OrganizationProjects.Placed(
+                                                    name,
+                                                    revision,
+                                                    address,
+                                                    null,
+                                                    List.copyOf(keys),
+                                                    null));
+                                }
+                                return judged;
+                            } catch (final IOException | RuntimeException ex) {
+                                putBack(clone, before, ex);
+                                throw ex;
                             }
-                            final String revision = judged.revision();
-                            if (ProjectFiles.READ.equals(judged.state())
-                                    && revision != null
-                                    && namesItself(judged, name)) {
-                                // Under the lock, in the order they were placed; before the
-                                // record, so a crash between them repeats a line and loses none.
-                                applied(name, address, judged, was.get());
-                                recording.keep(
-                                        new OrganizationProjects.Placed(
-                                                name,
-                                                revision,
-                                                address,
-                                                null,
-                                                List.copyOf(keys),
-                                                null));
-                            }
-                            return judged;
                         });
         if (ProjectFiles.REFUSED.equals(read.state())) {
             throw new Refused(
@@ -362,7 +530,7 @@ public final class ProjectTaking {
                 // homeserver then.
                 continue;
             } catch (final ProjectMembers.Withheld ex) {
-                throw new Refused(78, "no-conversation", String.valueOf(ex.getMessage()));
+                throw new Refused(78, NO_CONVERSATION, String.valueOf(ex.getMessage()));
             }
         }
     }
@@ -411,6 +579,32 @@ public final class ProjectTaking {
     private static boolean namesItself(final ProjectFiles.Read read, final String name) {
         final Project project = read.project();
         return project != null && name.equals(project.name());
+    }
+
+    /** What was not recorded is not used: the record names the revision and the keys of before. */
+    private void putBack(
+            final Path clone,
+            final OrganizationProjects.@Nullable Placed before,
+            final Exception why) {
+        if (before == null || !Files.isDirectory(clone.resolve(".git"))) {
+            return;
+        }
+        try {
+            git(clone, Map.of(), "checkout", "-q", "-f", "-B", "main", before.revision());
+            git(clone, Map.of(), "clean", "-qfdx");
+        } catch (final IOException | RuntimeException ex) {
+            why.addSuppressed(ex);
+            withdraw(clone, why);
+        }
+    }
+
+    /** Takes the file away that no record is of: the project counts as not here until taken. */
+    private static void withdraw(final Path clone, final Exception why) {
+        try {
+            Files.deleteIfExists(clone.resolve("project.yml"));
+        } catch (final IOException ex) {
+            why.addSuppressed(ex);
+        }
     }
 
     private void fill(final Path clone, final String revision, final ProjectFiles.Copy copy)
