@@ -62,6 +62,8 @@ public static void main(String[] arguments) {
   also implements `ReviewReader`, `Review` 3.0. A call is a `POST` to `/<contract>/<call>`, such as `/Build/Head`,
   and is answered to the socket's owner alone. A describe Porelo would refuse is refused by `BuildMain` too, before
   it serves.
+- `serve` ends when its standard input ends. Porelo holds the other end while it uses the adapter and writes nothing
+  to it, so an adapter does not outlive a Porelo that was killed. Started by hand, it needs an input that stays open.
 - Porelo starts an adapter as `--limits <line> serve <socket>`, passing its [time factors](limits.md). `BuildMain`
   takes `--limits` before the mode, so an adapter built on a `BuildMain` that does not accept it fails at start.
 - **Refused by name before any call:** a service lacking a mandatory function (`AdapterLacksFunction`), naming a

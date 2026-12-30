@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import org.fuin.porelo.wire.adapter.AdapterTelemetry;
+import org.fuin.porelo.wire.adapter.StarterWatch;
 
 /**
  * The whole main method of a build reader: {@code describe} prints what it is, {@code serve
@@ -35,6 +36,7 @@ public final class BuildMain {
      */
     public static void run(
             final BuildReader reader, final String[] arguments, final List<ExtraService> extra) {
+        StarterWatch.begin(arguments);
         System.exit(execute(reader, arguments, System.out, System.err, extra));
     }
 
@@ -50,6 +52,7 @@ public final class BuildMain {
             final AdapterTelemetry<T> telemetry,
             final BuildAdapter.Maker<? super T> makes,
             final String[] arguments) {
+        StarterWatch.begin(arguments);
         System.exit(execute(telemetry, makes, arguments, System.out, System.err));
     }
 

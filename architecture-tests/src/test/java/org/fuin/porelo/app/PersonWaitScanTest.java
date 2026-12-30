@@ -166,7 +166,10 @@ class PersonWaitScanTest {
                             FILE),
                     Map.entry(
                             "vault/src/main/java/org/fuin/porelo/vault/Asterisks.java",
-                            "the read with stars, within the wait of ConsolePassphrase"));
+                            "the read with stars, within the wait of ConsolePassphrase"),
+                    Map.entry(
+                            "wire-adapter/src/main/java/org/fuin/porelo/wire/adapter/StarterWatch.java",
+                            "only whether the program that started the adapter is still there"));
 
     @Test
     void everyFileThatReadsFromAPersonIsListedAndNoListedOneIsGone() throws IOException {

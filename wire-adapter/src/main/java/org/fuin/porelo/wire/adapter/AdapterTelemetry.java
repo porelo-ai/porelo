@@ -58,7 +58,11 @@ public record AdapterTelemetry<T>(
                         close.run();
                     } finally {
                         if (ended.compareAndSet(false, true)) {
-                            ends.accept(opened);
+                            try {
+                                ends.accept(opened);
+                            } finally {
+                                StarterWatch.endStarted();
+                            }
                         }
                     }
                 };

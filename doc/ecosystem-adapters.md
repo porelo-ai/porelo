@@ -198,6 +198,8 @@ A program with a window or pages a person looks at is a finding of the part `VIE
   fails at start.
 - `serve` listens on the named Unix socket, prints `ready <socket>` after listening, and serves
   the contracts `Ecosystem` and `Adapter` over HTTP/1.1. Porelo ends the process when it closes the client.
+- `serve` ends when its standard input ends. Porelo holds the other end while it uses the adapter and writes nothing
+  to it, so an adapter does not outlive a Porelo that was killed. Started by hand, it needs an input that stays open.
 - The contract `Ecosystem` in [porelo-contracts](https://github.com/porelo-ai/porelo-contracts) is the wire contract, implemented jointly by the API's server and client.
 
 ### `Describe`

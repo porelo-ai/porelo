@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.function.Function;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.wire.adapter.AdapterTelemetry;
+import org.fuin.porelo.wire.adapter.StarterWatch;
 
 /**
  * The whole main method of a build-tool plugin: {@code describe} prints what it is, {@code serve
@@ -23,6 +24,7 @@ public final class EcosystemMain {
      * @param arguments Command line arguments.
      */
     public static void run(final Ecosystem ecosystem, final String[] arguments) {
+        StarterWatch.begin(arguments);
         System.exit(execute(ecosystem, arguments, System.out, System.err));
     }
 
@@ -38,6 +40,7 @@ public final class EcosystemMain {
             final AdapterTelemetry<T> telemetry,
             final Function<? super T, ? extends Ecosystem> makes,
             final String[] arguments) {
+        StarterWatch.begin(arguments);
         System.exit(execute(telemetry, makes, arguments, System.out, System.err));
     }
 

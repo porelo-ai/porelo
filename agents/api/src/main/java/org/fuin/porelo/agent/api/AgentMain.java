@@ -3,6 +3,7 @@ package org.fuin.porelo.agent.api;
 import java.nio.file.Path;
 import java.util.function.Function;
 import org.fuin.porelo.wire.adapter.AdapterTelemetry;
+import org.fuin.porelo.wire.adapter.StarterWatch;
 
 /**
  * The {@code main} every agent binary shares.
@@ -35,6 +36,7 @@ public final class AgentMain {
      * @param arguments Command line arguments.
      */
     public static void run(Agent agent, String[] arguments) {
+        StarterWatch.begin(arguments);
         System.exit(execute(agent, arguments, System.out, System.err));
     }
 
@@ -50,6 +52,7 @@ public final class AgentMain {
             AdapterTelemetry<T> telemetry,
             Function<? super T, ? extends Agent> makes,
             String[] arguments) {
+        StarterWatch.begin(arguments);
         System.exit(execute(telemetry, makes, arguments, System.out, System.err));
     }
 

@@ -668,6 +668,10 @@ lines, 10 s for `Describe` and `Find`, and 30 s for any other call answered
 once. A call past its bound fails and its connection is closed; an agent
 declares no bound of its own. Since contract version 6 the start is `<agent> --limits <line> serve <socket>`.
 
+`serve` ends when its standard input ends. Porelo holds the other end while it uses the agent's program and
+writes nothing to it, so the program does not outlive a Porelo that was killed. Started by hand, it needs an
+input that stays open.
+
 ## What an agent finds of itself
 
 `Find(configDirectory)` answers what the agent's tool holds on this machine, so a start without
