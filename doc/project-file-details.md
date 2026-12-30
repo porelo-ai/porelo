@@ -560,6 +560,7 @@ The refusal names the value and asks for the line to be removed.
 | Handwritten local project | Read only the image and `view`. Ask locally about the image's base, each line (including `run_file` text) and each variable, and about the view, through terminal `porelo task start` or daemon `CanStart` and `AllowSettings`, as for [its own settings in default](#a-repositorys-own-settings-in-default). |
 
 An unsigned change or another signer's change refuses the start, naming file and commit.
+So does a merge that puts back another file than the accepted one, unless one of them signed the merge.
 Rewriting history beneath the accepted change also refuses it. Local allowance cannot override a signature refusal.
 
 A project admin or developer can sign the current file:

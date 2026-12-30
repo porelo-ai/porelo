@@ -84,9 +84,15 @@ public final class RepositoryFileJudge {
             return new RepositoryVerdict(RepositoryVerdict.ABSENT, null, "");
         }
         RepositoryVerdict verdict = new RepositoryVerdict(RepositoryVerdict.TAKEN, lastTaken, "");
+        String accepted = lastTaken;
+        final int joined = joinedAt(repository, line, lastTaken);
         for (int each = 0; each < line.size(); each++) {
             final Map.Entry<String, String> step = line.get(each);
-            if (!touches(repository, step, path, signedAnew)) {
+            // Where the taken change joins the line through a later parent, the first parent may
+            // hold an older file, which nothing on the line shows as a change.
+            final boolean another =
+                    each == joined && !sameFile(repository, step.getKey(), accepted, path);
+            if (!another && !touches(repository, step, path, signedAnew)) {
                 continue;
             }
             verdict = signed(repository, step.getKey(), keys);
@@ -103,8 +109,47 @@ public final class RepositoryFileJudge {
                         new RepositoryVerdict(
                                 RepositoryVerdict.TAKEN, line.get(vouched).getKey(), "");
             }
+            accepted = line.get(each).getKey();
         }
         return verdict;
+    }
+
+    /** Whether two commits hold the same plain file; a link or a directory is never the same. */
+    private static boolean sameFile(
+            final TreeRepository repository,
+            final String commit,
+            final String accepted,
+            final String path) {
+        try {
+            return repository.object(commit, path).equals(repository.object(accepted, path));
+        } catch (CardException ex) {
+            // Judged by its signature then, so a later signature anew can still settle it.
+            return false;
+        }
+    }
+
+    /**
+     * The index of the first step of the line whose history holds the taken change, through any
+     * parent; every later step holds it too.
+     */
+    private static int joinedAt(
+            final TreeRepository repository,
+            final List<Map.Entry<String, String>> line,
+            final String lastTaken) {
+        if (line.isEmpty() || line.getFirst().getValue().equals(lastTaken)) {
+            return 0;
+        }
+        int without = 0;
+        int with = line.size() - 1;
+        while (without < with) {
+            final int middle = (without + with) >>> 1;
+            if (repository.hasAncestor(line.get(middle).getKey(), lastTaken)) {
+                with = middle;
+            } else {
+                without = middle + 1;
+            }
+        }
+        return with;
     }
 
     private static boolean touches(

@@ -325,6 +325,145 @@ class RepositoryFileJudgeTest {
                 .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, newest, ""));
     }
 
+    // Harm: whoever may push but not sign puts settings nobody signed back in force.
+    @Test
+    void aMergeCannotPutBackAnUnsignedFileFromBeforeTheTakenChange() throws Exception {
+        final String unsigned = change(PATH, "settings: unapproved\n", null);
+        final String taken = change(PATH, "settings: taken\n", "alice");
+        final String merge = unsignedMerge(unsigned, taken, unsigned);
+
+        unsigned(judge(taken), merge, null);
+    }
+
+    // Harm: the same, hidden behind work of the older line and work after the merge.
+    @Test
+    void aMergeOfAnOlderLineIsNamedWhateverStandsBeforeAndAfterIt() throws Exception {
+        final String older = change(PATH, "settings: unapproved\n", null);
+        final String taken = change(PATH, "settings: taken\n", "alice");
+        git("reset", "-q", "--hard", older);
+        change("notes.txt", "Work of the older line\n", null);
+        final String line = change("notes.txt", "More of it\n", null);
+        final String merge = unsignedMerge(line, taken, line);
+        change("notes.txt", "Work after the merge\n", null);
+
+        unsigned(judge(taken), merge, null);
+    }
+
+    // Harm: a refusal nobody can settle stops the repository for good.
+    @Test
+    void signingAnewSettlesAMergeThatPutBackAnOlderFile() throws Exception {
+        final String older = change(PATH, "settings: unapproved\n", null);
+        final String taken = change(PATH, "settings: taken\n", "alice");
+        unsignedMerge(older, taken, older);
+        final String anew = commit("carol", SIGNS_ANEW);
+
+        assertThat(judge(taken))
+                .as("who signs it anew takes on the file as it stands")
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, anew, ""));
+    }
+
+    // Harm: an unsigned merge of a line whose own change is signed, taken until now, stops starts.
+    @Test
+    void anUnsignedMergeThatKeepsItsLinesSignedChangeIsTaken() throws Exception {
+        final String older = change(PATH, "settings: older\n", "alice");
+        final String taken = change(PATH, "settings: taken\n", "alice");
+        git("reset", "-q", "--hard", older);
+        final String line = change(PATH, "settings: another line\n", "carol");
+        unsignedMerge(line, taken, line);
+
+        assertThat(judge(taken))
+                .as("the file at the tip is the one of the last change judged signed")
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, line, ""));
+    }
+
+    // Harm: what nobody could compare counts as the taken file.
+    @Test
+    void aMergeThatHeldALinkInTheFilesPlaceIsJudged() throws Exception {
+        final String older = change(PATH, "settings: older\n", "alice");
+        final String taken = change(PATH, "settings: taken\n", "alice");
+        git("reset", "-q", "--hard", older);
+        Files.delete(repo.resolve(PATH));
+        Files.createSymbolicLink(repo.resolve(PATH), Path.of("elsewhere.yml"));
+        final String linked = commit("alice", "Put a link in its place");
+        final String merge = unsignedMerge(linked, taken, linked);
+        Files.delete(repo.resolve(PATH));
+        change(PATH, "settings: current\n", "alice");
+
+        unsigned(judge(taken), merge, null);
+    }
+
+    // Harm: a link somebody once put in the file's place stops the repository for good.
+    @Test
+    void signingAnewSettlesAMergeThatHeldALinkInTheFilesPlace() throws Exception {
+        final String older = change(PATH, "settings: older\n", "alice");
+        final String taken = change(PATH, "settings: taken\n", "alice");
+        git("reset", "-q", "--hard", older);
+        Files.delete(repo.resolve(PATH));
+        Files.createSymbolicLink(repo.resolve(PATH), Path.of("elsewhere.yml"));
+        final String linked = commit("alice", "Put a link in its place");
+        unsignedMerge(linked, taken, linked);
+        Files.delete(repo.resolve(PATH));
+        Files.writeString(repo.resolve(PATH), "settings: current\n");
+        final String anew = commit("carol", SIGNS_ANEW);
+
+        assertThat(judge(taken))
+                .as("only the file at the tip has to be a plain one")
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, anew, ""));
+    }
+
+    // Harm: a developer's signed merge of the taken file is refused for the line it began on.
+    @Test
+    void aSignedMergeOfAnOlderLineIsTaken() throws Exception {
+        final String older = change(PATH, "settings: older\n", null);
+        final String taken = change(PATH, "settings: taken\n", "alice");
+        git("reset", "-q", "--hard", older);
+        final String line = change("notes.txt", "Work of the older line\n", null);
+        final String newest = merge(line, taken, taken, "carol");
+
+        assertThat(judge(taken))
+                .as("the older line's file is not in force, so nobody has to sign for it")
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, newest, ""));
+    }
+
+    // Harm: the same through a stranger's own key.
+    @Test
+    void aStrangersMergeCannotPutBackAnOlderFileEither() throws Exception {
+        final String older = change(PATH, "settings: older\n", "alice");
+        final String taken = change(PATH, "settings: taken\n", "alice");
+        final String merge = merge(older, taken, older, "mallory");
+
+        unsigned(judge(taken), merge, "mallory");
+    }
+
+    // Harm: an ordinary merge, which nobody signs, stops every start.
+    @Test
+    void anUnsignedMergeOfOtherWorkStillNeedsNoSignature() throws Exception {
+        final String older = change(PATH, "settings: older\n", null);
+        final String taken = change(PATH, "settings: taken\n", "alice");
+        git("reset", "-q", "--hard", older);
+        final String topic = change("notes.txt", "Work begun before the change\n", null);
+        unsignedMerge(taken, topic, taken);
+
+        assertThat(judge(taken))
+                .as("the file at the tip is the one taken, whatever the merged line held")
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, taken, ""));
+    }
+
+    private String unsignedMerge(final String first, final String second, final String treeOf) {
+        final String merge =
+                git(
+                        "commit-tree",
+                        "-p",
+                        first,
+                        "-p",
+                        second,
+                        "-m",
+                        "Merge settings",
+                        git("rev-parse", treeOf + "^{tree}"));
+        git("reset", "-q", "--hard", merge);
+        return merge;
+    }
+
     @Test
     void aFileNeverThereIsAbsent() throws Exception {
         assertThat(judge(null))
