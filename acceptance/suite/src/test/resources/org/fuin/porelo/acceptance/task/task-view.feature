@@ -84,18 +84,22 @@ Feature: A task's virtual screen, seen and driven through a command and no port
         Then its output contains "the agent's click arrived"
         And its output contains "the agent's text arrived"
         And its output contains "P   N   G"
-        # A person's view: its click and an umlaut as its first key, while the machine listens on no new port.
+        # A person's view: its click and an umlaut as its first key, while no program of this account listens
+        # on a new port. Another account's tasks may start on this machine meanwhile.
         When a script runs about the task:
             """
-            ss -ltnH | awk '{print $4}' | LC_ALL=C sort -u > "$HOME/view-before.txt"
+            listeners() { ss -ltnHe | grep -w "uid:$(id -u)" | awk '{print $4}' | LC_ALL=C sort -u; }
+            listeners > "$HOME/view-before.txt"
+            grep -q . "$HOME/view-before.txt" && echo "the task's own listeners are seen"
             setsid nohup python3 -I "$HOME/view-client.py" {task} 40 > "$HOME/view-out.txt" 2>&1 < /dev/null &
             for i in $(seq 100); do grep -q "the view is open" "$HOME/view-out.txt" && break; sleep 0.2; done
             cat "$HOME/view-out.txt"
-            ss -ltnH | awk '{print $4}' | LC_ALL=C sort -u | LC_ALL=C comm -13 "$HOME/view-before.txt" - | sed 's/^/new listener: /'
+            listeners | LC_ALL=C comm -13 "$HOME/view-before.txt" - | sed 's/^/new listener: /'
             porelo task list --json | python3 -c 'import json,sys; print("the row says", [t.get("view") for t in json.load(sys.stdin)["tasks"] if t["name"] == sys.argv[1]])' {task}
             porelo task view {task} --stdio < /dev/null 2>&1; echo "a second view exits $?"
             """
         Then its output contains "the view is open"
+        And its output contains "the task's own listeners are seen"
         And its output does not contain "new listener"
         And its output contains "the row says [{'open': True}]"
         And its output contains "is already open"
