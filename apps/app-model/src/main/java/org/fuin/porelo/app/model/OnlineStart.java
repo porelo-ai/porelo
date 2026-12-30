@@ -416,7 +416,7 @@ public final class OnlineStart {
         final MirrorFile.DefaultBranch known =
                 MirrorFile.defaultBranch(
                         context.runner(), GateSupport.mirror(context, project, repository));
-        if (known instanceof MirrorFile.Found(String ref)) {
+        if (known instanceof MirrorFile.Found(String ref, _)) {
             return ref.substring(HEADS.length());
         }
         final String upstream = repository.upstream();
@@ -439,7 +439,7 @@ public final class OnlineStart {
     public static void refuseDefaultBranch(
             final PoreloContext context, final Path mirror, final String branch) {
         if (MirrorFile.defaultBranch(context.runner(), mirror)
-                        instanceof MirrorFile.Found(String ref)
+                        instanceof MirrorFile.Found(String ref, _)
                 && ref.equals(HEADS + branch)) {
             throw new ProjectException(
                     "'"

@@ -191,7 +191,7 @@ public interface OrganizationKeeping {
      *
      * @param repository The repository's own directory, a mirror.
      * @param runner How the adapter's tools run.
-     * @param branch Its default branch.
+     * @param branch Its default branch, or the commit it stood at.
      * @param path The file at the repository's top.
      * @param lastTaken The last change this machine took, or {@code null} for its first read.
      * @param keys The project's signing keys.

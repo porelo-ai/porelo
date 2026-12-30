@@ -780,8 +780,10 @@ class StartRefusalPinTest {
         final PoreloContext context = context(dir);
         Files.createDirectories(dir.resolve("data/porelo/mirrors/acme.git/objects"));
         runner.answering("symbolic-ref --quiet HEAD", "refs/heads/main\n");
-        runner.answering("ls-tree refs/heads/main -- porelo.yml", "100644 blob abcd\tporelo.yml\n");
-        runner.answering("show refs/heads/main:porelo.yml", "image:\n  run: RUN echo marker\n");
+        final String commit = "1f2e3d4c5b6a79880716253443526170f9e8d7c6";
+        runner.answering("rev-parse --verify --quiet refs/heads/main^{commit}", commit + "\n");
+        runner.answering("ls-tree " + commit + " -- porelo.yml", "100644 blob abcd\tporelo.yml\n");
+        runner.answering("show " + commit + ":porelo.yml", "image:\n  run: RUN echo marker\n");
 
         assertRefusal(
                 context,

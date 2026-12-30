@@ -2597,7 +2597,7 @@ public final class StartCheck {
             if (MirrorFile.defaultBranch(context.runner(), mirror)
                     instanceof MirrorFile.Found found) {
                 RepositorySettingsSignature.check(
-                        context, project.name(), repository.name(), mirror, found.ref());
+                        context, project.name(), repository.name(), mirror, found);
             }
             return rest;
         } catch (RepositorySettingsSignature.Unsigned ex) {

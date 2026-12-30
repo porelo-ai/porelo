@@ -360,9 +360,9 @@ public final class RepositoryOwnSettings {
             // reads it.
             return null;
         }
-        RepositorySettingsSignature.check(context, project, repository.name(), mirror, found.ref());
+        RepositorySettingsSignature.check(context, project, repository.name(), mirror, found);
         final String text =
-                MirrorFile.read(context.runner(), mirror, ImageChoice.FILE).orElse(null);
+                MirrorFile.read(context.runner(), mirror, found, ImageChoice.FILE).orElse(null);
         if (text == null) {
             return null;
         }

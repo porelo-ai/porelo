@@ -1,0 +1,2 @@
+title: "A start judges the signature of an organization repository's porelo.yml and reads the file and the snippets it names at one commit of the default branch, so a push arriving in between can no longer bring in an unsigned file"
+type: security

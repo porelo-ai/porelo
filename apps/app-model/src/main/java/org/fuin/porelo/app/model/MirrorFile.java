@@ -34,11 +34,15 @@ public final class MirrorFile {
             permits Found, NoMirror, Empty, Missing, Detached, TaskBranch, NotARepository {}
 
     /**
-     * A default branch holding reviewed commits.
+     * A default branch holding reviewed commits, as it stood when it was asked for.
+     *
+     * <p>A push may move the branch at any moment. Whatever is judged and whatever is read is
+     * therefore taken from the commit, never from the ref again, which only names it to a person.
      *
      * @param ref Its full ref.
+     * @param commit The commit it stood at.
      */
-    public record Found(String ref) implements DefaultBranch {}
+    public record Found(String ref, String commit) implements DefaultBranch {}
 
     /** The mirror has not been made yet. */
     record NoMirror() implements DefaultBranch {}
@@ -134,7 +138,7 @@ public final class MirrorFile {
                                 "--quiet",
                                 ref + "^{commit}"));
         if (exists.successful()) {
-            return new Found(ref);
+            return new Found(ref, exists.standardOutput().strip());
         }
         final CommandResult listed =
                 runner.run(
@@ -218,31 +222,14 @@ public final class MirrorFile {
     }
 
     /**
-     * Reads a file at the mirror's default branch.
+     * Reads a snippet file the same way, from the same commit as the file naming it.
      *
      * @param runner Runs git.
      * @param mirror The bare mirror.
-     * @param path The file's path in the repository.
-     * @return Its content, or empty when there is no default branch or no such file.
-     * @throws ProjectException If the path is a link, or git cannot read what it lists.
-     */
-    static Optional<String> read(CommandRunner runner, Path mirror, String path) {
-        return switch (defaultBranch(runner, mirror)) {
-            case Found found -> read(runner, mirror, found.ref(), path);
-            case NoMirror _, Empty _, Missing _, Detached _, TaskBranch _, NotARepository _ ->
-                    Optional.empty();
-        };
-    }
-
-    /**
-     * Reads a snippet file the same way, from the same branch as the file naming it.
-     *
-     * @param runner Runs git.
-     * @param mirror The bare mirror.
-     * @param branch The branch the naming file was read from.
+     * @param at The default branch the naming file was read at.
      * @return The reader.
      */
-    static SnippetFiles snippets(CommandRunner runner, Path mirror, String branch) {
+    static SnippetFiles snippets(CommandRunner runner, Path mirror, Found at) {
         return (named, origin) -> {
             if (named.startsWith("/") || java.util.Arrays.asList(named.split("/")).contains("..")) {
                 throw new ProjectException(
@@ -250,17 +237,33 @@ public final class MirrorFile {
                                 + ": 'image.run_file' must name a file of the repository, not "
                                 + named);
             }
-            return read(runner, mirror, branch, named)
+            return read(runner, mirror, at, named)
                     .orElseThrow(
                             () -> new ProjectException(origin + ": no image snippet at " + named));
         };
     }
 
-    private static Optional<String> read(
-            CommandRunner runner, Path mirror, String branch, String path) {
+    /**
+     * Reads a file at the commit the mirror's default branch stood at.
+     *
+     * @param runner Runs git.
+     * @param mirror The bare mirror.
+     * @param at The default branch, as it was found.
+     * @param path The file's path in the repository.
+     * @return Its content, or empty when the commit holds no such file.
+     * @throws ProjectException If the path is a link, or git cannot read what it lists.
+     */
+    static Optional<String> read(CommandRunner runner, Path mirror, Found at, String path) {
         final CommandResult listed =
                 runner.run(
-                        Command.of("git", "-C", mirror.toString(), "ls-tree", branch, "--", path));
+                        Command.of(
+                                "git",
+                                "-C",
+                                mirror.toString(),
+                                "ls-tree",
+                                at.commit(),
+                                "--",
+                                path));
         if (!listed.successful()) {
             throw new ProjectException(
                     "Cannot list "
@@ -278,10 +281,12 @@ public final class MirrorFile {
             // A link would be read as its target's name, and a tree is no file; neither is what
             // the repository's authors reviewed as a file.
             throw new ProjectException(
-                    mirror + ": " + path + " at " + branch + " is not a plain file");
+                    mirror + ": " + path + " at " + at.ref() + " is not a plain file");
         }
         final CommandResult shown =
-                runner.run(Command.of("git", "-C", mirror.toString(), "show", branch + ":" + path));
+                runner.run(
+                        Command.of(
+                                "git", "-C", mirror.toString(), "show", at.commit() + ":" + path));
         if (!shown.successful()) {
             throw new ProjectException(
                     "Cannot read " + path + " in " + mirror + ": " + shown.standardError().strip());

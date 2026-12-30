@@ -360,9 +360,6 @@ class ImageChoiceTest {
         assertThat(MirrorFile.defaultBranch(context.runner(), mirror))
                 .as("an empty mirror stays distinct from a mirror that has not been made")
                 .isEqualTo(new MirrorFile.Empty("refs/heads/main"));
-        assertThat(MirrorFile.read(context.runner(), mirror, "porelo.yml"))
-                .as("an empty repository has no image file to read")
-                .isEmpty();
     }
 
     @Test

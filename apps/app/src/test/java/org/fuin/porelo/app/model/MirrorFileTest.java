@@ -143,10 +143,11 @@ class MirrorFileTest {
 
         final Path mirror = mirror(root);
 
-        assertThat(MirrorFile.defaultBranch(runner, mirror))
+        final MirrorFile.Found found = found(mirror);
+        assertThat(found.ref())
                 .as("the reviewed default branch is reported as found")
-                .isEqualTo(new MirrorFile.Found("refs/heads/trunk"));
-        assertThat(MirrorFile.read(runner, mirror, "porelo.yml"))
+                .isEqualTo("refs/heads/trunk");
+        assertThat(MirrorFile.read(runner, mirror, found, "porelo.yml"))
                 .as("reviewed work, not what a task pushed")
                 .contains("image:\n  from: reviewed\n");
     }
@@ -158,16 +159,20 @@ class MirrorFileTest {
         final Path mirror = mirror(root);
         git(mirror, "symbolic-ref", "HEAD", "refs/heads/porelo/task");
 
-        assertThat(MirrorFile.read(runner, mirror, "porelo.yml")).isEmpty();
+        assertThat(MirrorFile.defaultBranch(runner, mirror))
+                .isEqualTo(new MirrorFile.TaskBranch("refs/heads/porelo/task"));
     }
 
     @Test
-    void aMissingFileOrMirrorIsNoFile(@TempDir Path root) throws Exception {
+    void aMissingFileIsNoFile(@TempDir Path root) throws Exception {
 
         final Path mirror = mirror(root);
 
-        assertThat(MirrorFile.read(runner, mirror, "absent.yml")).isEmpty();
-        assertThat(MirrorFile.read(runner, root.resolve("no-mirror.git"), "porelo.yml")).isEmpty();
+        assertThat(MirrorFile.read(runner, mirror, found(mirror), "absent.yml")).isEmpty();
+    }
+
+    private MirrorFile.Found found(final Path mirror) {
+        return (MirrorFile.Found) MirrorFile.defaultBranch(runner, mirror);
     }
 
     @Test
@@ -175,7 +180,7 @@ class MirrorFileTest {
 
         // A link would hand the image build whatever it names; a path with '..' leaves the tree.
         final Path mirror = mirror(root);
-        final var snippets = MirrorFile.snippets(runner, mirror, "refs/heads/trunk");
+        final var snippets = MirrorFile.snippets(runner, mirror, found(mirror));
 
         assertThat(snippets.read("image.sh", "porelo.yml")).isEqualTo("RUN true\n");
         assertThatThrownBy(() -> snippets.read("link.sh", "porelo.yml"))

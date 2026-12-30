@@ -573,6 +573,8 @@ on the default branch. With organization, project and repository checkouts, use
 The signature accepts the current file, including preceding unsigned changes. Another signer has no effect,
 and signing does not repair rewritten history.
 
+- The signature is judged, and the file and its `run_file` are read, at one commit of the default branch: a push
+  arriving in between waits for the next read.
 - Settings are settled from the mirror before fetching. If fetching brings different settings, the start says
   so and the next start uses them.
 - For local image allowance, changed upstream values ask again, including after fetching, before anything builds.

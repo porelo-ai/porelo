@@ -88,7 +88,8 @@ public final class RepositorySettingsSignature {
      * @param project The project's name.
      * @param repository The repository's name in it.
      * @param mirror The repository's mirror.
-     * @param branch Its default branch.
+     * @param at Its default branch, judged at the commit it was found at; the caller reads the file
+     *     from the same.
      * @throws Unsigned When a change to the file may not be taken.
      * @throws ProjectException When the history cannot be read or judged.
      */
@@ -97,7 +98,7 @@ public final class RepositorySettingsSignature {
             final String project,
             final String repository,
             final Path mirror,
-            final String branch) {
+            final MirrorFile.Found at) {
         final OrganizationProjects.Placed placed;
         try {
             placed = OrganizationProjects.of(context).find(project);
@@ -127,7 +128,7 @@ public final class RepositorySettingsSignature {
                             .judgeStanding(
                                     mirror,
                                     context.runner(),
-                                    branch,
+                                    at.commit(),
                                     ImageChoice.FILE,
                                     lastTaken(taken),
                                     keys);

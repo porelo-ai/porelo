@@ -217,6 +217,99 @@ class RepositorySettingsSignatureTest {
                 .isEqualTo(choice.applyTo(project, web));
     }
 
+    // Harm: settings nobody who may sign them signed run a task, since a fetch moved the branch
+    // between the judgment and the reading.
+    @Test
+    void theSettingsAreThoseOfTheCommitWhoseSignatureWasJudged() throws Exception {
+        final PoreloContext context =
+                movedOnceJudged("egress:\n  domains:\n    - \"signed.example.org\"\n");
+
+        final RepositoryOwnSettings.Found found = organization(context);
+
+        assertThat(moved()).as("the branch moved between the two").isTrue();
+        assertThat(found).isNotNull();
+        assertThat(found.project().egress().domains())
+                .contains("signed.example.org")
+                .doesNotContain("unsigned.example.org");
+    }
+
+    // Harm: lines nobody signed run as root while the image is built.
+    @Test
+    void theImageItsSnippetAndTheViewAreThoseOfTheCommitWhoseSignatureWasJudged() throws Exception {
+        final PoreloContext context =
+                movedOnceJudged("image:\n  from: \"signed-base\"\n  run_file: \"image.sh\"\n");
+        final Path projectFile = dir.resolve("project.yml");
+        Files.writeString(projectFile, PROJECT);
+        final org.fuin.porelo.core.project.Project project =
+                ProjectReader.plain().read(projectFile);
+
+        final ImageChoice choice = ImageChoice.of(context, project, project.repository("web"));
+
+        assertThat(moved()).as("the branch moved between the two").isTrue();
+        assertThat(choice.baseImage()).isEqualTo("signed-base");
+        assertThat(choice.snippet()).contains("echo signed").doesNotContain("echo moved");
+        assertThat(choice.applyTo(project, project.repository("web")).view()).isNull();
+    }
+
+    private static final String PROJECT =
+            "project:\n  name: \"uc\"\n  security_class: \"guarded\"\n"
+                    + "image:\n  from: \"ubuntu:24.04\"\n"
+                    + "repositories:\n  web: {}\n";
+
+    /** What a judgment that took a file leaves behind, and nothing before it. */
+    private Path judged() {
+        return dir.resolve("state/porelo/organization/settings-taken/uc/web");
+    }
+
+    private boolean moved() throws Exception {
+        final Path mirror = GateSupport.mirror(context(), "uc", "web");
+        return git(mirror, "log", "-1", "--format=%s", "main").strip().equals("Unsigned");
+    }
+
+    /**
+     * A machine whose mirror holds the file signed, and whose branch another fetch moves to an
+     * unsigned commit right after the file was judged.
+     */
+    private PoreloContext movedOnceJudged(final String signed) throws Exception {
+        final PoreloContext plain = context();
+        final Path key = key();
+        final String[] line =
+                Files.readString(key.resolveSibling(key.getFileName() + ".pub")).strip().split(" ");
+        place(plain, line[0] + " " + line[1]);
+        final Path work = dir.resolve("work-web");
+        Files.createDirectories(work);
+        git(work, "init", "-q", "-b", "main");
+        Files.writeString(work.resolve("image.sh"), "RUN echo signed\n");
+        git(work, "add", "image.sh");
+        git(work, "commit", "-q", "-m", "Snippet");
+        mirror(plain, "uc", "web", signed, key);
+        final Path mirror = GateSupport.mirror(plain, "uc", "web");
+        Files.writeString(work.resolve("image.sh"), "RUN echo moved\n");
+        Files.writeString(
+                work.resolve("porelo.yml"),
+                "egress:\n  domains:\n    - \"unsigned.example.org\"\n"
+                        + "image:\n  from: \"unsigned-base\"\n  run_file: \"image.sh\"\n"
+                        + "view:\n  browser: true\n");
+        git(work, "commit", "-q", "-am", "Unsigned");
+        final java.util.concurrent.atomic.AtomicBoolean done =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        return context(
+                new org.fuin.porelo.core.process.ProcessCommandRunner() {
+                    @Override
+                    public org.fuin.porelo.core.process.CommandResult run(
+                            final org.fuin.porelo.core.process.Command command) {
+                        if (Files.exists(judged()) && done.compareAndSet(false, true)) {
+                            try {
+                                git(work, "push", "-q", mirror.toString(), "HEAD:main");
+                            } catch (final Exception ex) {
+                                throw new IllegalStateException(ex);
+                            }
+                        }
+                        return super.run(command);
+                    }
+                });
+    }
+
     private RepositoryOwnSettings.@org.jspecify.annotations.Nullable Found organization(
             final PoreloContext context) throws IOException {
         final Path projectFile = dir.resolve("project.yml");
@@ -255,7 +348,12 @@ class RepositorySettingsSignatureTest {
 
     private void check(final PoreloContext context) {
         final Path mirror = GateSupport.mirror(context, "uc", "web");
-        RepositorySettingsSignature.check(context, "uc", "web", mirror, "refs/heads/main");
+        RepositorySettingsSignature.check(
+                context,
+                "uc",
+                "web",
+                mirror,
+                (MirrorFile.Found) MirrorFile.defaultBranch(context.runner(), mirror));
     }
 
     /** Takes the project as a follow would, with one admin's key that signed nothing here. */
@@ -352,6 +450,10 @@ class RepositorySettingsSignatureTest {
     }
 
     private PoreloContext context() {
+        return context(new org.fuin.porelo.core.process.ProcessCommandRunner());
+    }
+
+    private PoreloContext context(final org.fuin.porelo.core.process.CommandRunner runner) {
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -363,9 +465,6 @@ class RepositorySettingsSignatureTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(
-                new org.fuin.porelo.core.process.ProcessCommandRunner(),
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                arguments -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
     }
 }

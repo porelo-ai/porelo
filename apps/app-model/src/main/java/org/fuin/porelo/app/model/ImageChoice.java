@@ -525,16 +525,17 @@ public record ImageChoice(
             if (branch instanceof MirrorFile.Found found) {
                 // Judged before it is read: an organization's file counts only when signed.
                 RepositorySettingsSignature.check(
-                        context, project.name(), repository.name(), mirror, found.ref());
+                        context, project.name(), repository.name(), mirror, found);
                 final String origin = FILE + " at " + found.ref() + " of " + repository.name();
                 // An organization's file may set more than its image, merged and judged where its
                 // settings are read; only the image is taken here.
                 final boolean besideSettings =
                         RepositoryOwnSettings.fromOrganization(context, project.name());
-                final String text = MirrorFile.read(context.runner(), mirror, FILE).orElse(null);
+                final String text =
+                        MirrorFile.read(context.runner(), mirror, found, FILE).orElse(null);
                 if (text != null) {
                     final SnippetFiles snippets =
-                            MirrorFile.snippets(context.runner(), mirror, found.ref());
+                            MirrorFile.snippets(context.runner(), mirror, found);
                     final ImageSource source =
                             besideSettings
                                     ? RepositoryImageReader.readBesideSettings(
