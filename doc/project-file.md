@@ -185,7 +185,8 @@ containers:
 # Optional. A virtual screen in each task, for a program with a window or pages you look at. Only your
 # own account reaches it. 'view: {}' asks for one without a browser; without this key a task has none.
 # A repository's porelo.yml may ask for it too: it counts once it is signed in an organization's
-# project, and otherwise once you allowed it on this machine.
+# project, and otherwise once you allowed it on this machine. Your own file for a repository may too:
+# $XDG_CONFIG_HOME/porelo/projects/<project>/<repository>/.porelo.yml, for your tasks alone.
 view:
 
   # Optional. Whether the task's image holds a browser for the screen. The default is false.

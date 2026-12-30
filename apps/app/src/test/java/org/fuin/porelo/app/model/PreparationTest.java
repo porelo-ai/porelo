@@ -188,6 +188,40 @@ class PreparationTest {
     }
 
     @Test
+    void thePreparedImageOfADefaultRepositoryHoldsItsView(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final Path checkout = Files.createDirectories(dir.resolve("work"));
+        Files.writeString(checkout.resolve(".porelo.yml"), "view: {}\n");
+        new DefaultProject(context).add(checkout.toString(), "work", checkout.toString());
+        final Path file = new DefaultProject(context).file();
+        final var project = ProjectReader.plain().read(file);
+        try {
+            ImageChoice.preview(context, project, project.repository("work"));
+        } catch (ImageChoice.NotAllowed ex) {
+            ex.allow(context);
+        }
+
+        final Preparation.Result result =
+                Preparation.prepare(
+                        context,
+                        file,
+                        "work",
+                        null,
+                        org.fuin.porelo.runtime.container.Rebuild.CACHED,
+                        false,
+                        new PrintWriter(out, true));
+
+        assertThat(result.outcome()).as(result.detail()).isEqualTo(Preparation.Outcome.PREPARED);
+        assertThat(
+                        Files.readString(
+                                context.paths()
+                                        .tasks()
+                                        .buildContext("default_work")
+                                        .resolve("Containerfile")))
+                .contains("tigervnc");
+    }
+
+    @Test
     void aRepositorysOwnLinesNameWhereTheyCameFrom(@TempDir Path dir) throws Exception {
         final Path file = dir.resolve("project.yml");
         Files.writeString(

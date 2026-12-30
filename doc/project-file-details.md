@@ -613,6 +613,10 @@ A local override lies in `$XDG_CONFIG_HOME/porelo/projects/<project>/<repository
 never checked in. In `default` it is where a repository added by its address, which has no checkout, keeps its tools
 draft; its image reads that file first, before the `.porelo.yml` and `porelo.yml` of a checkout it was added from.
 
+In every other project it may hold `image`, `view` or both, and nothing else; another key refuses the start by its name.
+Its `view` is merged last, over the project's and the repository's, `view: null` takes one away, and nobody is asked for
+it: it is the person's own file and reaches that person's tasks alone.
+
 ### Image layering
 
 Each adds to the project's image: the project's `image` first, then the repository's `porelo.yml`, then the
@@ -628,8 +632,8 @@ project image entries with `null` or a quoted `"!entry"` is unsupported; the fil
 
 The start and its dry run name each key's source (`base image ... (from ...)`, `image lines from ...`,
 `image env NAME from ...`, and `snippet ... lines from ...`). A view that a repository's own file makes another than
-the project's, or takes away, is named the same way at every start, as `view browser: true (from ...)` or
-`view none (from ...)`. An image a repository's own sources shape is built as
+the project's, or takes away, and one the local override sets or takes away, is named the same way at every start, as
+`view browser: true (from ...)` or `view none (from ...)`. An image a repository's own sources shape is built as
 `porelo/<project>_<repository>` in its own build directory, so two repositories' images never replace or block each
 other; one shaped by the project's `image` alone keeps `porelo/<project>`.
 

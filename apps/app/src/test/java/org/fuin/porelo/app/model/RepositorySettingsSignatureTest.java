@@ -45,6 +45,22 @@ class RepositorySettingsSignatureTest {
                 .hasMessageContaining("uc");
     }
 
+    // Harm: a person's own file that takes the view away would let an unsigned change pass unseen.
+    @Test
+    void aPersonsOwnViewHidesNoUnsignedChange() throws Exception {
+        final PoreloContext context = context();
+        place(context);
+        mirror(context, "uc", "web", "view: {}\n");
+        final org.fuin.porelo.core.project.Project project =
+                ProjectReader.read(new java.io.StringReader(PROJECT), "project.yml");
+        final Path own = ImageChoice.override(context, project, project.repository("web"));
+        Files.createDirectories(own.getParent());
+        Files.writeString(own, "view: null\n");
+
+        assertThatThrownBy(() -> ImageChoice.preview(context, project, project.repository("web")))
+                .isInstanceOf(RepositorySettingsSignature.Unsigned.class);
+    }
+
     @Test
     void aProjectThisMachineDidNotTakeFromAnOrganizationIsNotJudgedHere() throws Exception {
         final PoreloContext context = context();

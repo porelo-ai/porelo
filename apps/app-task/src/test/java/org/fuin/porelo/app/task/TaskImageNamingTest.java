@@ -170,6 +170,36 @@ class TaskImageNamingTest {
     }
 
     @Test
+    void aPersonsOwnViewIsNamedAlsoWhereItIsTheProjectsAndTheProjectsOwnIsNot() {
+        preview = viewed("mine (local override)", true);
+        final Notices persons = new Notices();
+        name(persons);
+        preview = viewed("the project", false);
+        final Notices projects = new Notices();
+        name(projects);
+
+        assertThat(persons.lines)
+                .contains("view           browser: true  (from mine (local override))");
+        assertThat(projects.lines).noneMatch(line -> line.startsWith("view "));
+    }
+
+    private static ImageChoice.Preview viewed(final String from, final boolean named) {
+        return new ImageChoice.Preview(
+                new ImageChoice(
+                        "ubuntu:24.04",
+                        "the project",
+                        null,
+                        null,
+                        List.of(),
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        List.of(),
+                        new ImageChoice.ChosenView(
+                                new org.fuin.porelo.core.project.View(true), from, false, named)),
+                null);
+    }
+
+    @Test
     void aStartWithoutAGateIsNotGatedAndSaysNoGateLine() {
         noGate = true;
 

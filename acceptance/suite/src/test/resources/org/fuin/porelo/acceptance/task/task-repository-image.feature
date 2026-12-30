@@ -131,7 +131,7 @@ Feature: A repository says what its tasks are built in
             # Taken back by the script after the start: a leftover override would speak in the next run.
             mkdir -p "$override"
             printf '%s\n' 'image:' '  from: "ubuntu:24.04"' '  env:' '    REPOSITORY_IMAGE: "said by the person"' \
-                > "$override/.porelo.yml"
+                'view: {}' > "$override/.porelo.yml"
             """
         Then it exits zero
         Given a terminal on the machine
@@ -140,18 +140,23 @@ Feature: A repository says what its tasks are built in
         When I type "y"
         Then within 600 seconds the terminal shows "start-exit-0"
         And the terminal shows "projects/imaged/tooled/.porelo.yml (local override)"
+        And the terminal shows "view           browser: false  (from "
         When a script runs:
             """
             override="${XDG_CONFIG_HOME:-$HOME/.config}/porelo/projects/imaged/tooled"
             trap 'rm -rf -- "$override"' EXIT
             podman exec --user agent porelo-imaged_overridden sh -c \
-                'echo "env: $REPOSITORY_IMAGE / ${KEPT:-unset}"; cat /etc/porelo-repository-image 2>/dev/null || echo "no repository lines"'
+                'echo "env: $REPOSITORY_IMAGE / ${KEPT:-unset}"; cat /etc/porelo-repository-image 2>/dev/null || echo "no repository lines"
+                echo "display $DISPLAY"; command -v Xvnc; xdpyinfo > /dev/null && echo "the screen answers"'
             porelo task remove porelo-imaged_overridden --force > /dev/null
             podman rmi porelo/imaged_tooled > /dev/null 2>&1 || true
             """
         Then it exits zero
         And its output contains "env: said by the person / the repository's"
         And its output contains "from-the-repository"
+        And its output contains "display :7"
+        And its output contains "/Xvnc"
+        And its output contains "the screen answers"
 
     Scenario: a task started from a checkout in 'default' takes the checkout's own files once allowed, the override adding to them
         When a script runs:

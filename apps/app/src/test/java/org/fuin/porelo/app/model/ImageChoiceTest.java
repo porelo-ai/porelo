@@ -762,13 +762,16 @@ class ImageChoiceTest {
                 .as("a view taken away names the file that did")
                 .isEqualTo(
                         new ImageChoice.ChosenView(
-                                null, "porelo.yml at refs/heads/main of backend", true));
+                                null, "porelo.yml at refs/heads/main of backend", true, true));
         mirrored(dir, context, project, web, "view:\n  browser: true\n");
         assertThat(ImageChoice.of(context, project, web).view())
                 .as("a file that says what the project does is still the one that said it")
                 .isEqualTo(
                         new ImageChoice.ChosenView(
-                                new View(true), "porelo.yml at refs/heads/main of web", false));
+                                new View(true),
+                                "porelo.yml at refs/heads/main of web",
+                                false,
+                                false));
     }
 
     @Test
@@ -783,19 +786,23 @@ class ImageChoiceTest {
         Files.writeString(checkout.resolve("porelo.yml"), "view: {}\n");
         allowImage(context, project, work);
         assertThat(ImageChoice.of(context, project, work).view())
-                .isEqualTo(new ImageChoice.ChosenView(new View(false), "porelo.yml of work", true));
+                .isEqualTo(
+                        new ImageChoice.ChosenView(
+                                new View(false), "porelo.yml of work", true, true));
 
         Files.writeString(checkout.resolve(".porelo.yml"), "view:\n  browser: true\n");
         allowImage(context, project, work);
         assertThat(ImageChoice.of(context, project, work).view())
                 .isEqualTo(
                         new ImageChoice.ChosenView(
-                                new View(true), RepositoryOwnSettings.OVERRIDE, true));
+                                new View(true), RepositoryOwnSettings.OVERRIDE, true, true));
 
         Files.writeString(checkout.resolve(".porelo.yml"), "view: null\n");
         assertThat(ImageChoice.of(context, project, work).view())
                 .as("taken away again, it is the project's")
-                .isEqualTo(new ImageChoice.ChosenView(null, RepositoryOwnSettings.OVERRIDE, false));
+                .isEqualTo(
+                        new ImageChoice.ChosenView(
+                                null, RepositoryOwnSettings.OVERRIDE, false, false));
     }
 
     @Test
@@ -810,12 +817,93 @@ class ImageChoiceTest {
                 .hasMessageContaining("'limits' cannot be set here; only image and view may");
 
         mirrored(dir, context, project, backend, "image:\n  from: \"file-base\"\n");
-        final Path override = ImageChoice.override(context, project, backend);
-        Files.createDirectories(override.getParent());
-        Files.writeString(override, "view: {}\n");
+        override(context, project, backend, "view: {}\nlimits:\n  memory: \"64g\"\n");
         assertThatThrownBy(() -> ImageChoice.preview(context, project, backend))
-                .as("the person's own file sets the image alone")
-                .hasMessageContaining("'view' cannot be set here; only image may");
+                .as("nor does the person's own file")
+                .hasMessageContaining("(local override)")
+                .hasMessageContaining("'limits' cannot be set here; only image and view may");
+    }
+
+    @Test
+    void aPersonsOwnFileHasTheLastWordOnTheView(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = imageContext(dir);
+        final Project project = ProjectReader.read(new StringReader(TWO_REPOSITORIES), "p.yml");
+        final var backend = project.repository("backend");
+        mirrored(dir, context, project, backend, "image:\n  from: \"file-base\"\n");
+        allowImage(context, project, backend);
+        final String own = override(context, project, backend, "view: {}\n");
+
+        final ImageChoice window = ImageChoice.of(context, project, backend);
+        assertThat(window.view())
+                .as("the shared file names no view")
+                .isEqualTo(new ImageChoice.ChosenView(new View(false), own, true, true));
+        assertThat(window.applyTo(project, backend).view()).isEqualTo(new View(false));
+        assertThat(window.applyTo(project, backend).imageName()).isEqualTo("porelo/acme_backend");
+
+        override(context, project, backend, "view:\n  browser: true\n");
+        assertThat(ImageChoice.of(context, project, backend).view())
+                .isEqualTo(new ImageChoice.ChosenView(new View(true), own, true, true));
+
+        final Project viewed =
+                ProjectReader.read(
+                        new StringReader(TWO_REPOSITORIES + "view:\n  browser: true\n"), "p.yml");
+        assertThat(ImageChoice.of(context, viewed, backend).view())
+                .as("the same view as the project's is still the person's word")
+                .isEqualTo(new ImageChoice.ChosenView(new View(true), own, false, true));
+
+        override(context, project, backend, "view: null\n");
+        assertThat(ImageChoice.of(context, viewed, backend).view())
+                .isEqualTo(new ImageChoice.ChosenView(null, own, true, true));
+    }
+
+    @Test
+    void aPersonsOwnViewHidesNoSharedChangeNobodyAllowed(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = imageContext(dir);
+        final Project project = ProjectReader.read(new StringReader(TWO_REPOSITORIES), "p.yml");
+        final var backend = project.repository("backend");
+        mirrored(dir, context, project, backend, "view:\n  browser: true\n");
+        final String own = override(context, project, backend, "view: null\n");
+
+        assertThat(asked(context, project, backend))
+                .containsExactly("+ view = {}", "+ view.browser = true");
+
+        allowImage(context, project, backend);
+        assertThat(ImageChoice.of(context, project, backend).view())
+                .as("allowed, the person's own file still takes it away")
+                .isEqualTo(new ImageChoice.ChosenView(null, own, false, true));
+    }
+
+    @Test
+    void aPersonsOwnViewStandsBesideAMirrorThatCannotBeRead(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = imageContext(dir);
+        final Project project = ProjectReader.read(new StringReader(TWO_REPOSITORIES), "p.yml");
+        final var backend = project.repository("backend");
+        mirrored(dir, context, project, backend, "egress: {}\n");
+        final String own = override(context, project, backend, "view: {}\n");
+
+        final ImageChoice.Preview preview = ImageChoice.preview(context, project, backend);
+        assertThat(preview.mirrorRefusal()).isNotNull();
+        assertThat(preview.choice().view())
+                .isEqualTo(new ImageChoice.ChosenView(new View(false), own, true, true));
+
+        override(context, project, backend, "view: {}\nview: null\n");
+        assertThatThrownBy(() -> ImageChoice.preview(context, project, backend))
+                .as("no fetch repairs the person's own file")
+                .hasMessageContaining("(local override)");
+    }
+
+    /** Writes the person's own file for a repository and returns it as a start names it. */
+    private static String override(
+            final PoreloContext context,
+            final Project project,
+            final Repository repository,
+            final String text)
+            throws Exception {
+        final Path file = ImageChoice.override(context, project, repository);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text);
+        return file + " (local override)";
     }
 
     @Test

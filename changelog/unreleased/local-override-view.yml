@@ -1,0 +1,2 @@
+title: "A person's own `.porelo.yml` for a repository, in Porelo's configuration folder, may hold `view` beside or without `image`: it is merged last, for that person's tasks alone, and `view: null` takes a screen away"
+type: added

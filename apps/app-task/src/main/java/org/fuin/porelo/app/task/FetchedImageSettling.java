@@ -116,7 +116,7 @@ final class FetchedImageSettling implements LaunchStep<ImageToSettle, ImageReady
             // One named before the fetch is said again when the fetch took it away.
             if (view != null
                     && !view.equals(before)
-                    && (view.own() || before != null && before.own())) {
+                    && (view.named() || before != null && before.named())) {
                 LaunchStep.say(notices, TaskImageNaming.view(view, ", read after the fetch"));
             }
             LaunchStep.say(notices, "task image     " + project.imageName());

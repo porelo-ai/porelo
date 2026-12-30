@@ -62,13 +62,28 @@ public record ImageChoice(
      *
      * @param view The view, or {@code null} for none.
      * @param from Which file had the last word on it, as the start names it.
-     * @param own Whether the repository's own files make it another than the project's.
+     * @param own Whether the files make it another than the project's.
+     * @param named Whether a start names it: the files make it another than the project's, or the
+     *     person's own file has the last word on it.
      */
-    public record ChosenView(@Nullable View view, String from, boolean own) {
+    public record ChosenView(@Nullable View view, String from, boolean own, boolean named) {
 
         /** A view as the repository's files leave it, beside the project's own. */
         static ChosenView of(final Project project, final @Nullable View left, final String from) {
-            return new ChosenView(left, from, !java.util.Objects.equals(left, project.view()));
+            final boolean own = !java.util.Objects.equals(left, project.view());
+            return new ChosenView(left, from, own, own);
+        }
+
+        /** This view with the person's own file added, which has the last word where it speaks. */
+        ChosenView with(final Project project, final RepositorySettings.Layer persons) {
+            final RepositorySettings.OwnView last = RepositorySettings.view(view, persons);
+            return last.from().equals(RepositorySettings.PROJECT)
+                    ? this
+                    : new ChosenView(
+                            last.view(),
+                            last.from(),
+                            !java.util.Objects.equals(last.view(), project.view()),
+                            true);
         }
     }
 
@@ -511,12 +526,12 @@ public record ImageChoice(
             return preview;
         }
         final Path override = override(context, project, repository);
+        RepositorySettings.Layer persons = null;
         if (Files.isRegularFile(override)) {
+            persons = new RepositorySettings.Layer(override + " (local override)", text(override));
             order.add(
-                    RepositoryImageReader.read(
-                            text(override),
-                            override + " (local override)",
-                            SnippetFiles.beside(override)));
+                    RepositoryImageReader.readBesideView(
+                            persons.text(), persons.source(), SnippetFiles.beside(override)));
         }
         ProjectException mirrorRefusal = null;
         ChosenView view = ChosenView.of(project, project.view(), RepositorySettings.PROJECT);
@@ -564,6 +579,10 @@ public record ImageChoice(
         } catch (ProjectException ex) {
             // A fetch can repair only the mirror's file, never a local source.
             mirrorRefusal = ex;
+        }
+        if (persons != null) {
+            // Last, once the shared file is judged: it hides nothing that file asks for.
+            view = view.with(project, persons);
         }
         order.add(ImageSource.of(project));
         final Preview preview = new Preview(merge(order).withView(view), mirrorRefusal);

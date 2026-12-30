@@ -172,10 +172,11 @@ public final class RepositorySettings {
     }
 
     /**
-     * Adds the {@code view} of a repository's file to a project's, and nothing else of the file.
+     * Adds the {@code view} of a file to the one before it, and nothing else of the file.
      *
-     * @param project The project's own view, or {@code null} when it asks for none.
-     * @param layer The repository's file.
+     * @param project The view it adds to, the project's own or what a file before it made of it, or
+     *     {@code null} for none.
+     * @param layer The file.
      * @return What they make together.
      * @throws ProjectException If the file is no YAML or the merge refuses.
      * @throws ProjectFileException If the section is wrong.

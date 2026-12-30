@@ -120,7 +120,7 @@ class FetchedImageSettlingTest {
     }
 
     private static ImageChoice viewed(
-            final @Nullable View view, final String from, final boolean own) {
+            final @Nullable View view, final String from, final boolean own, final boolean named) {
         return new ImageChoice(
                 "ubuntu:24.04",
                 "the project",
@@ -130,13 +130,13 @@ class FetchedImageSettlingTest {
                 Map.of(),
                 Map.of(),
                 List.of(),
-                new ImageChoice.ChosenView(view, from, own));
+                new ImageChoice.ChosenView(view, from, own, named));
     }
 
     @Test
     void aViewTheFetchChangedIsSaidAndOneItLeftAloneIsNot() {
-        final ImageChoice none = viewed(null, "the project", false);
-        final ImageChoice own = viewed(new View(true), "porelo.yml of app", true);
+        final ImageChoice none = viewed(null, "the project", false, false);
+        final ImageChoice own = viewed(new View(true), "porelo.yml of app", true, true);
 
         before = none;
         read = own;
@@ -155,11 +155,20 @@ class FetchedImageSettlingTest {
                 .as("a view named before the fetch does not stand when the fetch took it")
                 .contains("view           none  (from the project, read after the fetch)");
 
-        before = viewed(new View(true), "the project", false);
-        read = viewed(new View(true), "porelo.yml of app", false);
+        before = viewed(new View(true), "the project", false, false);
+        read = viewed(new View(true), "porelo.yml of app", false, false);
         final RecordedNotices same = new RecordedNotices();
         settle(true, null, same);
         assertThat(same.lines).noneMatch(line -> line.startsWith("view "));
+
+        read = viewed(new View(true), "mine (local override)", false, true);
+        final RecordedNotices persons = new RecordedNotices();
+        settle(true, null, persons);
+        assertThat(persons.lines)
+                .as("the person's own word is named, also where it is the project's")
+                .contains(
+                        "view           browser: true"
+                                + "  (from mine (local override), read after the fetch)");
     }
 
     @Test

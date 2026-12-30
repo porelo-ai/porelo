@@ -226,8 +226,8 @@ class StartRefusalPinTest {
                 64,
                 "porelo: "
                         + override
-                        + " (local override):1: 'egress' cannot be set here; only image may be set"
-                        + " here\n"
+                        + " (local override):1: 'egress' cannot be set here; only image and view may"
+                        + " be set here\n"
                         + "porelo: nothing was created\n");
         assertThat(described())
                 .as("how the start ended, as a value")

@@ -221,7 +221,7 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
                         (name, from) ->
                                 LaunchStep.say(
                                         notices, "image env      " + name + " from " + from));
-        if (image.view() != null && image.view().own()) {
+        if (image.view() != null && image.view().named()) {
             LaunchStep.say(notices, view(image.view(), ""));
         }
         LaunchStep.say(notices, "task image     " + applied.imageName());
