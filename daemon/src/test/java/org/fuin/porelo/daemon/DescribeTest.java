@@ -107,6 +107,11 @@ class DescribeTest {
                                             : ok(footing),
                             DEADLINE);
             final List<String> expected = new ArrayList<>(Offers.words());
+            if (failing == Footing.HOOKS && state == Probe.State.DEGRADED) {
+                // Harm: after an upgrade a guarded task is said to have no protection.
+                assertThat(named).as("%s %s", failing, state).isEqualTo(expected);
+                continue;
+            }
             switch (failing) {
                 case PODMAN, HOOKS, PASTA, ROOTLESS_NETWORK, OPENSSH, ENFORCEMENT_PROGRAMS ->
                         expected.clear();

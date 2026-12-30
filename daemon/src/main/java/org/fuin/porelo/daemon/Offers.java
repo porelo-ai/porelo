@@ -23,9 +23,12 @@ import org.fuin.porelo.runtime.container.Guarantee;
  * a task that runs here now, both computed here alone.
  *
  * <p>The protection words are one list: each {@link Guarantee} of the runtime, its name in lower
- * case, and Porelo's own four, which the runtime knows nothing of. A word is named only on probes
- * that answered OK in time, and never where a start is refused on every task: a protection left out
- * is the failure a client can live with, one named wrongly is not.
+ * case, and Porelo's own four, which the runtime knows nothing of. A word is named only on footings
+ * that hold, read in time, and never where a start is refused on every task: a protection left out
+ * is the failure a client can live with, one named wrongly is not. A footing holds when its every
+ * probe answered OK; the hooks hold too when their files are there and only differ from this
+ * version's, since a start renews them or is refused, and a resume, which does not renew them,
+ * takes a task down whose network block does not stand.
  */
 final class Offers {
 
@@ -52,8 +55,8 @@ final class Offers {
     static final Duration KEPT = Duration.ofSeconds(30);
 
     /**
-     * What a start on every task is refused for when one of them does not answer OK: podman below
-     * its floor ({@code MachineCheck}, by {@code unsupportedPodman}), the hooks, OpenSSH, pasta and
+     * What a start on every task is refused for when one of them does not hold: podman below its
+     * floor ({@code MachineCheck}, by {@code unsupportedPodman}), the hooks, OpenSSH, pasta and
      * podman's use of it ({@code MachineCheck} too), and the programs of the network block's
      * enforcement, which the hook that loads a task's firewall runs and without which it refuses
      * the container ({@code NftHook}, which fails closed and runs {@code nsenter} and {@code nft}).
@@ -170,7 +173,7 @@ final class Offers {
          * Returns the footings held by the last whole reading while it is young enough, else reads
          * anew.
          *
-         * @return The footings whose every probe answered OK.
+         * @return The footings that hold.
          */
         synchronized Set<Footing> held() {
             final long now = nanos.getAsLong();
@@ -244,7 +247,7 @@ final class Offers {
      * @param kept What the container runtime keeps for every task.
      * @param processes Whether the runtime tells the processes of its tasks, without which every
      *     start is refused.
-     * @param held The footings whose every probe answered OK in time.
+     * @param held The footings that hold, read in time.
      * @return The words, in the contract's order.
      */
     static List<String> protections(
@@ -278,7 +281,7 @@ final class Offers {
      *
      * @param reader Reads one footing's probes.
      * @param deadline How long all may take together.
-     * @return The footings whose every probe answered OK.
+     * @return The footings that hold.
      */
     static Set<Footing> held(final Function<Footing, List<Probe>> reader, final Duration deadline) {
         return Reading.of(reader).await(deadline).held();
@@ -288,7 +291,7 @@ final class Offers {
      * What one reading held, and whether it read every footing in time for a caller that was not
      * interrupted.
      *
-     * @param held The footings whose every probe answered OK.
+     * @param held The footings that hold.
      * @param whole Whether it may be kept.
      */
     record Read(Set<Footing> held, boolean whole) {
@@ -339,12 +342,12 @@ final class Offers {
                             return;
                         }
                     }
-                    final boolean ok = ok(reader, footing);
+                    final boolean holds = holds(reader, footing);
                     synchronized (this) {
                         if (closed) {
                             return;
                         }
-                        if (ok) {
+                        if (holds) {
                             held.add(footing);
                         }
                     }
@@ -390,8 +393,9 @@ final class Offers {
         }
     }
 
-    /** Whether every probe of a footing answered OK; one that could not run is not. */
-    private static boolean ok(final Function<Footing, List<Probe>> reader, final Footing footing) {
+    /** Whether every probe of a footing lets it hold; one that could not run does not. */
+    private static boolean holds(
+            final Function<Footing, List<Probe>> reader, final Footing footing) {
         final List<Probe> probes;
         try {
             probes = reader.apply(footing);
@@ -399,6 +403,15 @@ final class Offers {
             return false;
         }
         return !probes.isEmpty()
-                && probes.stream().allMatch(probe -> probe.state() == Probe.State.OK);
+                && probes.stream().allMatch(probe -> holds(footing, probe.state()));
+    }
+
+    private static boolean holds(final Footing footing, final Probe.State state) {
+        return switch (state) {
+            case OK -> true;
+            // Said of the hooks only where their files differ, as an upgrade leaves them.
+            case DEGRADED -> footing == Footing.HOOKS;
+            case MISSING, UNKNOWN -> false;
+        };
     }
 }

@@ -175,11 +175,12 @@ You want to know what a daemon can do and what it protects a task with before yo
 curl --unix-socket "$XDG_RUNTIME_DIR/porelo/porelod.sock" --json '{}' http://localhost/TaskControl/Describe
 ```
 
-`functions` names each function of its contract whose methods it answers; `protections` names each protection it
-keeps for a task that runs here now, such as `egress_enforced` or `gate`. A word not named is a protection not
-there. A word rests on a reading of the machine that began at most 30 seconds before the answer, and each start
-still proves its own. `security_label` is named only where SELinux or Porelo's AppArmor profile confines a standard
-task; no start needs it. The contract's `Describe` says what each word promises; `porelo doctor` prints both lists.
+`functions` names each function of its contract whose methods it answers; `protections` names each protection it keeps
+for a task that runs here now, such as `egress_enforced` or `gate`. A word not named is a protection not there. A word
+rests on a reading of the machine that began at most 30 seconds before the answer, and each start still proves its
+own. Hook files of another version, as an upgrade leaves them, take no word away: `porelo task start` renews them or
+is refused. `security_label` is named only where SELinux or Porelo's AppArmor profile confines a standard task; no
+start needs it. The contract's `Describe` says what each word promises; `porelo doctor` prints both lists.
 
 ### What runs unchecked is marked
 
