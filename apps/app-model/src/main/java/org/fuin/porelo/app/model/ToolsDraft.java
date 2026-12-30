@@ -28,13 +28,14 @@ import org.fuin.porelo.core.project.file.RepositoryFile;
 import org.fuin.porelo.core.project.file.RepositoryFileWriter;
 import org.fuin.porelo.core.project.file.RepositoryImageReader;
 import org.fuin.porelo.core.project.file.RepositorySettings;
+import org.fuin.porelo.core.project.file.View;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The tools of a proposal, written as a repository's {@code .porelo.yml} where the image of {@value
  * DefaultProject#NAME} reads it: the lines and variables the adapters found, the base image left to
- * the project, and the container images a build starts.
+ * the project, the container images a build starts, and the view a person looks at.
  *
  * <p><strong>Written in the format its reader expects</strong>, by {@link RepositoryFileWriter},
  * and read back as a start reads it before anything is written: a draft that does not give the same
@@ -92,6 +93,8 @@ public final class ToolsDraft {
 
     private final List<String> containers;
 
+    private final @Nullable View view;
+
     private final List<String> sources;
 
     /**
@@ -99,16 +102,22 @@ public final class ToolsDraft {
      *
      * @param image The tools, with no base image and no file of lines.
      * @param containers The container images a build starts, each a full reference.
+     * @param view The view its tasks have, or {@code null} for none.
      * @param sources Each line and variable with the file it was read from, one comment each.
      */
-    ToolsDraft(final Image image, final List<String> containers, final List<String> sources) {
+    ToolsDraft(
+            final Image image,
+            final List<String> containers,
+            final @Nullable View view,
+            final List<String> sources) {
         this.image = image;
         this.containers = List.copyOf(containers);
+        this.view = view;
         this.sources = List.copyOf(sources);
     }
 
     /**
-     * Returns the tools a proposal's last answer put into its image.
+     * Returns the tools a proposal's last answer placed.
      *
      * @param made The proposal, answered.
      * @return Its tools.
@@ -134,8 +143,16 @@ public final class ToolsDraft {
         }
         final List<ProjectProposal.Placed> started = made.containers().placed();
         started.forEach(each -> sources.add(each.value() + "  <- " + each.source()));
+        final ProjectProposal.Placed seen = made.view();
+        View view = null;
+        if (seen != null) {
+            final boolean browser = seen.value().equals("browser: true");
+            // The section alone asks for a view without a browser.
+            view = new View(browser ? true : null);
+            sources.add((browser ? "view with a browser" : "view") + "  <- " + seen.source());
+        }
         return new ToolsDraft(
-                image, started.stream().map(ProjectProposal.Placed::value).toList(), sources);
+                image, started.stream().map(ProjectProposal.Placed::value).toList(), view, sources);
     }
 
     /**
@@ -150,10 +167,10 @@ public final class ToolsDraft {
     /**
      * Says whether the draft adds nothing to the project, and so is not written.
      *
-     * @return {@code true} without a line, a variable or a container image.
+     * @return {@code true} without a line, a variable, a container image or a view.
      */
     boolean isEmpty() {
-        return addsNoImage() && containers.isEmpty();
+        return addsNoImage() && containers.isEmpty() && view == null;
     }
 
     private boolean addsNoImage() {
@@ -181,15 +198,18 @@ public final class ToolsDraft {
         if (!addsNoImage()) {
             text.append(RepositoryFileWriter.write(new RepositoryFile(image)));
         }
-        if (!containers.isEmpty()) {
-            text.append(ProjectFileWriter.entry(only(new Containers(containers))));
+        if (!containers.isEmpty() || view != null) {
+            text.append(
+                    ProjectFileWriter.entry(
+                            only(containers.isEmpty() ? null : new Containers(containers), view)));
         }
-        readBack(text.toString(), image, containers);
+        readBack(text.toString(), image, containers, view);
         return text.toString();
     }
 
-    /** A file of that one section. */
-    private static ProjectFile only(final Containers containers) {
+    /** A file of those sections alone. */
+    private static ProjectFile only(
+            final @Nullable Containers containers, final @Nullable View view) {
         return new ProjectFile(
                 null,
                 null,
@@ -214,7 +234,7 @@ public final class ToolsDraft {
                 Map.of(),
                 Map.of(),
                 containers,
-                null);
+                view);
     }
 
     /**
@@ -224,9 +244,14 @@ public final class ToolsDraft {
      * @param text The draft.
      * @param wanted The tools it is to give.
      * @param containers The container images it is to ask for.
+     * @param view The view it is to ask for, or {@code null} for none.
      * @throws ProjectException If it is refused, asks for anything else, or gives other tools.
      */
-    static void readBack(final String text, final Image wanted, final List<String> containers) {
+    static void readBack(
+            final String text,
+            final Image wanted,
+            final List<String> containers,
+            final @Nullable View view) {
         final String origin = "the tools draft";
         final ImageSource read = RepositoryImageReader.readBesideSettings(text, origin, NO_FILES);
         final List<RepositorySettings.Asked> asked =
@@ -236,14 +261,21 @@ public final class ToolsDraft {
                                 NO_FILES,
                                 List.of(new RepositorySettings.Layer(origin, text)))
                         .asked();
-        final List<RepositorySettings.Asked> images =
-                containers.stream()
-                        .map(
-                                each ->
-                                        new RepositorySettings.Asked(
-                                                "containers.images[" + each + "]", each, "", false))
-                        .toList();
-        if (!asked.equals(images)
+        final List<RepositorySettings.Asked> beside = new ArrayList<>();
+        containers.forEach(
+                each ->
+                        beside.add(
+                                new RepositorySettings.Asked(
+                                        "containers.images[" + each + "]", each, "", false)));
+        if (view != null) {
+            beside.add(new RepositorySettings.Asked("view", "{}", "", false));
+            if (view.browser() != null) {
+                beside.add(
+                        new RepositorySettings.Asked(
+                                "view.browser", String.valueOf(view.browser()), "", false));
+            }
+        }
+        if (!asked.equals(beside)
                 || !Objects.equals(read.baseImage(), wanted.from())
                 || !Objects.equals(read.snippet(), wanted.run())
                 || !read.env().equals(wanted.env())) {

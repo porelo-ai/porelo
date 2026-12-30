@@ -9,6 +9,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.account.DefaultProject;
@@ -22,6 +23,7 @@ import org.fuin.porelo.core.project.ImageSource;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.file.Image;
 import org.fuin.porelo.core.project.file.RepositoryImageReader;
+import org.fuin.porelo.core.project.file.View;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.ProjectKind;
@@ -116,7 +118,8 @@ class ToolsDraftTest {
                                                 Map.of("JAVA_HOME", "/elsewhere"),
                                                 draft.image().run(),
                                                 null),
-                                        List.of()))
+                                        List.of(),
+                                        null))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("read back");
         assertThatThrownBy(
@@ -124,7 +127,8 @@ class ToolsDraftTest {
                                 ToolsDraft.readBack(
                                         draft.text() + "egress:\n  domains:\n    - \"x.example\"\n",
                                         draft.image(),
-                                        List.of()))
+                                        List.of(),
+                                        null))
                 .as("nothing but the image and the container images is a tools draft")
                 .isInstanceOf(ProjectException.class);
     }
@@ -149,9 +153,70 @@ class ToolsDraftTest {
                 .contains("# postgres:16  <- DbTest.java:3")
                 .contains("containers:\n  images:\n")
                 .doesNotContain("image: ");
-        assertThatThrownBy(() -> ToolsDraft.readBack(text, draft.image(), List.of()))
+        assertThatThrownBy(() -> ToolsDraft.readBack(text, draft.image(), List.of(), null))
                 .as("an image nobody proposed is no tools draft")
                 .isInstanceOf(ProjectException.class);
+    }
+
+    @Test
+    void aDraftThatWouldGiveAnotherViewIsRefused() {
+        final ToolsDraft draft = viewed("true");
+        final String text = draft.text();
+
+        for (final View other : Arrays.asList(null, new View(null), new View(false))) {
+            assertThatThrownBy(() -> ToolsDraft.readBack(text, draft.image(), List.of(), other))
+                    .as("%s", other)
+                    .isInstanceOf(ProjectException.class)
+                    .hasMessageContaining("read back");
+        }
+    }
+
+    /** The draft of a proposal whose one finding is a view. */
+    private static ToolsDraft viewed(final String browser) {
+        final ProjectProposal made = new ProjectProposal("shop", null, null, null);
+        made.add(
+                "npm",
+                new Detection(
+                        new ProjectKind("test", "Test"),
+                        List.of(
+                                new Finding(
+                                        Finding.Part.VIEW,
+                                        "browser",
+                                        browser,
+                                        "package.json",
+                                        3,
+                                        Finding.Origin.CHECKOUT,
+                                        false,
+                                        "")),
+                        List.of(),
+                        List.of()));
+        made.answer();
+        return ToolsDraft.of(made);
+    }
+
+    @Test
+    void aViewAloneIsWrittenWithABrowserOnlyWhereOneIsNeeded() throws Exception {
+        final DefaultProject defaults = new DefaultProject(context);
+        final Path pages =
+                viewed("true")
+                        .write(
+                                context,
+                                defaults.add("https://forge.example/acme/pages.git", "pages", ""));
+        final Path window =
+                viewed("false")
+                        .write(
+                                context,
+                                defaults.add(
+                                        "https://forge.example/acme/window.git", "window", ""));
+
+        assertThat(pages).as("a view alone is worth a draft").isNotNull();
+        assertThat(Files.readString(pages))
+                .contains("  <- package.json\n")
+                .endsWith("\nview:\n  browser: true\n");
+        assertThat(window).isNotNull();
+        assertThat(Files.readString(window))
+                .contains("  <- package.json\n")
+                .endsWith("\nview: {}\n");
     }
 
     @Test

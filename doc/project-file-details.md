@@ -652,10 +652,10 @@ work goes. Each adds to the project's file, the checked-in file first, then the 
 
 [Example on the user page](project-file.md#a-repositorys-own-settings-in-default).
 
-Taking a proposal's tools (`TakeProposal` with `TOOLS` or `TOOLS_AND_DRAFT`) writes the image lines and variables the
-ecosystem adapters found as the checkout's `.porelo.yml`, each with the file it was read from as a comment, the base
-image left to the project. The draft is read back through the image's reader before it is written, and refused if it
-would give other tools.
+Taking a proposal's tools (`TakeProposal` with `TOOLS` or `TOOLS_AND_DRAFT`) writes the image lines, variables,
+container images and the `view` the ecosystem adapters found as the checkout's `.porelo.yml`, each with the file it was
+read from as a comment, the base image left to the project. The draft is read back before it is written, and refused if
+it would give other tools or another view.
 
 `/.porelo.yml` is added once to the checkout's `.git/info/exclude` (the shared one, for a
 worktree), so no tracked file changes and `git status` stays clean. A `.porelo.yml` that is there is never written
