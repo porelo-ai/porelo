@@ -636,7 +636,8 @@ class ProjectProposalTest {
                 "first",
                 seen(
                         finding(Finding.Part.VIEW, "browser", "often", 1),
-                        finding(Finding.Part.VIEW, "package.marker", "marker", 2)));
+                        finding(Finding.Part.VIEW, "package.marker", "marker", 2),
+                        finding(Finding.Part.VIEW, "screen", "true", 3)));
 
         final var answer = proposal.answer();
 
@@ -646,7 +647,7 @@ class ProjectProposalTest {
         assertThat(proposal.applies()).isFalse();
         assertThat(proposal.notTaken())
                 .extracting(ProjectProposal.NotTaken::key)
-                .containsExactly("browser", "package.marker");
+                .containsExactly("browser", "package.marker", "screen");
     }
 
     @Test
