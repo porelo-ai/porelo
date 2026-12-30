@@ -9,6 +9,7 @@ import org.fuin.porelo.app.model.ImageChoice;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.core.project.View;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.core.project.file.RepositorySettings;
 import org.jspecify.annotations.Nullable;
@@ -38,6 +39,8 @@ class FetchedImageSettlingTest {
     private static final ImageChoice FETCHED =
             new ImageChoice(
                     "debian:13", "porelo.yml of app", null, null, List.of(), Map.of(), Map.of());
+
+    private ImageChoice before = IMAGE;
 
     private ImageChoice read = FETCHED;
 
@@ -79,7 +82,7 @@ class FetchedImageSettlingTest {
                         })
                 .run(
                         new ImageToSettle(
-                                opened, PROJECT, PROJECT, PROJECT, IMAGE, previewRefusal, APP),
+                                opened, PROJECT, PROJECT, PROJECT, before, previewRefusal, APP),
                         notices);
     }
 
@@ -114,6 +117,49 @@ class FetchedImageSettlingTest {
                 .containsExactly(
                         "base image     debian:13  (from porelo.yml of app, read after the fetch)",
                         "task image     " + ready.project().imageName());
+    }
+
+    private static ImageChoice viewed(
+            final @Nullable View view, final String from, final boolean own) {
+        return new ImageChoice(
+                "ubuntu:24.04",
+                "the project",
+                null,
+                null,
+                List.of(),
+                Map.of(),
+                Map.of(),
+                List.of(),
+                new ImageChoice.ChosenView(view, from, own));
+    }
+
+    @Test
+    void aViewTheFetchChangedIsSaidAndOneItLeftAloneIsNot() {
+        final ImageChoice none = viewed(null, "the project", false);
+        final ImageChoice own = viewed(new View(true), "porelo.yml of app", true);
+
+        before = none;
+        read = own;
+        final RecordedNotices brought = new RecordedNotices();
+        settle(true, null, brought);
+        assertThat(brought.lines)
+                .contains(
+                        "view           browser: true"
+                                + "  (from porelo.yml of app, read after the fetch)");
+
+        before = own;
+        read = none;
+        final RecordedNotices gone = new RecordedNotices();
+        settle(true, null, gone);
+        assertThat(gone.lines)
+                .as("a view named before the fetch does not stand when the fetch took it")
+                .contains("view           none  (from the project, read after the fetch)");
+
+        before = viewed(new View(true), "the project", false);
+        read = viewed(new View(true), "porelo.yml of app", false);
+        final RecordedNotices same = new RecordedNotices();
+        settle(true, null, same);
+        assertThat(same.lines).noneMatch(line -> line.startsWith("view "));
     }
 
     @Test
@@ -162,8 +208,7 @@ class FetchedImageSettlingTest {
         settle(true, null, notices);
 
         assertThat(reads).isEqualTo(2);
-        assertThat(notices.lines)
-                .contains("settings       image allowed for app of uc on this machine");
+        assertThat(notices.lines).contains("settings       allowed for app of uc on this machine");
     }
 
     @Test

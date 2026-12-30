@@ -627,7 +627,9 @@ project image entries with `null` or a quoted `"!entry"` is unsupported; the fil
 ### Source diagnostics and image names
 
 The start and its dry run name each key's source (`base image ... (from ...)`, `image lines from ...`,
-`image env NAME from ...`, and `snippet ... lines from ...`). An image a repository's own sources shape is built as
+`image env NAME from ...`, and `snippet ... lines from ...`). A view that a repository's own file makes another than
+the project's, or takes away, is named the same way at every start, as `view browser: true (from ...)` or
+`view none (from ...)`. An image a repository's own sources shape is built as
 `porelo/<project>_<repository>` in its own build directory, so two repositories' images never replace or block each
 other; one shaped by the project's `image` alone keeps `porelo/<project>`.
 

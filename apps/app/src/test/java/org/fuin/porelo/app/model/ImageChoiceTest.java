@@ -757,6 +757,45 @@ class ImageChoiceTest {
         final Project onWeb = ImageChoice.of(context, project, web).applyTo(project, web);
         assertThat(onWeb.view()).as("the project's own stands").isEqualTo(new View(true));
         assertThat(onWeb.imageName()).as("nothing differs").isEqualTo("porelo/acme");
+
+        assertThat(ImageChoice.of(context, project, backend).view())
+                .as("a view taken away names the file that did")
+                .isEqualTo(
+                        new ImageChoice.ChosenView(
+                                null, "porelo.yml at refs/heads/main of backend", true));
+        mirrored(dir, context, project, web, "view:\n  browser: true\n");
+        assertThat(ImageChoice.of(context, project, web).view())
+                .as("a file that says what the project does is still the one that said it")
+                .isEqualTo(
+                        new ImageChoice.ChosenView(
+                                new View(true), "porelo.yml at refs/heads/main of web", false));
+    }
+
+    @Test
+    void aViewInDefaultNamesTheLastFileThatSetItOrTookItAway(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = imageContext(dir);
+        final Path checkout = Files.createDirectories(dir.resolve("work"));
+        new DefaultProject(context).add(checkout.toString(), "work", checkout.toString());
+        final Project project = ProjectReader.plain().read(new DefaultProject(context).file());
+        final var work = project.repository("work");
+
+        Files.writeString(checkout.resolve("porelo.yml"), "view: {}\n");
+        allowImage(context, project, work);
+        assertThat(ImageChoice.of(context, project, work).view())
+                .isEqualTo(new ImageChoice.ChosenView(new View(false), "porelo.yml of work", true));
+
+        Files.writeString(checkout.resolve(".porelo.yml"), "view:\n  browser: true\n");
+        allowImage(context, project, work);
+        assertThat(ImageChoice.of(context, project, work).view())
+                .isEqualTo(
+                        new ImageChoice.ChosenView(
+                                new View(true), RepositoryOwnSettings.OVERRIDE, true));
+
+        Files.writeString(checkout.resolve(".porelo.yml"), "view: null\n");
+        assertThat(ImageChoice.of(context, project, work).view())
+                .as("taken away again, it is the project's")
+                .isEqualTo(new ImageChoice.ChosenView(null, RepositoryOwnSettings.OVERRIDE, false));
     }
 
     @Test

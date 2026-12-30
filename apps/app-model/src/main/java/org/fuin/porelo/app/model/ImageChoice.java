@@ -61,13 +61,14 @@ public record ImageChoice(
      * The view of a repository's tasks, which its image is built for.
      *
      * @param view The view, or {@code null} for none.
+     * @param from Which file had the last word on it, as the start names it.
      * @param own Whether the repository's own files make it another than the project's.
      */
-    public record ChosenView(@Nullable View view, boolean own) {
+    public record ChosenView(@Nullable View view, String from, boolean own) {
 
         /** A view as the repository's files leave it, beside the project's own. */
-        static ChosenView of(final Project project, final @Nullable View left) {
-            return new ChosenView(left, !java.util.Objects.equals(left, project.view()));
+        static ChosenView of(final Project project, final @Nullable View left, final String from) {
+            return new ChosenView(left, from, !java.util.Objects.equals(left, project.view()));
         }
     }
 
@@ -159,7 +160,12 @@ public record ImageChoice(
                         : own.removed().stream()
                                 .filter(each -> each.key().startsWith("image."))
                                 .toList(),
-                ChosenView.of(project, own == null ? project.view() : own.project().view()));
+                own == null
+                        ? ChosenView.of(project, project.view(), RepositorySettings.PROJECT)
+                        : ChosenView.of(
+                                project,
+                                own.project().view(),
+                                RepositorySettings.viewFrom(own.sources(), own.removed())));
     }
 
     /** Public for {@code app.task}, which uses it from its own package. */
@@ -513,7 +519,7 @@ public record ImageChoice(
                             SnippetFiles.beside(override)));
         }
         ProjectException mirrorRefusal = null;
-        View view = project.view();
+        ChosenView view = ChosenView.of(project, project.view(), RepositorySettings.PROJECT);
         NotAllowed notAllowed = null;
         try {
             final Path mirror = GateSupport.mirror(context, project, repository);
@@ -549,7 +555,7 @@ public record ImageChoice(
                         notAllowed = notAllowed(context, project, repository, source, own);
                     }
                     order.add(source);
-                    view = own.view();
+                    view = ChosenView.of(project, own.view(), own.from());
                 }
             }
         } catch (RepositorySettingsSignature.Unsigned ex) {
@@ -560,8 +566,7 @@ public record ImageChoice(
             mirrorRefusal = ex;
         }
         order.add(ImageSource.of(project));
-        final Preview preview =
-                new Preview(merge(order).withView(ChosenView.of(project, view)), mirrorRefusal);
+        final Preview preview = new Preview(merge(order).withView(view), mirrorRefusal);
         if (notAllowed != null) {
             // No fetch repairs a line nobody allowed: refused as it stands, with what it would
             // build.

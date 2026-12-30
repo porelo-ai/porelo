@@ -130,11 +130,15 @@ public final class RepositorySettings {
                 file,
                 asked(was, now),
                 sources(merged, all, now.containsKey(VIEW)),
-                merged.removed().stream()
-                        // A later file may ask again for the view an earlier one took away.
-                        .filter(each -> !VIEW.equals(each.path()) || !now.containsKey(VIEW))
-                        .map(each -> new Removal(each.path(), each.by()))
-                        .toList());
+                removals(merged, now.containsKey(VIEW)));
+    }
+
+    /** What the files took away: a later one may ask again for the view an earlier one took. */
+    private static List<Removal> removals(final SettingsMerge.Merged merged, final boolean viewed) {
+        return merged.removed().stream()
+                .filter(each -> !VIEW.equals(each.path()) || !viewed)
+                .map(each -> new Removal(each.path(), each.by()))
+                .toList();
     }
 
     /**
@@ -142,8 +146,30 @@ public final class RepositorySettings {
      *
      * @param view The view its tasks have, or {@code null} for none.
      * @param asked What of it the file sets otherwise than the project, removals last.
+     * @param from Which file had the last word on it, as {@link #viewFrom} names it.
      */
-    public record OwnView(org.fuin.porelo.core.project.@Nullable View view, List<Asked> asked) {}
+    public record OwnView(
+            org.fuin.porelo.core.project.@Nullable View view, List<Asked> asked, String from) {}
+
+    /**
+     * Returns which file had the last word on a view, also when it says what the project does or
+     * takes the view away. A bare {@code view: {}} over a view that is there says nothing.
+     *
+     * @param sources Each value's path to the file that set it.
+     * @param removed What the files took away, each with the file that did.
+     * @return Its source, {@link #PROJECT} when no other file says anything of the view.
+     */
+    public static String viewFrom(final Map<String, String> sources, final List<Removal> removed) {
+        final String browser = VIEW + ".browser";
+        for (final String gone : List.of(VIEW, browser)) {
+            for (final Removal each : removed) {
+                if (gone.equals(each.key())) {
+                    return each.by();
+                }
+            }
+        }
+        return sources.getOrDefault(browser, sources.getOrDefault(VIEW, PROJECT));
+    }
 
     /**
      * Adds the {@code view} of a repository's file to a project's, and nothing else of the file.
@@ -166,16 +192,22 @@ public final class RepositorySettings {
         final Node added =
                 viewAlone(Binding.compose(new StringReader(layer.text()), layer.source()));
         final Map<String, String> was = values(Objects.requireNonNull(own, "a mapping composes"));
-        final Node merged =
-                SettingsMerge.merge(
-                                List.of(
-                                        new SettingsMerge.Layer(PROJECT, own),
-                                        new SettingsMerge.Layer(layer.source(), added)))
-                        .root();
+        final List<SettingsMerge.Layer> layers =
+                List.of(
+                        new SettingsMerge.Layer(PROJECT, own),
+                        new SettingsMerge.Layer(layer.source(), added));
+        final SettingsMerge.Merged both = SettingsMerge.merge(layers);
+        final Node merged = both.root();
         final Binding binding = new Binding(layer.source(), Sections.PROJECT);
         final View view = FileBinder.view(binding, value(merged, VIEW));
         ProjectFileReader.refuse(binding);
-        return new OwnView(ProjectReader.view(view), asked(was, values(merged)));
+        final Map<String, String> now = values(merged);
+        return new OwnView(
+                ProjectReader.view(view),
+                asked(was, now),
+                viewFrom(
+                        sources(both, layers, now.containsKey(VIEW)),
+                        removals(both, now.containsKey(VIEW))));
     }
 
     /** Whether a file writes {@code view} at all, a null that takes it away included. */

@@ -1497,9 +1497,12 @@ public class TaskRunCommandTest extends TaskRunCommandSupport {
         assertThat(out.toString().lines().filter(line -> line.contains("RUN echo cloned-line")))
                 .as("%s", out)
                 .hasSize(1);
-        assertThat(out.toString())
-                .contains("not allowed on this machine yet")
-                .doesNotContain("image settings not allowed");
+        assertThat(
+                        out.toString()
+                                .lines()
+                                .filter(line -> line.contains("not allowed on this machine yet")))
+                .as("%s", out)
+                .hasSize(1);
     }
 
     @Test

@@ -221,11 +221,30 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
                         (name, from) ->
                                 LaunchStep.say(
                                         notices, "image env      " + name + " from " + from));
+        if (image.view() != null && image.view().own()) {
+            LaunchStep.say(notices, view(image.view(), ""));
+        }
         LaunchStep.say(notices, "task image     " + applied.imageName());
         applied.containerImages()
                 .forEach(each -> LaunchStep.say(notices, "for its builds " + each));
         return new StepOutcome.GoOn<>(
                 new ImageNamed(gated, project, settled, image, previewRefusal, applied));
+    }
+
+    /**
+     * Returns the line that names a task's view and the file it is from.
+     *
+     * @param view The view.
+     * @param when What is said of when the file was read, or empty.
+     * @return The line.
+     */
+    static String view(final ImageChoice.ChosenView view, final String when) {
+        return "view           "
+                + (view.view() == null ? "none" : "browser: " + view.view().browser())
+                + "  (from "
+                + view.from()
+                + when
+                + ")";
     }
 
     private static StepOutcome<ImageNamed> refused(final String line) {
@@ -354,7 +373,7 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
                     notices,
                     "settings       "
                             + asked.toAllow().size()
-                            + " image settings not allowed on this machine yet; a start asks first");
+                            + " not allowed on this machine yet; a start asks first");
             return asked.preview();
         }
         if (!allowedImage(asked, asDeclared, repository, notices)) {
@@ -362,7 +381,7 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
         }
         LaunchStep.say(
                 notices,
-                "settings       image allowed for "
+                "settings       allowed for "
                         + repository.name()
                         + " of "
                         + asDeclared.name()
@@ -371,8 +390,8 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
     }
 
     /**
-     * Asks once for the image lines a repository's unsigned file adds that this machine has not
-     * allowed, before the fetch or after it, when the fetch brought the file first.
+     * Asks once for the image lines and the view a repository's unsigned file adds that this
+     * machine has not allowed, before the fetch or after it, when the fetch brought the file first.
      *
      * @param asked What was refused.
      * @param asDeclared The project as declared.
@@ -392,7 +411,7 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
                 || !offer.confirm(
                         "the "
                                 + asked.origin()
-                                + " adds to the image what this machine has not allowed: "
+                                + " asks for what this machine has not allowed: "
                                 + String.join(
                                         "; ",
                                         asked.toAllow().stream()

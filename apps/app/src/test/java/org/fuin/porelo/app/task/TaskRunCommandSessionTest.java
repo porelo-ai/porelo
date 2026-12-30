@@ -2509,7 +2509,7 @@ class TaskRunCommandSessionTest extends TaskRunCommandSupport {
         assertThat(out.toString())
                 .contains(
                         "setting        + image.run[1] = RUN echo upstream-line",
-                        "image settings not allowed on this machine yet; a start asks first");
+                        "settings       1 not allowed on this machine yet; a start asks first");
 
         final Path projectFile = ProjectSource.resolve(context, file).file();
         final var project = ProjectReader.plain().read(projectFile);
@@ -2631,6 +2631,76 @@ class TaskRunCommandSessionTest extends TaskRunCommandSupport {
     }
 
     @Test
+    void aViewAloneIsAskedForOnceInFittingWordsAndNamedWithItsFileAtEveryStart(@TempDir Path dir)
+            throws Exception {
+        final String file = unallowedRepositoryImage(dir, "view: {}\n");
+        final PoreloContext context = repositoryImageContext(dir);
+        final Path projectFile = ProjectSource.resolve(context, file).file();
+        final String named =
+                "view           browser: false  (from porelo.yml at refs/heads/main of uc)";
+        assertThat(execute(context, "task", "start", "--no-gate", "--dry-run", "-p", file))
+                .isZero();
+        assertThat(out.toString())
+                .contains("settings       1 not allowed on this machine yet; a start asks first");
+
+        out.getBuffer().setLength(0);
+        final PrintWriter said = new PrintWriter(err, true);
+        final List<String> questions = new ArrayList<>();
+
+        final LaunchRequest launchRequest =
+                LaunchRequest.builder()
+                        .task("shell")
+                        .projectFile(projectFile)
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(true)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .minutes(60)
+                        .repository("uc")
+                        .build();
+        final int code =
+                new TaskLaunch(
+                                context,
+                                launchRequest,
+                                new StartSteps(step -> {}, said),
+                                LaunchOptions.builder(launchRequest)
+                                        .offering(
+                                                new Offer(
+                                                        question -> {
+                                                            questions.add(question);
+                                                            return "y";
+                                                        },
+                                                        false,
+                                                        false,
+                                                        said))
+                                        .build())
+                        .launch(new PrintedNotices(new PrintWriter(out, true), said), running -> 0)
+                        .exitCode();
+
+        assertThat(code).as("%s%s", out, err).isZero();
+        assertThat(questions)
+                .singleElement()
+                .asString()
+                .contains(
+                        "the porelo.yml at refs/heads/main of uc asks for what this machine has not"
+                                + " allowed: + view = {}");
+        assertThat(out.toString()).contains("settings       allowed for uc of uc", named);
+
+        out.getBuffer().setLength(0);
+        assertThat(execute(context, "task", "start", "--no-gate", "--dry-run", "-p", file))
+                .isZero();
+        assertThat(out.toString())
+                .as("allowed earlier, it is named and not asked")
+                .contains(named)
+                .doesNotContain("setting        ", "settings       ");
+    }
+
+    @Test
     void aFileTheFirstFetchBringsIsAskedForAfterTheFetch(@TempDir Path dir) throws Exception {
         // A new repository has no mirror before its first fetch: the question comes after it.
         final String file =
@@ -2690,7 +2760,7 @@ class TaskRunCommandSessionTest extends TaskRunCommandSupport {
         assertThat(out.toString())
                 .as("shown as before a fetch, line by line")
                 .contains("setting        + image.run[1] = RUN echo upstream-line")
-                .contains("settings       image allowed for uc");
+                .contains("settings       allowed for uc");
     }
 
     @Test

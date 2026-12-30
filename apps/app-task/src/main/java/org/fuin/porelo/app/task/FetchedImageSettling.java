@@ -79,7 +79,7 @@ final class FetchedImageSettling implements LaunchStep<ImageToSettle, ImageReady
                 }
                 LaunchStep.say(
                         notices,
-                        "settings       image allowed for "
+                        "settings       allowed for "
                                 + repository.name()
                                 + " of "
                                 + asDeclared.name()
@@ -111,6 +111,14 @@ final class FetchedImageSettling implements LaunchStep<ImageToSettle, ImageReady
                             (name, from) ->
                                     LaunchStep.say(
                                             notices, "image env      " + name + " from " + from));
+            final ImageChoice.ChosenView view = fetched.view();
+            final ImageChoice.ChosenView before = input.image().view();
+            // One named before the fetch is said again when the fetch took it away.
+            if (view != null
+                    && !view.equals(before)
+                    && (view.own() || before != null && before.own())) {
+                LaunchStep.say(notices, TaskImageNaming.view(view, ", read after the fetch"));
+            }
             LaunchStep.say(notices, "task image     " + project.imageName());
         }
         return new StepOutcome.GoOn<>(new ImageReady(project, fetched));

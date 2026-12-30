@@ -790,7 +790,7 @@ class StartRefusalPinTest {
                 request(projectFile(dir, MINIMAL)).dryRun(false),
                 64,
                 """
-                porelo: the porelo.yml at refs/heads/main of acme adds to the image of acme what this machine has not allowed: + image.run[1] = RUN echo marker. Run 'porelo task start' at a terminal to be asked, or allow them in the window
+                porelo: the porelo.yml at refs/heads/main of acme asks for what this machine has not allowed for acme: + image.run[1] = RUN echo marker. Run 'porelo task start' at a terminal to be asked, or allow them in the window
                 porelo: nothing was created
                 """);
         assertThat(described())

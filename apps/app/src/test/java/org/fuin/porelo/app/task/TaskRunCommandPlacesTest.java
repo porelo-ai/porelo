@@ -3820,7 +3820,7 @@ class TaskRunCommandPlacesTest extends TaskRunCommandSupport {
                         """
                 exit 64
                 err:
-                porelo: the porelo.yml at refs/heads/main of uc adds to the image of uc what this machine has not allowed: + image.run[1] = RUN echo upstream-line. Run 'porelo task start' at a terminal to be asked, or allow them in the window
+                porelo: the porelo.yml at refs/heads/main of uc asks for what this machine has not allowed for uc: + image.run[1] = RUN echo upstream-line. Run 'porelo task start' at a terminal to be asked, or allow them in the window
                 porelo: nothing was created
                 out:
                 step      Reading the project and its source
@@ -3837,7 +3837,7 @@ class TaskRunCommandPlacesTest extends TaskRunCommandSupport {
                 step      Bringing the gate's mirror up to its upstream
                 starts from    main (the repository's default branch)
                 setting        + image.run[1] = RUN echo upstream-line
-                failed    Bringing the gate's mirror up to its upstream: the porelo.yml at refs/heads/main of uc adds to the image of uc what this machine has not allowed: + image.run[1] = RUN echo upstream-line. Run 'porelo task start' at a terminal to be asked, or allow them in the window
+                failed    Bringing the gate's mirror up to its upstream: the porelo.yml at refs/heads/main of uc asks for what this machine has not allowed for uc: + image.run[1] = RUN echo upstream-line. Run 'porelo task start' at a terminal to be asked, or allow them in the window
                 """);
         assertThat(runner.lines())
                 .as("nothing is built or made for it")

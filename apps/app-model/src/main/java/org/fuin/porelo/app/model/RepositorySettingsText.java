@@ -29,7 +29,7 @@ public final class RepositorySettingsText {
     }
 
     /**
-     * Says that a start does not build image lines this machine has not allowed for a project.
+     * Says that a start does not take image lines or a view this machine has not allowed.
      *
      * @param origin The file that gives them, as a start names it.
      * @param project The project's name.
@@ -40,9 +40,9 @@ public final class RepositorySettingsText {
             final String origin, final String project, final List<Asked> asked) {
         return "the "
                 + origin
-                + " adds to the image of "
+                + " asks for what this machine has not allowed for "
                 + project
-                + " what this machine has not allowed: "
+                + ": "
                 + String.join("; ", asked.stream().map(RepositorySettingsText::line).toList())
                 + ". Run 'porelo task start' at a terminal to be asked, or allow them in the window";
     }
