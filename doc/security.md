@@ -57,6 +57,8 @@ here. The mirror is seeded from one of these:
 3. the checkout you are standing in. Committed history only, since a bare clone has no working tree.
    Porelo prints that it seeds from there rather than doing it silently, because the seed decides what
    the agent believes the project is.
+   A shallow clone is refused, since no task could fetch from a mirror made of it: the start names
+   `git fetch --unshallow`, and works after it.
 
 A mirror that already exists is never re-seeded.
 

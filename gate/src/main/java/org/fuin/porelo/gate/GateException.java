@@ -136,6 +136,28 @@ public class GateException extends RuntimeException {
     }
 
     /**
+     * The checkout a mirror would be made from is a shallow clone: its mirror would be shallow for
+     * good, and no task could fetch from it. No mirror was made.
+     */
+    public static final class ShallowSeed extends GateException {
+
+        private static final long serialVersionUID = 1L;
+
+        /**
+         * Constructor.
+         *
+         * @param checkout The checkout.
+         */
+        public ShallowSeed(final String checkout) {
+            super(
+                    "the checkout "
+                            + checkout
+                            + " is a shallow clone, whose history is cut, and a task cannot start"
+                            + " from it; run 'git fetch --unshallow' in it and start again");
+        }
+    }
+
+    /**
      * A reject named the commit the person reviewed, and the push under its name is no longer that
      * commit: nothing was discarded, recorded or told, and what waits now waits for its own review.
      */

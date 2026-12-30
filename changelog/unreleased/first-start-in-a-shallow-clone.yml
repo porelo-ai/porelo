@@ -1,0 +1,2 @@
+title: "The first start of a project without an upstream in a shallow clone is refused, naming the clone and git fetch --unshallow, instead of ending with a failed fetch and leaving a copy at the gate no task can use; once the clone is whole, the start works"
+type: fixed

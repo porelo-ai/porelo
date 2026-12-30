@@ -199,3 +199,32 @@ Feature: A repository says what its tasks are built in
         Then it exits zero
         And its output contains "env: the person's"
         And its output contains "from-the-checkout"
+
+    Scenario: a first start in a shallow clone is refused with the command that completes it, and starts after it
+        When a script runs:
+            """
+            set -e
+            base=~/shallow-probe
+            porelo task remove porelo-default_fromshallow --force > /dev/null 2>&1 || true
+            porelo project default remove shallowed > /dev/null 2>&1 || true
+            rm -rf "$base"
+            git init -q --initial-branch=main "$base/seed"
+            for each in one two; do
+                git -C "$base/seed" -c user.name=T -c user.email=t@example.org commit -q --allow-empty -m "$each"
+            done
+            git clone -q --depth 1 "file://$base/seed" "$base/shallowed"
+            cd "$base/shallowed"
+            trap 'porelo task remove porelo-default_fromshallow --force > /dev/null 2>&1; porelo project default remove shallowed > /dev/null 2>&1; rm -rf ~/shallow-probe' EXIT
+            set +e
+            start() { timeout 600 porelo task start fromshallow --agent stub --attach shell --detach --clearance deny --no-input 2>&1; }
+            start; echo "shallow exit $?"
+            podman container exists porelo-default_fromshallow && echo "a container is left"
+            git fetch -q --unshallow
+            start; echo "whole exit $?"
+            podman exec --user agent porelo-default_fromshallow git -C /workspace rev-list --count HEAD | sed 's/^/commits: /'
+            """
+        Then its output contains "run 'git fetch --unshallow' in it and start again"
+        And its output has a line matching "shallow exit [1-9][0-9]*"
+        And its output does not contain "a container is left"
+        And its output contains "whole exit 0"
+        And its output contains "commits: 2"

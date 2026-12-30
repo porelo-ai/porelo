@@ -339,6 +339,10 @@ final class WorkspaceSetup {
                 err.flush();
             }
             return opened;
+        } catch (final org.fuin.porelo.gate.GateException.ShallowSeed ex) {
+            // Without its workspace the task would have nothing to work on.
+            refusal = "'" + task + "' cannot start: " + ex.getMessage();
+            return null;
         } catch (RuntimeException ex) {
             // A task with no workspace is still a useful task - a shell in a hardened box - so this
             // reports and continues rather than refusing to start.

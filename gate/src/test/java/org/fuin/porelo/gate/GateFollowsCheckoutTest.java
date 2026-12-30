@@ -12,6 +12,8 @@ import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A mirror seeded from the person's checkout, in a project with no upstream, follows the checkout
@@ -199,6 +201,39 @@ class GateFollowsCheckoutTest {
         assertThat(forwarding.followCheckout(checkout, "main")).isEmpty();
         assertThat(head(dir.resolve("other.git"), "refs/heads/main"))
                 .isNotEqualTo(head(checkout, "HEAD"));
+    }
+
+    @ParameterizedTest(name = "approved work goes back into the checkout: {0}")
+    @ValueSource(booleans = {false, true})
+    void aShallowCheckoutSeedsNoMirrorUntilItIsWhole(final boolean back) {
+        git(checkout, "commit", "-q", "--allow-empty", "-m", "second");
+        final Path shallow = dir.resolve("shallow");
+        git(dir, "clone", "-q", "--depth", "1", "file://" + checkout, shallow.toString());
+        final Path fresh = dir.resolve("fresh.git");
+        final GitGate seeded =
+                new GitGate(
+                        runner,
+                        fresh,
+                        GateMode.GATEKEEPING,
+                        back ? shallow.toString() : null,
+                        shallow.toString());
+
+        assertThatThrownBy(seeded::initialize)
+                .isInstanceOf(GateException.ShallowSeed.class)
+                .hasMessageContaining("shallow clone")
+                .hasMessageContaining(shallow + " is a shallow clone")
+                .hasMessageContaining("run 'git fetch --unshallow' in it and start again");
+        assertThat(dir.toFile().list())
+                .as("neither the mirror nor what it was made in is left")
+                .noneMatch(name -> name.contains("fresh.git"));
+
+        git(shallow, "fetch", "-q", "--unshallow");
+        seeded.initialize();
+
+        final Path work = dir.resolve("work");
+        git(dir, "init", "-q", work.toString());
+        git(work, "fetch", "-q", fresh.toString(), "refs/heads/main:refs/heads/taken");
+        assertThat(head(work, "refs/heads/taken")).isEqualTo(head(checkout, "HEAD"));
     }
 
     private String git(final Path in, final String... args) {

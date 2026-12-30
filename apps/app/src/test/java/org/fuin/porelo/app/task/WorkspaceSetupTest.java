@@ -369,6 +369,48 @@ class WorkspaceSetupTest {
     }
 
     @Test
+    void aStartInAShallowCloneIsRefusedAndWorksOnceTheCloneIsWhole() throws Exception {
+        final Path whole = upstream("shop", "index.html");
+        Files.writeString(
+                whole.resolve("project.yml"),
+                "project:\n  name: shop\n  security_class: guarded\nimage:\n  from: ubuntu:24.04\n");
+        git(whole, "add", ".");
+        git(whole, "commit", "-q", "-m", "second");
+        final Path shallow = dir.resolve("shallow");
+        git(dir, "clone", "-q", "--depth", "1", "file://" + whole, shallow.toString());
+        final PoreloContext context = context();
+        new org.fuin.porelo.app.account.ProjectRegistry(
+                        context.paths().projects().projectRegistry())
+                .remember("shop", shallow.resolve("project.yml"));
+        final Project project = ProjectReader.plain().read(shallow.resolve("project.yml"));
+        final WorkspaceSetup setup = new WorkspaceSetup(context, "t", null);
+
+        final TaskWorkspace refused =
+                setup.openWorkspace(
+                        project,
+                        true,
+                        new PrintWriter(new StringWriter()),
+                        new PrintWriter(new StringWriter()));
+
+        assertThat(refused).isNull();
+        assertThat(setup.refusal())
+                .as("a start without its workspace would go on with nothing to work on")
+                .startsWith("'t' cannot start: ")
+                .contains("fetch --unshallow");
+
+        git(shallow, "fetch", "-q", "--unshallow");
+
+        assertThat(
+                        setup.openWorkspace(
+                                project,
+                                true,
+                                new PrintWriter(new StringWriter()),
+                                new PrintWriter(new StringWriter())))
+                .isNotNull();
+        assertThat(setup.refusal()).isNull();
+    }
+
+    @Test
     void aNewTaskInAGuardedProjectInheritsNoLandedWorkOfAnEarlierTaskOfItsName() throws Exception {
         // Its row and a reader naming it would hand on a removed task's work as the new one's.
         final Path front = upstream("front", "index.html");

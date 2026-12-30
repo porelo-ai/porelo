@@ -153,6 +153,16 @@ final class MirrorRepository {
                 throw new GateException(
                         ex.getMessage() == null ? "git failed" : ex.getMessage(), ex);
             }
+            // A clone of a shallow checkout is shallow for good, and git lets no task fetch from
+            // it, wherever approved work goes.
+            if (Files.isDirectory(Path.of(seedUrl))
+                    && !"false"
+                            .equals(
+                                    access.gitIn("rev-parse", "--is-shallow-repository")
+                                            .standardOutput()
+                                            .strip())) {
+                throw new GateException.ShallowSeed(seedUrl);
+            }
         }
         dropApprovedBranches();
         headOnABranch();
