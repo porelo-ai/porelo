@@ -15,7 +15,9 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -37,8 +39,10 @@ class ViewLayerTest {
     /**
      * Each package manager: writes down its call, and installs the programs of the packages named,
      * but for the one in the file {@code lacking}. An update fails once Debian's archive is there
-     * while the sources match the file {@code failing}. The browser's install copies Debian's
-     * source and preference, as they are at that moment, into the directory itself.
+     * while the sources match the file {@code failing}, with the words of the file {@code saying}
+     * and the code of the file {@code code}, 100 without it. With the file {@code snap} the
+     * browser's package is Ubuntu's, which holds none. The browser's install copies Debian's source
+     * and preference, as they are at that moment, into the directory itself.
      */
     private static final String PACKAGE_MANAGER =
             """
@@ -47,7 +51,10 @@ class ViewLayerTest {
             case "$*" in
                 update*)
                     if [ -e failing ] && [ -e etc/apt/sources.list.d/porelo-debian.list ] \\
-                        && grep -qf failing etc/apt/sources.list.d/ubuntu.sources; then exit 100; fi
+                        && grep -qf failing etc/apt/sources.list.d/ubuntu.sources; then
+                        [ ! -e saying ] || cat saying
+                        [ ! -e code ] || exit "$(cat code)"
+                        exit 100; fi
                     exit 0 ;;
                 *--download-only*) exit 0 ;;
             esac
@@ -58,7 +65,7 @@ class ViewLayerTest {
                     x11-utils) program=xdpyinfo ;;
                     imagemagick|ImageMagick) program=import ;;
                     openbox|setxkbmap|xdpyinfo|xdotool) program=$package ;;
-                    chromium) program=chromium; [ "${0##*/}" != dnf ] || program=chromium-browser
+                    chromium) program=chromium; [ "${0##*/}" != dnf ] && [ ! -e snap ] || program=chromium-browser
                         cp etc/apt/*/porelo-debian.* . 2>/dev/null || : ;;
                     *) continue ;;
                 esac
@@ -330,6 +337,80 @@ class ViewLayerTest {
                 .contains("URIs: " + source);
         assertThat(debianList(directory)).containsExactlyElementsOf(debianLines("bookworm"));
         assertNothingOfDebianIsLeft(directory);
+    }
+
+    /** What apt says beside a Debian archive that refuses, and beside one without the release. */
+    private static java.util.stream.Stream<Arguments> debianFailures() {
+        final String ubuntu = "Get:2 http://archive.ubuntu.com/ubuntu noble InRelease [256 kB]\n";
+        return java.util.stream.Stream.of(
+                Arguments.of(
+                        "0",
+                        """
+                        Err:1 http://deb.debian.org/debian bookworm InRelease
+                          Could not connect to deb.debian.org:80 (127.0.0.1). - connect (111: Connection refused)
+                        """
+                                + ubuntu
+                                + """
+                                Reading package lists...
+                                W: Failed to fetch http://deb.debian.org/debian/dists/bookworm/InRelease  Could not connect to deb.debian.org:80 (127.0.0.1). - connect (111: Connection refused)
+                                W: Some index files failed to download. They have been ignored, or old ones used instead.
+                                """),
+                Arguments.of(
+                        "100",
+                        """
+                        Ign:1 http://deb.debian.org/debian bookworm InRelease
+                        """
+                                + ubuntu
+                                + """
+                                Err:3 http://deb.debian.org/debian bookworm Release
+                                  404  Not Found [IP: 127.0.0.1 80]
+                                Reading package lists...
+                                E: The repository 'http://deb.debian.org/debian bookworm Release' does not have a Release file.
+                                """));
+    }
+
+    @ParameterizedTest
+    @MethodSource("debianFailures")
+    void whereDebiansArchiveAloneFailsItAloneIsNamed(
+            final String code, final String saying, @TempDir final Path directory)
+            throws Exception {
+        base(directory, "apt-get", "ID=ubuntu VERSION_ID=24.04");
+        Files.writeString(
+                directory.resolve("etc/apt/sources.list.d/ubuntu.sources"), UBUNTU_SOURCES);
+        Files.writeString(directory.resolve("failing"), "URIs:\n");
+        Files.writeString(directory.resolve("saying"), saying);
+        Files.writeString(directory.resolve("code"), code);
+
+        final Run run = build(directory, project(new View(true)));
+
+        assertThat(run.output().lines())
+                .as("the list of what failed: %s", run.output())
+                .contains("porelo: package archives that failed: deb.debian.org");
+        assertThat(run.output().lines().filter(line -> line.startsWith("porelo: apt-get update")))
+                .as("each change of the mirror")
+                .isNotEmpty()
+                .allMatch(
+                        line ->
+                                line.startsWith(
+                                        "porelo: apt-get update failed at deb.debian.org;"));
+    }
+
+    @Test
+    void ubuntusOwnPackageWithoutABrowserFailsTheBuildAndNamesDebiansArchive(
+            @TempDir final Path directory) throws Exception {
+        base(directory, "apt-get", "ID=ubuntu VERSION_ID=24.04");
+        Files.writeString(
+                directory.resolve("etc/apt/sources.list.d/ubuntu.sources"), UBUNTU_SOURCES);
+        Files.writeString(directory.resolve("snap"), "");
+
+        final Run run = build(directory, project(new View(true)));
+
+        assertThat(run.code()).as(run.output()).isNotZero();
+        assertThat(run.output().lines())
+                .anyMatch(
+                        line ->
+                                line.startsWith("porelo: no browser was installed")
+                                        && line.contains("deb.debian.org"));
     }
 
     @ParameterizedTest

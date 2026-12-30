@@ -15,6 +15,8 @@ import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.core.project.TaskVariables;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Golden-file test for {@link Containerfile}.
@@ -426,7 +428,7 @@ class ContainerfileTest {
         assertThat(run.output())
                 .as("each switch is said in the build's output")
                 .contains(
-                        "apt-get update failed; trying the next mirror, "
+                        "porelo: apt-get update failed at 127.0.0.1:9; trying the next mirror, "
                                 + Project.DEFAULT_PACKAGE_SOURCES.getFirst());
         assertThat(run.log()).contains("install -y --no-install-recommends curl");
     }
@@ -453,7 +455,11 @@ class ContainerfileTest {
                         "http://archive.ubuntu.com/ubuntu/",
                         "http://mirrors.edge.kernel.org/ubuntu/",
                         "http://ftp.fau.de/ubuntu/");
-        assertThat(run.output()).contains("porelo: apt-get update failed on every mirror");
+        assertThat(run.output().lines())
+                .contains(
+                        "porelo: apt-get update failed at ftp.fau.de; no mirror is left",
+                        "porelo: package archives that failed: archive.ubuntu.com,"
+                                + "azure.archive.ubuntu.com,ftp.fau.de,mirrors.edge.kernel.org");
         assertThat(run.log()).doesNotContain("install");
     }
 
@@ -490,7 +496,7 @@ class ContainerfileTest {
         assertThat(Files.readString(ubuntu))
                 .as("the first mirror's sources are back")
                 .isEqualTo(first);
-        assertThat(run.output()).doesNotContain("failed on every mirror");
+        assertThat(run.output()).doesNotContain("no mirror is left");
         assertThat(run.log()).contains("install -y --no-install-recommends curl");
         assertThat(directory.resolve("var/tmp")).as("nothing is left behind").isEmptyDirectory();
     }
@@ -668,7 +674,101 @@ class ContainerfileTest {
 
         assertThat(run.code()).as("the build goes on: %s", run.output()).isZero();
         assertThat(run.output())
-                .contains("porelo: the package download failed; trying the next mirror, ");
+                .contains(
+                        "porelo: the package download failed at slow.example.test;"
+                                + " trying the next mirror, ");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "update | slow.example.test | deb.debian.org stalled in apt-get update",
+                "update | none | deb.debian.org,slow.example.test stalled in apt-get update",
+                "update | slow.example.test deb.debian.org"
+                        + " | one of deb.debian.org,slow.example.test stalled in apt-get update",
+                "--download-only | slow.example.test"
+                        + " | one of deb.debian.org,slow.example.test stalled in the package download"
+            })
+    void aStallNamesTheArchivesWithoutAnAnswerElseSaysItIsOneOfThem(
+            String part, String answered, String named, @TempDir Path directory) throws Exception {
+        final Project project = projectWithSources(List.of("http://slow.example.test/ubuntu/"));
+        Files.writeString(directory.resolve("ubuntu.sources"), ubuntuSources());
+        rewriteSources(project, directory);
+        Files.writeString(
+                directory.resolve("porelo-debian.list"),
+                "deb [signed-by=/a.gpg] http://deb.debian.org/debian bookworm main\n");
+
+        final Run run =
+                runStep(
+                        project,
+                        directory,
+                        "tmux",
+                        """
+                        #!/bin/sh
+                        case "$*" in *%s*) ;; *) exit 0 ;; esac
+                        grep -q slow.example.test ubuntu.sources || exit 0
+                        for host in %s; do
+                            [ $host = none ] || echo "Get:1 http://$host/ubuntu noble InRelease [256 kB]"
+                        done
+                        sleep 3
+                        """
+                                .formatted(part, answered));
+
+        assertThat(run.code()).as("the build goes on: %s", run.output()).isZero();
+        assertThat(run.output().lines())
+                .anyMatch(line -> line.startsWith("porelo: " + named + " after 1 s; trying "));
+    }
+
+    @Test
+    void anArchiveThatFailedBeforeAnotherStalledIsNamedToo(@TempDir Path directory)
+            throws Exception {
+        final Project project = projectWithSources(List.of("http://slow.example.test/ubuntu/"));
+        Files.writeString(directory.resolve("ubuntu.sources"), ubuntuSources());
+        rewriteSources(project, directory);
+        Files.writeString(
+                directory.resolve("porelo-debian.list"),
+                "deb [signed-by=/a.gpg] http://deb.debian.org/debian bookworm main\n");
+
+        final Run run =
+                runStep(
+                        project,
+                        directory,
+                        "tmux",
+                        """
+                        #!/bin/sh
+                        case "$*" in *update*) ;; *) exit 0 ;; esac
+                        grep -q slow.example.test ubuntu.sources || exit 0
+                        echo "Err:1 http://deb.debian.org/debian bookworm InRelease"
+                        sleep 3
+                        """);
+
+        assertThat(run.output().lines())
+                .as("the one that stalled and the one that failed: %s", run.output())
+                .anyMatch(
+                        line ->
+                                line.startsWith(
+                                        "porelo: slow.example.test stalled in apt-get update after 1 s,"
+                                                + " deb.debian.org failed; trying "));
+    }
+
+    @Test
+    void theUserAndPasswordOfAnAddressAreNotInTheMessages(@TempDir Path directory)
+            throws Exception {
+        final Project project =
+                projectWithSources(
+                        List.of(
+                                "http://me:sec@ret@slow.example.test/ubuntu/",
+                                "http://me:sec@ret@next.example.test/ubuntu/"));
+        Files.writeString(directory.resolve("ubuntu.sources"), ubuntuSources());
+        rewriteSources(project, directory);
+
+        final Run run = runSlowStep(project, directory, "update", "slow.example.test", "tmux");
+
+        assertThat(run.output().lines().filter(line -> line.startsWith("porelo: ")))
+                .containsExactly(
+                        "porelo: slow.example.test stalled in apt-get update after 1 s;"
+                                + " trying the next mirror, http://next.example.test/ubuntu/");
     }
 
     /**
@@ -678,7 +778,11 @@ class ContainerfileTest {
     private static Run runSlowStep(
             Project project, Path directory, String part, String slow, String step)
             throws Exception {
-        final String act = part.equals("fails") ? "exit 100" : "sleep 3";
+        final String act =
+                part.equals("fails")
+                        ? "echo 'E: Failed to fetch http://slow.example.test/ubuntu/pool/main/l/less/less_590_amd64.deb"
+                                + "  Unable to connect to slow.example.test:80:'; exit 100"
+                        : "sleep 3";
         return runStep(
                 project,
                 directory,
@@ -712,10 +816,11 @@ class ContainerfileTest {
                 echo "$*" >> "$PWD/apt.log"
                 if [ "$1" = update ]; then
                     sed -n 's/^URIs: //p' ./*.sources | head -1 >> "$PWD/updates.log"
-                    if grep -q '^URIs:.*%s' ./*.sources; then
+                    if grep -q '^URIs:.*%1$s' ./*.sources; then
                         # What apt does for a mirror that refuses: a warning, and success.
+                        sed -n -E 's#^URIs: (.*%1$s.*[^/])/*$#W: Failed to fetch \\1/dists/noble/InRelease  Could not connect#p' ./*.sources
                         echo 'W: Some index files failed to download. They have been ignored, or old ones used instead.'
-                        %s
+                        %2$s
                     fi
                 fi
                 exit 0
@@ -744,6 +849,7 @@ class ContainerfileTest {
                                 + ";\nif false; then :; \\\n"
                                 + step.replace("/etc/apt/sources.list.d/", "./")
                                         .replace("/var/", "./var/")
+                                        .replace("/etc/apt/sources.list", "./sources.list")
                                         .replace("porelo_bound=180", "porelo_bound=1")
                                 + after.strip().replace("/var/", "./var/")
                                 + "\n");

@@ -503,6 +503,10 @@ public final class Containerfile {
      * builds on its last mirror. A mirror that stalled is written down for the next apt step, which
      * never goes back to it; what an ended attempt left half is removed from the shared cache.
      *
+     * <p>A failure names the hosts apt said it could not fetch from. An attempt ended at its bound
+     * names those that had not answered, or says that it is one of all where apt's output does not
+     * tell.
+     *
      * <p>When every mirror only warned, the step does not fail: it points the sources back at the
      * first that warned, updates again for its lists, and installs, as the recipe did before the
      * fallback. That mirror's lists are the most complete, and the install's own error is the
@@ -515,7 +519,7 @@ public final class Containerfile {
         lines.add(
                 "        porelo_bound="
                         + aptBound(limits)
-                        + "; porelo_log=/var/tmp/porelo-apt-log; mkdir -p /var/tmp; \\");
+                        + "; porelo_log=/var/tmp/porelo-apt-log; mkdir -p /var/tmp; porelo_failing=; \\");
         // Debian's images name their mirror without the trailing slash the list has.
         lines.add("        porelo_plain() { sed -E '/^URIs:/s#/+[[:space:]]*$##' | cksum; }; \\");
         lines.add(
@@ -534,15 +538,35 @@ public final class Containerfile {
                 "            left=$((limit + began - $(date +%s))); [ \"$left\" -gt 0 ] || left=1; \\");
         lines.add("            timeout -k 10 \"$left\" \"$@\" || code=$?; }; \\");
         lines.add(
-                "        porelo_failed() { if [ \"$limit\" != 0 ] && { [ \"$code\" = 124 ] || [ \"$code\" = 137 ]; }; then \\");
+                "        porelo_joined() { printf '%s\\n' \"$@\" | sort -u | paste -s -d, -; }; \\");
         lines.add(
-                "                hosts=$(sed -n -E 's#^URIs:[[:space:]]*https?://([^/@]*@)?([^/[:space:]]+).*#\\2#p' /etc/apt/sources.list.d/*.sources | sort -u | paste -s -d, -); \\");
+                "        porelo_asked() { grep -hE '^(URIs:|deb(-src)?[[:space:]])' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null \\");
+        lines.add(
+                "            | grep -oE 'https?://[^[:space:]]+' | sed -E 's#^https?://([^/]*@)?([^/]*).*#\\2#' | sort -u; }; \\");
+        lines.add(
+                "        porelo_said() { sed -n -E 's#^('\"$1\"') https?://([^/[:space:]]*@)?([^/[:space:]]+).*#\\3#p' \"$porelo_log\" | sort -u; }; \\");
+        lines.add(
+                "        porelo_failed() { one=; if [ \"$limit\" != 0 ] && { [ \"$code\" = 124 ] || [ \"$code\" = 137 ]; }; then \\");
+        lines.add("                all=$(porelo_asked); hosts=; \\");
+        // apt asks every archive at once in an update, and says Get for each that answered.
+        lines.add(
+                "                [ \"$1\" != 'apt-get update' ] || hosts=$(echo \"$all\" | grep -vxF -e \"$(porelo_said 'Get:[0-9]+|Hit:[0-9]+|Err:[0-9]+')\" || :); \\");
+        lines.add("                [ -n \"$hosts\" ] || { hosts=$all; one='one of '; }; \\");
+        lines.add(
+                "                names=$(porelo_joined $hosts); case \"$names\" in *,*) ;; *) one= ;; esac; \\");
         lines.add(
                 "                sed -n -E 's#^URIs:[[:space:]]*([^[:space:]]*[^/[:space:]])/*[[:space:]]*$#\\1#p' /etc/apt/sources.list.d/*.sources >> "
                         + STALLED
                         + "; \\");
         lines.add(
-                "                why=\"$hosts stalled in $1 after $limit s\"; else why=\"$1 failed\"; fi; \\");
+                "                said=$(porelo_said 'Err:[0-9]+'); porelo_failing=\"$porelo_failing${said:+ $said}\"; \\");
+        lines.add(
+                "                why=\"$one$names stalled in $1 after $limit s${said:+, $(porelo_joined $said) failed}\"; \\");
+        lines.add(
+                "            else hosts=$(porelo_said '[WE]: Failed to fetch|Err:[0-9]+'); names=$(porelo_joined $hosts); \\");
+        lines.add("                why=\"$1 failed${names:+ at $names}\"; fi; \\");
+        lines.add(
+                "            [ -n \"$one\" ] || porelo_failing=\"$porelo_failing${hosts:+ $hosts}\"; \\");
         lines.add(
                 "            rm -rf /var/cache/apt/archives/partial/* /var/lib/apt/lists/partial/*; return 1; }; \\");
         lines.add("        porelo_attempt() { limit=0; began=$(date +%s); \\");
@@ -565,12 +589,13 @@ public final class Containerfile {
         lines.add(
                 "            porelo_run apt-get install -y --no-install-recommends --download-only "
                         + packages
-                        + "; \\");
+                        + " > \"$porelo_log\" 2>&1; cat \"$porelo_log\"; \\");
         lines.add(
                 "            [ \"$code\" = 0 ] || { porelo_failed 'the package download'; return 1; }; }; \\");
-        lines.add("        porelo_warned() { [ -d " + WARNED + " ] \\");
         lines.add(
-                "            || { echo \"porelo: $why; no mirror is left\" >&2; echo 'porelo: apt-get update failed on every mirror' >&2; return 1; }; \\");
+                "        porelo_warned() { [ -z \"$porelo_failing\" ] || echo \"porelo: package archives that failed: $(porelo_joined $porelo_failing)\" >&2; \\");
+        lines.add("            [ -d " + WARNED + " ] \\");
+        lines.add("            || { echo \"porelo: $why; no mirror is left\" >&2; return 1; }; \\");
         lines.add(
                 "            echo 'porelo: every mirror warned; installing with the lists of the first that answered' >&2; \\");
         lines.add(
@@ -583,7 +608,8 @@ public final class Containerfile {
         lines.add(
                 "                for f in /etc/apt/sources.list.d/*.sources; do [ -e \"$f\" ] || continue; \\");
         lines.add("                    sed -E -i \"$script\" \"$f\"; done; \\");
-        lines.add("                echo \"porelo: $why; trying the next mirror, $mirror\" >&2; \\");
+        lines.add(
+                "                echo \"porelo: $why; trying the next mirror, $(echo \"$mirror\" | sed -E 's#://[^/]*@#://#')\" >&2; \\");
         lines.add("                ! porelo_attempt \"$@\" || return 0; done; \\");
         lines.add("            porelo_warned; }; \\");
         lines.add("        porelo_fetch \\");

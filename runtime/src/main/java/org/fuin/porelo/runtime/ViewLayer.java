@@ -162,6 +162,11 @@ final class ViewLayer {
                             + BROWSER
                             + "$porelo_beside\"; porelo_install; \\");
             lines.add("            rm -f " + DEBIAN_SOURCE + " " + DEBIAN_PREFERENCE + "; \\");
+            // Without Debian's lists apt takes Ubuntu's package of that name, which holds none.
+            lines.add(
+                    "            [ -x /usr/bin/chromium ] || { echo 'porelo: no browser was installed:"
+                            + " it comes from the package archive deb.debian.org, which gave none'"
+                            + " >&2; exit 1; }; \\");
             lines.add("        fi; \\");
         } else {
             lines.add("        porelo_packages='" + own + "'; porelo_install; \\");
