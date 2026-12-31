@@ -166,7 +166,7 @@ class StartsUnderWayTest {
         final StartUnderWay other = failed("uc", "t3", "");
         final StartUnderWay elsewhere = failed("else", "t1", "k");
 
-        starts().begin(new StartEntry.Described("uc", "t1", "t1", "", "SHELL", "k")).handedOver();
+        starts().begin(new StartEntry.Described("uc", "t1", "", "", "SHELL", "k")).handedOver();
 
         assertThat(starts().list())
                 .extracting(StartEntry::id)
@@ -261,6 +261,15 @@ class StartsUnderWayTest {
         starts().begin(new StartEntry.Described("uc", SECRET, SECRET, SECRET, "SHELL", ""));
 
         assertNoSecret();
+    }
+
+    // Harm: a start shows another name than its task, so a person takes them for two.
+    @Test
+    void aReadableNameIsListedAsItWasGiven() {
+        final String given = "Analysis \uD83D\uDC69\u200D\uD83D\uDCBB ";
+        starts().begin(new StartEntry.Described("uc", "t1", given, "", "SHELL", ""));
+
+        assertThat(starts().list().getFirst().described().display()).isEqualTo(given);
     }
 
     // Harm: a refusal the person answered stands there as a failed start.
@@ -511,13 +520,13 @@ class StartsUnderWayTest {
 
     private StartUnderWay failed(final String project, final String task, final String key) {
         final StartUnderWay start =
-                starts().begin(new StartEntry.Described(project, task, task, "", "SHELL", key));
+                starts().begin(new StartEntry.Described(project, task, "", "", "SHELL", key));
         start.over();
         return start;
     }
 
     private static StartEntry.Described described(final String task, final String key) {
-        return new StartEntry.Described("uc", task, task, "", "SHELL", key);
+        return new StartEntry.Described("uc", task, "", "", "SHELL", key);
     }
 
     private static StartStep step(final StartStep.State state, final String cause) {
@@ -573,5 +582,25 @@ class StartsUnderWayTest {
                         LimitFactors.DEFAULT,
                         () -> text -> HelperLogEnd.withheld(text, List.of(SECRET)),
                         new PrintWriter(warned, true)));
+    }
+
+    // Harm: an analysis and an assistant stand side by side as two names nobody can tell
+    // apart, once each has drawn its key.
+    @Test
+    void theReadableNameStaysWhenTheKeyNamesTheTask() {
+        try (StartUnderWay start =
+                starts().begin(
+                                new StartEntry.Described(
+                                        "uc", "", "Analysis · #728", "", "SHELL", "k"))) {
+            assertThat(starts().list().getFirst().described().display())
+                    .isEqualTo("Analysis · #728");
+
+            start.named("ahead-0a1b2c3d");
+
+            // Read from its file, as after a restart of the daemon.
+            assertThat(starts().list().getFirst().described())
+                    .extracting(StartEntry.Described::task, StartEntry.Described::display)
+                    .containsExactly("ahead-0a1b2c3d", "Analysis · #728");
+        }
     }
 }

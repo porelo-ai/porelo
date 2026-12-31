@@ -34,6 +34,10 @@ public final class LaunchOptions {
 
     private final @Nullable String callerKey;
 
+    private final @Nullable String readable;
+
+    private final boolean certificateMeantToEnd;
+
     private final @Nullable String certifiedAhead;
 
     private final TaskLaunch.RunStarts runStarts;
@@ -74,6 +78,8 @@ public final class LaunchOptions {
         this.uncertifiedYes = builder.uncertifiedYes;
         this.uncertifiedAsker = builder.uncertifiedAsker;
         this.callerKey = builder.callerKey;
+        this.readable = builder.readable;
+        this.certificateMeantToEnd = builder.certificateMeantToEnd;
         this.certifiedAhead = builder.certifiedAhead;
         this.runStarts = builder.runStarts;
         this.runBegins = builder.runBegins;
@@ -134,6 +140,16 @@ public final class LaunchOptions {
     /** The key the program starting this task gave it, or {@code null} when it gave none. */
     @Nullable String callerKey() {
         return callerKey;
+    }
+
+    /** Returns the name its start gave the task for a person, or {@code null} for none. */
+    @Nullable String readable() {
+        return readable;
+    }
+
+    /** Whether the start said that the certificate it draws is meant to end. */
+    boolean certificateMeantToEnd() {
+        return certificateMeantToEnd;
     }
 
     /** The purpose whose stock this start draws its key from, or {@code null} for none. */
@@ -242,6 +258,10 @@ public final class LaunchOptions {
         private Offer.@Nullable Asker uncertifiedAsker;
 
         private @Nullable String callerKey;
+
+        private @Nullable String readable;
+
+        private boolean certificateMeantToEnd;
 
         private @Nullable String certifiedAhead;
 
@@ -353,6 +373,42 @@ public final class LaunchOptions {
                 throw new IllegalArgumentException("the caller's key " + refused);
             }
             this.callerKey = key;
+            return this;
+        }
+
+        /**
+         * Gives this task a name for a person, which its listed start and its row show. No call
+         * takes it and nothing is derived from it, so two tasks may have the same; a task brought
+         * back keeps its own.
+         *
+         * @param name The name, or {@code null} for none.
+         * @return This builder.
+         * @throws IllegalArgumentException When the name cannot be shown as it is.
+         */
+        public Builder shownAs(final @Nullable String name) {
+            final String refused = name == null ? null : ReadableName.refusal(name);
+            if (refused != null) {
+                throw new IllegalArgumentException("the readable name " + refused);
+            }
+            this.readable = name;
+            return this;
+        }
+
+        /**
+         * Says that the task's work is meant to end with the time its key was released for. Given
+         * after {@link #certifiedAhead}, which it reads.
+         *
+         * @param meant Whether it is.
+         * @return This builder.
+         * @throws IllegalArgumentException When the start draws no certified key.
+         */
+        public Builder certificateMeantToEnd(final boolean meant) {
+            if (meant && certifiedAhead == null) {
+                throw new IllegalArgumentException(
+                        "only a certificate of a key certified ahead has a released time to end"
+                                + " with");
+            }
+            this.certificateMeantToEnd = meant;
             return this;
         }
 

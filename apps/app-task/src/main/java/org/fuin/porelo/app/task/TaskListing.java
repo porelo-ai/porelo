@@ -25,7 +25,7 @@ final class TaskListing {
     /**
      * One task's row, in the parts a watching view redraws apart.
      *
-     * @param display The name a person gave it, or its short one.
+     * @param name The name a command takes: the one its start gave the task, or its short one.
      * @param project Its project, or {@code -}.
      * @param securityClass Its class, or {@code -}.
      * @param state What the runtime calls its state, short enough for its column.
@@ -35,7 +35,7 @@ final class TaskListing {
      * @param mark What it runs unsigned or of a project nothing verified, or empty.
      */
     record Row(
-            String display,
+            String name,
             String project,
             String securityClass,
             String state,
@@ -81,11 +81,11 @@ final class TaskListing {
         }
 
         private String before() {
-            // The name a person gave it, or its short one; the project column tells two of one
+            // The name the next command takes, never the readable one; the project column tells two
+            // of one
             // name apart, and 'task status' shows the container.
             return String.format(
-                    "%-38s %-14s %-9s %-18s %-8s ",
-                    display, project, securityClass, state, activity);
+                    "%-38s %-14s %-9s %-18s %-8s ", name, project, securityClass, state, activity);
         }
 
         private String after() {
@@ -119,7 +119,7 @@ final class TaskListing {
         // stated here rather than parsed back out of the runtime's own phrasing.
         final String age = Age.compact(task.since(), now);
         return new Row(
-                task.display(),
+                task.commandName(),
                 task.project() == null ? "-" : task.project(),
                 task.securityClass() == null ? "-" : task.securityClass(),
                 state(task.state()),
@@ -147,7 +147,7 @@ final class TaskListing {
                                 ? "Starting"
                                 : "Starting " + done + " of " + of;
         return new Row(
-                start.display(),
+                StartEntry.Described.commandName(start.task()),
                 start.project().isEmpty() ? "-" : start.project(),
                 "-",
                 state,
@@ -170,7 +170,12 @@ final class TaskListing {
             final StartStep step = start.step();
             if (!RunningStartState.FAILED.equals(start.state())) {
                 if (step != null) {
-                    lines.add("starting: " + start.display() + " - " + step.text() + left(start));
+                    lines.add(
+                            "starting: "
+                                    + StartEntry.Described.commandName(start.task())
+                                    + " - "
+                                    + step.text()
+                                    + left(start));
                 }
                 continue;
             }
@@ -181,7 +186,7 @@ final class TaskListing {
                             : detail == null || detail.isEmpty() ? "" : detail.getFirst();
             lines.add(
                     "not started: "
-                            + start.display()
+                            + StartEntry.Described.commandName(start.task())
                             + (step == null ? "" : " - " + step.text())
                             + (cause.isEmpty() ? "" : ": " + cause));
         }

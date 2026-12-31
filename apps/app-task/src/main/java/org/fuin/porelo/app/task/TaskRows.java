@@ -43,6 +43,16 @@ final class TaskRows {
      */
     static TaskInventory.Task read(final Map<?, ?> row) {
         final String within = text(row, "task");
+        final TaskInventory.Task read = withoutReadableName(row, within);
+        // The daemon sends what is shown; only what no command takes is a readable name.
+        final String shown = text(row, "display");
+        return shown.isEmpty() || shown.equals(read.commandName())
+                ? read
+                : read.toBuilder().readable(shown).build();
+    }
+
+    private static TaskInventory.Task withoutReadableName(
+            final Map<?, ?> row, final String within) {
         return TaskInventory.Task.builder()
                 .name(text(row, "name"))
                 .project(absent(row, "project"))
@@ -97,6 +107,7 @@ final class TaskRows {
                 .forgeBranch(absent(row, "forgeBranch"))
                 .certified(flag(row, "certified"))
                 .certifiedUntil(text(row, "certifiedUntil"))
+                .certificateMeantToEnd(flag(row, "certificateMeantToEnd"))
                 .model(text(row, "model"))
                 .modelLabel(text(row, "modelLabel"))
                 .modelFrom(text(row, "modelFrom"))

@@ -1157,7 +1157,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 new StartEntry.Described(
                         project,
                         name,
-                        name,
+                        "",
                         java.util.Objects.requireNonNullElse(agentName, ""),
                         mode().name(),
                         java.util.Objects.requireNonNullElse(callerKey, ""));

@@ -113,6 +113,13 @@ You want to check that your tasks remain after a daemon restart. Run
 
 See [task process scopes](running-details.md#a-task-outlives-the-daemon).
 
+### Telling your tasks apart
+
+You want to know which task is which. A program that starts tasks through the daemon can give each a
+[readable name](commands-details.md#a-readable-name), kept across restarts of the daemon and the host.
+`porelo task status TASK` prints it as `shown as`; commands take the names `porelo task list` prints. The program can
+also say that a task's certificate [is meant to end](commands-details.md#a-key-drawn-from-a-stock).
+
 ### Ending a task by itself
 
 A task started with `--end-when-settled` is ended by the daemon, once its agent has ended and nothing of it is held

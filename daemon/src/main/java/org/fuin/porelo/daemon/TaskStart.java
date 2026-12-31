@@ -308,7 +308,7 @@ final class TaskStart {
         return new org.fuin.porelo.app.task.StartEntry.Described(
                 start.asks().projectNamed(),
                 start.asks().named(),
-                start.asks().named(),
+                java.util.Objects.requireNonNullElse(start.readableNameGiven(), ""),
                 java.util.Objects.requireNonNullElse(request.agent(), ""),
                 (mode != null
                                 ? mode
@@ -335,7 +335,7 @@ final class TaskStart {
                 new org.fuin.porelo.app.task.StartEntry.Described(
                         before.project(),
                         task,
-                        task,
+                        before.readable(),
                         before.agent(),
                         asked.mode().name(),
                         before.callerKey()));
@@ -619,6 +619,8 @@ final class TaskStart {
                         .waitingForSignIn(signIns, on(request.waitForSignIn()))
                         .keyedBy(callerKey)
                         .certifiedAhead(request.certifiedAhead())
+                        .shownAs(start.readableNameGiven())
+                        .certificateMeantToEnd(start.certificateMeantToEnd())
                         .at(runPlace)
                         .readingPullRequests(RunPlaces.pullRequests(context))
                         .startingRuns(reviews::begin)

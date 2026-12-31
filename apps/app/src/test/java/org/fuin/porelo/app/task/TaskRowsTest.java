@@ -35,6 +35,8 @@ class TaskRowsTest {
                 .waitingFor("an answer")
                 .clearance("ask")
                 .label("the build")
+                .readable("Analysis · #728")
+                .certificateMeantToEnd(true)
                 .waiting(1)
                 .startAction("RUNNING")
                 .startDetail("")

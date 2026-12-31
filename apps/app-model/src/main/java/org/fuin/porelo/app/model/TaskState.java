@@ -51,6 +51,13 @@ public final class TaskState {
     /** When a certified task's current certificate ends, an instant; read with no vault open. */
     public static final String CERTIFIED_UNTIL = "certified-until";
 
+    /**
+     * The end a certified task's certificate is meant to have, an instant, where its start said so.
+     * It holds only while it is the end of the current certificate, so a new one ends it even where
+     * this file could not be taken away.
+     */
+    static final String MEANT_TO_END = "certificate-meant-to-end";
+
     static final List<String> DURABLE =
             List.of(
                     org.fuin.porelo.wire.Sidecar.RECORDED_ID,
@@ -61,6 +68,7 @@ public final class TaskState {
                     TaskInventory.CREDENTIALS_FILE,
                     TaskInventory.PARAMETERS_FILE,
                     TaskInventory.CALLER_KEY_FILE,
+                    TaskInventory.READABLE_FILE,
                     RunPlace.FILE,
                     TaskInventory.GRANTS_FILE,
                     TaskHelpers.FILE,
@@ -73,6 +81,7 @@ public final class TaskState {
                     TaskCertificates.FILE,
                     CERTIFIERS,
                     CERTIFIED_UNTIL,
+                    MEANT_TO_END,
                     RunLimit.RECORDED,
                     "ruleset.nft",
                     "sidecar.json",
@@ -116,6 +125,53 @@ public final class TaskState {
     public static void certifiedUntil(final Path state, final java.time.Instant until)
             throws IOException {
         Files.writeString(state.resolve(CERTIFIED_UNTIL), until.toString());
+    }
+
+    /**
+     * Notes whether a task's first certificate is meant to end, beside its end.
+     *
+     * @param state The task's state directory.
+     * @param until When the released certificate it drew ends, or {@code null} where its start did
+     *     not say that it is meant to end, whatever an earlier task of the name left.
+     * @throws IOException If it cannot be written.
+     */
+    public static void meantToEnd(
+            final Path state, final java.time.@org.jspecify.annotations.Nullable Instant until)
+            throws IOException {
+        if (until == null) {
+            Files.deleteIfExists(state.resolve(MEANT_TO_END));
+        } else {
+            Files.writeString(state.resolve(MEANT_TO_END), until.toString());
+        }
+    }
+
+    /**
+     * Says whether a task's current certificate is meant to end when it does.
+     *
+     * @param state The task's state directory.
+     * @return {@code true} only where its start said so and the certificate is still the one it
+     *     drew.
+     */
+    public static boolean meantToEnd(final Path state) {
+        try {
+            return Files.readString(state.resolve(MEANT_TO_END))
+                    .strip()
+                    .equals(certifiedUntil(state));
+        } catch (IOException ex) {
+            return false;
+        }
+    }
+
+    /**
+     * Takes back that a task's certificate is meant to end, wherever the task's state is, before
+     * another certificate takes its place.
+     *
+     * @param container The task's container.
+     * @throws IOException If it cannot be taken back.
+     */
+    public void notMeantToEnd(final String container) throws IOException {
+        Files.deleteIfExists(paths.get().tasks().containerState(container).resolve(MEANT_TO_END));
+        Files.deleteIfExists(paths.get().tasks().taskRecord(container).resolve(MEANT_TO_END));
     }
 
     /**

@@ -140,7 +140,7 @@ class AttachDuringStartTest extends TaskRunCommandSupport {
                             StartsUnderWay.of(context)
                                     .begin(
                                             new StartEntry.Described(
-                                                    "uc", "fresh", "fresh", "", "SHELL", "")));
+                                                    "uc", "fresh", "", "", "SHELL", "")));
                     start.get()
                             .step(
                                     new org.fuin.porelo.app.model.StartStep(
@@ -179,7 +179,7 @@ class AttachDuringStartTest extends TaskRunCommandSupport {
                             StartsUnderWay.of(context)
                                     .begin(
                                             new StartEntry.Described(
-                                                    "uc", "shell", "shell", "", "SHELL", "")));
+                                                    "uc", "shell", "", "", "SHELL", "")));
                     return null;
                 });
 

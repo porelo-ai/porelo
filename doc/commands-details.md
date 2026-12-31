@@ -357,6 +357,17 @@ key is claimed before anything is made; a start that made nothing frees it, and 
 it made its task. A start that brings an existing task back by its name keeps that task's key and claims nothing. The
 key proves nothing about its caller, and a task's own endpoint cannot give one.
 
+#### A readable name
+
+`Start`'s `display` gives the task a name for a person, such as `Analysis · #728 · demo`: one line of 1 to 100
+characters without control characters or line separators. Any other is refused as `InvalidParameter` naming `display`
+before anything is made, and none is cut. `List` and `Watch` answer it as `display`, for the start from its first moment and
+for the task after it, also after a restart of the daemon or the machine. No call takes it, nothing is derived from it,
+and two tasks may have the same. A start that brings an existing task back leaves that task's name as it is, and so does
+a caption set with `porelo task label`. `porelo task list` and `porelo task watch` print the name the next command takes;
+`porelo task status` adds the readable one as `shown as`, and `--json` carries it as `display`. A task's own endpoint
+cannot give one.
+
 #### A key drawn from a stock
 
 `--certified-ahead <purpose>`, like `Start`'s `certifiedAhead`: the start takes the oldest key of exactly this purpose
@@ -365,6 +376,11 @@ stock, and the task starts certified, with no ssh agent asked, attended or not, 
 without a workspace signs for a service the project's signed list names. It needs `--caller-key` and takes no task
 name, and always creates a new task, never the one this checkout started. The caller key's claim comes first, so a
 start refused for it draws nothing.
+
+`Start`'s `certificateMeantToEnd`, given with `certifiedAhead` alone, says that the task's work is meant to end with the
+time its key was released for. The task then answers `certificateMeantToEnd` as true while it holds that certificate;
+`porelo task certify` gives it an ordinary one, and the answer is false from then on, as it is for every other task. It
+changes no certificate and no right, and a task's own endpoint cannot give it.
 
 A key's release is signed into its certificate by `porelo task certify --stock`, and is read from there, never from a
 file beside it. A start that reads every repository (`--all-repositories`) needs a key released with

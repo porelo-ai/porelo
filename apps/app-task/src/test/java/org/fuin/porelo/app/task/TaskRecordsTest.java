@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -148,6 +149,7 @@ class TaskRecordsTest {
                         false,
                         null,
                         org.fuin.porelo.wire.WhenSettled.STOP,
+                        null,
                         null);
 
         assertThatThrownBy(() -> records.writeProfile(CONTAINER, profile, notices))
@@ -280,11 +282,15 @@ class TaskRecordsTest {
         final Path file =
                 new TaskRecords(context)
                         .writeCertifiers(
-                                CONTAINER, "marker signers", Instant.parse("2030-01-01T00:00:00Z"));
+                                CONTAINER,
+                                "marker signers",
+                                Instant.parse("2030-01-01T00:00:00Z"),
+                                false);
 
         assertThat(file).isEqualTo(state.resolve("certifiers"));
         assertThat(Files.readString(file)).isEqualTo("marker signers");
         assertThat(Files.readString(state.resolve("certified-until")))
                 .isEqualTo("2030-01-01T00:00:00Z");
+        assertThat(TaskState.meantToEnd(state)).as("nobody said so").isFalse();
     }
 }

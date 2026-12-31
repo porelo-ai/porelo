@@ -268,7 +268,7 @@ class StopWhileStartingTest {
                         StartsUnderWay.of(context)
                                 .begin(
                                         new StartEntry.Described(
-                                                "default", "t1", "t1", "", "SHELL", ""));
+                                                "default", "t1", "", "", "SHELL", ""));
                 StartSteps.Whole whole = StartSteps.Whole.begin().listedAt(accepted)) {
             underWay = accepted;
             return start.apply(steps().within(whole));

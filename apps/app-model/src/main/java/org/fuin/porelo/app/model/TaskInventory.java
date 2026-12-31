@@ -142,6 +142,10 @@ public final class TaskInventory {
      *     without a screen.
      * @param helpersEnded The helpers that memory ended and that do not run again, empty when none
      *     is known.
+     * @param readable The name its start gave it for a person, or {@code null}; no call takes it,
+     *     and two tasks may have the same.
+     * @param certificateMeantToEnd Whether its start said that its work is meant to end with the
+     *     time its key was released for, and it still holds that certificate.
      */
     public record Task(
             String name,
@@ -192,7 +196,9 @@ public final class TaskInventory {
             @Nullable String effort,
             @Nullable String conversation,
             @Nullable Boolean viewOpen,
-            List<HelperEndings.Ended> helpersEnded) {
+            List<HelperEndings.Ended> helpersEnded,
+            @Nullable String readable,
+            boolean certificateMeantToEnd) {
 
         /**
          * Returns the task's name within its project.
@@ -212,12 +218,22 @@ public final class TaskInventory {
         }
 
         /**
-         * Returns the name a client shows for the task: the one its start was given, else its short
-         * name, else its container's.
+         * Returns the name a client shows for the task: the readable one its start gave it, else
+         * the name a command takes.
          *
          * @return The name to show; never the identity a call takes, which is {@link #name()}.
          */
         public String display() {
+            return readable != null ? readable : commandName();
+        }
+
+        /**
+         * Returns the name a person types into the next command: the one its start was given, else
+         * its short name, else its container's.
+         *
+         * @return It, never the readable one, which no command takes.
+         */
+        public String commandName() {
             final String within = shortName();
             return named != null ? named : within != null ? within : name;
         }
@@ -271,6 +287,7 @@ public final class TaskInventory {
             map.put("forgeBranch", forgeBranch == null ? "" : forgeBranch);
             map.put("certified", certified);
             map.put("certifiedUntil", certifiedUntil);
+            map.put("certificateMeantToEnd", certificateMeantToEnd);
             // Beside certified, which it does not replace: false where nothing verified the
             // project's file, and true for the project default, which has none to verify.
             map.put("verified", verified());
@@ -480,6 +497,8 @@ public final class TaskInventory {
             builder.conversation = conversation;
             builder.viewOpen = viewOpen;
             builder.helpersEnded = helpersEnded;
+            builder.readable = readable;
+            builder.certificateMeantToEnd = certificateMeantToEnd;
             builder.supplied.addAll(Builder.REQUIRED);
             return builder;
         }
@@ -568,6 +587,8 @@ public final class TaskInventory {
 
             private @Nullable Boolean viewOpen;
             private List<HelperEndings.Ended> helpersEnded = List.of();
+            private @Nullable String readable;
+            private boolean certificateMeantToEnd;
 
             private Builder() {}
 
@@ -1044,6 +1065,30 @@ public final class TaskInventory {
             }
 
             /**
+             * Sets {@code readable}. Defaults to {@code null}.
+             *
+             * @param value The name its start gave it for a person, or {@code null}.
+             * @return This builder.
+             */
+            public Builder readable(final @Nullable String value) {
+                this.readable = value;
+                supplied.add("readable");
+                return this;
+            }
+
+            /**
+             * Sets {@code certificateMeantToEnd}. Defaults to {@code false}.
+             *
+             * @param value Whether its current certificate is meant to end.
+             * @return This builder.
+             */
+            public Builder certificateMeantToEnd(final boolean value) {
+                this.certificateMeantToEnd = value;
+                supplied.add("certificateMeantToEnd");
+                return this;
+            }
+
+            /**
              * Sets {@code named}. Defaults to {@code null}.
              *
              * @param value The name its start was given, or {@code null} when it took its
@@ -1246,7 +1291,9 @@ public final class TaskInventory {
                         effort,
                         conversation,
                         viewOpen,
-                        helpersEnded);
+                        helpersEnded,
+                        readable,
+                        certificateMeantToEnd);
             }
         }
     }
@@ -1875,6 +1922,9 @@ public final class TaskInventory {
      */
     static final String CALLER_KEY_FILE = "caller-key";
 
+    /** The file a start writes its readable name into, as it does its caller's key. */
+    static final String READABLE_FILE = "readable-name";
+
     /**
      * Writes the key a start's caller gave it, where its state is made; a start given none leaves
      * none, whatever an earlier task of the name left.
@@ -1885,47 +1935,81 @@ public final class TaskInventory {
      */
     public static void writeCallerKey(final Path state, final @Nullable String key)
             throws java.io.IOException {
-        final Path file = state.resolve(CALLER_KEY_FILE);
-        if (key == null) {
+        writeGiven(state.resolve(CALLER_KEY_FILE), key);
+    }
+
+    /**
+     * Writes the readable name a start gave its task, where its state is made; a start that gave
+     * none leaves none, whatever an earlier task of the name left.
+     *
+     * @param state The task's state directory.
+     * @param readable The name, as given, or {@code null} for none.
+     * @throws java.io.IOException If it cannot be written.
+     */
+    public static void writeReadableName(final Path state, final @Nullable String readable)
+            throws java.io.IOException {
+        writeGiven(state.resolve(READABLE_FILE), readable);
+    }
+
+    private static void writeGiven(final Path file, final @Nullable String given)
+            throws java.io.IOException {
+        if (given == null) {
             Files.deleteIfExists(file);
             return;
         }
-        Files.writeString(file, key, java.nio.charset.StandardCharsets.UTF_8);
+        Files.writeString(file, given, java.nio.charset.StandardCharsets.UTF_8);
         Files.setPosixFilePermissions(
                 file, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
     }
 
     /**
-     * Returns the key the program that started a task gave it: from its state where it runs, else
-     * from the record a reboot does not reach; from its profile, else from what its start wrote
-     * before the profile existed.
+     * Returns the key the program that started a task gave it.
      *
      * @param container The task's container.
      * @return The key, or {@code ""} when its start was given none.
      */
     String callerKey(final String container) {
+        final String key =
+                given(container, CALLER_KEY_FILE, org.fuin.porelo.wire.TaskProfile::callerKey);
+        return key == null ? "" : key;
+    }
+
+    /** Returns the readable name a task's start gave it, or {@code null} for none. */
+    private @Nullable String readableName(final String container) {
+        return given(container, READABLE_FILE, org.fuin.porelo.wire.TaskProfile::readable);
+    }
+
+    /**
+     * Returns what a task's start was given: from its state where it runs, else from the record a
+     * reboot does not reach; from its profile, else from what its start wrote before the profile
+     * existed.
+     */
+    private @Nullable String given(
+            final String container,
+            final String early,
+            final java.util.function.Function<org.fuin.porelo.wire.TaskProfile, @Nullable String>
+                    recorded) {
         final Path runtime = parts.paths().get().tasks().containerState(container);
-        // A runtime directory that holds neither says nothing of the key: made again after a
-        // reboot before its records were put back, it answered "none" for a keyed task.
+        // A runtime directory that holds neither says nothing of it: made again after a reboot
+        // before its records were put back, it answered "none" for a keyed task.
         final Path state =
                 Files.isRegularFile(runtime.resolve(org.fuin.porelo.wire.TaskProfile.FILE))
-                                || Files.isRegularFile(runtime.resolve(CALLER_KEY_FILE))
+                                || Files.isRegularFile(runtime.resolve(early))
                         ? runtime
                         : parts.paths().get().tasks().taskRecord(container);
         final org.fuin.porelo.wire.TaskProfile profile =
                 org.fuin.porelo.wire.TaskProfile.readFrom(state);
         if (profile != null) {
-            final String recorded = profile.callerKey();
-            return recorded == null ? "" : recorded;
+            return recorded.apply(profile);
         }
         try {
-            final Path file = state.resolve(CALLER_KEY_FILE);
+            final Path file = state.resolve(early);
             return Files.isRegularFile(file)
                     ? Files.readString(file, java.nio.charset.StandardCharsets.UTF_8)
-                    : "";
+                    : null;
         } catch (java.io.IOException ex) {
             // A file that cannot be read says nothing; the task is still listed.
-            return "";
+            return null;
         }
     }
 
@@ -2492,6 +2576,12 @@ public final class TaskInventory {
                                                         .taskRecord(summary.name())
                                                 : state)
                                         .resolve(TaskState.CERTIFIERS)))
+                .readable(readableName(summary.name()))
+                .certificateMeantToEnd(
+                        TaskState.meantToEnd(
+                                restartTookIt
+                                        ? parts.paths().get().tasks().taskRecord(summary.name())
+                                        : state))
                 .certifiedUntil(
                         TaskState.certifiedUntil(
                                 (restartTookIt

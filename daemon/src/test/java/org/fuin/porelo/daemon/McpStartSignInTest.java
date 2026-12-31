@@ -44,7 +44,9 @@ class McpStartSignInTest {
         assertThat(persons)
                 .containsExactly(
                         "allRepositories",
+                        "certificateMeantToEnd",
                         "conversation",
+                        "display",
                         "endWithAgent",
                         "given",
                         "online",

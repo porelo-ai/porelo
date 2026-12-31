@@ -2484,6 +2484,8 @@ class McpTaskSocketsTest {
         refusedOnes.put("endWithAgent", true);
         refusedOnes.put("certify", true);
         refusedOnes.put("callerKey", "offer-17");
+        refusedOnes.put("display", "Assistant");
+        refusedOnes.put("certificateMeantToEnd", true);
         refusedOnes.put("conversation", "plan-7");
         refusedOnes.put("fromLanded", Map.of("task", "other"));
         refusedOnes.put("goesOnIn", "https://forge.example/uc/shop/pull/7");

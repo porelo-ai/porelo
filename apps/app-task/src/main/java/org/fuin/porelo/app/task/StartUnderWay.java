@@ -91,7 +91,7 @@ public final class StartUnderWay implements StartSteps.Listed, AutoCloseable {
                 new StartEntry.Described(
                         said(described.project()),
                         said(described.task()),
-                        said(described.display()),
+                        shown(described.readable()),
                         said(described.agent()),
                         described.mode(),
                         described.callerKey());
@@ -350,7 +350,7 @@ public final class StartUnderWay implements StartSteps.Listed, AutoCloseable {
                         new StartEntry.Described(
                                 before.project(),
                                 said(task),
-                                said(task),
+                                before.readable(),
                                 before.agent(),
                                 before.mode(),
                                 before.callerKey()),
@@ -555,6 +555,12 @@ public final class StartUnderWay implements StartSteps.Listed, AutoCloseable {
         } catch (final IOException | RuntimeException ex) {
             warn(ex);
         }
+    }
+
+    /** A readable name as its caller gave it, unless it holds a value of the vault. */
+    private String shown(final String readable) {
+        final String without = said(readable);
+        return without.equals(HelperLogEnd.withheld(readable, List.of())) ? readable : without;
     }
 
     private String said(final String text) {

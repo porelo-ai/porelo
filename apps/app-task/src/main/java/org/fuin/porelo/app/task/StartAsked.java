@@ -93,9 +93,13 @@ public final class StartAsked {
      * told apart, in that order.
      *
      * @return The refusal, or {@code null} when it is none.
-     * @throws BadRequest Naming {@code callerKey} for one no listing could give back as given.
+     * @throws BadRequest Naming {@code callerKey} for one no listing could give back as given,
+     *     {@code display} for one no person could be shown, or {@code certificateMeantToEnd}
+     *     without a key certified ahead.
      */
     public @Nullable String wrongUse() {
+        readableNameGiven();
+        certificateMeantToEnd();
         String wrongUse =
                 ShortName.refusal(request.short_()).map(reason -> "short: " + reason).orElse(null);
         if (wrongUse == null) wrongUse = noAgentRefusal();
@@ -263,6 +267,36 @@ public final class StartAsked {
             throw new BadRequest("callerKey");
         }
         return key;
+    }
+
+    /**
+     * Returns the name a start's caller gives the task for a person, taken as given.
+     *
+     * @return It, or {@code null} when none was given.
+     * @throws BadRequest Naming {@code display} for one that cannot be shown as it is.
+     */
+    public @Nullable String readableNameGiven() {
+        final String name = request.display();
+        if (name != null && ReadableName.refusal(name) != null) {
+            throw new BadRequest("display");
+        }
+        return name;
+    }
+
+    /**
+     * Says whether the start's certificate is meant to end with the time its key was released for.
+     *
+     * @return Whether it is.
+     * @throws BadRequest Naming {@code certificateMeantToEnd} where the start draws no key
+     *     certified ahead, which alone has a released time.
+     */
+    public boolean certificateMeantToEnd() {
+        final boolean meant = on(request.certificateMeantToEnd());
+        final String purpose = request.certifiedAhead();
+        if (meant && (purpose == null || purpose.isEmpty())) {
+            throw new BadRequest("certificateMeantToEnd");
+        }
+        return meant;
     }
 
     /**

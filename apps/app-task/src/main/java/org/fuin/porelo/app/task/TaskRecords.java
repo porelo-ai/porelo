@@ -269,14 +269,20 @@ final class TaskRecords {
      * @param container Container name.
      * @param signers The certifiers' keys, as the gate reads them.
      * @param validBefore When the certificate ends.
+     * @param meantToEnd Whether the start said that it is meant to, and it is a released one.
      * @return The file written.
      * @throws IOException If it cannot be written.
      */
-    Path writeCertifiers(final String container, final String signers, final Instant validBefore)
+    Path writeCertifiers(
+            final String container,
+            final String signers,
+            final Instant validBefore,
+            final boolean meantToEnd)
             throws IOException {
         final Path file = state(container).resolve(TaskState.CERTIFIERS);
         Files.writeString(file, signers);
         TaskState.certifiedUntil(state(container), validBefore);
+        TaskState.meantToEnd(state(container), meantToEnd ? validBefore : null);
         return file;
     }
 }

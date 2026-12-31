@@ -196,6 +196,7 @@ final class Enrolling implements LaunchStep<EnrollingAsked, Enrolled> {
         Directories.create(state);
         // First, so a start that fails from here on is still found by its caller's key.
         TaskInventory.writeCallerKey(state, input.callerKey());
+        TaskInventory.writeReadableName(state, input.readable());
         final CallerKeyClaims.Held claimed = input.callerKeyClaim();
         if (claimed != null) {
             claimed.made();

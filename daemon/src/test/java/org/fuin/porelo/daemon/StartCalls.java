@@ -152,6 +152,10 @@ final class StartCalls {
         return asking(fields).noAgentRefusal();
     }
 
+    static @Nullable String wrongUse(final Map<String, Object> fields) {
+        return ContractCalls.refusing(() -> asking(fields).wrongUse());
+    }
+
     static @Nullable String callerKey(final Map<String, Object> fields) {
         return ContractCalls.refusing(() -> asking(fields).callerKeyGiven());
     }

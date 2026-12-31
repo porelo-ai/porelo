@@ -64,6 +64,22 @@ class TaskProfileTest {
         assertThat(TaskProfile.readFrom(dir)).extracting(TaskProfile::view).isEqualTo(view);
     }
 
+    // Harm: a caption or a changed clearance takes away the name a person knows the task by.
+    @Test
+    void theReadableNameIsReadBackAndKeptThroughEdits(@TempDir Path dir) throws IOException {
+        Files.writeString(
+                dir.resolve(TaskProfile.FILE),
+                "{\"version\":12,\"mode\":\"agent\",\"readable\":\"Analysis · #728\"}");
+
+        final TaskProfile read = TaskProfile.readFrom(dir);
+        assertThat(read).isNotNull();
+        read.withLabel("caption").withClearance("allow").writeTo(dir);
+
+        assertThat(TaskProfile.readFrom(dir))
+                .extracting(TaskProfile::readable)
+                .isEqualTo("Analysis · #728");
+    }
+
     @Test
     void aProfileOfBeforeScreensHasNone(@TempDir Path dir) throws IOException {
         Files.writeString(dir.resolve(TaskProfile.FILE), "{\"version\":11,\"mode\":\"agent\"}");

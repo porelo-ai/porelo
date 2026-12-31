@@ -61,6 +61,7 @@ class DaemonWithoutAFunctionTest {
                     Map.entry("screenGiven", true),
                     Map.entry("certify", true),
                     Map.entry("certifiedAhead", "ahead"),
+                    Map.entry("certificateMeantToEnd", true),
                     Map.entry("waitForSignIn", true),
                     Map.entry("given", Map.of()),
                     Map.entry("clearance", "prompt"));

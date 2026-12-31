@@ -175,9 +175,34 @@ Feature: A start through the daemon has the person's own computer certify its ta
             start carded
             signer carded
             echo "stock with a card: $(stock)"
-            timeout 900 porelo task start --project certifying --repository certifying --agent stub --detach \
-                --clearance deny --certified-ahead nightly --caller-key "caller-$(date +%s%N)" --json < /dev/null
-            echo "started from the stock: $?"
+            { daemon_python; cat <<'PY'; } > "$base/start.py"
+            import subprocess, sys, time
+            shown = "Analysis · #728 · demo"
+            key = "caller-" + str(time.time_ns())
+            code, starting = None, []
+            def rows(kind):
+                return [each for each in daemon_ask("TaskControl/List", {}).get(kind) or [] if each["callerKey"] == key]
+            for event, reply in daemon_stream("TaskControl/Start", {
+                    "project": "certifying", "repository": "certifying", "agent": "stub", "clearance": "deny",
+                    "keep": True, "certifiedAhead": "nightly", "callerKey": key, "display": shown,
+                    "certificateMeantToEnd": True}):
+                if event == "error":
+                    print("error:", json.dumps(reply))
+                starting += [each["display"] for each in rows("starts")]
+                if event != "more":
+                    code = reply.get("exitCode")
+            print("started from the stock:", code)
+            print("shown while it starts:", sorted(set(starting)))
+            task = rows("tasks")[0]
+            print("shown as a task:", task["display"], "meant to end:", task["certificateMeantToEnd"])
+            print("its own name:", task["short"].startswith("ahead-"))
+            listed = subprocess.run(["porelo", "task", "list"], capture_output=True, text=True).stdout
+            print("listed by its own name:", task["short"] in listed and shown not in listed)
+            subprocess.run(["porelo", "task", "certify", task["name"]], check=True, stdin=subprocess.DEVNULL)
+            task = rows("tasks")[0]
+            print("certified anew:", task["display"], "meant to end:", task["certificateMeantToEnd"])
+            PY
+            timeout 900 python3 "$base/start.py"
             signer ahead-
             podman exec --user agent porelo-certifying_carded sh -c 'cd /workspace && echo more >> README.md &&
                 git add README.md && git -c user.email=agent@localhost -c user.name=agent commit -qm "acceptance: more" &&
@@ -191,6 +216,11 @@ Feature: A start through the daemon has the person's own computer certify its ta
         And its output contains "carded certified by the card's key: True"
         And its output contains "1 certified key left"
         And its output contains "started from the stock: 0"
+        And its output contains "shown while it starts: ['Analysis · #728 · demo']"
+        And its output contains "shown as a task: Analysis · #728 · demo meant to end: True"
+        And its output contains "its own name: True"
+        And its output contains "listed by its own name: True"
+        And its output contains "certified anew: Analysis · #728 · demo meant to end: False"
         And its output contains "ahead- certified by the card's key: True"
         And its output contains "pushed: 0"
 

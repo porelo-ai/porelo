@@ -144,7 +144,8 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
             return 69;
         }
 
-        line(out, "task", task.display());
+        line(out, "task", task.commandName());
+        line(out, "shown as", task.readable());
         line(out, "label", task.label());
         line(out, "project", task.project());
         line(out, "container", task.name());

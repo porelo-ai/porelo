@@ -279,7 +279,7 @@ final class TaskWatch implements AutoCloseable {
             return "clearance questions are not followed here: " + unfollowed;
         }
         final Map<String, String> names = new LinkedHashMap<>();
-        tasks.forEach(task -> names.put(task.name(), task.display()));
+        tasks.forEach(task -> names.put(task.name(), task.commandName()));
         final Set<String> asking = new LinkedHashSet<>();
         int count = 0;
         for (final Question question : questions.values()) {
@@ -459,19 +459,19 @@ final class TaskWatch implements AutoCloseable {
                     out.println(
                             at
                                     + " "
-                                    + task.row().display()
+                                    + task.row().name()
                                     + " listed: "
                                     + task.line().text().strip());
                 } else {
                     final String changed = changes(old, task);
                     if (!changed.isEmpty()) {
-                        out.println(at + " " + task.row().display() + " " + changed);
+                        out.println(at + " " + task.row().name() + " " + changed);
                     }
                 }
             }
             for (final Shown task : before.tasks()) {
                 if (!is.containsKey(task.name())) {
-                    out.println(at + " " + task.row().display() + " is no longer listed");
+                    out.println(at + " " + task.row().name() + " is no longer listed");
                 }
             }
             if (!before.hint().equals(frame.hint())) {
@@ -504,7 +504,7 @@ final class TaskWatch implements AutoCloseable {
         /** Says what changed of a task other than its age, as "field old -> new" pairs. */
         private static String changes(final Shown old, final Shown task) {
             final List<String> said = new ArrayList<>();
-            change(said, "name", old.row().display(), task.row().display());
+            change(said, "name", old.row().name(), task.row().name());
             change(said, "project", old.row().project(), task.row().project());
             change(said, "class", old.row().securityClass(), task.row().securityClass());
             change(said, "state", old.row().state(), task.row().state());

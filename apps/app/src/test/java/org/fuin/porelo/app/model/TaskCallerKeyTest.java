@@ -139,6 +139,62 @@ class TaskCallerKeyTest {
                 .isEqualTo("offer-17");
     }
 
+    // Harm: after a reboot or a daemon's restart a person cannot tell which task is which.
+    @Test
+    void theReadableNameIsShownBeforeTheProfileExistsAndFromTheSavedRecord() throws IOException {
+        final Path state = Files.createDirectories(context.paths().tasks().containerState(TASK));
+        TaskInventory.writeReadableName(state, "Analysis · #728");
+        runner.answering("ps", row(true));
+        assertThat(rows().getFirst()).as("early").containsEntry("display", "Analysis · #728");
+
+        final Path record = context.paths().tasks().taskRecord(TASK);
+        new TaskState(context).save(TASK);
+        Files.delete(state.resolve(TaskInventory.READABLE_FILE));
+        Files.delete(state);
+        assertThat(rows().getFirst())
+                .as("early, after a reboot")
+                .containsEntry("display", "Analysis · #728");
+        Files.delete(record.resolve(TaskInventory.READABLE_FILE));
+        profile(state, null, "Analysis · #728");
+        new TaskState(context).save(TASK);
+        try (java.util.stream.Stream<Path> files = Files.list(state)) {
+            for (final Path each : files.toList()) {
+                Files.delete(each);
+            }
+        }
+        Files.delete(state);
+        assertThat(rows().getFirst())
+                .as("saved")
+                .containsEntry("display", "Analysis · #728")
+                .containsEntry("name", TASK);
+    }
+
+    // Harm: the window offers to extend a certificate that is meant to end, or hides that offer for
+    // one a person has just certified for another week.
+    @Test
+    void aCertificateIsMeantToEndOnlyWhileItIsTheOneTheStartDrew() throws IOException {
+        final java.time.Instant released = java.time.Instant.parse("2026-11-12T11:00:00Z");
+        final Path state = context.paths().tasks().containerState(TASK);
+        profile(state, null);
+        TaskState.certifiedUntil(state, released);
+        runner.answering("ps", row(true));
+        assertThat(rows().getFirst())
+                .as("nobody said so")
+                .containsEntry("certificateMeantToEnd", false);
+
+        TaskState.meantToEnd(state, released);
+        assertThat(rows().getFirst()).containsEntry("certificateMeantToEnd", true);
+        new TaskState(context).save(TASK);
+        assertThat(TaskState.meantToEnd(context.paths().tasks().taskRecord(TASK)))
+                .as("where a reboot does not reach it")
+                .isTrue();
+
+        new TaskState(context).notMeantToEnd(TASK);
+        new TaskState(context).certified(TASK, released);
+        assertThat(rows().getFirst()).containsEntry("certificateMeantToEnd", false);
+        assertThat(TaskState.meantToEnd(context.paths().tasks().taskRecord(TASK))).isFalse();
+    }
+
     private List<Map<String, Object>> rows() {
         final TaskInventory inventory = new TaskInventory(TaskInventory.Parts.of(context), null);
         return inventory.rows(inventory.tasks());
@@ -146,6 +202,11 @@ class TaskCallerKeyTest {
 
     /** A profile as a start writes it, the key among its fields when it was given one. */
     private static void profile(final Path state, final String key) throws IOException {
+        profile(state, key, null);
+    }
+
+    private static void profile(final Path state, final String key, final String readable)
+            throws IOException {
         Files.createDirectories(state);
         new Sidecar(
                         Sidecar.VERSION,
@@ -163,6 +224,9 @@ class TaskCallerKeyTest {
         document.put("clearance", "prompt");
         if (key != null) {
             document.put("callerKey", key);
+        }
+        if (readable != null) {
+            document.put("readable", readable);
         }
         Files.writeString(state.resolve(TaskProfile.FILE), Json.write(document));
     }

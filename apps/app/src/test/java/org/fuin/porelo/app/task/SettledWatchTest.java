@@ -184,6 +184,7 @@ class SettledWatchTest {
                         false,
                         null,
                         whenSettled,
+                        null,
                         null)
                 .writeTo(state());
     }

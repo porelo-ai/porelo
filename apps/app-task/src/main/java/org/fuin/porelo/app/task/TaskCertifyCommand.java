@@ -260,6 +260,23 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
                             certifiers,
                             TaskCertification.validity(context),
                             Clock.systemUTC());
+            // Before the new one is stored, so none but the drawn one is ever said to be meant to
+            // end.
+            try {
+                new TaskReservations(context)
+                        .locked(
+                                () -> {
+                                    if (!new TaskIdentities(context).matches(owner))
+                                        throw new java.io.IOException(
+                                                "the task's identity changed");
+                                    new TaskState(context).notMeantToEnd(owner.container());
+                                    return Boolean.TRUE;
+                                });
+            } catch (java.io.IOException ex) {
+                err.println("porelo: nothing was changed: " + ex.getMessage());
+                err.flush();
+                return 70;
+            }
             final String unkept =
                     secrets.keepSigning(
                             owner,
@@ -270,8 +287,7 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
                 err.flush();
                 return 70;
             }
-            new TaskCertificateRecords(context).keep(name, login, issued.certificate());
-            // Last, and only said: the certificate holds whether a list can tell its end or not.
+            // Before the record, which may fail, so no list goes on naming the end before.
             try {
                 new TaskReservations(context)
                         .locked(
@@ -289,6 +305,7 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
                 err.println("porelo: a list will not say the new end: " + ex.getMessage());
                 err.flush();
             }
+            new TaskCertificateRecords(context).keep(name, login, issued.certificate());
             out.println(
                     "certified "
                             + name

@@ -127,6 +127,7 @@ class EnrollingTest {
                                 workspace,
                                 parts,
                                 callerKey,
+                                null,
                                 claim,
                                 null,
                                 AgentSideFixture.APP),

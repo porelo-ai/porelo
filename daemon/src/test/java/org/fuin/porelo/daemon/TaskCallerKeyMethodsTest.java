@@ -140,4 +140,37 @@ class TaskCallerKeyMethodsTest {
     void aStartNoTaskHoldsTheKeyOfRefusesNothing() {
         TaskStart.callerKeyRefused(null);
     }
+
+    // Harm: a list shows two rows for one task, or the end of a certificate nobody released is
+    // called meant.
+    @Test
+    void aNameNoLineCanShowAndAMeantEndWithoutAReleasedKeyAreRefusedNamingThem() {
+        for (final String name : java.util.List.of("", "a\u2028b", "a".repeat(101))) {
+            assertThatThrownBy(() -> StartCalls.wrongUse(Map.of("display", name)))
+                    .hasMessageContaining("InvalidParameter")
+                    .isInstanceOfSatisfying(
+                            ContractException.class,
+                            refused ->
+                                    assertThat(refused.parameters())
+                                            .containsEntry("parameter", "display"));
+        }
+        assertThatThrownBy(() -> StartCalls.wrongUse(Map.of("certificateMeantToEnd", true)))
+                .isInstanceOfSatisfying(
+                        ContractException.class,
+                        refused ->
+                                assertThat(refused.parameters())
+                                        .containsEntry("parameter", "certificateMeantToEnd"));
+        assertThat(
+                        StartCalls.wrongUse(
+                                Map.of(
+                                        "display",
+                                        "Analysis · #728",
+                                        "certifiedAhead",
+                                        "nightly",
+                                        "callerKey",
+                                        "k",
+                                        "certificateMeantToEnd",
+                                        true)))
+                .isNull();
+    }
 }

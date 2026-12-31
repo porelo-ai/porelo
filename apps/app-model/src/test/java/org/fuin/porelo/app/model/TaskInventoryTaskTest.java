@@ -109,6 +109,8 @@ class TaskInventoryTaskTest {
                 .conversation("plan-1")
                 .viewOpen(true)
                 .helpersEnded(HELPERS_ENDED)
+                .readable("Analysis · #728")
+                .certificateMeantToEnd(true)
                 .build();
     }
 
@@ -219,7 +221,9 @@ class TaskInventoryTaskTest {
                                 null,
                                 null,
                                 null,
-                                List.of()));
+                                List.of(),
+                                null,
+                                false));
     }
 
     @ParameterizedTest
@@ -420,6 +424,8 @@ class TaskInventoryTaskTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final TaskInventory.Task.Builder reversed = TaskInventory.Task.builder();
+        reversed.certificateMeantToEnd(true);
+        reversed.readable("Analysis · #728");
         reversed.helpersEnded(HELPERS_ENDED);
         reversed.effort("high");
         reversed.lacks(List.of("security_label"));

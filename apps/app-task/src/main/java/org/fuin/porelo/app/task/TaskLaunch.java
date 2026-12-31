@@ -5208,6 +5208,7 @@ public final class TaskLaunch {
                                         at.workspace(),
                                         options.startParts().parts(),
                                         options.callerKey(),
+                                        options.readable(),
                                         callerKeyClaim,
                                         options.runPlace(),
                                         workedOn),
@@ -6572,7 +6573,8 @@ public final class TaskLaunch {
                         request.endWithAgent(),
                         request.conversation(),
                         request.whenSettled(),
-                        view),
+                        view,
+                        options.readable()),
                 notices);
     }
 
@@ -7990,7 +7992,12 @@ public final class TaskLaunch {
             throws java.io.IOException {
         final java.nio.file.Path file =
                 records.writeCertifiers(
-                        container, issued.signers(), issued.certificate().validBefore());
+                        container,
+                        issued.signers(),
+                        issued.certificate().validBefore(),
+                        options.certificateMeantToEnd()
+                                && org.fuin.porelo.app.certify.KeyRelease.of(issued.certificate())
+                                        .isPresent());
         return new GateWiring.Certified(
                 issued.principal(),
                 file,

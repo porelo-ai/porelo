@@ -76,7 +76,7 @@ public record StartEntry(
      *
      * @param project The project, or empty.
      * @param task The task's name in it, or empty while none is chosen.
-     * @param display What a person is shown for the task.
+     * @param readable The name its caller gave it for a person, or empty; no call takes it.
      * @param agent The agent, or empty.
      * @param mode SHELL, AGENT or UNATTENDED.
      * @param callerKey The starting program's own key, or empty.
@@ -84,7 +84,7 @@ public record StartEntry(
     public record Described(
             String project,
             String task,
-            String display,
+            String readable,
             String agent,
             String mode,
             String callerKey) {
@@ -92,9 +92,23 @@ public record StartEntry(
         /** What a person is shown while the task has no name. */
         static final String NEW_TASK = "A new task";
 
-        /** Shows a task without a name as a new one. */
-        public Described {
-            display = display.isEmpty() ? NEW_TASK : display;
+        /**
+         * Returns what a person is shown for the task.
+         *
+         * @return Its readable name, else the name a command takes, else that it is a new one.
+         */
+        public String display() {
+            return readable.isEmpty() ? commandName(task) : readable;
+        }
+
+        /**
+         * Returns the name a person types into the next command.
+         *
+         * @param task The task's name in its project, or empty while none is chosen.
+         * @return It, or that the task is a new one.
+         */
+        static String commandName(final String task) {
+            return task.isEmpty() ? NEW_TASK : task;
         }
 
         /** Whether a start of the other takes the place of a failed one of this. */
@@ -232,7 +246,7 @@ public record StartEntry(
         all.put("processStart", processStart);
         all.put("project", described.project());
         all.put("task", described.task());
-        all.put("display", described.display());
+        all.put("readable", described.readable());
         all.put("agent", described.agent());
         all.put("mode", described.mode());
         all.put("callerKey", described.callerKey());
@@ -301,7 +315,7 @@ public record StartEntry(
                     new Described(
                             text(all, "project"),
                             text(all, "task"),
-                            text(all, "display"),
+                            text(all, "readable"),
                             text(all, "agent"),
                             text(all, "mode"),
                             text(all, "callerKey")),

@@ -81,6 +81,8 @@ import org.jspecify.annotations.Nullable;
  *     it.
  * @param view What the virtual screen it was made with holds, or {@code null} for a task without
  *     one. A task brought back keeps it, whatever its project says by then.
+ * @param readable The name its start gave it for a person, or {@code null}. No call takes it, two
+ *     tasks may have the same, and a task brought back keeps it.
  */
 public record TaskProfile(
         int version,
@@ -106,7 +108,8 @@ public record TaskProfile(
         boolean endWithAgent,
         @Nullable String conversation,
         @Nullable WhenSettled whenSettled,
-        @Nullable ViewKind view) {
+        @Nullable ViewKind view,
+        @Nullable String readable) {
 
     /** Ending with the agent also stops the task when its session ends. */
     public TaskProfile {
@@ -185,6 +188,7 @@ public record TaskProfile(
                 stopOnExit,
                 endWithAgent,
                 conversation,
+                null,
                 null,
                 null);
     }
@@ -874,7 +878,8 @@ public record TaskProfile(
                 endWithAgent,
                 conversation,
                 whenSettled,
-                view);
+                view,
+                readable);
     }
 
     /**
@@ -912,7 +917,8 @@ public record TaskProfile(
                 endWithAgent,
                 conversation,
                 whenSettled,
-                view);
+                view,
+                readable);
     }
 
     /**
@@ -969,6 +975,7 @@ public record TaskProfile(
         document.put("conversation", conversation == null ? "" : conversation);
         document.put("whenSettled", whenSettled == null ? "" : whenSettled.wire());
         document.put("view", view == null ? "" : view.wire());
+        document.put("readable", readable == null ? "" : readable);
         final Path file = stateDirectory.resolve(FILE);
         Files.writeString(file, Json.write(document), StandardCharsets.UTF_8);
         // A prompt is the operator's own words and may name anything they were working on; the same
@@ -1033,7 +1040,9 @@ public record TaskProfile(
                     // A task started before it was recorded, or without one, does not end itself.
                     WhenSettled.parse(text(document, "whenSettled")),
                     // A task started before it was recorded has no screen.
-                    ViewKind.parse(text(document, "view")));
+                    ViewKind.parse(text(document, "view")),
+                    // A task started before it was recorded, or without one, has none.
+                    text(document, "readable"));
         } catch (IOException | RuntimeException ex) {
             // A half-written file from a start that was killed. A task nobody can describe is still
             // a task somebody may need to stop.

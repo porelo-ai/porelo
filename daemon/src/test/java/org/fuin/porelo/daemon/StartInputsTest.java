@@ -59,6 +59,7 @@ class StartInputsTest {
     private static final Set<String> CORE =
             Set.of(
                     "task",
+                    "display",
                     "short",
                     "project",
                     "repository",
