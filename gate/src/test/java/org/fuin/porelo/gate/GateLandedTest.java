@@ -234,12 +234,14 @@ class GateLandedTest {
 
     // Harm: "0 behind", counted against a main the upstream already said it left.
     @Test
-    void aMainThatMovedBetweenTheFetchAndTheQuestionGivesNoNumber() {
+    void aMainThatMovedBetweenTheQuestionAndTheFetchGivesNoNumber() {
         git(work, "checkout", "-q", "-B", "main", "origin/main");
         git(work, "commit", "--allow-empty", "-q", "-m", "main moved");
+        git(work, "push", "-q", "origin", "main");
+        git(work, "commit", "--allow-empty", "-q", "-m", "main moved again");
         final CommandRunner racing =
                 command -> {
-                    if (command.arguments().contains("--symref")) {
+                    if (command.arguments().contains("fetch")) {
                         git(work, "push", "-q", "origin", "main");
                     }
                     return runner.run(command);
@@ -252,7 +254,7 @@ class GateLandedTest {
                         new GitGate.Behind(
                                 null, "the upstream's main branch moved while it was asked"));
         assertThat(gate.refresh()).isEmpty();
-        assertThat(gate.behind(landed)).isEqualTo(new GitGate.Behind(1, null));
+        assertThat(gate.behind(landed)).isEqualTo(new GitGate.Behind(2, null));
     }
 
     @Test

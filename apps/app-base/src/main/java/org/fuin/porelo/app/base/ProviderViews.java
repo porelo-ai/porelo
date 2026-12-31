@@ -191,7 +191,8 @@ public final class ProviderViews {
         if (opener.isEmpty() || records.isEmpty()) {
             return Optional.of(merged);
         }
-        final Map<String, VaultEntry> everything = context.vault().read(opener.get());
+        final Map<String, VaultEntry> everything =
+                org.fuin.porelo.app.account.VaultReading.entries(context.vault(), opener.get());
         final java.time.Instant now = java.time.Instant.now();
         for (final ProviderDefinition provider : providers.values()) {
             kinds:

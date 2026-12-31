@@ -55,12 +55,12 @@ class StartJudgedTest {
         steps.noConversation("none");
         steps.started(Step.WORKSPACE);
         steps.reading(List.of("front", "back"));
-        steps.counted(0, 2);
+        steps.counted(0, 2, null);
         pass(2_000);
-        steps.counted(1, 2);
+        steps.counted(1, 2, new StartSteps.Fetched("front", java.time.Duration.ofSeconds(2)));
         look();
         pass(4_000);
-        steps.counted(2, 2);
+        steps.counted(2, 2, new StartSteps.Fetched("back", java.time.Duration.ofSeconds(4)));
         look();
         steps.imageStarted();
         pass(10_000);

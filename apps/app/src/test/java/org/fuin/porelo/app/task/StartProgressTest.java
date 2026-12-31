@@ -8,6 +8,7 @@ import java.util.Map;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartStep.State;
 import org.fuin.porelo.app.model.StartStep.Step;
+import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.task.StartProgress.Taken;
 import org.junit.jupiter.api.Test;
 
@@ -124,34 +125,59 @@ class StartProgressTest {
         assertThat(progress.share()).isCloseTo(0.2, within(NEAR));
 
         progress.reading(List.of("a", "b"));
-        progress.counted(0, 2);
-        progress.counted(1, 2);
+        progress.counted(0, 2, null);
+        progress.counted(1, 2, fetched("a"));
         assertThat(progress.share()).as("a quarter of the fetching").isCloseTo(0.4, within(NEAR));
-        progress.counted(2, 2);
+        progress.counted(2, 2, fetched("b"));
         assertThat(progress.share()).isCloseTo(1, within(NEAR));
     }
 
+    private static StartSteps.Fetched fetched(final String repository) {
+        return new StartSteps.Fetched(repository, java.time.Duration.ofSeconds(3));
+    }
+
+    // Harm: times that ran side by side are added up, and the person waits for minutes that are
+    // not to come.
     @Test
-    void whileRepositoriesAreFetchedTheirTimesStandForTheStepAndNeverBoth() {
+    void whileRepositoriesAreFetchedAtOnceTheStepsOwnTimeIsSharedAmongThem() {
         final StartProgress progress =
                 after(
                         new Taken(
-                                Map.of(Step.WORKSPACE, 100_000L, Step.IMAGE, 7_000L),
+                                Map.of(Step.WORKSPACE, 20_000L, Step.IMAGE, 7_000L),
                                 Map.of("a", 10_000L, "b", 20_000L, "c", 60_000L)));
         started(progress, Step.WORKSPACE);
-        progress.reading(List.of("a", "new", "c"));
-        progress.counted(0, 3);
+        // The unknown one weighs the median of the others, 35.
+        progress.reading(List.of("a", "new", "c", "b"));
+        progress.counted(0, 4, null);
 
+        assertThat(progress.secondsLeft()).as("the step and the image").isEqualTo(20 + 7);
+        assertThat(progress.laterSeconds()).as("all four run now").isEqualTo(7);
+        progress.counted(1, 4, fetched("c"));
         assertThat(progress.secondsLeft())
-                .as("10 and 60, the unknown one the median of both, and the image")
-                .isEqualTo(10 + 35 + 60 + 7);
-        pass(4_000);
-        assertThat(progress.secondsLeft()).isEqualTo(6 + 35 + 60 + 7);
-        progress.counted(1, 3);
-        progress.counted(2, 3);
-        assertThat(progress.secondsLeft()).isEqualTo(60 + 7);
-        progress.counted(3, 3);
-        assertThat(progress.secondsLeft()).as("the image alone").isEqualTo(7);
+                .as("the longest ended first: 50 of 110 are left")
+                .isEqualTo(10 + 7);
+        progress.counted(4, 4, fetched("b"));
+        assertThat(progress.taken().repositories())
+                .as("each by its own time")
+                .containsEntry("c", 3_000L)
+                .containsEntry("b", 3_000L);
+    }
+
+    @Test
+    void whatWaitsBehindTheRepositoriesThatRunDoesNotPassByWaiting() {
+        final java.util.Map<String, Long> eight = new java.util.HashMap<>();
+        final List<String> names =
+                java.util.stream.IntStream.range(0, 8).mapToObj(each -> "r" + each).toList();
+        names.forEach(name -> eight.put(name, 1_000L));
+        final StartProgress progress = after(new Taken(Map.of(Step.WORKSPACE, 8_000L), eight));
+        started(progress, Step.WORKSPACE);
+        progress.reading(names);
+        progress.counted(0, 8, null);
+
+        assertThat(progress.laterSeconds()).as("two of eight have not begun").isEqualTo(2);
+        progress.counted(1, 8, fetched("r3"));
+        assertThat(progress.laterSeconds()).isEqualTo(1);
+        assertThat(progress.secondsLeft()).isEqualTo(7);
     }
 
     @Test
@@ -160,8 +186,8 @@ class StartProgressTest {
         started(progress, Step.WORKSPACE);
         final double before = progress.share();
         progress.reading(List.of("a", "b"));
-        progress.counted(0, 2);
-        progress.counted(1, 2);
+        progress.counted(0, 2, null);
+        progress.counted(1, 2, fetched("a"));
 
         assertThat(progress.share() - before).isCloseTo(0.5 / 9, within(NEAR));
     }
@@ -207,10 +233,10 @@ class StartProgressTest {
         final StartProgress progress = after();
         started(progress, Step.WORKSPACE);
         final double before = progress.share();
-        progress.counted(0, 0);
-        progress.counted(1, 2);
+        progress.counted(0, 0, null);
+        progress.counted(1, 2, fetched("a"));
         progress.reading(List.of("a", "b"));
-        progress.counted(3, 2);
+        progress.counted(3, 2, null);
 
         assertThat(progress.share()).isEqualTo(before);
     }

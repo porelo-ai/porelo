@@ -204,4 +204,56 @@ class SecretScanTest {
 
         assertThat(SecretScan.scan(runner, mirror, "main")).isEmpty();
     }
+
+    // Harm: the faster setting misses a credential the machine's own language would find.
+    @Test
+    void theSearchFindsTheSameInAnotherLanguage(@TempDir Path root) throws Exception {
+        final String language =
+                runner.run(Command.of("locale", "-a"))
+                        .standardOutput()
+                        .lines()
+                        .filter(each -> each.toLowerCase(java.util.Locale.ROOT).matches(".+utf-?8"))
+                        .filter(each -> !each.startsWith("C."))
+                        .findFirst()
+                        .orElse(null);
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                language != null, "this machine has no UTF-8 language beside C");
+        final Path mirror =
+                mirror(
+                        root,
+                        Map.of(
+                                "a/k\u00fcche.txt",
+                                "sch\u00f6n " + TOKEN + " \u00fcber\n\u00fc" + TOKEN + "\n",
+                                "b/key",
+                                KEY_HEADER + "\n",
+                                "c.txt",
+                                "\u00e9\u00e8 " + TOKEN + "\u00e9\n"));
+        final List<String> used = new ArrayList<>();
+        final CommandRunner other =
+                command -> {
+                    if (command.arguments().contains("grep")) {
+                        used.add(String.valueOf(command.environment().get("LC_ALL")));
+                        return runner.run(command.withEnvironment(Map.of("LC_ALL", language)));
+                    }
+                    return runner.run(command);
+                };
+
+        final List<SecretScan.Finding> plain = SecretScan.scan(runner, mirror, "main");
+        final List<SecretScan.Finding> translated = SecretScan.scan(other, mirror, "main");
+
+        assertThat(plain).extracting(SecretScan.Finding::place).hasSize(4);
+        assertThat(plain)
+                .as("the places and kinds under C and under %s", language)
+                .extracting(SecretScan.Finding::said)
+                .isEqualTo(translated.stream().map(SecretScan.Finding::said).toList());
+        // Right behind a letter beyond ASCII the match holds that letter, of which C sees a part.
+        assertThat(plain)
+                .as("an acknowledgement made under %s still holds", language)
+                .filteredOn(finding -> !finding.place().endsWith(":2"))
+                .isEqualTo(
+                        translated.stream()
+                                .filter(finding -> !finding.place().endsWith(":2"))
+                                .toList());
+        assertThat(used).as("the language the search asks for").containsExactly("C");
+    }
 }

@@ -185,6 +185,18 @@ public class GitGate {
         return this;
     }
 
+    /**
+     * Returns this gate holding the given lock while it brings its mirror up to the upstream's, so
+     * that two refreshes of one mirror never work on each other's answer.
+     *
+     * @param lock How the lock is held; the wait for it ends when its thread is interrupted.
+     * @return This gate.
+     */
+    public GitGate lockingRefreshes(final HostPushLock lock) {
+        this.refreshLock = lock;
+        return this;
+    }
+
     private final MirrorAccess access;
 
     private final GitRefusals refusals;
@@ -213,6 +225,8 @@ public class GitGate {
     private GitCredentials lending = GitCredentials.NONE;
 
     private @Nullable HostPushLock hostPushLock;
+
+    private @Nullable HostPushLock refreshLock;
 
     private @Nullable PullRequests pullRequests;
 
@@ -325,7 +339,13 @@ public class GitGate {
         refusals = new GitRefusals(mirror, upstreamUrl);
         repository =
                 new MirrorRepository(
-                        access, mode, upstreamUrl, seedUrl, () -> lending, () -> taskBranches);
+                        access,
+                        mode,
+                        upstreamUrl,
+                        seedUrl,
+                        () -> lending,
+                        () -> taskBranches,
+                        () -> refreshLock);
         backup = new MirrorBackup(access, repository);
         reader =
                 new PendingReviewReader(access, this::passesOn, () -> readBound, () -> reviewLimit);
@@ -481,6 +501,15 @@ public class GitGate {
      */
     public String refresh() {
         return repository.refresh();
+    }
+
+    /**
+     * As {@link #refresh()}, for a reader that takes the newest or nothing.
+     *
+     * @throws GateException When the upstream could not be asked, saying why.
+     */
+    public void refreshOrFail() {
+        repository.refreshOrFail();
     }
 
     /**

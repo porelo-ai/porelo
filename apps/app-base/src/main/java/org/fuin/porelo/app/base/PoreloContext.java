@@ -1036,7 +1036,8 @@ public record PoreloContext(
         final java.util.Map<String, org.fuin.porelo.vault.VaultEntry> named =
                 new java.util.LinkedHashMap<>(plain.get());
         try {
-            final var everything = vault().read(opener.get());
+            final var everything =
+                    org.fuin.porelo.app.account.VaultReading.entries(vault(), opener.get());
             for (final org.fuin.porelo.core.credential.Credential record :
                     credentialRegistry().all()) {
                 if (record.exception() != null

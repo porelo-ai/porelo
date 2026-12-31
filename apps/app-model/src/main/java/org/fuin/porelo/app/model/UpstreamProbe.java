@@ -585,23 +585,10 @@ public final class UpstreamProbe {
                             + ", or none the credential that was offered may read",
                     "");
         }
-        if (lower.contains("permission denied")
-                || lower.contains("authentication failed")
-                || lower.contains("could not read username")
-                || lower.contains("could not read password")
-                || lower.contains("error: 401")
-                || lower.contains("error: 403")
-                || lower.contains(" 401 ")
-                || lower.contains(" 403 ")) {
+        if (denied(lower)) {
             return refused(context, url, host);
         }
-        if (lower.contains("could not resolve")
-                || lower.contains("timed out")
-                || lower.contains("no route to host")
-                || lower.contains("connection refused")
-                || lower.contains("network is unreachable")
-                || lower.contains("failed to connect")
-                || lower.contains("operation too slow")) {
+        if (silent(lower)) {
             return new Answer(
                     Cause.UNREACHABLE,
                     host
@@ -613,6 +600,45 @@ public final class UpstreamProbe {
                 url
                         + " could not be read. Check the repository address and ask its owner whether your account has access; no specific cause could be established.",
                 "porelo credentials list");
+    }
+
+    private static boolean denied(final String lower) {
+        return lower.contains("permission denied")
+                || lower.contains("authentication failed")
+                || lower.contains("could not read username")
+                || lower.contains("could not read password")
+                || lower.contains("error: 401")
+                || lower.contains("error: 403")
+                || lower.contains(" 401 ")
+                || lower.contains(" 403 ");
+    }
+
+    private static boolean silent(final String lower) {
+        return lower.contains("could not resolve")
+                || lower.contains("timed out")
+                || lower.contains("no route to host")
+                || lower.contains("connection refused")
+                || lower.contains("network is unreachable")
+                || lower.contains("failed to connect")
+                || lower.contains("operation too slow");
+    }
+
+    /**
+     * Tells whether git failed because the host did not answer, rather than refused.
+     *
+     * @param failure What a gate threw.
+     * @return Whether it did; {@code false} for every failure that is not git's.
+     */
+    public static boolean unanswered(final Throwable failure) {
+        for (Throwable each = failure; each != null; each = each.getCause()) {
+            if (each instanceof org.fuin.porelo.core.process.CommandException git) {
+                final String said = git.standardError();
+                final String lower = said.toLowerCase(Locale.ROOT);
+                return git.timedOut()
+                        || !HostKeys.refusedTheHost(said) && !denied(lower) && silent(lower);
+            }
+        }
+        return false;
     }
 
     private static Answer refused(

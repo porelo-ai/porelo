@@ -273,7 +273,24 @@ public final class GateSupport {
                                                 () -> {
                                                     locked.run();
                                                     return Boolean.TRUE;
-                                                }));
+                                                }))
+                        .lockingRefreshes(
+                                (lock, locked) -> {
+                                    // Waited for as long as it takes, and until the thread is
+                                    // interrupted: the wait of a stopped start ends.
+                                    if (org.fuin.porelo.app.account.FileLocks.holdingWithin(
+                                                    lock,
+                                                    java.time.Duration.ofDays(1),
+                                                    context.limits(),
+                                                    () -> {
+                                                        locked.run();
+                                                        return Boolean.TRUE;
+                                                    })
+                                            .isEmpty()) {
+                                        throw new java.io.IOException(
+                                                "another start still refreshes this mirror");
+                                    }
+                                });
         if (DefaultProject.is(project.name())) {
             // Its tasks choose their class one by one, and an online one's push waits for nobody.
             gate.passedOn(push -> WorkTarget.passesOn(gate.mirror(), push));

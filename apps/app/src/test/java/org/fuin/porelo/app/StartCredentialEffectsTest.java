@@ -376,6 +376,86 @@ class StartCredentialEffectsTest {
                 .doesNotExist();
     }
 
+    // Harm: every credential a project names costs the start several key derivations.
+    @Test
+    void oneCheckOpensTheVaultOnceHoweverManyCredentialsAreNamed() throws Exception {
+        final java.util.concurrent.atomic.AtomicInteger opened =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final byte[] share = new byte[32];
+        final PoreloContext context =
+                context()
+                        .withHostVault(
+                                new org.fuin.porelo.app.account.HostVaultAccess() {
+                                    @Override
+                                    public void keep(final byte[] kept) {
+                                        throw new AssertionError("nothing is kept here");
+                                    }
+
+                                    @Override
+                                    public boolean isOpen() {
+                                        return true;
+                                    }
+
+                                    @Override
+                                    public byte[] share() {
+                                        // Asked for at each question, to tell that the vault is
+                                        // still open; an opening is one that decrypts it.
+                                        if (StackWalker.getInstance()
+                                                .walk(
+                                                        frames ->
+                                                                frames.anyMatch(
+                                                                        frame ->
+                                                                                "opened"
+                                                                                        .equals(
+                                                                                                frame
+                                                                                                        .getMethodName())))) {
+                                            opened.incrementAndGet();
+                                        }
+                                        return share.clone();
+                                    }
+
+                                    @Override
+                                    public boolean forget() {
+                                        return false;
+                                    }
+                                });
+        final Path destinations =
+                Files.createDirectories(context.paths().xdg().data().resolve("destinations"));
+        Files.writeString(
+                destinations.resolve("elsewhere.yaml"),
+                """
+                name: elsewhere
+                label: Elsewhere
+                upstream: https://elsewhere.example
+                auth_header: Authorization
+                """);
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault()
+                .write(
+                        Map.of(
+                                "one", org.fuin.porelo.vault.VaultEntry.of("fixture"),
+                                "two", org.fuin.porelo.vault.VaultEntry.of("fixture"),
+                                "three", org.fuin.porelo.vault.VaultEntry.of("fixture")),
+                        share);
+        final LaunchRequest asked =
+                request().toBuilder().mode(TaskMode.UNATTENDED).prompt("work").build();
+        Files.writeString(
+                dir.resolve("project.yml"),
+                """
+                project: {name: p, security_class: guarded}
+                image: {from: 'ubuntu:24.04'}
+                credentials: {one: elsewhere, two: elsewhere, three: elsewhere}
+                """);
+        final TaskLaunch launch = new TaskLaunch(context, asked);
+
+        assertThat(launch.credentialsReady(new PrintingNotices(sink, sink)))
+                .as("the agent's own credential is the one missing: %s", text)
+                .isPresent();
+
+        assertThat(text.toString()).contains("holds no credential");
+        assertThat(opened).hasValue(1);
+    }
+
     @Test
     void anUndeclaredDestinationIsRefusedInTheLaunchsWordsBeforeTheVaultIsAsked() throws Exception {
         // Found on main's legs on 2026-11-10: the earlier check said the vault lacked it, where

@@ -52,8 +52,10 @@ final class Enrolling implements LaunchStep<EnrollingAsked, Enrolled> {
      *
      * @param secretsRefused Whether the secret check refused what it read.
      * @param readable The repositories that could be read.
+     * @param unanswered Whether each one with an address was left out because its host did not
+     *     answer: a start without a network comes up all the same.
      */
-    record Reading(boolean secretsRefused, List<String> readable) {}
+    record Reading(boolean secretsRefused, List<String> readable, boolean unanswered) {}
 
     /** What the step takes from the launch and from the machine. */
     interface Ports {
@@ -238,7 +240,7 @@ final class Enrolling implements LaunchStep<EnrollingAsked, Enrolled> {
                                 new StartResult.Refused(
                                         StartRefusal.SECRETS_FOUND, List.of(), false)));
             }
-            if (reading.readable().isEmpty()) {
+            if (reading.readable().isEmpty() && !reading.unanswered()) {
                 return new StepOutcome.Ended<>(
                         ports.cleanedUpAfter(
                                 new StartResult.Refused(

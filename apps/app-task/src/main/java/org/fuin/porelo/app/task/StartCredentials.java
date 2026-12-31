@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import java.util.function.Supplier;
+import org.fuin.porelo.app.account.VaultReading;
 import org.fuin.porelo.app.vault.AgentSignInRuns;
 import org.jspecify.annotations.Nullable;
 
@@ -36,6 +37,7 @@ final class StartCredentials {
             if (signIns.running(agent).isPresent()) {
                 signIns.await(agent);
             }
+            VaultReading.again();
             state = credential.get();
         }
         return state == State.PRESENT

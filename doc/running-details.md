@@ -516,7 +516,18 @@ journalctl --user -t porelo-steps -o cat -b
   the vault, whether it is open, the credentials, a confirmed host key, a kept address, the project's file or a forge
   adapter. Nothing is taken over where such a change does not show: with a key of your ssh agent, a credential from a
   file or an environment variable, or a token the host's own forge lends. The answers are only in the daemon's memory.
-- **A start asks every repository anew**, whatever a check heard a moment before.
+- **A start asks every repository anew**, whatever a check heard a moment before. It asks each once, for its branches
+  and tags together, and fetches only what its copy on this machine lacks.
+- **A start that reads every repository** brings up to six of them up to date at the same time, says their lines in the
+  project's order and counts each one as it ends. Each is read at its newest main or not at all: one whose host does
+  not answer is named with those words and left out, also where this machine keeps an older copy, and one whose host
+  refuses is named with the refusal. The count ends at the full number either way. Without a network the task starts
+  with none of them; a start with a repository of its own goes on with its older copy and warns, as `--read-only` does.
+- **A start that draws its key from a stock with no certified key left** is told so first, before its project is taken
+  and any credential is checked.
+- **A start checks its credentials once**, and one check opens the vault once, and again after a sign-in.
+- **A listed start names a step from its acceptance on**: `CHECKOUT` with a new checkout, `SOURCE` otherwise. The log
+  keeps the time before the launch in `start-request`.
 - **A check whose caller has gone ends**, with the questions it asked, and nothing of it is taken over.
 - **A wait for a person's answer** is a step of its own, begun before the question is shown: `wait-question` for a
   question at a terminal, `wait-passphrase` for a passphrase, `wait-secret` for a token or a key typed in,

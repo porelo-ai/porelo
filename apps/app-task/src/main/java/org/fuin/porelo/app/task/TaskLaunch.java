@@ -16,6 +16,7 @@ import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.PackagesNeed;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.account.ProjectRegistry;
+import org.fuin.porelo.app.account.VaultReading;
 import org.fuin.porelo.app.agents.AgentChoice;
 import org.fuin.porelo.app.agents.AgentStaging;
 import org.fuin.porelo.app.base.Destination;
@@ -384,6 +385,9 @@ public final class TaskLaunch {
 
     /** The start's refusal for its model credential, or {@code null}. */
     private @Nullable CredentialRefusal credentialRefusal;
+
+    /** What {@link #credentialsReady} found ready, until the launch takes it. */
+    private @Nullable CredentialsFound credentialsFound;
 
     /** The host's refusal of the start in its own words, or {@code null}. */
     private @Nullable String hostRefusal;
@@ -1018,10 +1022,32 @@ public final class TaskLaunch {
             LaunchReporter reporter) {
         credentialCheckCode = 69;
         credentialRefusal = null;
-        final StartRefusal refusal = credentialRefusalSteps(project, file, repository, reporter);
+        final StartRefusal refusal =
+                VaultReading.once(
+                        () -> credentialRefusalSteps(project, file, repository, reporter));
         credentialCheckCode = StartCredentialRefusals.codeOf(refusal);
         return refusal;
     }
+
+    /**
+     * Checks the credentials of a new start, unless {@link #credentialsReady} found them ready for
+     * the same project and repository in this launch.
+     */
+    private @Nullable StartRefusal credentialRefusalOnce(
+            Project project,
+            Path file,
+            org.fuin.porelo.core.project.Repository repository,
+            LaunchReporter reporter) {
+        final CredentialsFound found = credentialsFound;
+        credentialsFound = null;
+        return new CredentialsFound(project, file, repository).equals(found)
+                ? null
+                : credentialRefusal(project, file, repository, reporter);
+    }
+
+    /** What a check of the credentials found ready. */
+    private record CredentialsFound(
+            Project project, Path file, org.fuin.porelo.core.project.Repository repository) {}
 
     /** Why a refused credential refuses, from what the check recorded of it. */
     private StartRefusal credentialReason() {
@@ -3618,7 +3644,7 @@ public final class TaskLaunch {
                     final Project project,
                     final Path file,
                     final org.fuin.porelo.core.project.Repository repository) {
-                return TaskLaunch.this.credentialRefusal(project, file, repository, reporter);
+                return credentialRefusalOnce(project, file, repository, reporter);
             }
 
             /** {@inheritDoc} */
@@ -4112,8 +4138,7 @@ public final class TaskLaunch {
                             () -> refusedAgentChoice(agents, reporter),
                             () -> refusedHost(reporter),
                             () -> refusedCredentialNames(reporter),
-                            () -> settleDestinations(agents, reporter),
-                            () -> refusedPurchases(agents, container, reporter),
+                            () -> settleCredentials(agents, container, reporter),
                             () -> refusedAgentMode(agents, reporter),
                             () -> openWorkspace(reporter),
                             () -> settleFetchedImage(reporter),
@@ -4548,6 +4573,20 @@ public final class TaskLaunch {
             return CARRY_ON;
         }
         return ended(outcome);
+    }
+
+    /** Settles the destinations, then the purchases, with one reading of the vault. */
+    private java.util.Optional<StartResult> settleCredentials(
+            final InstalledAgents agents, final String container, final LaunchReporter reporter)
+            throws java.io.IOException {
+        return VaultReading.once(
+                () -> {
+                    final java.util.Optional<StartResult> refused =
+                            settleDestinations(agents, reporter);
+                    return refused.isPresent()
+                            ? refused
+                            : refusedPurchases(agents, container, reporter);
+                });
     }
 
     /** Opens a shut vault where needed and resolves each credential's destination. */
@@ -5196,7 +5235,10 @@ public final class TaskLaunch {
                                                                         TaskLaunch.this.count(),
                                                                         out,
                                                                         err);
-                                        return new Enrolling.Reading(secrets.refused(), readable);
+                                        return new Enrolling.Reading(
+                                                secrets.refused(),
+                                                readable,
+                                                workspace().unanswered());
                                     }
 
                                     /** {@inheritDoc} */
@@ -7208,6 +7250,7 @@ public final class TaskLaunch {
     public java.util.Optional<StartResult.Refused> credentialsReady(final StartNotices notices) {
         credentialCheckCode = 69;
         credentialRefusal = null;
+        credentialsFound = null;
         if (request.dryRun()) {
             return java.util.Optional.empty();
         }
@@ -7236,6 +7279,9 @@ public final class TaskLaunch {
                             request.projectFile(),
                             repository,
                             new LaunchReporter(notices, out, err));
+            if (refusal == null) {
+                credentialsFound = new CredentialsFound(project, request.projectFile(), repository);
+            }
             return java.util.Optional.ofNullable(refusal)
                     .map(reason -> new StartResult.Refused(reason, java.util.List.of(), false));
         } finally {
@@ -7866,8 +7912,9 @@ public final class TaskLaunch {
 
             /** {@inheritDoc} */
             @Override
-            public void counted(final int done, final int of) {
-                steps.counted(done, of);
+            public void counted(
+                    final int done, final int of, final StartSteps.@Nullable Fetched last) {
+                steps.counted(done, of, last);
             }
         };
     }

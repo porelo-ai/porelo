@@ -24,6 +24,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.ProcessStarts;
 import org.fuin.porelo.core.process.ProgramLog;
@@ -140,8 +141,19 @@ public final class StartsUnderWay {
      * @return The start, whose end the caller owes.
      */
     public StartUnderWay begin(final StartEntry.Described described) {
+        return begin(described, StartStep.Step.SOURCE);
+    }
+
+    /**
+     * Lists a start of the calling thread from now on, in the step it begins with.
+     *
+     * @param described What is started, as far as it is known.
+     * @param first The step it is in until it says another, and again when it begins again.
+     * @return The start, whose end the caller owes.
+     */
+    public StartUnderWay begin(final StartEntry.Described described, final StartStep.Step first) {
         final StartUnderWay start =
-                new StartUnderWay(this, UUID.randomUUID().toString().replace("-", ""));
+                new StartUnderWay(this, UUID.randomUUID().toString().replace("-", ""), first);
         start.accepted(described);
         return start;
     }

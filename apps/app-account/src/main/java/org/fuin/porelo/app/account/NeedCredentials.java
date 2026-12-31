@@ -603,7 +603,7 @@ public final class NeedCredentials {
             return null;
         }
         final org.fuin.porelo.vault.VaultEntry stored =
-                context.vault().read(opener).get(credential.vaultName());
+                VaultReading.entries(context.vault(), opener).get(credential.vaultName());
         if (stored == null) {
             return null;
         }

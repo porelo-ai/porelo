@@ -444,8 +444,9 @@ final class WorkspaceSetup {
          *
          * @param done How many are done.
          * @param of How many there are.
+         * @param last The one that ended last, or {@code null} for the first count.
          */
-        void counted(int done, int of);
+        void counted(int done, int of, org.fuin.porelo.app.model.StartSteps.@Nullable Fetched last);
     }
 
     /**
@@ -455,8 +456,9 @@ final class WorkspaceSetup {
      *
      * <p>Each through its gate as a task's workspace is, so a repository is taken wherever this
      * machine takes it and with the credentials it has for it, and an offline project's only from
-     * its mirror. A repository that cannot be read is named and left out: the others are still
-     * worth reading, and the start refuses only when none could be.
+     * its mirror. A repository that cannot be read is named and left out, one whose upstream could
+     * not be asked too, whatever older copy this machine holds: the task reads the newest main or
+     * nothing of it. {@link #unanswered()} says whether silent hosts alone left any out.
      *
      * <p>On a host, only what its record of the project says it carries: any other has no copy
      * there to read, so it is never tried, and all of them are named in one line on {@code out}.
@@ -469,6 +471,7 @@ final class WorkspaceSetup {
      * @param out Where each repository read is said, and those this machine does not carry.
      * @param err Where each one that could not be is said, with why.
      * @return The repositories written, by name, in the project's order.
+     * @throws java.io.IOException When files that must not reach the task could not be removed.
      */
     java.util.List<String> readAll(
             Project project,
@@ -476,7 +479,8 @@ final class WorkspaceSetup {
             SecretCheck secrets,
             RepositoryCount count,
             PrintWriter out,
-            PrintWriter err) {
+            PrintWriter err)
+            throws java.io.IOException {
         OrganizationProjects.@Nullable Placed host;
         try {
             host = OrganizationProjects.of(context).host(project.name());
@@ -501,7 +505,7 @@ final class WorkspaceSetup {
         if (!absent.isEmpty()) {
             out.println("not on this machine: " + String.join(", ", absent));
         }
-        return readAll(project, carried, into, secrets, count, out, err);
+        return readAll(project, carried, into, secrets, count, out, err, true);
     }
 
     /**
@@ -518,6 +522,7 @@ final class WorkspaceSetup {
      * @param out Where each repository read is said.
      * @param err Where each one that could not be is said, with why.
      * @return The repositories written, by name, in the order asked.
+     * @throws java.io.IOException When files that must not reach the task could not be removed.
      */
     java.util.List<String> readAll(
             Project project,
@@ -526,10 +531,26 @@ final class WorkspaceSetup {
             SecretCheck secrets,
             RepositoryCount count,
             PrintWriter out,
-            PrintWriter err) {
+            PrintWriter err)
+            throws java.io.IOException {
+        return readAll(project, repositories, into, secrets, count, out, err, false);
+    }
+
+    private java.util.List<String> readAll(
+            final Project project,
+            final java.util.List<Repository> repositories,
+            final java.nio.file.Path into,
+            final SecretCheck secrets,
+            final RepositoryCount count,
+            final PrintWriter out,
+            final PrintWriter err,
+            final boolean newestOnly)
+            throws java.io.IOException {
+        silent = false;
+        failed = false;
         // Whatever an earlier start of this name left is no reading of today's mains; the name is
         // free by now, so nothing of it is in use.
-        removePartial(into, err);
+        removePartial(into);
         try {
             org.fuin.porelo.wire.Directories.create(into);
             // The task's /workspace: its agent is another uid than the person, who made it under
@@ -543,56 +564,148 @@ final class WorkspaceSetup {
         }
         final java.util.Map<String, Repository> each = new java.util.LinkedHashMap<>();
         repositories.forEach(repository -> each.putIfAbsent(repository.name(), repository));
-        final boolean counting = each.size() > 1;
-        if (counting) {
-            count.reading(java.util.List.copyOf(each.keySet()));
-            count.counted(0, each.size());
-        }
+        openVaultFor(each.values(), err);
+        final java.util.concurrent.locks.ReentrantLock firstCopy =
+                new java.util.concurrent.locks.ReentrantLock();
         final java.util.List<String> read = new java.util.ArrayList<>();
-        int done = 0;
-        for (final Repository repository : each.values()) {
-            final boolean goOn = readOne(project, repository, into, secrets, read, out, err);
-            done++;
-            if (counting) {
-                count.counted(done, each.size());
-            }
-            if (!goOn) {
-                break;
-            }
+        try {
+            RepositoryReads.run(
+                    java.util.List.copyOf(each.keySet()),
+                    name ->
+                            // One question for a passphrase at most: asked above, by one thread.
+                            org.fuin.porelo.app.account.VaultOpening.askingNobody(
+                                    () ->
+                                            readOne(
+                                                    project,
+                                                    java.util.Objects.requireNonNull(
+                                                            each.get(name), "read by its name"),
+                                                    into,
+                                                    secrets,
+                                                    firstCopy,
+                                                    newestOnly)),
+                    (name, one) -> {
+                        out.print(one.out());
+                        err.print(one.err());
+                        out.flush();
+                        err.flush();
+                        if (one.stays() != null) {
+                            throw one.stays();
+                        }
+                        final SecretCheck.Scan scan = one.scan();
+                        if (scan == null) {
+                            if (newestOnly && one.unanswered()) {
+                                silent = true;
+                            } else if (java.util.Objects.requireNonNull(
+                                                    each.get(name), "read by its name")
+                                            .upstream()
+                                    != null) {
+                                // One without an address has nothing to read, network or not.
+                                failed = true;
+                            }
+                            return true;
+                        }
+                        read.add(name);
+                        // Where the project refuses, the rest is not read and the start ends.
+                        return secrets.judge(name, null, scan);
+                    },
+                    count);
+        } finally {
+            out.flush();
+            err.flush();
         }
-        out.flush();
-        err.flush();
         return java.util.List.copyOf(read);
     }
 
+    /** Whether the last {@link #readAll} left one out because its host did not answer. */
+    private boolean silent;
+
+    /** Whether the last {@link #readAll} left one with an address out for any other reason. */
+    private boolean failed;
+
     /**
-     * Writes one repository, or says why it is left out.
+     * Returns whether the last {@link #readAll} of a whole project left every repository that has
+     * an address out because its host did not answer: a start without a network goes on with
+     * nothing to read.
      *
-     * @return Whether the next one is read; not once the project refuses what a check found.
+     * @return Whether it did.
      */
-    private boolean readOne(
+    boolean unanswered() {
+        return silent && !failed;
+    }
+
+    /**
+     * Opens a shut vault once, before several threads need it, where a repository's key is in it.
+     */
+    private void openVaultFor(
+            final java.util.Collection<Repository> repositories, final PrintWriter err) {
+        for (final Repository each : repositories) {
+            final String address = each.upstream();
+            if (address != null && lentFromVault(address)) {
+                context.openIfShut(true, false, err);
+                return;
+            }
+        }
+    }
+
+    private boolean lentFromVault(final String address) {
+        try {
+            final org.fuin.porelo.core.credential.Credential declared =
+                    new org.fuin.porelo.app.account.NeedCredentials(context).git(address, null);
+            return declared != null
+                    && declared.source() == org.fuin.porelo.core.credential.Credential.Source.VAULT;
+        } catch (RuntimeException ex) {
+            // Said for the repository itself when it is read.
+            return false;
+        }
+    }
+
+    /**
+     * What came of one repository.
+     *
+     * @param out What to say of it.
+     * @param err What went wrong with it.
+     * @param scan What its secret check found, or {@code null} when it is left out.
+     * @param unanswered Whether it is left out because its host did not answer.
+     * @param stays Why what a failed read wrote could not be removed, or {@code null}.
+     */
+    private record OneRead(
+            String out,
+            String err,
+            SecretCheck.@Nullable Scan scan,
+            boolean unanswered,
+            java.io.@Nullable IOException stays) {}
+
+    /** Writes one repository and scans it, or says why it is left out; prints nothing itself. */
+    private OneRead readOne(
             final Project project,
             final Repository each,
             final java.nio.file.Path into,
             final SecretCheck secrets,
-            final java.util.List<String> read,
-            final PrintWriter out,
-            final PrintWriter err) {
+            final java.util.concurrent.locks.Lock firstCopy,
+            final boolean newestOnly) {
+        final java.io.StringWriter said = new java.io.StringWriter();
+        final java.io.StringWriter wrong = new java.io.StringWriter();
+        final PrintWriter out = new PrintWriter(said);
+        final PrintWriter err = new PrintWriter(wrong);
         // A name is a directory here: one that is not a plain name would be a path elsewhere.
         if (!each.name().matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
             err.println(
                     "porelo: repository '"
                             + each.name()
                             + "' is not read: its name is no directory name");
-            return true;
+            return new OneRead("", wrong.toString(), null, false, null);
         }
         try {
             final org.fuin.porelo.gate.GitGate gate =
                     GateSupport.gate(context, project, each, null, seed(project, each, out));
-            gate.initialize();
-            final String behind = gate.refresh();
-            if (!behind.isEmpty()) {
-                err.println("porelo: " + each.name() + ": " + behind);
+            initialize(gate, firstCopy);
+            if (newestOnly) {
+                gate.refreshOrFail();
+            } else {
+                final String behind = gate.refresh();
+                if (!behind.isEmpty()) {
+                    err.println("porelo: " + each.name() + ": " + behind);
+                }
             }
             final String commit = gate.readMain(into.resolve(each.name()));
             out.println(
@@ -604,24 +717,62 @@ final class WorkspaceSetup {
                             + TaskRepositories.MOUNT
                             + "/"
                             + each.name());
-            read.add(each.name());
-            // Where the project refuses, the rest is not read and the start ends.
-            return secrets.check(each.name(), gate.mirror(), commit, null);
+            return new OneRead(
+                    said.toString(),
+                    wrong.toString(),
+                    secrets.scan(gate.mirror(), commit),
+                    false,
+                    null);
         } catch (RuntimeException ex) {
+            final boolean silent = org.fuin.porelo.app.model.UpstreamProbe.unanswered(ex);
             err.println(
                     "porelo: repository '"
                             + each.name()
                             + "' is not read, and the task starts without it: "
+                            + (silent
+                                    ? HostKeys.nameOf(String.valueOf(each.upstream()))
+                                            + " did not answer: "
+                                    : "")
                             + ex.getMessage());
             // Each repository's host for itself: the others may be at hosts this machine met.
             hostKeyHint(String.valueOf(ex.getMessage()), each, err);
-            removePartial(into.resolve(each.name()), err);
-            return true;
+            java.io.IOException stays = null;
+            try {
+                removePartial(into.resolve(each.name()));
+            } catch (java.io.IOException left) {
+                stays = left;
+            }
+            return new OneRead(said.toString(), wrong.toString(), null, silent, stays);
         }
     }
 
-    /** Takes away what a failed read left half written, so the task never sees half a tree. */
-    private static void removePartial(java.nio.file.Path partial, PrintWriter err) {
+    /** Makes a first copy one at a time: it is large, and its git may take much memory. */
+    private static void initialize(
+            final org.fuin.porelo.gate.GitGate gate,
+            final java.util.concurrent.locks.Lock firstCopy) {
+        if (java.nio.file.Files.isDirectory(gate.mirror().resolve("objects"))) {
+            return;
+        }
+        try {
+            firstCopy.lockInterruptibly();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new org.fuin.porelo.core.process.CalledOff(ex);
+        }
+        try {
+            gate.initialize();
+        } finally {
+            firstCopy.unlock();
+        }
+    }
+
+    /**
+     * Takes away what an earlier or a failed read left.
+     *
+     * @throws java.io.IOException When something of it stays, which no task may be started on: it
+     *     would read files nobody scanned.
+     */
+    private static void removePartial(final java.nio.file.Path partial) throws java.io.IOException {
         if (!java.nio.file.Files.exists(partial, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
@@ -630,8 +781,14 @@ final class WorkspaceSetup {
                     tree.sorted(java.util.Comparator.reverseOrder()).toList()) {
                 java.nio.file.Files.deleteIfExists(path);
             }
-        } catch (java.io.IOException ex) {
-            err.println("porelo: could not remove " + partial + ": " + ex.getMessage());
+        } catch (java.io.IOException | java.io.UncheckedIOException ex) {
+            throw new java.io.IOException(
+                    "the task cannot start, since "
+                            + partial
+                            + " holds files of an earlier or broken off read that could not be"
+                            + " removed: "
+                            + ex,
+                    ex);
         }
     }
 

@@ -7,6 +7,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
@@ -118,7 +119,9 @@ public final class SecretScan {
         }
         command.add(id);
         command.add("--");
-        final CommandResult result = runner.run(Command.of(command));
+        // Every other language makes git's search several times slower and finds the same places.
+        final CommandResult result =
+                runner.run(Command.of(command).withEnvironment(Map.of("LC_ALL", "C")));
         // 1 is "nothing matched", the answer of every clean tree.
         if (result.exitCode() == 1) {
             return List.of();

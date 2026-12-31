@@ -13,6 +13,7 @@ import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.app.account.CredentialRecords;
 import org.fuin.porelo.app.account.CredentialSecrets;
 import org.fuin.porelo.app.account.NeedCredentials;
+import org.fuin.porelo.app.account.VaultReading;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.ProviderViews;
 import org.fuin.porelo.core.credential.Credential;
@@ -375,7 +376,10 @@ public final class ProviderCredentials {
         // The secret's parts as bound, not the token alone a forge sign-in's read leaves: the
         // refresh token and client secret are this provider's own and its renewal needs them.
         return context.opener()
-                .flatMap(way -> ProviderViews.lend(record, context.vault().read(way)));
+                .flatMap(
+                        way ->
+                                ProviderViews.lend(
+                                        record, VaultReading.entries(context.vault(), way)));
     }
 
     /**

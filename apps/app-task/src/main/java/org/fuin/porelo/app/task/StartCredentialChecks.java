@@ -13,6 +13,7 @@ import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.account.RecordLending;
 import org.fuin.porelo.app.account.RecordLoan;
+import org.fuin.porelo.app.account.VaultReading;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.model.TaskSecrets;
@@ -138,15 +139,18 @@ final class StartCredentialChecks {
                 said,
                 "",
                 false,
-                () ->
-                        context.exec()
-                                        .applyAsInt(
-                                                java.util.stream.Stream.concat(
-                                                                java.util.stream.Stream.of(
-                                                                        PoreloBinary.path()),
-                                                                command.stream())
-                                                        .toList())
-                                == 0,
+                () -> {
+                    final int ended =
+                            context.exec()
+                                    .applyAsInt(
+                                            java.util.stream.Stream.concat(
+                                                            java.util.stream.Stream.of(
+                                                                    PoreloBinary.path()),
+                                                            command.stream())
+                                                    .toList());
+                    VaultReading.again();
+                    return ended == 0;
+                },
                 holds);
     }
 
@@ -639,8 +643,7 @@ final class StartCredentialChecks {
         return context.opener()
                 .map(
                         opener ->
-                                context.vault()
-                                        .read(opener)
+                                VaultReading.entries(context.vault(), opener)
                                         .containsKey(TaskSecrets.GRANT_PREFIX + name))
                 .orElse(false);
     }

@@ -50,10 +50,19 @@ class WorkspaceSetupTest {
                 }
 
                 @Override
-                public void counted(final int done, final int of) {
+                public void counted(
+                        final int done,
+                        final int of,
+                        final org.fuin.porelo.app.model.StartSteps.Fetched last) {
                     told.add(done + "/" + of);
                 }
             };
+
+    /** Upstreams whose host does not answer git from now on. */
+    private final java.util.Set<String> silent = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** What git reads a tree's secrets with fails, as one that could not start. */
+    private boolean scanFails;
 
     /** A host ssh refuses, as one this machine never met. */
     private static final String UNMET = "unmet.example.org";
@@ -83,14 +92,29 @@ class WorkspaceSetupTest {
                                                 "",
                                                 "Host key verification failed.\nfatal: Could not read"
                                                         + " from remote repository.")
-                                        : org.fuin.porelo.testing.GitCalls.isGit(command)
-                                                        || List.of("tar", "sh")
-                                                                .contains(
-                                                                        org.fuin.porelo.testing
-                                                                                .GitCalls.programOf(
-                                                                                command))
-                                                ? gitRun(command)
-                                                : other.run(command),
+                                        : command.arguments().stream().anyMatch(silent::contains)
+                                                ? new org.fuin.porelo.core.process.CommandResult(
+                                                        command,
+                                                        128,
+                                                        "",
+                                                        "ssh: connect to host forge.example.org port 22:"
+                                                                + " Connection timed out")
+                                                : scanFails && command.arguments().contains("grep")
+                                                        ? new org.fuin.porelo.core.process
+                                                                .CommandResult(
+                                                                command, 2, "", "out of memory")
+                                                        : org.fuin.porelo.testing.GitCalls.isGit(
+                                                                                command)
+                                                                        || List.of("tar", "sh")
+                                                                                .contains(
+                                                                                        org.fuin
+                                                                                                .porelo
+                                                                                                .testing
+                                                                                                .GitCalls
+                                                                                                .programOf(
+                                                                                                        command))
+                                                                ? gitRun(command)
+                                                                : other.run(command),
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         args -> 0)
                 .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
@@ -363,6 +387,193 @@ class WorkspaceSetupTest {
                 .contains("repository 'back' is not read")
                 .contains("repository 'shop' is not read");
         assertThat(tree(into)).as("nothing half written is left").containsExactly("");
+    }
+
+    private List<String> readAll(
+            final PoreloContext context,
+            final WorkspaceSetup setup,
+            final Project project,
+            final Path into,
+            final StringWriter out,
+            final StringWriter err)
+            throws Exception {
+        return setup.readAll(
+                project,
+                into,
+                new SecretCheck(context, project, new PrintWriter(out), new PrintWriter(err)),
+                counts,
+                new PrintWriter(out),
+                new PrintWriter(err));
+    }
+
+    // Harm: a task judges code by a state its repository left behind, and nobody can tell.
+    @Test
+    void aRepositoryWhoseHostDoesNotAnswerIsLeftOutThoughAnOlderCopyIsKept() throws Exception {
+        final Path front = upstream("front", "index.html");
+        final Path back = upstream("back", "server.go");
+        final PoreloContext context = context();
+        final Project project = project(front, back);
+        final Path into = dir.resolve("state").resolve("repositories").resolve("porelo-shop-all");
+        final WorkspaceSetup setup = new WorkspaceSetup(context, "all", null);
+        assertThat(readAll(context, setup, project, into, new StringWriter(), new StringWriter()))
+                .as("both copies are kept now")
+                .containsExactly("front", "back");
+        assertThat(setup.unanswered()).isFalse();
+        told.clear();
+        silent.add(front.toString());
+        final StringWriter err = new StringWriter();
+
+        final List<String> read = readAll(context, setup, project, into, new StringWriter(), err);
+
+        assertThat(read).as("the others are read").containsExactly("back");
+        assertThat(into.resolve("front")).as("nothing of the older copy").doesNotExist();
+        assertThat(told).last().as("the count ends at the full number").isEqualTo("3/3");
+        assertThat(err.toString())
+                .contains("repository 'front' is not read")
+                .contains("did not answer");
+
+        final Project broken =
+                project.withRepositories(
+                        List.of(
+                                new Repository("front", front.toString()),
+                                new Repository("gone", dir.resolve("no-repository").toString())));
+        assertThat(readAll(context, setup, broken, into, new StringWriter(), new StringWriter()))
+                .as("one host is silent, the other says there is no such repository")
+                .isEmpty();
+        assertThat(setup.unanswered()).as("so not the network alone is missing").isFalse();
+
+        silent.add(back.toString());
+        assertThat(readAll(context, setup, project, into, new StringWriter(), new StringWriter()))
+                .as("without a network nothing is read")
+                .isEmpty();
+        assertThat(setup.unanswered())
+                .as("the start may go on, though the project's own has no address")
+                .isTrue();
+    }
+
+    // Harm: the task is given files no secret check has seen.
+    @Test
+    void filesOfAnEarlierStartThatCannotBeRemovedRefuseTheStart() throws Exception {
+        final Path front = upstream("front", "index.html");
+        final PoreloContext context = context();
+        final Project project = project(front, front);
+        final Path into = dir.resolve("state").resolve("repositories").resolve("porelo-shop-all");
+        final Path kept = Files.createDirectories(into.resolve("front"));
+        Files.writeString(kept.resolve("stale.txt"), "left behind\n");
+        Files.setPosixFilePermissions(
+                kept, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () ->
+                                    readAll(
+                                            context,
+                                            new WorkspaceSetup(context, "all", null),
+                                            project,
+                                            into,
+                                            new StringWriter(),
+                                            new StringWriter()))
+                    .isInstanceOf(java.io.IOException.class)
+                    .hasMessageContaining(into.toString());
+        } finally {
+            Files.setPosixFilePermissions(
+                    kept, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+    }
+
+    // Harm: where the project refuses secrets, a tree nobody could scan reaches the agent.
+    @Test
+    void aScanThatCannotRunRefusesTheStartWhereTheProjectRefusesSecrets() throws Exception {
+        final Path front = upstream("front", "index.html");
+        final Path back = upstream("back", "server.go");
+        final PoreloContext context = context();
+        final Project project =
+                ProjectReader.read(
+                                new StringReader(
+                                        """
+                                        project:
+                                          name: shop
+                                          security_class: guarded
+                                          secrets: refuse
+                                        image:
+                                          from: ubuntu:24.04
+                                        """),
+                                "test")
+                        .withRepositories(
+                                List.of(
+                                        new Repository("front", front.toString()),
+                                        new Repository("back", back.toString())));
+        scanFails = true;
+        final StringWriter err = new StringWriter();
+        final SecretCheck secrets =
+                new SecretCheck(
+                        context,
+                        project,
+                        new PrintWriter(new StringWriter()),
+                        new PrintWriter(err));
+
+        final List<String> read =
+                new WorkspaceSetup(context, "all", null)
+                        .readAll(
+                                project,
+                                dir.resolve("state").resolve("all"),
+                                secrets,
+                                counts,
+                                new PrintWriter(new StringWriter()),
+                                new PrintWriter(err));
+
+        assertThat(secrets.refused()).as("the start ends").isTrue();
+        assertThat(read).as("none after the one that could not be scanned").containsOnly("front");
+        assertThat(err.toString()).contains("could not be scanned for credentials");
+    }
+
+    // Harm: six threads ask a person for the same passphrase at the same moment.
+    @Test
+    void aShutVaultIsAskedForOnceHoweverManyRepositoriesNeedIt() throws Exception {
+        final java.util.concurrent.atomic.AtomicInteger asked =
+                new java.util.concurrent.atomic.AtomicInteger();
+        final PoreloContext context =
+                context()
+                        .asking(
+                                prompt -> {
+                                    asked.incrementAndGet();
+                                    return null;
+                                });
+        context.vault()
+                .write(
+                        Map.of("other", org.fuin.porelo.vault.VaultEntry.of("marker")),
+                        "a passphrase".toCharArray());
+        org.fuin.porelo.app.model.CredentialSeams.recordOnly(
+                new org.fuin.porelo.app.model.CredentialDeclarations(context),
+                new org.fuin.porelo.core.credential.Credential(
+                        "forge",
+                        org.fuin.porelo.core.credential.Credential.Instance.at(
+                                "git", "https://forge.invalid"),
+                        null,
+                        org.fuin.porelo.app.account.NeedCredentials.PERSON,
+                        null,
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        org.fuin.porelo.core.credential.Credential.Source.VAULT,
+                        null,
+                        null,
+                        false));
+        final List<Repository> three =
+                Stream.of("a", "b", "c")
+                        .map(name -> new Repository(name, "https://forge.invalid/" + name + ".git"))
+                        .toList();
+        three.forEach(each -> silent.add(String.valueOf(each.upstream())));
+        final Project project = project(dir, dir).withRepositories(three);
+
+        readAll(
+                context,
+                new WorkspaceSetup(context, "all", null),
+                project,
+                dir.resolve("state").resolve("all"),
+                new StringWriter(),
+                new StringWriter());
+
+        assertThat(asked.get()).as("questions for the passphrase").isEqualTo(1);
     }
 
     // Harm: a start of one repository shows a count of one, or a doubled name a count never

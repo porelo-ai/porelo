@@ -54,7 +54,10 @@ class StartsUnderWayTest {
                         entry -> {
                             assertThat(entry.id()).isEqualTo(start.id());
                             assertThat(entry.state()).isEqualTo(StartEntry.State.STARTING);
-                            assertThat(entry.step()).isNull();
+                            assertThat(entry.step().step())
+                                    .as("taking the project is getting a repository")
+                                    .isEqualTo(StartStep.Step.SOURCE);
+                            assertThat(entry.step().state()).isEqualTo(StartStep.State.STARTED);
                             assertThat(entry.startedAt()).isEqualTo(now);
                         });
 
@@ -136,7 +139,8 @@ class StartsUnderWayTest {
         start.over();
 
         final StartEntry failed = starts().list().getFirst();
-        assertThat(failed.step()).isNull();
+        assertThat(failed.step().step()).isEqualTo(StartStep.Step.SOURCE);
+        assertThat(failed.step().state()).isEqualTo(StartStep.State.FAILED);
         assertThat(failed.detail()).containsExactly("no project uc");
         assertThat(failed.refusal())
                 .isEqualTo(new StartEntry.Refusal("ProjectNotFound", Map.of("project", "uc")));
@@ -275,13 +279,18 @@ class StartsUnderWayTest {
     // Harm: a refusal the person answered stands there as a failed start.
     @Test
     void aStartAcceptedAnewKeepsItsIdAndNoFailure() {
-        final StartUnderWay start = starts().begin(described("", ""));
+        final StartUnderWay start = starts().begin(described("", ""), StartStep.Step.CHECKOUT);
+        assertThat(starts().list().getFirst().step().step()).isEqualTo(StartStep.Step.CHECKOUT);
         start.step(step(StartStep.State.FAILED, "answer this"));
         start.failed("start_failed", 70, List.of("answer this"));
 
         start.accepted(described("t1", ""));
 
-        assertThat(starts().list().getFirst().step()).as("of the attempt before").isNull();
+        assertThat(starts().list().getFirst().step())
+                .as("the first step again, nothing of the attempt before")
+                .isEqualTo(
+                        new StartStep(
+                                StartStep.Step.CHECKOUT, StartStep.State.STARTED, "", "", ""));
 
         assertThat(starts().list())
                 .singleElement()

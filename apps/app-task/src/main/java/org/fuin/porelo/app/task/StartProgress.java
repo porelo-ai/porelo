@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,7 +58,8 @@ public final class StartProgress implements StartSteps.Judge {
     /** How many repositories are done, or -1 while none are counted. */
     private int counted = -1;
 
-    private long countedAt;
+    /** Those of the repositories that are done, in whatever order they ended. */
+    private final Set<String> fetchedNames = new HashSet<>();
 
     private double share;
 
@@ -165,13 +167,14 @@ public final class StartProgress implements StartSteps.Judge {
     }
 
     /**
-     * Says which repositories are fetched next, one after another.
+     * Says which repositories are fetched next, several at once.
      *
      * @param names Their names, each once and in order.
      */
     @Override
     public synchronized void reading(final List<String> names) {
         repositories = List.copyOf(names);
+        fetchedNames.clear();
         counted = -1;
     }
 
@@ -180,9 +183,11 @@ public final class StartProgress implements StartSteps.Judge {
      *
      * @param now How many are.
      * @param of How many there are.
+     * @param last The one that ended last, or {@code null} for the first count.
      */
     @Override
-    public synchronized void counted(final int now, final int of) {
+    public synchronized void counted(
+            final int now, final int of, final StartSteps.@Nullable Fetched last) {
         if (running != StartStep.Step.WORKSPACE
                 || of != repositories.size()
                 || of == 0
@@ -190,12 +195,11 @@ public final class StartProgress implements StartSteps.Judge {
                 || now > of) {
             return;
         }
-        final long at = clock.getAsLong();
-        if (counted >= 0 && now == counted + 1) {
-            spentRepositories.put(repositories.get(counted), Math.max(0, at - countedAt));
+        if (last != null && repositories.contains(last.repository())) {
+            fetchedNames.add(last.repository());
+            spentRepositories.put(last.repository(), Math.max(0, last.took().toNanos()));
         }
         counted = now;
-        countedAt = at;
         moved();
     }
 
@@ -228,33 +232,43 @@ public final class StartProgress implements StartSteps.Judge {
 
     /** The part of the repositories that is done. */
     private double fetched() {
-        final List<Long> each = usualOfRepositories();
-        final long all = sum(each);
+        return 1
+                - shareOf(
+                        repositories.stream()
+                                .filter(name -> !fetchedNames.contains(name))
+                                .toList());
+    }
+
+    /** The part some of the repositories are of all, by their usual times. */
+    private double shareOf(final List<String> some) {
+        final Map<String, Long> each = usualOfRepositories();
+        final long all = sum(each.values());
         return all == 0
-                ? (double) counted / repositories.size()
-                : (double) sum(each.subList(0, counted)) / all;
+                ? (double) some.size() / repositories.size()
+                : (double) sum(some.stream().map(name -> each.getOrDefault(name, 0L)).toList())
+                        / all;
     }
 
     /**
-     * The usual time of each repository in order, one never measured with the median of the others;
-     * none at all where no one was.
+     * The usual time of each repository, one never measured with the median of the others; none at
+     * all where no one was.
      */
-    private List<Long> usualOfRepositories() {
+    private Map<String, Long> usualOfRepositories() {
         final List<Long> known =
                 repositories.stream()
                         .filter(usualRepositories::containsKey)
                         .map(usualRepositories::get)
                         .toList();
         if (known.isEmpty()) {
-            return List.of();
+            return Map.of();
         }
         final long others = median(known);
-        return repositories.stream()
-                .map(name -> usualRepositories.getOrDefault(name, others))
-                .toList();
+        final Map<String, Long> each = new HashMap<>();
+        repositories.forEach(name -> each.put(name, usualRepositories.getOrDefault(name, others)));
+        return each;
     }
 
-    private static long sum(final List<Long> values) {
+    private static long sum(final Collection<Long> values) {
         return values.stream().mapToLong(Long::longValue).sum();
     }
 
@@ -290,27 +304,32 @@ public final class StartProgress implements StartSteps.Judge {
                 later += left(each);
             }
         }
-        final List<Long> each = usualOfRepositories();
-        if (running == StartStep.Step.WORKSPACE && counted >= 0 && counted < each.size()) {
-            later += sum(each.subList(counted + 1, each.size()));
+        if (running == StartStep.Step.WORKSPACE && counted >= 0) {
+            // Those that run now pass by waiting; the ones behind them do not.
+            later +=
+                    ofStep(
+                            shareOf(
+                                    repositories.stream()
+                                            .filter(name -> !fetchedNames.contains(name))
+                                            .skip(RepositoryReads.AT_ONCE)
+                                            .toList()));
         }
         return Math.ceilDiv(later, 1000L);
     }
 
     private long left(final StartStep.Step step) {
-        final long now = clock.getAsLong();
         if (step == running && counted >= 0) {
-            final List<Long> each = usualOfRepositories();
-            if (!each.isEmpty()) {
-                return counted == each.size()
-                        ? 0
-                        : rest(each.get(counted), now - countedAt)
-                                + sum(each.subList(counted + 1, each.size()));
-            }
+            return ofStep(1 - fetched());
         }
+        final long now = clock.getAsLong();
         return rest(
                 usual.getOrDefault(step, 0L),
                 spent.getOrDefault(step, 0L) + (step == running ? now - since : 0));
+    }
+
+    /** A part of the usual time of fetching the repositories, which run several at once. */
+    private long ofStep(final double part) {
+        return Math.round(usual.getOrDefault(StartStep.Step.WORKSPACE, 0L) * part);
     }
 
     private static long rest(final long usualMs, final long spentNanos) {

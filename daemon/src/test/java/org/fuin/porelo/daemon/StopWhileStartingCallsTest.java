@@ -213,7 +213,10 @@ class StopWhileStartingCallsTest {
                         assertThat(row.get("state")).isEqualTo("FAILED");
                         assertThat(row.get("reason")).isEqualTo("start_failed");
                         assertThat(row.get("refusal")).isInstanceOf(Map.class);
-                        assertThat(row.get("step")).isNull();
+                        assertThat(row.get("step"))
+                                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                                .containsEntry("step", "SOURCE")
+                                .containsEntry("state", "FAILED");
                     }
                     return null;
                 });

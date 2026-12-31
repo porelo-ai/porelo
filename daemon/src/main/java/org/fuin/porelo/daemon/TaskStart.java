@@ -14,6 +14,8 @@ import java.util.function.Supplier;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.OnlineStart;
+import org.fuin.porelo.app.model.StartStep;
+import org.fuin.porelo.app.task.KeyStock;
 import org.fuin.porelo.app.task.LaunchExisting;
 import org.fuin.porelo.app.task.LaunchOptions;
 import org.fuin.porelo.app.task.LaunchRequest;
@@ -245,7 +247,11 @@ final class TaskStart {
                         on(request.dryRun())
                                 ? null
                                 : org.fuin.porelo.app.task.StartsUnderWay.of(context)
-                                        .begin(described());
+                                        .begin(
+                                                described(),
+                                                start.asks().newCheckout() == null
+                                                        ? StartStep.Step.SOURCE
+                                                        : StartStep.Step.CHECKOUT);
                 org.fuin.porelo.app.model.StartSteps.Whole whole =
                         org.fuin.porelo.app.model.StartSteps.Whole.begin().listedAt(accepted)) {
             listed = accepted;
@@ -383,6 +389,7 @@ final class TaskStart {
                 return;
             }
         }
+        noKeyLeftRefused();
         if (projectRefused(org.fuin.porelo.app.task.TaskStarting.of(context))) {
             return;
         }
@@ -447,6 +454,26 @@ final class TaskStart {
                 new StartResult.Refused(StartRefusal.WRONG_USE, List.of(wrongUse), true);
         nothingMade(refused, refused.exitCode());
         return true;
+    }
+
+    /** Refuses a start whose stock holds no certified key, before its project is taken. */
+    private void noKeyLeftRefused() {
+        final String purpose = request.certifiedAhead();
+        final String project = start.asks().projectNamed();
+        if (purpose == null || purpose.isEmpty() || on(request.dryRun())) {
+            return;
+        }
+        final boolean none;
+        try {
+            none = KeyStock.of(context).left(project, purpose).isEmpty();
+        } catch (final KeyStock.BadParameter ex) {
+            // No project's name: the launch refuses it in its own words.
+            return;
+        }
+        if (none) {
+            // The draw has the last word on the keys that are left.
+            noCertifiedKeyRefused(new TaskLaunch.NoCertifiedKey(project, purpose));
+        }
     }
 
     /** The organization's project this start reads anew, or the refusal it answers with. */

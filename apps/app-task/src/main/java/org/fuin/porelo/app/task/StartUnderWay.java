@@ -58,9 +58,13 @@ public final class StartUnderWay implements StartSteps.Listed, AutoCloseable {
     /** Texts taken through what withholds secrets already: opening a vault takes its time. */
     private final Map<String, String> withheld = new LinkedHashMap<>();
 
-    StartUnderWay(final StartsUnderWay starts, final String id) {
+    /** The step this start is in before it says one. */
+    private final StartStep begins;
+
+    StartUnderWay(final StartsUnderWay starts, final String id, final StartStep.Step first) {
         this.starts = starts;
         this.id = id;
+        this.begins = new StartStep(first, StartStep.State.STARTED, "", "", "");
     }
 
     /**
@@ -126,7 +130,7 @@ public final class StartUnderWay implements StartSteps.Listed, AutoCloseable {
                 "",
                 starts.parts().clock().instant(),
                 StartEntry.State.STARTING,
-                null,
+                begins,
                 null,
                 null,
                 0,
@@ -141,14 +145,14 @@ public final class StartUnderWay implements StartSteps.Listed, AutoCloseable {
     }
 
     /** The same start with more known of it, or begun again: its place in the order stays. */
-    private static StartEntry with(
+    private StartEntry with(
             final StartEntry before, final StartEntry.Described described, final boolean again) {
         return changed(
                 before,
                 before.number(),
                 described,
                 before.container(),
-                again ? null : before.step(),
+                again ? begins : before.step(),
                 null,
                 null,
                 before.progress(),

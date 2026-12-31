@@ -12,6 +12,8 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Creating, seeding and refreshing the mirror. */
 class MirrorRepositoryTest extends GitGateFixture {
@@ -476,7 +478,314 @@ class MirrorRepositoryTest extends GitGateFixture {
                             leases.incrementAndGet();
                             return GitCredentials.Lease.EMPTY;
                         },
-                () -> scheme);
+                () -> scheme,
+                () -> null);
+    }
+
+    private static final org.fuin.porelo.core.project.BranchScheme OWN =
+            new org.fuin.porelo.core.project.BranchScheme(
+                    "bugfix/porelo/{task}", "^bugfix/porelo/.+$");
+
+    /** The git verbs that reach the upstream, in the order they ran. */
+    private final List<String> asked =
+            java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+
+    private CommandRunner counting(final CommandRunner git) {
+        return command -> {
+            for (final String verb : List.of("ls-remote", "fetch")) {
+                if (command.arguments().contains(verb)) {
+                    asked.add(verb);
+                }
+            }
+            return git.run(command);
+        };
+    }
+
+    private GitGate counted(final Path upstream, final boolean own) {
+        return counted(upstream, own, withGitConfig(Path.of("/dev/null")));
+    }
+
+    private GitGate counted(final Path upstream, final boolean own, final CommandRunner git) {
+        final GitGate gate =
+                new GitGate(counting(git), mirror, GateMode.GATEKEEPING, upstream.toString());
+        if (own) {
+            gate.taskBranches(OWN);
+        }
+        gate.initialize();
+        asked.clear();
+        return gate;
+    }
+
+    private String at(final Path repository, final String ref) {
+        return git(root, "--git-dir", repository.toString(), "rev-parse", ref)
+                .standardOutput()
+                .strip();
+    }
+
+    // Harm: every start asks each host twice for nothing, seconds for each repository.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anUnchangedUpstreamIsAskedOnceAndNotFetched(final boolean own) throws IOException {
+        final Path upstream = upstreamWithMain();
+        final Path seed = root.resolve("seed");
+        git(seed, "tag", "-a", "v1", "-m", "one");
+        git(seed, "push", "--quiet", upstream.toString(), "v1");
+        final GitGate gate = counted(upstream, own);
+        // A task's branch and a tag on work no branch holds stay out, and are no difference.
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD:refs/heads/porelo/task-1");
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD:refs/heads/bugfix/porelo/t");
+        assertThat(gate.refresh()).isEmpty();
+        asked.clear();
+        git(seed, "commit", "--quiet", "--allow-empty", "-m", "on no branch");
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD:refs/tags/loose");
+
+        assertThat(gate.refresh()).isEmpty();
+
+        assertThat(asked).as("the connections of one refresh").containsExactly("ls-remote");
+        assertThat(gate.behind(at(mirror, "refs/heads/main")).commits())
+                .as("the main branch is known to be the newest")
+                .isZero();
+    }
+
+    // Harm: a task reads or starts from a state its repository left behind.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void whatChangedAtTheUpstreamArrives(final boolean own) throws IOException {
+        final Path upstream = upstreamWithMain();
+        final Path seed = root.resolve("seed");
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD:refs/heads/gone");
+        final GitGate gate = counted(upstream, own);
+
+        git(seed, "commit", "--quiet", "--allow-empty", "-m", "moved");
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD:refs/heads/main");
+        assertThat(gate.refresh()).isEmpty();
+        assertThat(at(mirror, "refs/heads/main"))
+                .as("a branch that moved")
+                .isEqualTo(at(upstream, "refs/heads/main"));
+
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD:refs/heads/new");
+        assertThat(gate.refresh()).isEmpty();
+        assertThat(gate.branches()).as("a new branch").containsKeys("main", "gone", "new");
+
+        git(seed, "push", "--quiet", upstream.toString(), ":refs/heads/gone");
+        assertThat(gate.refresh()).isEmpty();
+        assertThat(gate.branches()).as("a branch deleted").containsOnlyKeys("main", "new");
+
+        git(upstream, "symbolic-ref", "HEAD", "refs/heads/new");
+        assertThat(gate.refresh()).isEmpty();
+        assertThat(git(mirror, "symbolic-ref", "HEAD").standardOutput().strip())
+                .as("another main branch")
+                .isEqualTo("refs/heads/new");
+    }
+
+    // Harm: a tag missing for good, or fetched for at every start.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aNewTagOnWorkTheMirrorHoldsArrivesOnce(final boolean own) throws IOException {
+        final Path upstream = upstreamWithMain();
+        final Path seed = root.resolve("seed");
+        git(seed, "commit", "--quiet", "--allow-empty", "-m", "on a branch that goes");
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD:refs/heads/gone");
+        final GitGate gate = counted(upstream, own);
+        git(seed, "tag", "-a", "kept", "-m", "kept");
+        git(seed, "push", "--quiet", upstream.toString(), "kept", ":refs/heads/gone");
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD~1:refs/tags/light");
+
+        assertThat(gate.refresh()).isEmpty();
+        assertThat(at(mirror, "refs/tags/kept")).isEqualTo(at(upstream, "refs/tags/kept"));
+        assertThat(at(mirror, "refs/tags/light")).isEqualTo(at(upstream, "refs/tags/light"));
+
+        asked.clear();
+        assertThat(gate.refresh()).isEmpty();
+        assertThat(asked).as("the next refresh").containsExactly("ls-remote");
+
+        // With no branch changed, nothing but the tag itself asks for a fetch.
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD~1:refs/tags/later");
+        assertThat(gate.refresh()).isEmpty();
+        assertThat(at(mirror, "refs/tags/later")).isEqualTo(at(upstream, "refs/tags/later"));
+    }
+
+    // Harm: half an answer taken for the whole drops branches that are still there.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anAnswerThatIsCutOffOrDoesNotReadPrunesNothing(final boolean own) throws IOException {
+        final Path upstream = upstreamWithMain();
+        final Path seed = root.resolve("seed");
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD:refs/heads/feature");
+        final CommandRunner git = withGitConfig(Path.of("/dev/null"));
+        final boolean[] cut = {true};
+        final GitGate gate =
+                counted(
+                        upstream,
+                        own,
+                        command -> {
+                            final CommandResult whole = git.run(command);
+                            if (!command.arguments().contains("refs/heads/*")) {
+                                return whole;
+                            }
+                            final String main =
+                                    whole.standardOutput()
+                                            .lines()
+                                            .filter(line -> line.endsWith("\trefs/heads/main"))
+                                            .findFirst()
+                                            .orElseThrow();
+                            return new CommandResult(
+                                    command,
+                                    0,
+                                    (cut[0] ? "" : "no ref at all\n") + main + "\n",
+                                    "",
+                                    cut[0]);
+                        });
+        git(seed, "commit", "--quiet", "--allow-empty", "-m", "moved");
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD:refs/heads/main");
+
+        for (final boolean each : new boolean[] {true, false}) {
+            cut[0] = each;
+            assertThat(gate.refresh()).isEmpty();
+            assertThat(gate.branches()).as("cut: %s", each).containsOnlyKeys("main", "feature");
+            assertThat(at(mirror, "refs/heads/main")).isEqualTo(at(upstream, "refs/heads/main"));
+        }
+    }
+
+    // Harm: a list of branches cut off drops the ones it does not name.
+    @Test
+    void underAProjectsSchemeAListOfBranchesThatIsCutOffKeepsEveryBranch() throws IOException {
+        final Path upstream = upstreamWithMain();
+        git(
+                root.resolve("seed"),
+                "push",
+                "--quiet",
+                upstream.toString(),
+                "HEAD:refs/heads/feature");
+        final CommandRunner git = withGitConfig(Path.of("/dev/null"));
+        final GitGate gate =
+                counted(
+                        upstream,
+                        true,
+                        command ->
+                                command.arguments().contains("ls-remote")
+                                        ? new CommandResult(command, 0, "", "", true)
+                                        : git.run(command));
+
+        assertThat(gate.refresh()).as("it is said").isNotEmpty();
+        assertThat(gate.branches()).containsOnlyKeys("main", "feature");
+    }
+
+    // Harm: one refresh prunes the branch another one has just fetched.
+    @Test
+    void aRefreshAsksFetchesAndPrunesUnderItsLock() throws IOException {
+        final Path upstream = upstreamWithMain();
+        final boolean[] held = {false};
+        final CommandRunner git = withGitConfig(Path.of("/dev/null"));
+        final List<String> outside = new java.util.ArrayList<>();
+        final GitGate gate =
+                counted(
+                        upstream,
+                        false,
+                        command -> {
+                            if (!held[0]) {
+                                outside.add(String.join(" ", command.arguments()));
+                            }
+                            return git.run(command);
+                        });
+        gate.lockingRefreshes(
+                (lock, locked) -> {
+                    held[0] = true;
+                    try {
+                        locked.run();
+                    } finally {
+                        held[0] = false;
+                    }
+                });
+        outside.clear();
+        git(root.resolve("seed"), "push", "--quiet", upstream.toString(), "HEAD:refs/heads/x");
+
+        assertThat(gate.refresh()).isEmpty();
+
+        assertThat(asked).containsExactly("ls-remote", "fetch");
+        assertThat(outside).as("git run without the lock").isEmpty();
+    }
+
+    @Test
+    void aReaderOfTheNewestIsToldWhenTheUpstreamCouldNotBeAsked() throws IOException {
+        final Path upstream = upstreamWithMain();
+        final GitGate gate = counted(upstream, false);
+        Files.move(upstream, root.resolve("away.git"));
+
+        assertThatThrownBy(gate::refreshOrFail)
+                .as("the mirror still holds an older copy")
+                .isInstanceOf(GateException.class);
+        assertThat(gate.branches()).as("which an ordinary task starts from").containsKey("main");
+    }
+
+    // Harm: a reader is given a branch that is the upstream's main no more.
+    @Test
+    void aReaderOfTheNewestIsToldWhenTheUpstreamDidNotSayItsMain() throws IOException {
+        final Path upstream = upstreamWithMain();
+        final CommandRunner git = withGitConfig(Path.of("/dev/null"));
+        final GitGate gate =
+                counted(
+                        upstream,
+                        false,
+                        command -> {
+                            if (!command.arguments().contains("ls-remote")) {
+                                return git.run(command);
+                            }
+                            return command.arguments().contains("refs/heads/*")
+                                    ? new CommandResult(command, 0, "", "", true)
+                                    : new CommandResult(command, 128, "", "gone", false);
+                        });
+
+        assertThatThrownBy(gate::refreshOrFail).isInstanceOf(GateException.class);
+        assertThat(asked)
+                .as("it fetched before")
+                .containsExactly("ls-remote", "fetch", "ls-remote");
+        assertThat(gate.refresh()).as("an ordinary task goes on with what it fetched").isEmpty();
+    }
+
+    // Harm: a tag is missing at every start of a mirror that holds many old ones.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aNewTagArrivesThoughTheMirrorsOwnTagsAreTooManyToList(final boolean own)
+            throws IOException {
+        final Path upstream = upstreamWithMain();
+        final Path seed = root.resolve("seed");
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD:refs/tags/old");
+        final CommandRunner git = withGitConfig(Path.of("/dev/null"));
+        final GitGate gate =
+                counted(
+                        upstream,
+                        own,
+                        command ->
+                                command.arguments().contains("refs/tags/")
+                                        ? new CommandResult(command, 0, "", "", true)
+                                        : git.run(command));
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD:refs/tags/new");
+
+        assertThat(gate.refresh()).isEmpty();
+
+        assertThat(at(mirror, "refs/tags/new")).isEqualTo(at(upstream, "refs/tags/new"));
+        asked.clear();
+        assertThat(gate.refresh()).isEmpty();
+        assertThat(asked).as("the next refresh").containsExactly("ls-remote");
+    }
+
+    // Harm: half an answer about the mirror's tags reads as nothing needed.
+    @Test
+    void anAnswerAboutTheMirrorsTagsThatIsCutOffFailsTheRefresh() throws IOException {
+        final Path upstream = upstreamWithMain();
+        final CommandRunner git = withGitConfig(Path.of("/dev/null"));
+        final GitGate gate =
+                counted(
+                        upstream,
+                        false,
+                        command ->
+                                command.arguments().contains("cat-file")
+                                        ? new CommandResult(command, 0, "", "", true)
+                                        : git.run(command));
+        git(root.resolve("seed"), "push", "--quiet", upstream.toString(), "HEAD:refs/tags/new");
+
+        assertThatThrownBy(gate::refreshOrFail).isInstanceOf(GateException.class);
     }
 
     @Test

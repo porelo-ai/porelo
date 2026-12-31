@@ -233,7 +233,7 @@ public final class StartSteps implements TaskRunner.StartProgress {
     }
 
     /**
-     * Says which repositories the start fetches next, one after another, before the first count.
+     * Says which repositories the start fetches next, before the first count.
      *
      * @param names Their names, each once and in order.
      */
@@ -245,16 +245,25 @@ public final class StartSteps implements TaskRunner.StartProgress {
     }
 
     /**
+     * One repository a start is done with, fetched or left out.
+     *
+     * @param repository Its name.
+     * @param took How long it took by itself, whatever ran beside it.
+     */
+    public record Fetched(String repository, java.time.Duration took) {}
+
+    /**
      * Says how many of the repositories the start fetches are done, fetched or left out: once with
-     * none before the first, and after each one.
+     * none before the first, and after each one, in whatever order they end.
      *
      * @param done How many are done.
      * @param of How many there are.
+     * @param last The one that ended last, or {@code null} for the first count.
      */
-    public void counted(final int done, final int of) {
+    public void counted(final int done, final int of, final @Nullable Fetched last) {
         final Judge to = judge;
         if (to != null) {
-            to.counted(done, of);
+            to.counted(done, of, last);
         }
         final Listed at = listed();
         if (at != null) {
@@ -1037,8 +1046,9 @@ public final class StartSteps implements TaskRunner.StartProgress {
          *
          * @param done How many are done.
          * @param of How many there are.
+         * @param last The one that ended last, or {@code null} for the first count.
          */
-        void counted(int done, int of);
+        void counted(int done, int of, @Nullable Fetched last);
 
         /**
          * Returns the part of the start that is done.

@@ -35,7 +35,7 @@ class EnrollingTest {
 
     private Enrolling.@Nullable Unreachable unreachable;
 
-    private Enrolling.Reading reading = new Enrolling.Reading(false, List.of("app"));
+    private Enrolling.Reading reading = new Enrolling.Reading(false, List.of("app"), false);
 
     private final List<StartResult.Refused> cleanedUpAfter = new ArrayList<>();
 
@@ -286,7 +286,7 @@ class EnrollingTest {
     @Test
     void secretsFoundWhileReadingEndTheStartAfterTheCleanUpTookBackWhatItMade() throws IOException {
         world = new StepWorld(dir);
-        reading = new Enrolling.Reading(true, List.of("app"));
+        reading = new Enrolling.Reading(true, List.of("app"), false);
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
             final StepOutcome<Enrolled> outcome =
                     run(installed, request().toBuilder().readOnly(true).build());
@@ -310,7 +310,7 @@ class EnrollingTest {
     @Test
     void nothingReadableRefusesNamingTheRepositoryItWasToRead() throws IOException {
         world = new StepWorld(dir);
-        reading = new Enrolling.Reading(false, List.of());
+        reading = new Enrolling.Reading(false, List.of(), false);
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
             final StepOutcome<Enrolled> outcome =
                     run(installed, request().toBuilder().readOnly(true).build());
@@ -330,7 +330,7 @@ class EnrollingTest {
     @Test
     void nothingReadableOfAWholeProjectNamesTheProject() throws IOException {
         world = new StepWorld(dir);
-        reading = new Enrolling.Reading(false, List.of());
+        reading = new Enrolling.Reading(false, List.of(), false);
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
             final StepOutcome<Enrolled> outcome =
                     run(installed, AgentSideFixture.request(TaskMode.AGENT, Map.of(), true));
@@ -343,5 +343,17 @@ class EnrollingTest {
                                     + " nothing to read; fix what is said above and start again");
         }
         assertThat(Files.exists(state())).isFalse();
+    }
+
+    // Harm: without a network no assistant comes up at all.
+    @Test
+    void aStartWhoseHostsDoNotAnswerGoesOnWithNothingToRead() throws IOException {
+        world = new StepWorld(dir);
+        reading = new Enrolling.Reading(false, List.of(), true);
+        try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
+            assertThat(run(installed, AgentSideFixture.request(TaskMode.AGENT, Map.of(), true)))
+                    .isInstanceOf(StepOutcome.GoOn.class);
+        }
+        assertThat(world.progress).contains("IMAGE STARTED");
     }
 }

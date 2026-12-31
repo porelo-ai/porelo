@@ -74,14 +74,47 @@ final class SecretCheck {
      * @return {@code false} when the start must end here.
      */
     boolean check(String repository, Path mirror, String revision, @Nullable String branch) {
-        final List<SecretScan.Finding> found;
+        return judge(repository, branch, scan(mirror, revision));
+    }
+
+    /**
+     * What a scan came to, not yet judged.
+     *
+     * @param found What it found.
+     * @param problem Why it could not run, or {@code null}: that is no clean tree.
+     */
+    record Scan(List<SecretScan.Finding> found, @Nullable String problem) {}
+
+    /**
+     * Scans one tree and says nothing: any thread may.
+     *
+     * @param mirror The repository's bare mirror.
+     * @param revision What the task gets.
+     * @return What came of it.
+     */
+    Scan scan(final Path mirror, final String revision) {
         try {
-            found = SecretScan.scan(runner, mirror, revision);
+            return new Scan(SecretScan.scan(runner, mirror, revision), null);
         } catch (RuntimeException ex) {
             // A timeout or a git that could not start is no clean tree either.
-            err.println("porelo: " + ex.getMessage());
+            return new Scan(List.of(), String.valueOf(ex.getMessage()));
+        }
+    }
+
+    /**
+     * Says what a scan found and whether the start goes on, for the thread of the start alone.
+     *
+     * @param repository The repository's name.
+     * @param branch As {@link #check} takes it.
+     * @param scan What the scan came to.
+     * @return {@code false} when the start must end here.
+     */
+    boolean judge(final String repository, final @Nullable String branch, final Scan scan) {
+        if (scan.problem() != null) {
+            err.println("porelo: " + scan.problem());
             return settle(true, "could not be scanned for credentials");
         }
+        final List<SecretScan.Finding> found = scan.found();
         List<SecretScan.Finding> unknown;
         try {
             unknown = known.unknown(repository, found);

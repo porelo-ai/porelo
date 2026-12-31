@@ -697,6 +697,22 @@ public class VaultFile {
     private record Opened(byte[] master, VaultHeader header, byte[] file, VaultHeader.Slot slot) {}
 
     /**
+     * Before the master key or any entry is decrypted in this process: a crash after it would write
+     * them to a core file, and a debugger of the same account could attach and read them.
+     * Process-wide and kept for the process's life, as the brokers do; asked on every opening,
+     * which costs one system call.
+     */
+    private static void undumpable() {
+        try {
+            org.fuin.porelo.core.hardening.ProcessHardening.disableDumping();
+        } catch (org.fuin.porelo.core.hardening.HardeningException ex) {
+            throw new VaultException(
+                    "this process cannot be made undumpable, so the vault is not decrypted in it",
+                    ex);
+        }
+    }
+
+    /**
      * Sees each master key as it is unwrapped, for a test that it is cleared afterwards; nothing
      * else sets it.
      */
@@ -755,6 +771,42 @@ public class VaultFile {
         public static Opener share(byte[] share) {
             return new Opener(null, share);
         }
+
+        /**
+         * Returns a keyed digest of what this opener holds now, which tells it from another one
+         * without keeping it. A kept share is asked for, so one that was withdrawn has none.
+         *
+         * @param key The key of the digest.
+         * @return The digest.
+         * @throws VaultException If the owner no longer gives the share.
+         */
+        public byte[] digest(byte[] key) {
+            undumpable();
+            final byte[] secret;
+            if (keptShare != null) {
+                secret = keptShare.get();
+            } else if (share != null) {
+                secret = share.clone();
+            } else {
+                final char[] typed = java.util.Objects.requireNonNull(passphrase, "passphrase");
+                final ByteBuffer bytes = ByteBuffer.allocate(typed.length * Character.BYTES);
+                for (final char each : typed) {
+                    bytes.putChar(each);
+                }
+                secret = bytes.array();
+            }
+            try {
+                final javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+                mac.init(new SecretKeySpec(key, "HmacSHA256"));
+                // A passphrase and a share of the same bytes are two ways in.
+                mac.update((byte) (passphrase == null ? 1 : 0));
+                return mac.doFinal(secret);
+            } catch (GeneralSecurityException ex) {
+                throw new VaultException("Cannot tell what opens the vault", ex);
+            } finally {
+                Arrays.fill(secret, (byte) 0);
+            }
+        }
     }
 
     private VaultHeader header() {
@@ -777,17 +829,7 @@ public class VaultFile {
      * @throws VaultException If no slot takes it.
      */
     private Opened opened(Opener opener) {
-        // Before the master key or any entry is decrypted in this process: a crash after it would
-        // write them to a core file, and a debugger of the same account could attach and read
-        // them. Process-wide and kept for the process's life, as the brokers do; asked on every
-        // opening, which costs one system call.
-        try {
-            org.fuin.porelo.core.hardening.ProcessHardening.disableDumping();
-        } catch (org.fuin.porelo.core.hardening.HardeningException ex) {
-            throw new VaultException(
-                    "this process cannot be made undumpable, so the vault is not decrypted in it",
-                    ex);
-        }
+        undumpable();
         if (opener.keptShare != null) {
             final byte[] share = opener.keptShare.get();
             try {
