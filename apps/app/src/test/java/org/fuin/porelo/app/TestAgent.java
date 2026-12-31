@@ -28,7 +28,7 @@ public abstract class TestAgent implements Agent {
                 List.of(),
                 AdapterDescription.Service.of(
                         AgentContracts.AGENT,
-                        List.of("api-key", "oauth"),
+                        List.of("api-key", "oauth", "access-token"),
                         "definition",
                         "build-command",
                         "extract-credential",

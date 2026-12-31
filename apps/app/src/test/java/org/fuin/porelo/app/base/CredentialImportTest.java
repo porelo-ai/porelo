@@ -32,6 +32,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests that an imported credential lands under the provider it is for, over the real agent
@@ -152,6 +154,15 @@ class CredentialImportTest {
                                 Optional.of(
                                         Credential.of("api-key", ALPHA_VALUE)
                                                 .forProvider("alpha\nforged line"));
+                case "holds-a-subscription" ->
+                        directory ->
+                                Optional.of(
+                                        Credential.of("oauth", ALPHA_VALUE).forProvider("alpha"));
+                case "holds-a-token" ->
+                        directory ->
+                                Optional.of(
+                                        Credential.of("access-token", ALPHA_VALUE)
+                                                .forProvider("alpha"));
                 case "older" -> directory -> Optional.of(Credential.of("api-key", ALPHA_VALUE));
                 default -> throw new IllegalArgumentException(behavior);
             };
@@ -335,6 +346,100 @@ class CredentialImportTest {
         assertThat(out.toString() + err)
                 .as("reporting a use never reports the credential")
                 .doesNotContain(ALPHA_VALUE, BETA_VALUE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"holds-a-subscription", "holds-a-token"})
+    void aSignInThatEndsIsNotCopiedAndTheRefusalNamesTheWayToSignIn(final String behavior)
+            throws IOException {
+
+        // Its copy ends within hours with nothing here that could renew it.
+        installed(behavior);
+        final CredentialImport.Result without = importing(null);
+        Files.writeString(
+                context.paths().xdg().data().resolve("adapters/holder.yaml"),
+                "login:\n  arguments: [auth, login]\n",
+                java.nio.file.StandardOpenOption.APPEND);
+        context = context.withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+        final CredentialImport.Result with = importing(null);
+
+        for (final CredentialImport.Result each : List.of(without, with)) {
+            assertThat(each.outcome()).isEqualTo(CredentialImport.Outcome.SIGN_IN_INSTEAD);
+            assertThat(each.detail()).contains("cannot be renewed").doesNotContain("--force");
+            assertNothingStored(each);
+        }
+        assertThat(without.detail()).contains("no installed agent signs in to 'alpha'");
+        assertThat(with.detail()).contains("'porelo vault login holder'");
+    }
+
+    @Test
+    void theCommandRefusesASignInThatEndsWithOneLineAndNothingOnItsOutput() throws IOException {
+        installed("holds-a-subscription");
+        final java.io.StringWriter out = new java.io.StringWriter();
+        final java.io.StringWriter err = new java.io.StringWriter();
+        final picocli.CommandLine line = PoreloCli.commandLine(context);
+        line.setOut(new java.io.PrintWriter(out));
+        line.setErr(new java.io.PrintWriter(err));
+
+        final int code = line.execute("vault", "import", "holder", "--config-dir", dir.toString());
+
+        assertThat(code).as("%s", err).isEqualTo(69);
+        assertThat(out.toString()).isEmpty();
+        assertThat(err.toString().lines())
+                .singleElement()
+                .asString()
+                .startsWith("porelo: ")
+                .contains("cannot be renewed");
+    }
+
+    // Harm: renewing the copy ends the sign-in the agent's own program still uses.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void theAgentsOwnDirectoryIsNoStandInForItsSignIn(final boolean linked) throws IOException {
+        final Path own = ownDirectory("holds-a-subscription");
+        final Path given = linked ? Files.createSymbolicLink(dir.resolve("elsewhere"), own) : own;
+        final java.io.StringWriter err = new java.io.StringWriter();
+
+        final int code = keepingFrom(given, err);
+
+        assertThat(code).as("%s", err).isEqualTo(69);
+        assertThat(err.toString().lines())
+                .singleElement()
+                .asString()
+                .isEqualTo("porelo: " + importing(null).detail())
+                .contains("cannot be renewed");
+        assertThat(vault()).isEmpty();
+    }
+
+    @Test
+    void anyOtherDirectoryAndAKeyInTheAgentsOwnAreStillKept() throws IOException {
+        ownDirectory("holds-a-subscription");
+        final java.io.StringWriter err = new java.io.StringWriter();
+
+        assertThat(keepingFrom(dir, err)).as("a stand-in's directory: %s", err).isZero();
+
+        final Path own = ownDirectory("holds-alpha");
+        assertThat(keepingFrom(own, err)).as("an API key: %s", err).isZero();
+        assertThat(keyOf("alpha")).isEqualTo(ALPHA_VALUE);
+    }
+
+    /** Installs the agent with a directory of its own in the home, which is returned. */
+    private Path ownDirectory(final String behavior) throws IOException {
+        installed(behavior);
+        Files.writeString(
+                context.paths().xdg().data().resolve("adapters/holder.yaml"),
+                "config_dir: \"~/.holder\"\n",
+                java.nio.file.StandardOpenOption.APPEND);
+        return Files.createDirectories(context.paths().xdg().home().resolve(".holder"));
+    }
+
+    private int keepingFrom(final Path directory, final java.io.StringWriter err) {
+        final PoreloContext machine = context.asking(prompt -> PASSPHRASE.clone());
+        final picocli.CommandLine line = PoreloCli.commandLine(machine);
+        line.setOut(new java.io.PrintWriter(java.io.Writer.nullWriter()));
+        line.setErr(new java.io.PrintWriter(err));
+        machine.requireOpener();
+        return line.execute("vault", "login", "holder", "--credentials-from", directory.toString());
     }
 
     @Test

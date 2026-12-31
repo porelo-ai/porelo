@@ -1,0 +1,2 @@
+title: "`porelo vault import` and `ImportCredential` copy an API key alone: a subscription sign-in answers `SIGN_IN_INSTEAD`, stores nothing and names the command that signs in for Porelo; `porelo setup`, a refused start and its check offer an import only for a key"
+type: changed

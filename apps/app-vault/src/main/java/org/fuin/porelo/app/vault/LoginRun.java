@@ -99,6 +99,8 @@ final class LoginRun {
      * @param command The agent's login command.
      * @param configDirectory Where the agent keeps its sign-in, as it declares it.
      * @param opener What opens the vault, taken before the login started.
+     * @param note What a window's terminal is told before the login, or {@code null}; this terminal
+     *     was told already.
      * @param detached How it runs detached, or {@code null} to run it in this terminal.
      * @param out Where progress goes.
      * @return What happened.
@@ -108,6 +110,7 @@ final class LoginRun {
             List<String> command,
             String configDirectory,
             org.fuin.porelo.vault.VaultFile.Opener opener,
+            @Nullable String note,
             @Nullable Detached detached,
             PrintWriter out) {
 
@@ -191,6 +194,7 @@ final class LoginRun {
                                     command,
                                     configDirectory,
                                     opener,
+                                    note,
                                     detached,
                                     out,
                                     image,
@@ -216,6 +220,7 @@ final class LoginRun {
             final List<String> command,
             final String configDirectory,
             final org.fuin.porelo.vault.VaultFile.Opener opener,
+            final @Nullable String note,
             final @Nullable Detached detached,
             final PrintWriter out,
             final String image,
@@ -250,7 +255,14 @@ final class LoginRun {
             }
             final List<String> arguments =
                     commandFor(
-                            context, agent, command, configDirectory, detached, image, container);
+                            context,
+                            agent,
+                            command,
+                            configDirectory,
+                            detached == null ? null : note,
+                            detached,
+                            image,
+                            container);
             if (detached == null) {
                 out.println();
                 out.println(
@@ -436,23 +448,48 @@ final class LoginRun {
      * stop after the login ended ends the wait at once.
      *
      * @param command The login.
+     * @param note What the attached terminal is told before the login, or {@code null}.
      * @param limits The factors how long it holds follows.
      * @return The container's command.
      */
     static List<String> holding(
-            final List<String> command, final org.fuin.porelo.wire.LimitFactors limits) {
+            final List<String> command,
+            final @Nullable String note,
+            final org.fuin.porelo.wire.LimitFactors limits) {
         final List<String> wrapped = new ArrayList<>();
         wrapped.add("/bin/sh");
         wrapped.add("-c");
         wrapped.add(
-                "\"$@\"; code=$?; printf '%s\\n' \"$code\" > "
+                (note == null ? "" : saying(limits))
+                        + "\"$@\"; code=$?; printf '%s\\n' \"$code\" > "
                         + EXIT_MARKER
                         + "; trap 'exit 0' TERM; "
                         + ShellSeconds.sleep(limits.machines(HOLDING))
                         + " & wait");
         wrapped.add("porelo-login");
+        if (note != null) {
+            wrapped.add(note);
+        }
         wrapped.addAll(command);
         return wrapped;
+    }
+
+    /** How long a note waits for the terminal it is meant for before it is said all the same. */
+    static final java.time.Duration ATTACHING = java.time.Duration.ofSeconds(30);
+
+    /**
+     * Shell that says its first argument once a terminal is attached, and drops it: what a detached
+     * container prints before that is shown to nobody. A pseudo-terminal nobody attached to has no
+     * size.
+     *
+     * @param limits The factors how long it waits follows.
+     * @return The shell, ending in a separator.
+     */
+    static String saying(final org.fuin.porelo.wire.LimitFactors limits) {
+        return "n=0; while [ \"$n\" -lt "
+                + ShellSeconds.whole(limits.machines(ATTACHING))
+                + " ] && [ \"$(stty size 2>/dev/null || echo '0 0')\" = '0 0' ]; do n=$((n+1));"
+                + " sleep 1; done; printf '%s\\n\\n' \"$1\"; shift; ";
     }
 
     /**
@@ -601,6 +638,7 @@ final class LoginRun {
             final Signing agent,
             final List<String> command,
             final String configDirectory,
+            final @Nullable String note,
             final @Nullable Detached detached,
             final String image,
             final String container) {
@@ -636,7 +674,7 @@ final class LoginRun {
                         "--mount",
                         inMemory(configDirectory),
                         image));
-        arguments.addAll(holding(command, context.limits()));
+        arguments.addAll(holding(command, note, context.limits()));
         return arguments;
     }
 }

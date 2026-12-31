@@ -2317,13 +2317,24 @@ class TaskRunCommandPlacesTest extends TaskRunCommandSupport {
     @Test
     void noticesTheVaultCopyHasFallenBehind() {
 
-        // An agent that refreshes its own token leaves the imported copy behind, and the task then
-        // fails as an authentication error with no hint that a refresh would fix it.
+        // A key replaced in the agent's own program leaves the imported copy behind, and the task
+        // then fails as an authentication error with no hint that an import would fix it.
+        assertThat(
+                        CredentialChoice.staleCredential(
+                                new org.fuin.porelo.vault.VaultEntry("old-key", "api-key"),
+                                org.fuin.porelo.agent.api.Credential.of("api-key", "new-key")))
+                .isTrue();
+    }
+
+    @Test
+    void offersNoRefreshOfASubscriptionSignIn() {
+
+        // The agent's own program renews its token every few hours, and the import is refused.
         assertThat(
                         CredentialChoice.staleCredential(
                                 new org.fuin.porelo.vault.VaultEntry("old-token", "oauth"),
                                 org.fuin.porelo.agent.api.Credential.of("oauth", "new-token")))
-                .isTrue();
+                .isFalse();
     }
 
     @Test
@@ -2333,8 +2344,8 @@ class TaskRunCommandPlacesTest extends TaskRunCommandSupport {
         // not staleness, and warning about it every run would teach the operator to ignore it.
         assertThat(
                         CredentialChoice.staleCredential(
-                                new org.fuin.porelo.vault.VaultEntry("same", "oauth"),
-                                org.fuin.porelo.agent.api.Credential.of("oauth", "same")))
+                                new org.fuin.porelo.vault.VaultEntry("same", "api-key"),
+                                org.fuin.porelo.agent.api.Credential.of("api-key", "same")))
                 .isFalse();
         assertThat(
                         CredentialChoice.staleCredential(

@@ -129,8 +129,10 @@ final class AgentSideFixture {
                     }
 
                     @Override
-                    public boolean signsInHere(final AgentDefinition definition) {
-                        return false;
+                    public java.util.List<String> signIn(
+                            final AgentDefinition definition,
+                            final @Nullable SelectedProvider provider) {
+                        return java.util.List.of();
                     }
 
                     @Override

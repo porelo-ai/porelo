@@ -636,17 +636,4 @@ class ProviderCredentialsTest {
                 .as("no line holds the secret")
                 .doesNotContain("marker");
     }
-
-    @Test
-    void anImportSaysThatItIsNotRenewedAndNamesTheLoginThatWould() {
-        assertThat(ProviderCredentials.notRenewed("access-token", "some-agent"))
-                .contains("not renewed")
-                .contains("porelo vault login some-agent");
-        assertThat(ProviderCredentials.notRenewed("api-key", "some-agent"))
-                .as("a key does not end")
-                .isEmpty();
-        assertThat(ProviderCredentials.notRenewed("oauth", null))
-                .as("no login to name where the agent signs in nowhere here")
-                .isEmpty();
-    }
 }

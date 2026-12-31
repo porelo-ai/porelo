@@ -16,8 +16,8 @@ import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
 /**
- * Tests that {@code porelo vault login} on an agent already signed in offers what it would have
- * told a person to type: the import, a login again, or nothing - at a terminal; and refuses as
+ * Tests that {@code porelo vault login} on an agent that holds an API key here offers what it would
+ * have told a person to type: the import, a login again, or nothing - at a terminal; and refuses as
  * before without one.
  */
 class VaultLoginOfferTest {
@@ -28,9 +28,8 @@ class VaultLoginOfferTest {
                     "",
                     "",
                     0,
-                    "'agent-a' is already signed in on this machine. Copy what it has with 'porelo vault import agent-a',"
-                            + " which logs in nowhere - or pass --force to authorize again, which may or may not invalidate"
-                            + " the credential already here");
+                    "'agent-a' already holds an API key on this machine. Copy it with 'porelo vault import agent-a',"
+                            + " which logs in nowhere - or pass --force to sign in all the same");
 
     private final List<String> done = new ArrayList<>();
 
@@ -88,7 +87,7 @@ class VaultLoginOfferTest {
         assertThat(asked)
                 .singleElement()
                 .asString()
-                .contains("already signed in")
+                .contains("already holds an API key")
                 .contains("[I/a/c]");
         assertThat(done).containsExactly("login force=false", "import agent-a");
         assertThat(code).isZero();
@@ -110,8 +109,8 @@ class VaultLoginOfferTest {
         assertThat(asked)
                 .singleElement()
                 .asString()
-                .contains("(i) import what it has")
-                .contains("(a) log in again")
+                .contains("(i) import it")
+                .contains("(a) log in all the same")
                 .contains("(c) cancel");
     }
 

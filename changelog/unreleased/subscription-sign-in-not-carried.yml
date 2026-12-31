@@ -1,0 +1,2 @@
+title: "`SealCredential` answers `SIGN_IN_INSTEAD` for a subscription sign-in, an agent's own or one the vault keeps, and seals nothing: the person signs in on the host"
+type: changed

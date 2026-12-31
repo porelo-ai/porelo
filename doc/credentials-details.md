@@ -189,8 +189,8 @@ is the one it was granted to); a second kind of the same provider is a second re
 on the start naming it; a provider with two kinds and no kind named is refused at the start, naming both and the
 `vault put <provider> --type <kind>` that keeps one. Every broker renews a record under the records' lock in one vault
 update, so whichever broker comes first buys the new token and the rotated refresh token and the others take what it
-wrote. A credential carried to another host by name travels as the record's secret and settings; the kind is not yet
-a parameter of the carry, so a provider that holds two kinds is not carried. The listings (`providers`, `agents`)
+wrote. An API key carried to another host by name travels as the record's secret and settings; a sign-in is not carried, and
+the kind is not yet a parameter of the carry, so a provider that holds two kinds is not carried. The listings (`providers`, `agents`)
 show one kind of a provider, the first in the order `oauth`, `access-token`, `api-key`.
 
 ### The providers installed with the agent side
@@ -201,7 +201,7 @@ packages depend on, and are installed into the directory above. Each is reached 
 
 | Provider | Upstream | Reached by | Credential |
 |---|---|---|---|
-| `anthropic` | `https://api.anthropic.com` | its own agent, and any agent speaking `anthropic-messages` | an API key, sent as `x-api-key`, or a subscription token, sent as `Authorization: Bearer`; stored with `porelo vault put anthropic`, `vault import` or `vault login` |
+| `anthropic` | `https://api.anthropic.com` | its own agent, and any agent speaking `anthropic-messages` | an API key, sent as `x-api-key`, or a subscription token, sent as `Authorization: Bearer`; stored with `porelo vault put anthropic` or `vault login`, a key also with `vault import` |
 | `openai` | `https://api.openai.com` | its own agent, and any agent speaking `openai`, served under `/v1` | an API key, sent as `Authorization: Bearer`; stored with `porelo vault put openai`. A ChatGPT sign-in is refused before the start: it belongs to `chatgpt` |
 | `chatgpt` | `https://chatgpt.com`, the subscription's own backend | any agent speaking `openai`, served under `/backend-api/codex` | a ChatGPT sign-in, stored with `porelo vault login`, sent as `Authorization: Bearer` with its account as `ChatGPT-Account-Id`, and renewed on the host. An API key is refused before the start: it belongs to `openai`. An accepted risk, see [the decision](decisions.md#a-subscriptions-own-backend-is-served-as-a-provider) |
 | `google` | `https://generativelanguage.googleapis.com` | its own agent, and any agent speaking `google-generative-ai`, served under `/v1beta` | an API key, sent as `x-goog-api-key`; stored with `porelo vault put google`. A Google sign-in is refused before the start: it belongs to `google-sign-in` |
@@ -230,7 +230,7 @@ packages depend on, and are installed into the directory above. Each is reached 
 
 ## Getting a credential in
 
-![three ways a credential reaches the vault: an operator types an API key on standard input, an agent logs itself in and vault import copies the token out of its own config file, and an operator stores an ssh key seed the same way](images/auth-entry.svg)
+![three ways a credential reaches the vault: an operator types an API key on standard input, vault login runs an agent's own login in a throwaway container and stores the sign-in it makes, and an operator stores an ssh key seed the same way](images/auth-entry.svg)
 
 ### Opening the vault
 
@@ -372,7 +372,7 @@ missing. Porelo asks the kernel once per command, for a key nobody made, so it k
 | Command | What it does |
 |---|---|
 | `porelo vault put <name>` | stores a value you type or pipe in, such as an API key or an ssh key |
-| `porelo vault import` | copies the credential an agent already installed on this machine holds |
+| `porelo vault import` | copies the API key an agent already installed on this machine holds |
 | `porelo vault login` | runs the agent's own login and stores what it produces |
 | `porelo vault authorize <name>` | runs a grant Porelo asks for itself: a device code, or a redirect to a loopback port |
 
@@ -399,13 +399,18 @@ projects that ask for the entry, the credential that reads a project's builds or
 nothing asks for yet is `unused`, with what may ask for it; an agent's name stored where a provider's belongs is a
 warning, since no task finds it there.
 
-### Importing sign-ins
+### Importing API keys
 
 - **`vault import`** saves retyping, and with it the commonest mistake, storing the guide's placeholder
-  instead of the key. An agent can hold sign-ins for several providers: `--provider NAME` imports that one
+  instead of the key. An agent can hold keys for several providers: `--provider NAME` imports that one
   and stores it under that name, and an answer for another provider, or an agent that cannot say which it
   answered, stores nothing.
-- Without it, the first sign-in the agent can hand over is stored under the provider it names, or else under
+- **A sign-in that ends is never copied**, of whatever kind it is but `api-key`: nothing is stored, the exit code is
+  69, and the one line says how to sign in for Porelo - `vault authorize` where the provider grants one, else
+  `vault login` of the agent, else of an installed agent whose default provider it is, else that no installed agent
+  signs in to it. See [the decision](decisions.md#a-subscription-sign-in-is-never-copied). A sign-in copied before
+  stays in the vault until it ends or is removed.
+- Without `--provider`, the first credential the agent can hand over is taken, and a key is stored under the provider it names, or else under
   the agent's default.
 
 ### Login container and cancellation
@@ -413,6 +418,9 @@ warning, since no task finds it there.
 - **`vault login`** is for a machine where the agent was never installed by hand. It runs the login in a
   throwaway container from the task image, which has none of a task's hooks and ordinary network access for
   the seconds the login takes.
+- An agent whose own program holds an API key here is not signed in: the login names `vault import`, and `--force`
+  goes on. A subscription sign-in that program holds does not stop the login. The provider may end it for the new
+  one, which the login says at its terminal, a window's included.
 - What the login writes is copied out, stored in the vault and the copy deleted at once; for that moment it
   lies in plaintext on the way, in memory: the agent's config directory is a `tmpfs` of the login container,
   and the copy lies under `$XDG_RUNTIME_DIR/porelo/login`. Swap can still reach both, so only an encrypted
@@ -429,8 +437,8 @@ warning, since no task finds it there.
   page in your browser and paste the returned code into the terminal. For `device-code`, open the page and
   authorize the device code shown in the terminal.
 - A `loopback` flow needs a browser redirect to the account's machine; with `SSH_CONNECTION` set, Porelo
-  refuses it naming the agent, before asking the vault, building an image or starting a container. Run that
-  sign-in on your own desktop. An adapter that declares no flow can sign in over SSH too.
+  refuses it naming the agent, before asking the vault, building an image or starting a container. Sign in at
+  that machine itself. An adapter that declares no flow can sign in over SSH too.
 - Porelo leaves `BROWSER` unset; its browser shim prints the URL for you to open. `porelo agents --json`
   reports each agent's `flow` as `paste-code`, `device-code`, `loopback` or `""` when undeclared, so an
   interface can show the hint before the sign-in starts.
@@ -702,14 +710,14 @@ the sign-in due, then start a new task. Its broker renews the sign-in on the fir
 prints `porelo: renewed the sign-in for '<name>' on the host; it now ends <instant>` to its standard
 error. `porelo vault list` shows the new `Expires` date. A running task keeps its token until its own end.
 
-- **`vault import` is never renewed.** Renewing that copy would spend the refresh token the
-  developer's own session uses. Import again when it has ended. Where the agent signs in here, the import says
-  so and names `porelo vault login <agent>`, which keeps a sign-in that is renewed.
+- **A pasted token is never renewed.** `vault put --type oauth` keeps the token alone; store a new one, or sign in
+  with `porelo vault login <agent>`, when it has ended.
 - **`vault login <agent> --credentials-from <dir>` keeps a sign-in without running one**, for a test
   against a stand-in: the agent's own extractor reads the directory, a copy made for the run, and the
   sign-in is kept as after a real one, renewable. `--token-url` beside it renews against a stand-in,
   only plain `http` on a literal loopback address; anything else is refused before anything is kept.
-  A real sign-in still runs the agent's own.
+  A sign-in in the agent's own directory is refused as `vault import` refuses it, since renewing a copy
+  would end it. A real sign-in still runs the agent's own.
 - **`vault remove` forgets the refresh token with the entry.**
 
 ## More than one credential in a task
@@ -1461,7 +1469,7 @@ See [Working from another machine](credentials.md#working-from-another-machine) 
   clipboards and crash dumps, and out of the socket layer, whose JSON ends up in logs. The entry name is the
   provider's name, falling back to the agent's.
 - If ssh is locked to a forced command with no shell, a remote person cannot store a new credential, only
-  import one already on the host. Whether the rule should stay is an open design question; until it is
+  import an API key already on the host. Whether the rule should stay is an open design question; until it is
   decided, this is the rule.
 
 - **An IDE's remote backend on the host is not a way to review a task's work.** It runs as the account that

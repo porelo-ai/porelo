@@ -31,6 +31,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * A vault entry carried from this machine's daemon to a host's, sealed to a key the host's daemon
@@ -77,6 +79,7 @@ class CredentialCarryingTest {
                         new FakeCommandRunner(),
                         new PoreloPaths(shortSockets, home.resolve("bin")),
                         arguments -> 0)
+                .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN)
                 .asking(prompt -> PASSPHRASE.clone());
     }
 
@@ -312,7 +315,8 @@ class CredentialCarryingTest {
                     AgentDefinitionReader.read(
                             new java.io.StringReader(Files.readString(Path.of(args[0]))), args[0]);
             final String behavior = Files.readString(Path.of(args[0] + ".behavior")).strip();
-            final boolean holds = behavior.equals("holds");
+            final boolean subscribed = behavior.equals("subscribed");
+            final boolean holds = subscribed || behavior.equals("holds");
             final CredentialExtractor extractor =
                     new CredentialExtractor() {
                         @Override
@@ -329,7 +333,8 @@ class CredentialCarryingTest {
                             }
                             return holds && (provider == null || provider.equals("alpha"))
                                     ? Optional.of(
-                                            Credential.of("api-key", SIGN_IN).forProvider("alpha"))
+                                            Credential.of(subscribed ? "oauth" : "api-key", SIGN_IN)
+                                                    .forProvider("alpha"))
                                     : Optional.empty();
                         }
                     };
@@ -481,6 +486,104 @@ class CredentialCarryingTest {
                 .containsEntry("name", "alpha");
     }
 
+    /** Keeps a credential of a kind as this machine's record for the provider alpha. */
+    private void keeps(final String kind) throws Exception {
+        new org.fuin.porelo.app.model.ProviderCredentials(here)
+                .store(
+                        here.providers().get("alpha"),
+                        org.fuin.porelo.app.model.ProviderCredentials.Signed.of(
+                                kind, VALUE, null, null, Map.of(), null),
+                        here.opener().orElseThrow());
+    }
+
+    /** Harm: a copy that ends within hours on a host nobody is at, with nothing to renew it. */
+    @Test
+    void aSignInThatEndsIsNeitherImportedNorSealedAndTheSocketSaysSo() throws Exception {
+        here = unlocked("here", Map.of());
+        host = unlocked("host", Map.of());
+        installed(here, "subscribed");
+        keeps("oauth");
+        final byte[] before = Files.readAllBytes(here.vault().path());
+        final String key = receiving().receiver(host).key();
+        final String config = dir.resolve("agent-config").toString();
+
+        try (DaemonSocket server = PoreloDaemon.serving(here, dir.resolve("porelod.sock"))) {
+            final Thread thread = Thread.ofVirtual().start(server);
+            try (org.fuin.porelo.testing.DaemonClient client =
+                    new org.fuin.porelo.testing.DaemonClient(server.socket())) {
+                final Map<String, Object> imported =
+                        client.call(
+                                "ImportCredential",
+                                Map.of("agent", "holder", "configDirectory", config));
+                final Map<String, Object> held =
+                        client.call(
+                                "SealCredential",
+                                Map.of("key", key, "agent", "holder", "configDirectory", config));
+                final Map<String, Object> stored =
+                        client.call("SealCredential", Map.of("key", key, "name", "alpha"));
+
+                assertThat(imported)
+                        .containsEntry("outcome", "SIGN_IN_INSTEAD")
+                        .containsEntry("name", "")
+                        .containsEntry("type", "")
+                        .containsEntry("source", "");
+                assertThat(imported.get("detail")).asString().contains("cannot be renewed");
+                assertThat(held)
+                        .as("the agent's own sign-in, which has no name in the vault")
+                        .containsEntry("outcome", "SIGN_IN_INSTEAD")
+                        .containsEntry("sealed", "")
+                        .containsEntry("name", "")
+                        .containsEntry("kind", "");
+                assertThat(stored)
+                        .as("the stored one, under the name the caller gave")
+                        .containsEntry("outcome", "SIGN_IN_INSTEAD")
+                        .containsEntry("sealed", "")
+                        .containsEntry("name", "alpha")
+                        .containsEntry("kind", "");
+                for (final Map<String, Object> each : java.util.List.of(held, stored)) {
+                    assertThat(each.get("detail"))
+                            .asString()
+                            .contains("on the machine it was meant for");
+                }
+                assertThat(imported.toString() + held + stored).doesNotContain(SIGN_IN, VALUE);
+            } finally {
+                server.close();
+                thread.join(Duration.ofSeconds(5));
+            }
+        }
+        assertThat(Files.readAllBytes(here.vault().path()))
+                .as("the vault is as it was")
+                .isEqualTo(before);
+    }
+
+    // Harm: the sign-in of an agent that is not brokered, or of an earlier import, leaves this
+    // machine as a copy nothing renews.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"oauth", "access-token"})
+    void aSignInKeptUnderANameOfNoProviderIsNotSealed(final String kind) throws Exception {
+        here = unlocked("here", Map.of("holder", new VaultEntry(VALUE, kind, Map.of())));
+        host = unlocked("host", Map.of());
+
+        assertThat(sealing(here, Map.of("key", receiving().receiver(host).key(), "name", "holder")))
+                .containsEntry("outcome", "SIGN_IN_INSTEAD")
+                .containsEntry("sealed", "")
+                .containsEntry("name", "holder")
+                .containsEntry("kind", "");
+    }
+
+    @Test
+    void aStoredKeyOfAProviderIsSealedUnderItsName() throws Exception {
+        here = unlocked("here", Map.of());
+        host = unlocked("host", Map.of());
+        installed(here, "none");
+        keeps("api-key");
+
+        assertThat(sealing(here, Map.of("key", receiving().receiver(host).key(), "name", "alpha")))
+                .containsEntry("outcome", "SEALED")
+                .containsEntry("name", "alpha")
+                .containsEntry("kind", "api-key");
+    }
+
     @Test
     void anAgentWithNoSignInAnswersNothingToImportAndNoBlob() throws Exception {
         here = unlocked("here", Map.of());
@@ -566,10 +669,12 @@ class CredentialCarryingTest {
         assertThat(sealed.get("detail")).asString().contains("not both");
     }
 
-    @Test
-    void theImportableSignInsAreListedByNameOnly() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"holds, 1", "subscribed, 0"})
+    void theImportableKeysAreListedByNameOnlyAndNoSubscription(
+            final String behavior, final int rows) throws Exception {
         here = context("here");
-        installed(here, "holds");
+        installed(here, behavior);
         Files.writeString(
                 here.paths().xdg().data().resolve("adapters/holder.yaml"),
                 Files.readString(here.paths().xdg().data().resolve("adapters/holder.yaml"))
@@ -578,7 +683,10 @@ class CredentialCarryingTest {
                         + "\n");
 
         assertThat(CredentialImport.importable(here))
-                .containsExactly(new CredentialImport.Importable("holder", "alpha", "api-key"));
+                .isEqualTo(
+                        java.util.Collections.nCopies(
+                                rows,
+                                new CredentialImport.Importable("holder", "alpha", "api-key")));
     }
 
     /** Seals as the socket does, the call read as its request. */

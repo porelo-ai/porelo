@@ -280,6 +280,10 @@ final class LoginStore {
                         "no such agent; installed: " + String.join(", ", agents.names()));
             }
             final Signing agent = found.get();
+            final String own = ownSignIn(agent, directory);
+            if (own != null) {
+                return failed(Outcome.SIGN_IN_INSTEAD, own);
+            }
             final SelectedProvider selection =
                     SelectedProvider.choose(context.providers(), agent.definition(), null);
             final String key = selection == null ? agent.name() : selection.name();
@@ -303,6 +307,46 @@ final class LoginStore {
                     context.limits());
         } catch (RuntimeException ex) {
             return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));
+        }
+    }
+
+    /** Why the sign-in in the agent's own directory is not kept, or {@code null} to keep it. */
+    private @Nullable String ownSignIn(final Signing agent, final Path directory) {
+        final String declared = agent.definition().configDirectory();
+        if (declared == null || !same(directory, inHome(declared))) {
+            return null;
+        }
+        final Credential held = agent.extractor().apply(directory).orElse(null);
+        if (held == null
+                || org.fuin.porelo.app.model.ProviderCredentials.API_KEY.equals(held.type())) {
+            return null;
+        }
+        final SelectedProvider selection =
+                SelectedProvider.consider(context.providers(), agent.definition(), held.provider())
+                        .selection();
+        return CredentialImport.signInInstead(
+                agent.name(),
+                ProviderSignIn.of(
+                        context,
+                        selection == null ? null : selection.definition(),
+                        agent.definition()));
+    }
+
+    private Path inHome(final String declared) {
+        return declared.startsWith("~")
+                ? VaultImportCommand.expand(declared, context.paths().xdg().home())
+                : Path.of(declared);
+    }
+
+    /** Whether two paths are one directory, links followed; one that is not there is no other. */
+    private static boolean same(final Path one, final Path other) {
+        if (!Files.exists(one) || !Files.exists(other)) {
+            return false;
+        }
+        try {
+            return Files.isSameFile(one, other);
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
         }
     }
 

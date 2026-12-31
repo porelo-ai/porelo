@@ -51,14 +51,14 @@ agents. Preparing the machine itself is in [running Porelo](running.md#preparing
 
 `porelo vault login claude` runs the agent's own login in a throwaway
 container and needs nothing installed. What that login's terminal shows, a pasted code among it, is written to no log.
-`porelo vault import claude` copies what an install already
-signed in here holds; a second login would replace what that install uses. `vault login` on an agent already
-signed in here offers that at a terminal - import (the default), log in again, or cancel - and refuses with both
-commands named without one.
+`porelo vault import claude` copies an API key an install here holds, and refuses a subscription sign-in, naming
+the command that signs in for Porelo instead. `vault login` on an agent that holds an API key here offers the import
+at a terminal - import (the default), log in all the same, or cancel - and refuses with both commands named without
+one. A subscription sign-in the install holds does not stop the login, which says that it may end that one.
 
 The other way round, `vault import` with nothing to import offers the agent's own
 login, and `vault unlock` with no vault offers `vault init`, each run as that command on this terminal. At a
-task's start, a copy older than the agent's is offered to be refreshed; a credential stored under the agent's
+task's start, a copied API key older than the agent's is offered to be refreshed; a credential stored under the agent's
 name answers no provider's need and is not looked for there. `porelo vault put NAME`
 stores a value you already have; `porelo providers` says which names to use.
 
@@ -720,8 +720,9 @@ An agent whose provider's credential the vault holds is signed in through the Po
 it found of itself, and the start says so; with the vault shut it cannot say. An agent that cannot say is never read as not signed in.
 Otherwise, with several installed, it lists them, those found signed in first, and asks which, by number; without a terminal it asks for `--agent` as before.
 
-An agent found signed in
-whose credential the vault lacks is offered `vault import`, or named it without a terminal. A task's commits are authored by the name its agent goes by, `Agent <nickname>` or
+An agent found with an API key
+the vault lacks is offered `vault import`, or named it without a terminal; one found with a subscription sign-in is
+offered the sign-in for Porelo. A task's commits are authored by the name its agent goes by, `Agent <nickname>` or
 `Agent <repository>`, at `agent@localhost`. Without `-r`, it lists the repositories the project works in and asks which,
 before the task is named after it. `--no-input` asks nothing and refuses as without a terminal; `--yes`
 takes a harmless remedy without asking and never a trust decision.
@@ -1469,7 +1470,7 @@ Credentials, and the broker that lets a task use one without holding it. See
 | `porelo vault rekey --share-stdin [--json]` | Reads exactly 64 binary bytes, old share then new share and end of input; changes a host key while keeping entries. Refuses a terminal and non-host vaults. |
 | `porelo vault login [AGENT]` | Runs the agent's own login in a throwaway container and stores the result. An agent whose `login.flow` is `loopback` is refused over SSH, before anything is built or the vault asked, since the redirect would land on this machine; a refusal elsewhere never names this login for it. Ctrl-] ends the login from its terminal whatever the agent does with Ctrl-C; a cancelled login stores nothing, removes its container and exits 130. |
 | `porelo vault renew NAME` | Marks a sign-in due; the next task's first request renews it on the host. A running task keeps its token until it ends. |
-| `porelo vault import [AGENT] [--provider NAME]` | Copies a credential the agent already holds on this host, with `--provider` the sign-in for that provider, stored under its name. |
+| `porelo vault import [AGENT] [--provider NAME]` | Copies an API key the agent already holds on this host, with `--provider` the one for that provider, stored under its name. A sign-in that ends is refused with exit 69 and one line naming the command that signs in for Porelo, or saying that no installed agent signs in to that provider. |
 | `porelo vault put NAME [--type KIND]` | Stores a value from standard input; for a provider's name as that provider's record of the kind (`api-key` unless said), beside any other kind of it, and says what reads it: a declaration, or the credential that reads a project's builds, or `credentials:`; for a name nothing asks for yet, what may. |
 | `porelo vault authorize NAME` | Grants an OAuth authorization once in any browser and keeps it. |
 | `porelo vault list [--json]` | Lists what the vault keeps and what lies outside it, as `porelo credentials list` does: [one section per entry](credentials-details.md#the-listing-of-credentials). Never a value or its length. It asks for the passphrase; when none can be had it lists nothing and exits 70. `--json` prints the plain entries and the providers' records as [one JSON array](credentials-details.md#the-listing-as-json); a shut vault gives nothing on standard output, a line naming `porelo vault unlock` on standard error and exit 70. |
@@ -2969,9 +2970,10 @@ Makes this account ready. Each step runs only if needed, so running it again is 
 - creates the vault, **only at a terminal**, since a person must type the passphrase.
 
 - says, for each installed agent that needs a model provider's credential the vault does not hold, how to give
-  it one: `porelo vault login AGENT` first, which signs the agent in inside a throwaway container and which Porelo
-  renews, and `porelo vault import AGENT` second, as the alternative where the agent is already signed in on this
-  machine, a copy nothing renews. Neither is run and nothing is asked. A start refused for the same want says the
+  it one: first the sign-in for Porelo, which Porelo renews - `porelo vault authorize PROVIDER` where the provider
+  grants one, else `porelo vault login AGENT` of the agent, or of another installed one whose sign-in is for that
+  provider - and `porelo vault import AGENT` second, as the alternative where the agent holds an API key on this
+  machine. Neither is run and nothing is asked. A start refused for the same want says the
   same two commands in the same order, and the daemon's answer to a start check carries them whole as
   `loginCommand` and `importCommand`.
 

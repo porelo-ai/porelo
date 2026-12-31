@@ -84,10 +84,13 @@ public final class AgentLogin {
         NO_CONFIG_DIRECTORY,
 
         /**
-         * The agent is already signed in on this machine, so logging in again would be a second
-         * authorization rather than a first.
+         * The agent's own program holds an API key on this machine, which can be copied without a
+         * sign-in. A subscription sign-in it holds stops nothing: a copy of it is never made.
          */
         ALREADY_SIGNED_IN,
+
+        /** The directory is the agent's own and holds a sign-in that ends: it is never copied. */
+        SIGN_IN_INSTEAD,
 
         /** The login ran and left no credential behind - cancelled, or it failed. */
         NOTHING_TO_COLLECT,
@@ -442,12 +445,15 @@ public final class AgentLogin {
          * @param command The agent's login command.
          * @param configDirectory Where the agent keeps its sign-in, as it declares it.
          * @param opener What opens the vault, taken before the login started.
+         * @param note What the person is told about the sign-in the agent's own program holds, or
+         *     {@code null} when it holds none.
          * @return What happened.
          */
         Result run(
                 List<String> command,
                 String configDirectory,
-                org.fuin.porelo.vault.VaultFile.Opener opener);
+                org.fuin.porelo.vault.VaultFile.Opener opener,
+                @Nullable String note);
     }
 
     /**
@@ -639,7 +645,7 @@ public final class AgentLogin {
      *
      * @param agentName Which agent, or {@code null} for the only one installed.
      * @param dryRun Says what it would run and runs nothing.
-     * @param force Signs in again although the machine's own agent directory holds a sign-in.
+     * @param force Signs in although the agent's own program holds an API key on this machine.
      * @param out Where progress goes.
      * @return What happened.
      */
@@ -674,11 +680,11 @@ public final class AgentLogin {
                     force,
                     false,
                     out,
-                    directory -> signing.extractor().apply(directory).isPresent(),
+                    directory -> signing.extractor().apply(directory).map(Credential::type),
                     () -> parts.opening().atTerminal(out),
-                    (command, directory, opener) ->
+                    (command, directory, opener, note) ->
                             new LoginRun(context, parts)
-                                    .run(signing, command, directory, opener, null, out));
+                                    .run(signing, command, directory, opener, note, null, out));
         } catch (RuntimeException ex) {
             return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));
         }
@@ -696,7 +702,7 @@ public final class AgentLogin {
      *
      * @param context The machine.
      * @param agentName Which agent.
-     * @param force Signs in again although the machine's own agent directory holds a sign-in.
+     * @param force Signs in although the agent's own program holds an API key on this machine.
      * @param remote Whether the person asking reaches this machine from another one, where a
      *     redirect to this machine cannot reach their browser.
      * @param started Told the container's name once the login runs, so a window can attach.
@@ -718,7 +724,7 @@ public final class AgentLogin {
      * boolean, boolean, java.util.function.Consumer, PrintWriter)} does, with this sign-in's parts.
      *
      * @param agentName Which agent.
-     * @param force Signs in again although the machine's own agent directory holds a sign-in.
+     * @param force Signs in although the agent's own program holds an API key on this machine.
      * @param remote Whether the person asking reaches this machine from another one.
      * @param started Told the container's name once the login runs, so a window can attach.
      * @param out Where progress goes.
@@ -748,15 +754,16 @@ public final class AgentLogin {
                     force,
                     remote,
                     out,
-                    directory -> signing.extractor().apply(directory).isPresent(),
+                    directory -> signing.extractor().apply(directory).map(Credential::type),
                     parts.opening()::opener,
-                    (command, directory, opener) ->
+                    (command, directory, opener, note) ->
                             new LoginRun(context, parts)
                                     .run(
                                             signing,
                                             command,
                                             directory,
                                             opener,
+                                            note,
                                             new Detached(
                                                     started,
                                                     context.limits()
@@ -897,7 +904,7 @@ public final class AgentLogin {
             boolean force,
             boolean remote,
             PrintWriter out,
-            java.util.function.Predicate<Path> signedIn,
+            java.util.function.Function<Path, java.util.Optional<String>> heldKind,
             java.util.function.Supplier<java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener>>
                     opening,
             Launch launch) {
@@ -911,7 +918,7 @@ public final class AgentLogin {
                             + definition.name()
                             + "' does not say how to log"
                             + " in, so there is nothing to run. Store its credential with"
-                            + " 'porelo vault put', or import one it already holds");
+                            + " 'porelo vault put', or import an API key it already holds");
         }
         if (loopbackOverSsh(context, definition)
                 || remote && definition.loginFlow() == LoginFlow.LOOPBACK) {
@@ -920,7 +927,7 @@ public final class AgentLogin {
                     "'"
                             + definition.name()
                             + "' needs a browser redirect to this machine, so it cannot sign in"
-                            + " over SSH. Run the sign-in on your own desktop");
+                            + " over SSH. Sign in at that machine itself");
         }
         final String configDirectory = definition.configDirectory();
         if (configDirectory == null) {
@@ -933,27 +940,28 @@ public final class AgentLogin {
                             + " afterwards");
         }
 
-        // Checked before anything is built: a second authorization is not free. Porelo does not
-        // touch this machine's copy - the container has its own home - but whether a second one
-        // invalidates the first is the provider's business, and somebody who already has a
-        // working credential here almost certainly wants to copy it rather than risk that. The
-        // same extractor 'vault import' uses answers the question.
-        if (!force) {
-            final Path onThisNode = VaultImportCommand.expand(configDirectory);
-            if (Files.isDirectory(onThisNode) && signedIn.test(onThisNode)) {
-                return failed(
-                        Outcome.ALREADY_SIGNED_IN,
-                        "'"
-                                + definition.name()
-                                + "' is already"
-                                + " signed in on this machine. Copy what it has with 'porelo vault"
-                                + " import "
-                                + definition.name()
-                                + "', which logs in nowhere - or pass"
-                                + " --force to authorize again, which may or may not invalidate the"
-                                + " credential already here");
-            }
+        // Checked before anything is built, with the extractor 'vault import' uses. A key is copied
+        // rather than signed in for; a sign-in that ends is not, so the login goes on.
+        final String kind = held(configDirectory, force, heldKind);
+        final boolean key = org.fuin.porelo.app.model.ProviderCredentials.API_KEY.equals(kind);
+        if (key && !force) {
+            return failed(
+                    Outcome.ALREADY_SIGNED_IN,
+                    "'"
+                            + definition.name()
+                            + "' already holds an API key on this machine. Copy it with 'porelo"
+                            + " vault import "
+                            + definition.name()
+                            + "', which logs in nowhere - or pass --force to sign in all the same");
         }
+        // Whether a second sign-in ends the first is the provider's business.
+        final String note =
+                kind == null || key
+                        ? null
+                        : "'"
+                                + definition.name()
+                                + "' is signed in on this machine outside Porelo too; this new"
+                                + " sign-in may end that one";
 
         final List<String> command = new ArrayList<>(List.of(definition.binary()));
         command.addAll(loginArguments);
@@ -962,6 +970,9 @@ public final class AgentLogin {
         out.println(
                 "where     a throwaway container with ordinary network access - no egress"
                         + " ruleset, no broker, no vault");
+        if (note != null) {
+            out.println("note      " + note);
+        }
         if (dryRun) {
             out.println("previewed nothing was built or run");
             out.flush();
@@ -983,7 +994,15 @@ public final class AgentLogin {
                     FileLocks.holdingIfFree(
                             lockFile(context, agent),
                             context.limits(),
-                            () -> locked(agent, command, configDirectory, out, opening, launch));
+                            () ->
+                                    locked(
+                                            agent,
+                                            command,
+                                            configDirectory,
+                                            note,
+                                            out,
+                                            opening,
+                                            launch));
         } catch (java.io.IOException ex) {
             return failed(
                     Outcome.FAILED, "the sign-in's lock could not be taken: " + ex.getMessage());
@@ -1001,11 +1020,32 @@ public final class AgentLogin {
                         + " - finish that one; nothing was started");
     }
 
+    /** The kind of what the agent's own program holds here, or {@code null} for nothing. */
+    private static @Nullable String held(
+            final String configDirectory,
+            final boolean force,
+            final java.util.function.Function<Path, java.util.Optional<String>> heldKind) {
+        final Path onThisNode = VaultImportCommand.expand(configDirectory);
+        if (!Files.isDirectory(onThisNode)) {
+            return null;
+        }
+        try {
+            return heldKind.apply(onThisNode).orElse(null);
+        } catch (RuntimeException ex) {
+            if (force) {
+                // A forced sign-in does not depend on what can be read here.
+                return null;
+            }
+            throw ex;
+        }
+    }
+
     /** The part of a login that runs holding its agent's lock. */
     private Result locked(
             final String agent,
             final List<String> command,
             final String configDirectory,
+            final @Nullable String note,
             final PrintWriter out,
             final java.util.function.Supplier<
                             java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener>>
@@ -1054,7 +1094,7 @@ public final class AgentLogin {
                             : "there is no vault, so nothing was run: what the login produced"
                                     + " could not be stored - 'porelo vault init' first");
         }
-        return launch.run(command, configDirectory, opener.get());
+        return launch.run(command, configDirectory, opener.get(), note);
     }
 
     /**

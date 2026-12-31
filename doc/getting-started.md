@@ -144,8 +144,8 @@ You want the agent to use your account. Authenticate on your machine and store t
 Choose the command for your situation:
 
 - Need to sign in: `porelo vault login <agent>` runs the agent's login at your terminal. Open its printed URL yourself. Porelo renews it.
-- Already signed in here: `porelo vault import <agent>` copies that login instead, a copy nothing renews.
 - Have an API key: `porelo vault put <provider> --type api-key` asks for the key without showing what you type.
+- The agent holds an API key here: `porelo vault import <agent>` copies it.
 
 Never log in from inside a task. See [credentials](credentials.md) for unlocking, locking, and use in scripts.
 

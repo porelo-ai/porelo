@@ -594,10 +594,9 @@ class StartExistingPinTest {
                 .isEqualTo(
                         "porelo: the vault holds no credential for 'anthropic'\n"
                                 + "porelo: nothing was created; the agent would start without a"
-                                + " credential and fail on its first request. Sign in with 'porelo"
-                                + " vault login "
-                                + org.fuin.porelo.app.FixtureAgent.name()
-                                + "'; '--attach shell' starts the task without one.\n");
+                                + " credential and fail on its first request. Store its key first"
+                                + " with 'porelo vault put anthropic'; '--attach shell' starts the"
+                                + " task without one.\n");
         assertThat(out.toString())
                 .isEqualTo(
                         "agent "

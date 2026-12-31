@@ -438,7 +438,8 @@ public final class AgentChoice {
     }
 
     /**
-     * Returns the import that would give a task the credential an agent holds, where one would.
+     * Returns the import that would give a task the API key an agent holds, where one would. A
+     * subscription sign-in is never copied, so one found names no import.
      *
      * @param found What the agent found.
      * @param provider The provider the task uses, or {@code null} when it is not brokered.
@@ -449,7 +450,9 @@ public final class AgentChoice {
             final Found found,
             final @Nullable String provider,
             final @Nullable String defaultProvider) {
-        if (found.state() != Finding.SignedIn.SIGNED_IN || !found.importable()) {
+        if (found.state() != Finding.SignedIn.SIGNED_IN
+                || !found.importable()
+                || found.kind() != Finding.Kind.API_KEY) {
             return List.of();
         }
         if (found.provider() != null && found.provider().equals(provider)) {
@@ -462,15 +465,16 @@ public final class AgentChoice {
     }
 
     /**
-     * The ways to give a task a credential an agent could sign in with, in the order a person is
-     * told them: the agent's own sign-in in a throwaway container, which Porelo renews, first, and
-     * a copy of what it holds on this machine, which nothing renews, second as the alternative.
+     * The ways to give a task its credential, in the order a person is told them: the sign-in for
+     * Porelo, which Porelo renews, first, and a copy of the API key the agent holds on this machine
+     * second as the alternative.
      *
      * <p>The one place that says them, so that a start's refusal, {@code porelo setup} and the
      * window's answer carry the same words in the same order.
      *
      * @param agent The agent's name.
-     * @param login The sign-in's arguments after {@code porelo}, or empty when it cannot run here.
+     * @param login The sign-in's arguments after {@code porelo}, or empty when no installed agent
+     *     signs in to the provider here.
      * @param importing The import's arguments after {@code porelo}, or empty when it would not give
      *     the credential.
      */
@@ -480,16 +484,13 @@ public final class AgentChoice {
          * Makes the ways of one agent.
          *
          * @param agent The agent's name.
-         * @param signsInHere Whether {@code vault login} can sign this agent in from here.
+         * @param login The sign-in's arguments after {@code porelo}, or empty when there is none.
          * @param importing What {@link #importCommand} answered.
          * @return The ways; none when neither can be taken.
          */
         public static SignInWays of(
-                final String agent, final boolean signsInHere, final List<String> importing) {
-            return new SignInWays(
-                    agent,
-                    signsInHere ? List.of("vault", "login", agent) : List.of(),
-                    List.copyOf(importing));
+                final String agent, final List<String> login, final List<String> importing) {
+            return new SignInWays(agent, List.copyOf(login), List.copyOf(importing));
         }
 
         /**
@@ -507,7 +508,11 @@ public final class AgentChoice {
         public String say() {
             final String signIn = "sign in with '" + command(login) + "'";
             final String copy =
-                    "copy what '" + agent + "' already holds with '" + command(importing) + "'";
+                    "copy the API key '"
+                            + agent
+                            + "' already holds with '"
+                            + command(importing)
+                            + "'";
             if (login.isEmpty()) {
                 return importing.isEmpty() ? "" : copy;
             }

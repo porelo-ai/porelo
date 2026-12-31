@@ -773,12 +773,17 @@ public class AgentChoiceTest {
     }
 
     private static AgentChoice.Found signedIn(final @Nullable String provider) {
+        return signedIn(provider, Finding.Kind.API_KEY);
+    }
+
+    private static AgentChoice.Found signedIn(
+            final @Nullable String provider, final Finding.@Nullable Kind kind) {
         return new AgentChoice.Found(
                 "tool",
                 Finding.SignedIn.SIGNED_IN,
                 true,
                 provider,
-                null,
+                kind,
                 null,
                 List.of(),
                 null,
@@ -795,6 +800,17 @@ public class AgentChoiceTest {
         assertThat(AgentChoice.importCommand(signedIn(null), "alpha", "alpha"))
                 .containsExactly("vault", "import", "tool");
         assertThat(AgentChoice.importCommand(signedIn(null), "beta", "alpha")).isEmpty();
+    }
+
+    @Test
+    void noImportIsOfferedForASubscriptionOrAKindTheAgentDoesNotSay() {
+
+        // Offered, it would send a person to a command that refuses.
+        assertThat(
+                        AgentChoice.importCommand(
+                                signedIn("beta", Finding.Kind.SUBSCRIPTION), "beta", "alpha"))
+                .isEmpty();
+        assertThat(AgentChoice.importCommand(signedIn("beta", null), "beta", "alpha")).isEmpty();
     }
 
     @Test

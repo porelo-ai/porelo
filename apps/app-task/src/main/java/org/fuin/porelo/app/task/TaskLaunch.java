@@ -69,10 +69,10 @@ import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
-import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.AuthorizationsNeeded;
 import org.fuin.porelo.app.vault.CredentialChoice;
 import org.fuin.porelo.app.vault.HostFollow;
+import org.fuin.porelo.app.vault.ProviderSignIn;
 import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.PersonWait;
@@ -938,8 +938,14 @@ public final class TaskLaunch {
 
             /** {@inheritDoc} */
             @Override
-            public boolean signsInHere(final org.fuin.porelo.agent.api.AgentDefinition definition) {
-                return AgentLogin.signsInHere(context, definition);
+            public java.util.List<String> signIn(
+                    final org.fuin.porelo.agent.api.AgentDefinition definition,
+                    final @Nullable SelectedProvider provider) {
+                return ProviderSignIn.of(
+                                context,
+                                provider == null ? null : provider.definition(),
+                                definition)
+                        .command();
             }
 
             /** {@inheritDoc} */
@@ -7104,7 +7110,7 @@ public final class TaskLaunch {
                 selection == null ? null : context.providers().get(selection.name());
         return StartCredentialRefusals.nextCommand(
                 agent == null ? null : agent.name(),
-                agent != null && AgentLogin.signsInHere(context, agent.definition()),
+                false,
                 provider,
                 agent == null ? "" : credentials().credentialLabel(agent));
     }
@@ -7120,7 +7126,7 @@ public final class TaskLaunch {
                 selection == null ? null : context.providers().get(selection.name());
         return StartCredentialRefusals.nextStep(
                 agent == null ? null : agent.name(),
-                agent != null && AgentLogin.signsInHere(context, agent.definition()),
+                false,
                 provider,
                 agent == null ? "" : credentials().credentialLabel(agent));
     }

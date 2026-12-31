@@ -98,12 +98,13 @@ final class AgentSelection {
         Path home();
 
         /**
-         * Says whether an agent has a sign-in of its own that runs here.
+         * Returns the way to sign in for Porelo to what an agent runs against.
          *
          * @param definition The agent's definition.
-         * @return {@code true} when it has.
+         * @param provider The provider, or {@code null} when it has none.
+         * @return The command's arguments after {@code porelo}, or empty when there is none here.
          */
-        boolean signsInHere(AgentDefinition definition);
+        List<String> signIn(AgentDefinition definition, @Nullable SelectedProvider provider);
 
         /**
          * Returns the provider an agent runs against.
@@ -299,21 +300,19 @@ final class AgentSelection {
 
     /**
      * The sign-in and the import that would give this agent its credential, the sign-in said first.
-     * A provider that is a grant is signed in by none of them.
      *
      * @param agent The agent, or {@code null}.
      * @return The ways.
      */
     AgentChoice.SignInWays signInWays(final @Nullable InstalledAgent agent) {
         if (agent == null) {
-            return AgentChoice.SignInWays.of("", false, List.of());
+            return AgentChoice.SignInWays.of("", List.of(), List.of());
         }
         final SelectedProvider selection = ports.provider(agent);
         final var declared = agent.definition().provider();
-        final boolean grant = selection != null && !selection.definition().grant().isEmpty();
         return AgentChoice.SignInWays.of(
                 agent.name(),
-                !grant && ports.signsInHere(agent.definition()),
+                ports.signIn(agent.definition(), selection),
                 AgentChoice.importCommand(
                         foundBy(agent),
                         selection == null ? null : selection.name(),

@@ -21,7 +21,8 @@ import org.fuin.porelo.vault.VaultException;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Copies a credential an agent already holds on this node into the vault.
+ * Copies an API key an agent already holds on this node into the vault. A sign-in that ends is
+ * never copied: its copy cannot be renewed, so the person signs in for Porelo instead.
  *
  * <p><strong>Nothing secret moves anywhere.</strong> The value is read from a file on the node's
  * own disk and written to the node's own vault. That is what makes this usable from an interface
@@ -40,6 +41,9 @@ public final class CredentialImport {
 
         /** Copied into the vault. */
         IMPORTED,
+
+        /** The agent holds a sign-in that ends, not an API key: the person signs in for Porelo. */
+        SIGN_IN_INSTEAD,
 
         /** No agent of that name, or none given and more than one installed. */
         NO_SUCH_AGENT,
@@ -69,8 +73,8 @@ public final class CredentialImport {
      * @param length How many characters arrived, so a caller can show that something did without
      *     showing what. Zero when nothing was stored.
      * @param source Where it was read from, or "".
-     * @param detail Why it failed, or a warning about what was stored. "" when there is nothing to
-     *     say.
+     * @param detail Why it failed, how to sign in with {@link Outcome#SIGN_IN_INSTEAD}, or a
+     *     warning about what was stored. "" when there is nothing to say.
      */
     public record Result(
             Outcome outcome, String name, String type, int length, String source, String detail) {
@@ -91,7 +95,7 @@ public final class CredentialImport {
     }
 
     /**
-     * What an agent's sign-in on this machine would be stored as, read from the agent's own file
+     * What an agent's API key on this machine would be stored as, read from the agent's own file
      * and never written anywhere.
      *
      * <p>{@link #run} stores it in this machine's vault; a daemon carrying it to a host seals
@@ -134,15 +138,14 @@ public final class CredentialImport {
         /**
          * Returns why nothing was read.
          *
-         * @return The refusal, as {@link #run} answers it, or {@code null} when the sign-in was
-         *     read.
+         * @return The refusal, as {@link #run} answers it, or {@code null} when the key was read.
          */
         public @Nullable Result refusal() {
             return refusal;
         }
 
         /**
-         * Returns the vault key the sign-in is stored under.
+         * Returns the vault key the agent's API key is stored under.
          *
          * @return The name, or "" when nothing was read.
          */
@@ -158,7 +161,7 @@ public final class CredentialImport {
          * it always did, and only then makes the entry, which can still refuse what the agent read.
          *
          * @return The entry, or {@code null} when nothing was read.
-         * @throws IllegalArgumentException When the sign-in cannot be an entry.
+         * @throws IllegalArgumentException When what was read cannot be an entry.
          */
         public @Nullable VaultEntry entry() {
             if (value == null) {
@@ -192,7 +195,7 @@ public final class CredentialImport {
         }
 
         /**
-         * Returns where the sign-in was read from.
+         * Returns where the key was read from.
          *
          * @return The file's directory, or "" when nothing was read.
          */
@@ -208,7 +211,7 @@ public final class CredentialImport {
     }
 
     /**
-     * Reads an agent's sign-in as an import would store it, writing no vault.
+     * Reads an agent's API key as an import would store it, writing no vault.
      *
      * @param context The machine.
      * @param agentName Which agent, or {@code null} for the only one installed.
@@ -283,7 +286,8 @@ public final class CredentialImport {
                                     + directory
                             : "nothing to import from "
                                     + directory
-                                    + " - log in with the agent on this node first");
+                                    + " - "
+                                    + way(context, agents, agent, null).say());
         }
         final Credential value = credential.get();
         final String wrong = wrongProvider(provider, value.provider());
@@ -305,6 +309,11 @@ public final class CredentialImport {
         }
         final SelectedProvider selection = chosen.selection();
         final String key = selection == null ? agent.name() : selection.name();
+        if (!ProviderCredentials.API_KEY.equals(value.type())) {
+            return Reading.refused(
+                    Outcome.SIGN_IN_INSTEAD,
+                    signInInstead(agent.name(), way(context, agents, agent, value.provider())));
+        }
 
         return new Reading(
                 null,
@@ -316,12 +325,43 @@ public final class CredentialImport {
     }
 
     /**
-     * Lists the sign-ins the installed agents hold on this machine, by name: for each agent, each
-     * provider it can drive that its own file holds a sign-in for, or the one it answers when it is
-     * not brokered.
+     * Says why the sign-in an agent's own program holds is not taken over, and how to sign in.
+     *
+     * @param agent The agent's name.
+     * @param way The way to sign in.
+     * @return The refusal.
+     */
+    static String signInInstead(final String agent, final ProviderSignIn way) {
+        return "'"
+                + agent
+                + "' holds a sign-in that ends, not an API key, and a copy of it cannot be renewed,"
+                + " so nothing was stored - "
+                + way.say();
+    }
+
+    /** The way to sign in for a provider an agent can use, or for its default one. */
+    private static ProviderSignIn way(
+            final PoreloContext context,
+            final org.fuin.porelo.agent.api.InstalledAgents agents,
+            final InstalledAgent agent,
+            final @Nullable String provider) {
+        final SelectedProvider selection =
+                SelectedProvider.consider(context.providers(), agent.definition(), provider)
+                        .selection();
+        return ProviderSignIn.of(
+                context,
+                agents,
+                selection == null ? null : selection.definition(),
+                agent.definition());
+    }
+
+    /**
+     * Lists the API keys the installed agents hold on this machine, by name: for each agent, each
+     * provider it can drive that its own file holds a key for, or the one it answers when it is not
+     * brokered.
      *
      * @param context The machine.
-     * @return One row per sign-in an import or a carry would take, in the agents' order; never a
+     * @return One row per API key an import or a carry would take, in the agents' order; never a
      *     value.
      */
     public static List<Importable> importable(final PoreloContext context) {
@@ -378,7 +418,7 @@ public final class CredentialImport {
     }
 
     /**
-     * One sign-in an installed agent holds on this machine, by name only.
+     * One API key an installed agent holds on this machine, by name only.
      *
      * @param agent The agent, as it is installed.
      * @param provider The provider it is for, "" for an agent that is not brokered.
@@ -387,7 +427,7 @@ public final class CredentialImport {
     public record Importable(String agent, String provider, String kind) {}
 
     /**
-     * Copies an agent's credential into the vault.
+     * Copies an agent's API key into the vault.
      *
      * @param context The machine.
      * @param agentName Which agent, or {@code null} for the only one installed.

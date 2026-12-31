@@ -8,7 +8,6 @@ import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.account.TerminalQuestions;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.model.ProviderCredentials;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -17,15 +16,16 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 
 /**
- * Copies a credential an agent already holds on this host into the vault.
+ * Copies an API key an agent already holds on this host into the vault.
  *
- * <p>An agent that has been logged in keeps its credential in a file of its own. Retyping it into
- * the vault is work that invites a typo, and the commonest typo is storing the guide's placeholder.
+ * <p>An agent keeps its key in a file of its own. Retyping it into the vault is work that invites a
+ * typo, and the commonest typo is storing the guide's placeholder. A subscription sign-in is not
+ * copied: the refusal names the sign-in that Porelo renews.
  */
 @Command(
         name = "import",
         mixinStandardHelpOptions = true,
-        description = "Copies a credential the agent already holds on this host into the vault.")
+        description = "Copies an API key the agent already holds on this host into the vault.")
 public class VaultImportCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
     @Parameters(
@@ -39,7 +39,7 @@ public class VaultImportCommand implements Callable<Integer>, PoreloFactory.Cont
             names = "--provider",
             paramLabel = "<name>",
             description =
-                    "The provider whose sign-in to import, from an agent that holds several."
+                    "The provider whose API key to import, from an agent that holds several."
                             + " Stored under that name. Default: the one the agent answers.")
     private @Nullable String provider;
 
@@ -141,17 +141,6 @@ public class VaultImportCommand implements Callable<Integer>, PoreloFactory.Cont
                         + result.source());
         VaultEntryUse.report(context, result.name(), result.type(), out, err);
         out.flush();
-        // An import is a copy: nothing renews it, which only the agent's own sign-in does.
-        final String notRenewed =
-                ProviderCredentials.notRenewed(
-                        result.type(),
-                        agentName != null && AgentLogin.signsInHere(context, agentName)
-                                ? agentName
-                                : null);
-        if (!notRenewed.isEmpty()) {
-            err.println("porelo: " + notRenewed);
-            err.flush();
-        }
         if (!result.detail().isEmpty()) {
             err.println("porelo: " + result.detail());
             err.flush();

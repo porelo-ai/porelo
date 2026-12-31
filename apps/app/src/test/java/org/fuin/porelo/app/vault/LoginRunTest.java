@@ -97,6 +97,7 @@ class LoginRunTest {
                                 "~/.example",
                                 VaultFile.Opener.passphrase("fake-passphrase".toCharArray()),
                                 null,
+                                null,
                                 new PrintWriter(new StringWriter()));
 
         assertThat(result.outcome())
@@ -159,6 +160,7 @@ class LoginRunTest {
                                 "~/.example",
                                 VaultFile.Opener.passphrase("fake-passphrase".toCharArray()),
                                 null,
+                                null,
                                 new PrintWriter(new StringWriter()));
 
         assertThat(result.outcome()).as(result.detail()).isEqualTo(AgentLogin.Outcome.FAILED);
@@ -195,6 +197,7 @@ class LoginRunTest {
                                 List.of("echo", "marker"),
                                 "~/.example",
                                 VaultFile.Opener.passphrase("fake-passphrase".toCharArray()),
+                                null,
                                 null,
                                 new PrintWriter(new StringWriter()));
 

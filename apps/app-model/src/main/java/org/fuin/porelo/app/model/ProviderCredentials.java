@@ -793,24 +793,4 @@ public final class ProviderCredentials {
         return (type == null || KINDS.contains(type))
                 && !org.fuin.porelo.vault.OpenSshPrivateKey.looksLikeAnyPrivateKey(value);
     }
-
-    /**
-     * Says in a line that an imported credential is not renewed, and which login would be.
-     *
-     * @param kind The kind that was imported.
-     * @param agent The agent whose login signs in with a renewed credential, or {@code null} when
-     *     none does here.
-     * @return The sentence, or an empty string when the credential does not end or a login would
-     *     not renew it either.
-     */
-    public static String notRenewed(final String kind, final @Nullable String agent) {
-        if (API_KEY.equals(kind) || agent == null) {
-            return "";
-        }
-        return "this "
-                + kind
-                + " is not renewed and ends when its token does; 'porelo vault login "
-                + agent
-                + "' signs in with one that is";
-    }
 }

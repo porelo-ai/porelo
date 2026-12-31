@@ -53,7 +53,7 @@ You want to give Porelo a key or sign-in. Run these commands on the host:
 
 - **Type or pipe a key:** `porelo vault put <name>` stores it and says what uses it.
 - **Sign in:** `porelo vault login` opens the agent's login and stores its result.
-- **Copy an existing sign-in instead:** `porelo vault import` stores the credential an installed agent holds.
+- **Copy an API key:** `porelo vault import` stores the key an installed agent holds. A subscription sign-in is not copied.
 - **Authorize a service:** `porelo vault authorize <name>` opens a device-code or browser flow.
 
 For example, run `porelo vault put provider-a` and type the key at its prompt. The terminal does not

@@ -29,7 +29,7 @@ import org.jspecify.annotations.Nullable;
  * A vault entry carried from this machine's daemon to a host's: the host makes a key for one copy,
  * this machine seals the entry to it, the host opens and stores it. What carries the blob between
  * the two daemons - the window - holds ciphertext only. The entry is one of this machine's vault,
- * or an agent's sign-in here, read as an import reads it.
+ * or an agent's API key here, read as an import reads it. A sign-in that ends is never carried.
  */
 final class CredentialCarrying {
 
@@ -52,11 +52,11 @@ final class CredentialCarrying {
     private CredentialCarrying() {}
 
     /**
-     * Seals one vault entry, or an agent's sign-in on this machine, to a receiving key.
+     * Seals one vault entry, or an agent's API key on this machine, to a receiving key.
      *
      * <p>By {@code name} the entry is read from this machine's vault. By {@code agent} or {@code
-     * provider} the sign-in is read from the agent's own file as {@code ImportCredential} reads it,
-     * and sealed under the name and kind that import would store it under: this machine's vault is
+     * provider} the key is read from the agent's own file as {@code ImportCredential} reads it, and
+     * sealed under the name and kind that import would store it under: this machine's vault is
      * neither opened nor written, so a shut one does not matter.
      *
      * @param context This machine.
@@ -109,7 +109,10 @@ final class CredentialCarrying {
             entry =
                     provider == null
                             ? context.vault().read(opener.get()).get(name)
-                            : carried(context, provider);
+                            : kept(context, provider);
+            if (entry != null && signIn(entry.type(), provider != null)) {
+                return signInInstead(name, "what the vault keeps for '" + name + "'");
+            }
         } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
             return sealed("FAILED", "", name, "", String.valueOf(ex.getMessage()));
         } catch (VaultException ex) {
@@ -121,30 +124,39 @@ final class CredentialCarrying {
         return sealing(key, name, entry);
     }
 
-    /**
-     * Reads what a provider's record carries to a host: the token and its kind, and the end and the
-     * carried values as settings. The renewal client and what renews it stay here: a copy is never
-     * renewed, as an import's is not.
-     */
-    private static @Nullable VaultEntry carried(
+    /** Whether a kind is a sign-in: of a provider, all but its key; of any other entry, by name. */
+    private static boolean signIn(final @Nullable String kind, final boolean ofProvider) {
+        return ofProvider
+                ? !org.fuin.porelo.app.model.ProviderCredentials.API_KEY.equals(kind)
+                : org.fuin.porelo.app.model.ProviderCredentials.OAUTH.equals(kind)
+                        || org.fuin.porelo.app.model.ProviderCredentials.ACCESS_TOKEN.equals(kind);
+    }
+
+    /** Reads what a provider's record holds, or {@code null} when it has none. */
+    private static @Nullable VaultEntry kept(
             final PoreloContext context,
             final org.fuin.porelo.agent.api.ProviderDefinition provider) {
-        final VaultEntry view =
-                new org.fuin.porelo.app.model.ProviderCredentials(context)
-                        .held(provider, null, List.of())
-                        .map(org.fuin.porelo.app.model.ProviderCredentials.Held::view)
-                        .orElse(null);
-        if (view == null) {
-            return null;
-        }
-        final Map<String, String> settings = new LinkedHashMap<>(view.settings());
-        settings.remove("token_url");
-        settings.remove("client_id");
-        return new VaultEntry(view.value(), view.type(), settings);
+        return new org.fuin.porelo.app.model.ProviderCredentials(context)
+                .held(provider, null, List.of())
+                .map(org.fuin.porelo.app.model.ProviderCredentials.Held::view)
+                .orElse(null);
+    }
+
+    /** Refuses a sign-in before anything is sealed: its copy could not be renewed there. */
+    private static SealCredentialAnswer signInInstead(final String name, final String what) {
+        return sealed(
+                CredentialImport.Outcome.SIGN_IN_INSTEAD.name(),
+                "",
+                name,
+                "",
+                what
+                        + " is a sign-in that ends, not an API key, and a copy of it cannot be"
+                        + " renewed, so nothing was sealed - sign in for Porelo on the machine it"
+                        + " was meant for");
     }
 
     /**
-     * Seals an agent's sign-in, read from its own file and written nowhere here.
+     * Seals an agent's API key, read from its own file and written nowhere here.
      *
      * @param key The receiving key.
      * @param context This machine.
@@ -162,6 +174,9 @@ final class CredentialCarrying {
         final CredentialImport.Reading reading =
                 CredentialImport.read(context, agent, configDirectory, provider);
         final CredentialImport.Result refusal = reading.refusal();
+        if (refusal != null && refusal.outcome() == CredentialImport.Outcome.SIGN_IN_INSTEAD) {
+            return signInInstead("", "what the agent holds");
+        }
         if (refusal != null) {
             // A failure's words can be what the agent threw, which may quote its file: said
             // without them. The other refusals are this program's own words.

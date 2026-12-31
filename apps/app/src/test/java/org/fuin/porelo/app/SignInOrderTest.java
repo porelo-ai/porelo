@@ -135,7 +135,9 @@ class SignInOrderTest {
 
         assertThat(said).contains("only has none for 'alpha'").contains(LOGIN).contains(IMPORT);
         assertThat(said.indexOf(LOGIN)).as("login first").isLessThan(said.indexOf(IMPORT));
-        assertThat(said).as("the import is the alternative").contains(", or copy what 'only'");
+        assertThat(said)
+                .as("the import is the alternative")
+                .contains(", or copy the API key 'only'");
     }
 
     @Test
@@ -187,7 +189,7 @@ class SignInOrderTest {
         assertThat(answer.importCommand())
                 .containsExactly("porelo", "vault", "import", "only", "--provider", "alpha");
         assertThat(answer.detail())
-                .contains(LOGIN + "', or copy what 'only' already holds with '" + IMPORT);
+                .contains(LOGIN + "', or copy the API key 'only' already holds with '" + IMPORT);
     }
 
     @Test
@@ -198,5 +200,40 @@ class SignInOrderTest {
 
         assertThat(answer.loginCommand()).isEmpty();
         assertThat(answer.detail()).doesNotContain("vault login");
+    }
+
+    @Test
+    void aSubscriptionFoundHereIsNamedNoImportAnywhere(@TempDir final Path dir) throws IOException {
+
+        // Named, the import would be refused: a copy of it cannot be renewed.
+        final PoreloContext context = withAgent(dir, true);
+        AgentChoiceTest.installed(
+                context, "only", "SIGNED_IN,true,alpha,SUBSCRIPTION,/home/x/.only/in");
+        Files.writeString(
+                context.paths().xdg().data().resolve("adapters/only.yaml"),
+                "login:\n  arguments: [auth, login]\n",
+                StandardOpenOption.APPEND);
+
+        final String said = setup(context);
+        final StartCheck.Result answer = start(context, dir);
+
+        assertThat(said).contains(LOGIN).doesNotContain("vault import");
+        assertThat(answer.outcome()).isEqualTo(StartCheck.Outcome.CREDENTIAL_MISSING);
+        assertThat(answer.detail()).contains(LOGIN).doesNotContain("vault import");
+        assertThat(answer.importCommand()).isEmpty();
+        assertThat(answer.loginCommand()).containsExactly("porelo", "vault", "login", "only");
+    }
+
+    @Test
+    void anotherInstalledAgentsSignInIsNamedWhereTheAgentHasNoneOfItsOwn(@TempDir final Path dir)
+            throws IOException {
+
+        // Without it the start would name no way at all beside an agent that has one.
+        final PoreloContext context = withAgent(dir, true);
+        AgentChoiceTest.installed(context, "keyless", "NOT_SIGNED_IN,,,,/home/x/.keyless");
+
+        final StartCheck.Result answer = start(context, dir, "keyless", null);
+
+        assertThat(answer.loginCommand()).containsExactly("porelo", "vault", "login", "only");
     }
 }

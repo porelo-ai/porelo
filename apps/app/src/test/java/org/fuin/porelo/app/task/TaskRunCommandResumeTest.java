@@ -568,10 +568,10 @@ class TaskRunCommandResumeTest extends TaskRunCommandSupport {
     }
 
     @Test
-    void aStartWithoutTheCredentialNamesTheImportForTheProviderFound(@TempDir Path dir)
+    void aStartWithoutTheCredentialNamesNoImportForASubscriptionFound(@TempDir Path dir)
             throws IOException {
 
-        // Named under another provider, the import would store what the task then does not find.
+        // Named, the import would be refused; the provider found still decides what is missing.
         final PoreloContext context = twoAgentsOneSignedIn(dir);
 
         final int code =
@@ -586,7 +586,7 @@ class TaskRunCommandResumeTest extends TaskRunCommandSupport {
 
         assertThat(code).as(out + "\n" + err).isEqualTo(69);
         assertThat(out.toString()).contains("agent second, provider beta");
-        assertThat(err.toString()).contains("porelo vault import second --provider beta");
+        assertThat(err.toString()).contains("beta").doesNotContain("vault import");
     }
 
     @Test

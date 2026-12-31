@@ -32,8 +32,8 @@ import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.model.WorkTarget;
 import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
-import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.CredentialChoice;
+import org.fuin.porelo.app.vault.ProviderSignIn;
 import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.StepLog;
 import org.fuin.porelo.core.project.file.ProjectReader;
@@ -1101,7 +1101,8 @@ public final class StartCheck {
      * @param agentSource Where the agent was named, as a client reads it, or "" when none was.
      * @param agentFoundIn Where the agent's sign-in was found, or "".
      * @param signedIn The agents found signed in; empty when none was asked.
-     * @param importCommand What to run to copy what the agent holds into the vault, or empty.
+     * @param importCommand What to run to copy the API key the agent holds into the vault, or
+     *     empty.
      * @param settingsToAllow What a repository's own files ask of this machine, as a wire carries
      *     it; empty unless {@link Outcome#SETTINGS_NOT_ALLOWED}.
      * @param settingsHash The hash a yes to them names, or "".
@@ -1340,7 +1341,8 @@ public final class StartCheck {
          * @param agentSource Where the agent was named, or "".
          * @param agentFoundIn Where the agent's sign-in was found, or "".
          * @param signedIn The agents found signed in.
-         * @param importCommand What to run to copy what the agent holds into the vault, or empty.
+         * @param importCommand What to run to copy the API key the agent holds into the vault, or
+         *     empty.
          * @param settingsToAllow What a repository's own files ask of this machine.
          * @param settingsHash The hash a yes to them names, or "".
          */
@@ -1386,7 +1388,8 @@ public final class StartCheck {
          * @param agentSource Where the agent was named, or "".
          * @param agentFoundIn Where the agent's sign-in was found, or "".
          * @param signedIn The agents found signed in.
-         * @param importCommand What to run to copy what the agent holds into the vault, or empty.
+         * @param importCommand What to run to copy the API key the agent holds into the vault, or
+         *     empty.
          */
         public Result(
                 Outcome outcome,
@@ -2913,7 +2916,13 @@ public final class StartCheck {
             final AgentChoice.SignInWays ways =
                     AgentChoice.SignInWays.of(
                             agent.name(),
-                            AgentLogin.signsInHere(context, agent.definition()),
+                            ProviderSignIn.of(
+                                            context,
+                                            serving.selection() == null
+                                                    ? null
+                                                    : serving.selection().definition(),
+                                            agent.definition())
+                                    .command(),
                             AgentChoice.importCommand(
                                     found,
                                     provider,

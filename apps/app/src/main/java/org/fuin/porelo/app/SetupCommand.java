@@ -9,8 +9,8 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.identity.Probe;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.organization.OrgSetup;
-import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.CredentialChoice;
+import org.fuin.porelo.app.vault.ProviderSignIn;
 import org.fuin.porelo.app.vault.VaultInitCommand;
 import org.fuin.porelo.runtime.HookInstaller;
 import picocli.CommandLine.Command;
@@ -300,9 +300,8 @@ public class SetupCommand implements Callable<Integer>, PoreloFactory.ContextAwa
 
     /**
      * Says, for each installed agent that needs a model provider's credential the vault does not
-     * hold, how to give it one: the agent's own sign-in first, a copy of what it holds here as the
-     * alternative. Neither is run and nobody is asked: a sign-in is a browser's work, and a copy is
-     * not renewed, so both are the person's choice.
+     * hold, how to give it one: the sign-in for Porelo first, a copy of the API key the agent holds
+     * here as the alternative. Neither is run and nobody is asked: both are the person's choice.
      */
     private void credentials(final PrintWriter out) {
         final boolean readable;
@@ -333,7 +332,12 @@ public class SetupCommand implements Callable<Integer>, PoreloFactory.ContextAwa
                 final AgentChoice.SignInWays ways =
                         AgentChoice.SignInWays.of(
                                 agent.name(),
-                                AgentLogin.signsInHere(context, agent.definition()),
+                                ProviderSignIn.of(
+                                                context,
+                                                agents,
+                                                selection.definition(),
+                                                agent.definition())
+                                        .command(),
                                 AgentChoice.importCommand(
                                         AgentChoice.found(context, agent),
                                         selection.name(),

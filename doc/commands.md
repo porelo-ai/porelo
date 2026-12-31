@@ -250,7 +250,7 @@ You want to sign in and make the credential available to a task.
 1. Run `porelo providers` to find the provider name.
 2. Choose how to store the credential:
    - `porelo vault login AGENT` runs the agent’s sign-in, which Porelo renews.
-   - `porelo vault import AGENT` copies a sign-in already on this machine instead, a copy nothing renews.
+   - `porelo vault import AGENT` copies an API key the agent holds on this machine.
    - `porelo vault put NAME` reads a value from standard input.
 3. Run `porelo vault list`. It shows each stored entry as a section of its own, never a value.
 
@@ -277,7 +277,7 @@ See [credentials](credentials.md) for sign-in and vault storage.
 | `porelo vault rekey --share-stdin [--json]` | Changes the key used to open a host vault. |
 | `porelo vault login [AGENT]` | Runs an agent’s sign-in and saves its credential. |
 | `porelo vault renew NAME` | Marks a sign-in for renewal. |
-| `porelo vault import [AGENT] [--provider NAME]` | Copies an agent’s existing sign-in into the vault. |
+| `porelo vault import [AGENT] [--provider NAME]` | Copies an API key an agent holds into the vault. |
 | `porelo vault put NAME` | Reads and stores a value from standard input. |
 | `porelo vault authorize NAME` | Shows a link and code, or uses a browser, to authorize access. |
 | `porelo vault list [--json]` | Lists what is stored and where each value lies; `--json` prints it as one JSON array. |

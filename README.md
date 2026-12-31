@@ -116,7 +116,7 @@ cd ~/src/my-repository
 porelo task start             # a task on this repository, in the built-in project 'default'
 ```
 
-Already signed in to Claude Code on this machine? `porelo vault import claude` copies that instead. An API key
+Porelo renews that sign-in on your machine. An API key
 goes in with `porelo vault put anthropic --type api-key`. A project with settings of its own comes from your organization at each
 start, or from a `project.yml` you write: see [the project file](doc/project-file.md).
 

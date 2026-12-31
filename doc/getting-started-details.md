@@ -221,11 +221,10 @@ socket forward, with the same command.
 
 **`vault login`** builds a throwaway image with the agent and runs the agent's own login in
 it, on your terminal, then stores the credential and removes the container. There is no
-browser in there: open the printed URL yourself. **Not at this machine? Forward the port
-first** (`ssh -L <port>:localhost:<port> <this machine>`), or the redirect to `localhost`
-lands on the wrong machine. If the agent is already signed in here, `vault login` refuses
-and points to `vault import`, since a second sign-in may revoke the first; `--force` logs in
-anyway.
+browser in there: open the printed URL yourself. **Not at this machine?** An agent whose login
+answers on `localhost` is refused over ssh: sign in at that machine itself. If the agent's own program is signed in here too, `vault login` says that the
+new sign-in may end that one and goes on. If it holds an API key, `vault login` refuses and points to
+`vault import`; `--force` logs in anyway.
 
 ### Piped input
 

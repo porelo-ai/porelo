@@ -116,6 +116,7 @@ would change the answer.
 | A task's spending is capped in tokens, and in money where a price is known | tokens for every provider, the streamed count asked for; money from the reported cost, else the dated list price; no price refuses the money ceiling, never $0; under a subscription it caps list-price value (not yet built) | [entry](#a-tasks-spending-is-capped-in-tokens-and-in-money-where-a-price-is-known) |
 | A credential is entered only in a terminal | no daemon method takes a provider credential or passphrase; only a device's keyslot share crosses the socket | [entry](#a-credential-is-entered-only-in-a-terminal) |
 | A credential with no expiry is stored and named | accepted, never refused; the store says so and the list shows no end for it (not yet built) | [entry](#a-credential-with-no-expiry-is-stored-and-named) |
+| A subscription sign-in is never copied | `vault import` and the carry to a host take API keys alone; a sign-in is made for Porelo on the machine that uses it, which may end the one the agent's own program holds | [entry](#a-subscription-sign-in-is-never-copied) |
 | A storage class Porelo cannot prove is shown as user-scoped | stronger only by a slot the node enrolled or evidence it checks; a client's claim is recorded and shown as user-scoped (not yet built) | [entry](#a-storage-class-porelo-cannot-prove-is-shown-as-user-scoped) |
 | An organization is judged path by path, and a first card by the forge's public key list | each path by the signers its rule names, never the commit's signer alone; a first card trusted from `<forge>/<login>.keys`, not the forge's API; written by plain signed Git | [entry](#an-organization-is-judged-path-by-path-and-a-first-card-by-the-forges-public-key-list) |
 | Accept a proposed card by fast-forwarding the person's own commit | the person's signature stays unchanged; an authenticated admin leases the judged main tip; no new reader rule | [entry](#accept-a-proposed-card-by-fast-forwarding-the-persons-own-commit) |
@@ -1467,6 +1468,17 @@ A credential that carries no end is accepted, never refused: some providers hand
 no expiry and the list of credentials shows it with no `Expires` line, because a long-lived key is the one secret whose
 leak does not decay, and the person who could replace it with a shorter-lived one should see that every time they look.
 **Not yet built:** storing and listing a credential do not yet say or mark that it has no expiry.
+
+## A subscription sign-in is never copied
+
+`vault import`, the daemon's `ImportCredential` and the carry to a host take an API key alone. A sign-in that ends is
+refused, whether an agent's own program holds it or the vault does for a carry, and the refusal names the way to sign
+in for Porelo. **Why:** a copy without its refresh token ends within hours, while nobody is there; a copy with it
+would spend the token the agent's own program renews with, and one of the two would lose its session. A sign-in made
+for Porelo is renewed on the host. **The exposure:** a provider may end the program's own sign-in when a second one is
+made, which `vault login` says before it runs. A token a person pastes with `vault put` is kept as before: it is
+copied from no program. **What would change the answer:** a provider that hands out a second renewable sign-in from a
+first one without a person.
 
 ## A developer's build labels itself
 

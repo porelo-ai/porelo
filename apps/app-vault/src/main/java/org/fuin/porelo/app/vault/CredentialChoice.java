@@ -342,7 +342,7 @@ public final class CredentialChoice {
     private Refusal refusal(String reason) {
         return new Refusal(
                 reason,
-                "import or store a usable one, then run again;"
+                "store a usable one, then run again;"
                         + (requestedType != null
                                 ? " --credential-type selects the kind for one run"
                                 : " --credential-type overrides the stored kind for one run"));
@@ -365,10 +365,10 @@ public final class CredentialChoice {
     }
 
     /**
-     * Says whether the vault's copy has fallen behind the agent's own credential.
+     * Says whether the vault's copy of an API key has fallen behind the agent's own.
      *
-     * <p>Only when both are the same kind: an operator who stored a different kind on purpose has
-     * not gone stale, and warning them every run would teach them to ignore the line.
+     * <p>Only when both are keys: a sign-in is never copied, so there is no import to offer for
+     * one, and an operator who stored a different kind on purpose has not gone stale.
      *
      * @param stored What the vault holds, or {@code null}.
      * @param host What the agent holds on this machine, or {@code null}.
@@ -379,7 +379,8 @@ public final class CredentialChoice {
             org.fuin.porelo.agent.api.@org.jspecify.annotations.Nullable Credential host) {
         return stored != null
                 && host != null
-                && java.util.Objects.equals(stored.type(), host.type())
+                && ProviderCredentials.API_KEY.equals(stored.type())
+                && ProviderCredentials.API_KEY.equals(host.type())
                 && !stored.value().equals(host.secret());
     }
 }

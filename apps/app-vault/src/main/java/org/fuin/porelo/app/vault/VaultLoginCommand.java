@@ -41,7 +41,7 @@ public class VaultLoginCommand implements Callable<Integer>, PoreloFactory.Conte
 
     @Option(
             names = "--force",
-            description = "Logs in again even though this machine already has a credential.")
+            description = "Logs in even though the agent already holds an API key on this machine.")
     private boolean force;
 
     @Option(
@@ -76,7 +76,7 @@ public class VaultLoginCommand implements Callable<Integer>, PoreloFactory.Conte
                 PrintWriter out);
     }
 
-    /** Copies what an agent signed in with on this machine, as {@code porelo vault import} does. */
+    /** Copies the API key an agent holds on this machine, as {@code porelo vault import} does. */
     @FunctionalInterface
     interface Importer {
 
@@ -100,7 +100,7 @@ public class VaultLoginCommand implements Callable<Integer>, PoreloFactory.Conte
      * What the command is made of.
      *
      * @param login Runs the agent's own login.
-     * @param importer Copies what the agent signed in with on this machine.
+     * @param importer Copies the API key the agent holds on this machine.
      * @param asker Asks the person at the terminal.
      * @param vault Whether there is a vault, and whether a passphrase opens it.
      * @param opening What opens the vault, asking at a terminal.
@@ -199,9 +199,9 @@ public class VaultLoginCommand implements Callable<Integer>, PoreloFactory.Conte
                             .ask(
                                     "'"
                                             + (agentName == null ? "the agent" : agentName)
-                                            + "' is already signed"
-                                            + " in on this machine. (i) import what it has, which logs in nowhere; (a) log in again, which"
-                                            + " may invalidate the credential here; or (c) cancel? [I/a/c]");
+                                            + "' already holds an API key on this machine. (i) import it, which"
+                                            + " logs in nowhere; (a) log in all the same; or (c) cancel?"
+                                            + " [I/a/c]");
             if (answer != null) {
                 switch (answer.strip().toLowerCase(java.util.Locale.ROOT)) {
                     case "", "i", "import" -> {

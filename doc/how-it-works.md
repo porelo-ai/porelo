@@ -91,7 +91,7 @@ See [an online local repository](how-it-works-details.md#an-online-local-reposit
 ## The vault and the broker: the container never holds the credential
 
 You want the agent to use your provider account while keeping its credential on your machine.
-For example, run `porelo vault import <agent>` to copy an existing login into the **vault**, the encrypted credential store.
+For example, run `porelo vault login <agent>` to sign in and keep the result in the **vault**, the encrypted credential store.
 See [credentials](credentials.md) for the available ways to sign in.
 
 The task gets a **phantom token**, a stand-in for this task alone.
