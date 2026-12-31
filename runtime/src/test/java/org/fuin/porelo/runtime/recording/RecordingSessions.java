@@ -60,6 +60,7 @@ public final class RecordingSessions implements TaskSessions {
     @Override
     public @Nullable AgentExit agentExit(final String container) {
         state.ask("agentExit " + container);
+        state.during.getOrDefault("agentExit", () -> {}).run();
         return HeldTasks.find(state, container)
                 .filter(task -> task.running)
                 .map(task -> task.exit)

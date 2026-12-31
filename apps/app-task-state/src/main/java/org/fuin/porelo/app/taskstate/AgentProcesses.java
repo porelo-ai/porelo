@@ -27,17 +27,34 @@ public final class AgentProcesses {
             final Supplier<InstalledAgents> agents,
             final String container,
             final String agent) {
-        final String binary = agentBinaryName(agents, agent);
-        if (binary == null) {
-            return Optional.empty();
-        }
+        final String binary = binaryOf(agents, agent);
+        return binary == null ? Optional.empty() : runs(context, container, binary);
+    }
+
+    /**
+     * Says whether a process of a binary is in the container, for a caller that asks often and
+     * keeps the binary's name.
+     *
+     * @param context The machine.
+     * @param container The task's container.
+     * @param binary The binary's bare name.
+     * @return Whether one is, or empty when the container's processes cannot be read.
+     */
+    public static Optional<Boolean> runs(
+            final PoreloContext context, final String container, final String binary) {
         return context.processes()
                 .flatMap(told -> told.processes(container))
                 .map(found -> found.stream().anyMatch(words -> runsBinary(words, binary)));
     }
 
-    /** Returns the bare name of an installed agent's binary, or {@code null} when none is read. */
-    private static @Nullable String agentBinaryName(
+    /**
+     * Returns the bare name of an installed agent's binary.
+     *
+     * @param agents Where the installed agents come from.
+     * @param agent The agent.
+     * @return The name, or {@code null} when none is read.
+     */
+    public static @Nullable String binaryOf(
             final Supplier<InstalledAgents> agents, final String agent) {
         try (InstalledAgents installed = agents.get()) {
             return installed.find(agent).map(found -> found.definition().binary()).orElse(null);

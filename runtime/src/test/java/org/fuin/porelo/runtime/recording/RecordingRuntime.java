@@ -91,8 +91,8 @@ public final class RecordingRuntime implements ContainerRuntime {
 
         /**
          * What runs while a container call is under way, by method ({@code create}, {@code start},
-         * {@code remove}, {@code forceRemove}), before the call takes effect or is refused: what
-         * another process does meanwhile.
+         * {@code remove}, {@code forceRemove}, {@code agentExit}), before the call takes effect or
+         * is refused: what another process does meanwhile.
          */
         public final Map<String, Runnable> during = new LinkedHashMap<>();
 

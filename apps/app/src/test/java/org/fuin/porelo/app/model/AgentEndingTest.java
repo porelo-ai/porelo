@@ -9,8 +9,12 @@ import java.nio.file.attribute.FileTime;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import org.fuin.porelo.agent.api.AgentEnd;
+import org.fuin.porelo.runtime.container.AgentExit;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -424,5 +428,109 @@ class AgentEndingTest {
                         "sh",
                         "-c",
                         UnhandedWork.CENSUS);
+    }
+
+    /** Harm: a task whose container does not answer keeps every other from the listing. */
+    @Test
+    @org.junit.jupiter.api.Timeout(20)
+    void aSessionThatDoesNotAnswerHoldsUpNoOtherAndIsLeftAloneForAWhile(@TempDir Path dir) {
+        final AtomicInteger silent = new AtomicInteger();
+        final AgentEnding ending =
+                attended(
+                        Clock.fixed(NOW, ZoneOffset.UTC),
+                        container -> {
+                            if (container.equals("silent")) {
+                                silent.incrementAndGet();
+                                try {
+                                    new java.util.concurrent.CountDownLatch(1).await();
+                                } catch (final InterruptedException ex) {
+                                    Thread.currentThread().interrupt();
+                                }
+                            }
+                            return new AgentEnding.Session(
+                                    false, new AgentExit(0, NOW.minusSeconds(30)));
+                        });
+        final List<AgentEnding.Attended> both =
+                List.of(attended("silent", dir), attended("answers", dir));
+
+        assertThat(ending.ofSessions(both)).containsOnlyKeys("answers");
+        assertThat(ending.ofSessions(both)).containsOnlyKeys("answers");
+        assertThat(silent).as("asked again only after a while").hasValue(1);
+    }
+
+    /** Harm: what waits for an agent acts on an end while the agent works again. */
+    @Test
+    void anAgentThatWorksAgainIsNotCalledEndedByWhatWasSaidBefore(@TempDir Path dir) {
+        final AtomicReference<AgentEnding.Session> says =
+                new AtomicReference<>(
+                        new AgentEnding.Session(false, new AgentExit(0, NOW.minusSeconds(30))));
+        final AgentEnding ending =
+                attended(Clock.fixed(NOW, ZoneOffset.UTC), container -> says.get());
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+
+        assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
+        says.set(new AgentEnding.Session(true, null));
+
+        assertThat(ending.ofSessions(task)).isEmpty();
+    }
+
+    /** Harm: a run started by hand that failed is taken for the finished one before it. */
+    @Test
+    void aRunStartedByHandHasNotTheOutcomeOfTheOneBefore(@TempDir Path dir) {
+        final AtomicReference<Instant> now = new AtomicReference<>(NOW);
+        final AtomicReference<AgentEnding.Session> says =
+                new AtomicReference<>(new AgentEnding.Session(true, null));
+        final AgentEnding ending =
+                attended(
+                        new Clock() {
+                            @Override
+                            public java.time.ZoneId getZone() {
+                                return ZoneOffset.UTC;
+                            }
+
+                            @Override
+                            public Clock withZone(final java.time.ZoneId zone) {
+                                return this;
+                            }
+
+                            @Override
+                            public Instant instant() {
+                                return now.get();
+                            }
+                        },
+                        container -> says.get());
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+        ending.ofSessions(task);
+        now.set(NOW.plusSeconds(60));
+        says.set(new AgentEnding.Session(false, new AgentExit(0, NOW.minusSeconds(30))));
+
+        final AgentEnding.Ended ended = ending.ofSessions(task).get("task");
+
+        assertThat(ended.finished()).isFalse();
+        assertThat(ended.error()).contains("not known");
+        assertThat(ended.at()).isEqualTo(NOW.plusSeconds(60).toString());
+        now.set(NOW.plusSeconds(120));
+        assertThat(ending.ofSessions(task).get("task").at())
+                .as("the end does not move with each look")
+                .isEqualTo(ended.at());
+    }
+
+    private static AgentEnding.Attended attended(final String container, final Path state) {
+        return new AgentEnding.Attended(container, "example", NOW.minusSeconds(600), state);
+    }
+
+    private static AgentEnding attended(
+            final Clock clock, final Function<String, AgentEnding.Session> session) {
+        final var podman =
+                new org.fuin.porelo.runtime.Podman(
+                        new FakeCommandRunner().answering("git status", "0 0"));
+        return new AgentEnding(
+                new AgentEnding.Parts(
+                        podman::commands,
+                        clock,
+                        (agent, lines) -> null,
+                        agent -> null,
+                        container -> {},
+                        (container, agent) -> session.apply(container)));
     }
 }

@@ -519,6 +519,52 @@ class TaskActivityTest {
                 .isEqualTo(TaskInventory.Activity.AT_REST);
     }
 
+    /** Harm: whoever waits for an attended agent waits for good, its program having ended. */
+    @Test
+    void anAgentThatLeftItsPromptOnTheScreenHasEnded(@TempDir Path dir) throws IOException {
+
+        // The shell below a program that ended still shows the program's last lines.
+        final PoreloContext context = context(dir);
+        final Path state = attached("resting");
+        final MovingClock clock = new MovingClock();
+        final java.util.concurrent.atomic.AtomicReference<AgentEnding.Session> session =
+                new java.util.concurrent.atomic.AtomicReference<>(
+                        new AgentEnding.Session(true, null));
+        final TaskInventory inventory =
+                new TaskInventory(
+                        TaskInventory.Parts.of(context),
+                        new AgentWaiting(
+                                context,
+                                clock,
+                                () -> java.util.Map.of("resting", java.util.Optional.of(RESTING))),
+                        new AgentEnding(
+                                new AgentEnding.Parts(
+                                        context::commands,
+                                        clock,
+                                        (agent, lines) -> null,
+                                        agent -> null,
+                                        container -> {},
+                                        (container, agent) -> session.get())));
+        draws(state, clock, "the answer\nready for the next turn\n");
+        inventory.tasks();
+        clock.move(AgentEnding.SESSION_ASKED);
+        draws(state, clock, "the answer\nready for the next turn\n");
+        assertThat(inventory.tasks().getFirst().activity())
+                .as("its program runs and rests")
+                .isEqualTo(TaskInventory.Activity.AT_REST);
+
+        session.set(
+                new AgentEnding.Session(
+                        false,
+                        new org.fuin.porelo.runtime.container.AgentExit(143, clock.instant())));
+        clock.move(AgentEnding.SESSION_ASKED);
+        draws(state, clock, "the answer\nready for the next turn\n$ \n");
+
+        assertThat(inventory.tasks().getFirst().activity())
+                .as("its program is gone, its prompt still on the screen")
+                .isEqualTo(TaskInventory.Activity.ENDED);
+    }
+
     @Test
     void oneLookAtRestIsNotYetRestAndAScreenAtWorkIsWorking(@TempDir Path dir) throws IOException {
 

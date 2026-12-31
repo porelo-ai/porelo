@@ -1314,6 +1314,10 @@ package declares as its last message, or `""` when it declares none or wrote non
 at most 16 KiB of its UTF-8 starting at a whole character, so a last line such as `Outcome: done` stays, and
 `answerCut` says when it was cut.
 
+An attended session writes no log. Once its agent's program has ended and no process of the agent runs in the task,
+its row says `ENDED`, with the time and the exit code its session wrote down in `agentEnded`, also while the shell goes on.
+Of an agent started again by hand in that shell, it says only that it ended, with `finished` false and the outcome unknown.
+
 The `screen` line is separate, a reading of the agent's own
 screen against rules its package declares, and says when an agent declares none. `since` is when the
 current state began, as an age and an instant.
@@ -2980,8 +2984,8 @@ Makes this account ready. Each step runs only if needed, so running it again is 
   `loginCommand` and `importCommand`.
 
 - says of a sign-in that ended and that Porelo cannot renew, and of an API key whose end has passed, when it ended
-  and what puts a new one in its place, in the words a refused start has. Where another credential of the same
-  provider is still good, it says nothing.
+  and what puts a new one in its place, in the words a refused start has. It judges the credential a start would use:
+  where that one is good, it says nothing of another that ended.
 
 It ends by saying whether the account is ready. `--hooks-only` registers only the hooks.
 

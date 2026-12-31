@@ -2155,7 +2155,10 @@ public final class TaskInventory {
                                     })
                             .toList());
         }
-        return summaries.stream().map(summary -> describe(summary, waiting)).toList();
+        final Map<String, AgentEnding.Ended> left = leftSessions(summaries);
+        return summaries.stream()
+                .map(summary -> describe(summary, waiting, left.get(summary.name())))
+                .toList();
     }
 
     /**
@@ -2403,7 +2406,9 @@ public final class TaskInventory {
     }
 
     private Task describe(
-            ContainerSummary summary, Map<WaitingMirror, java.util.Set<String>> waitingCache) {
+            ContainerSummary summary,
+            Map<WaitingMirror, java.util.Set<String>> waitingCache,
+            AgentEnding.@Nullable Ended left) {
         final Sidecar sidecar = sidecarOf(summary.name());
         final String project =
                 summary.project() != null
@@ -2449,7 +2454,7 @@ public final class TaskInventory {
                                 : null;
         // Only by the deriving listing, and of a stopped task too while its state is here: an agent
         // whose container stopped with its run said only 'dead'.
-        final AgentEnding.Ended ended =
+        final AgentEnding.Ended byRun =
                 ending == null || restartTookIt
                         ? null
                         : ending.about(
@@ -2457,6 +2462,7 @@ public final class TaskInventory {
                                 summary.running(),
                                 profile == null ? null : profile.agent(),
                                 state);
+        final AgentEnding.Ended ended = byRun != null ? byRun : left;
         final Activity observed =
                 ended != null && summary.running()
                         ? Activity.ENDED
@@ -2865,6 +2871,40 @@ public final class TaskInventory {
             // A file that cannot be read says nothing; the task is still listed.
         }
         return Map.of();
+    }
+
+    /**
+     * Says how the agents of attended tasks ended whose sessions go on without them. What the
+     * screen shows does not count: the last prompt or question of a program that ended can still
+     * stand on it.
+     */
+    private Map<String, AgentEnding.Ended> leftSessions(final List<ContainerSummary> summaries) {
+        if (ending == null) {
+            return Map.of();
+        }
+        final List<AgentEnding.Attended> asked = new java.util.ArrayList<>();
+        for (final ContainerSummary summary : summaries) {
+            if (!summary.running() || !ending.asksSession(summary.name())) {
+                continue;
+            }
+            final Path state = parts.paths().get().tasks().containerState(summary.name());
+            final org.fuin.porelo.wire.TaskProfile profile =
+                    org.fuin.porelo.wire.TaskProfile.readFrom(state);
+            if (profile == null
+                    || profile.agent() == null
+                    || profile.mode() != org.fuin.porelo.wire.TaskMode.AGENT) {
+                continue;
+            }
+            final java.time.Instant since;
+            try {
+                since = java.time.Instant.parse(summary.since());
+            } catch (final java.time.format.DateTimeParseException ex) {
+                // Without the start, an end from an earlier run could not be told apart.
+                continue;
+            }
+            asked.add(new AgentEnding.Attended(summary.name(), profile.agent(), since, state));
+        }
+        return ending.ofSessions(asked);
     }
 
     private static Map<String, String> credentialsGiven(Path directory) {

@@ -16,9 +16,12 @@ import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.runtime.container.AgentExit;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -96,5 +99,75 @@ class TaskInventoryEndedTest {
                                     .as("declared reason")
                                     .isEqualTo("Waiting for review");
                         });
+    }
+
+    /** Harm: whoever waits for an attended agent waits for good, its program having ended. */
+    @Test
+    void anAttendedAgentThatLeftItsShellHasEndedAndOnlySinceItsContainerStarted() throws Exception {
+        final Map<String, Object> working = attended(null, TaskMode.AGENT);
+        assertThat(working.get("activity")).as("its agent may still run").isNotEqualTo("ENDED");
+        assertThat(working).doesNotContainKey("agentEnded");
+
+        final Instant at = NOW.minusSeconds(60);
+        final Map<String, Object> killed = attended(new AgentExit(143, at), TaskMode.AGENT);
+        assertThat(killed).containsEntry("activity", "ENDED").containsEntry("running", true);
+        assertThat((Map<?, ?>) killed.get("agentEnded"))
+                .satisfies(
+                        ended -> {
+                            assertThat(ended.get("at")).isEqualTo(at.toString());
+                            assertThat(ended.get("finished")).isEqualTo(false);
+                            assertThat((String) ended.get("error")).contains("143");
+                        });
+
+        assertThat(attended(new AgentExit(143, Instant.EPOCH), TaskMode.AGENT).get("activity"))
+                .as("an end from before the container started is an earlier run's")
+                .isNotEqualTo("ENDED");
+        assertThat(attended(new AgentExit(0, at), TaskMode.SHELL).get("activity"))
+                .as("a shell task has no agent to end")
+                .isNotEqualTo("ENDED");
+    }
+
+    private Map<String, Object> attended(final @Nullable AgentExit exit, final TaskMode mode)
+            throws Exception {
+        final FakeCommandRunner runner =
+                new FakeCommandRunner()
+                        .answering("ps", TASK + "\tUp 4 minutes\t1788500000\t0\tuc\tguarded\n")
+                        .answering("git status", "0 0");
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    default -> null;
+                                },
+                        dir);
+        final PoreloContext context =
+                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+        final Path state = Files.createDirectories(context.paths().tasks().containerState(TASK));
+        new TaskProfile(
+                        TaskProfile.VERSION,
+                        "example",
+                        mode,
+                        "work",
+                        null,
+                        "2026-11-10T11:50:00Z",
+                        "prompt")
+                .writeTo(state);
+        final AgentEnding ending =
+                new AgentEnding(
+                        new AgentEnding.Parts(
+                                context::commands,
+                                Clock.fixed(NOW, ZoneOffset.UTC),
+                                (agent, lines) -> null,
+                                agent -> null,
+                                container -> {},
+                                (container, agent) -> new AgentEnding.Session(false, exit)));
+        return new TaskInventory(TaskInventory.Parts.of(context), null, ending)
+                .tasks()
+                .getFirst()
+                .asMap();
     }
 }

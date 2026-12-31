@@ -3,12 +3,17 @@ package org.fuin.porelo.app.task;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
 import org.fuin.porelo.app.FixtureAgent;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.AgentEnding;
+import org.fuin.porelo.runtime.container.AgentExit;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.recording.LackingRuntime;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -59,5 +64,53 @@ class RunEndedReadingTest {
         assertThat(runtime.state().asked)
                 .as("no process asked of a runtime that tells none")
                 .noneMatch(line -> line.startsWith("processes "));
+    }
+
+    /** Harm: an agent at its prompt, started again by hand too, is taken for one that ended. */
+    @Test
+    void anAttendedAgentWhoseProcessIsThereHasNotEndedWhateverItsContainerSays() throws Exception {
+        final RecordingRuntime runtime = new RecordingRuntime();
+        final PoreloContext context = on(runtime, runtime.state());
+        final RecordingRuntime.Task task = runtime.state().tasks.get(CONTAINER);
+        final Instant started = Instant.now().minusSeconds(60);
+        task.exit = new AgentExit(143, started.plusSeconds(30));
+        final String binary;
+        try (var agents = context.agents()) {
+            binary = agents.find(FixtureAgent.name()).orElseThrow().definition().binary();
+        }
+        task.processes.add(List.of("/usr/local/bin/" + binary));
+
+        assertThat(session(context, started)).as("its process is there").isNull();
+        assertThat(runtime.state().asked).doesNotContain("agentExit " + CONTAINER);
+
+        task.processes.clear();
+
+        assertThat(session(context, started)).as("its process is gone").isNotNull();
+    }
+
+    /** Harm: what waits for an agent acts on an end while the agent works again. */
+    @Test
+    void anAgentStartedWhileItsSessionIsAskedHasNotEnded() throws Exception {
+        final RecordingRuntime runtime = new RecordingRuntime();
+        final PoreloContext context = on(runtime, runtime.state());
+        final RecordingRuntime.Task task = runtime.state().tasks.get(CONTAINER);
+        final Instant started = Instant.now().minusSeconds(60);
+        task.exit = new AgentExit(0, started.plusSeconds(30));
+        final String binary;
+        try (var agents = context.agents()) {
+            binary = agents.find(FixtureAgent.name()).orElseThrow().definition().binary();
+        }
+        runtime.state().during.put("agentExit", () -> task.processes.add(List.of(binary)));
+
+        assertThat(session(context, started)).isNull();
+    }
+
+    private AgentEnding.@Nullable Ended session(final PoreloContext context, final Instant since) {
+        return AgentEnding.of(context)
+                .ofSessions(
+                        List.of(
+                                new AgentEnding.Attended(
+                                        CONTAINER, FixtureAgent.name(), since, dir)))
+                .get(CONTAINER);
     }
 }

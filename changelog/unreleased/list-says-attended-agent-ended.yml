@@ -1,0 +1,2 @@
+title: "The list of tasks says `ENDED`, with how and when in `agentEnded`, once the agent program of an attended session has ended while its shell and container stay up; it said `WORKING`"
+type: fixed
