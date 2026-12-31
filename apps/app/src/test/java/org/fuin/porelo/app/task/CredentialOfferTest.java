@@ -59,19 +59,11 @@ class CredentialOfferTest {
 
     @Test
     void theCommandIsTheOneTheRefusalNames() {
-        assertThat(StartCredentialRefusals.nextCommand("agent-a", true, null, "provider-a"))
-                .containsExactly("vault", "login", "agent-a");
-        assertThat(StartCredentialRefusals.nextCommand("pi", false, null, "openrouter"))
+        assertThat(StartCredentialRefusals.nextCommand(null, "openrouter"))
                 .containsExactly("vault", "put", "openrouter");
-        assertThat(StartCredentialRefusals.nextCommand(null, false, null, "")).isEmpty();
-        assertThat(StartCredentialRefusals.nextStep("pi", false, null, "openrouter"))
-                .contains(
-                        "'porelo "
-                                + String.join(
-                                        " ",
-                                        StartCredentialRefusals.nextCommand(
-                                                "pi", false, null, "openrouter"))
-                                + "'");
+        assertThat(StartCredentialRefusals.nextCommand(null, "")).isEmpty();
+        assertThat(StartCredentialRefusals.nextStep(List.of("vault", "put", "openrouter")))
+                .contains("'porelo vault put openrouter'");
     }
 
     @Test

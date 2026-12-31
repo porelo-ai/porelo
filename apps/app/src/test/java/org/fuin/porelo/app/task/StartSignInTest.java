@@ -208,4 +208,29 @@ class StartSignInTest {
                 .isEqualTo(
                         new StartCredentials.Refusal(AGENT, StartCredentials.State.MISSING, null));
     }
+
+    /** Harm: a person signs in again beside the start, and the start is refused all the same. */
+    @Test
+    void aStartWhoseSignInEndedWaitsForTheNewOneAndGoesOn() throws Exception {
+        final SignIn stand = new SignIn();
+        stand.credential.set(StartCredentials.State.ENDED);
+        final AgentSignInRuns runs = stand.runs();
+        runs.start(AGENT, false, false);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            final var start =
+                    executor.submit(() -> StartCredentials.check(AGENT, stand::read, runs, true));
+            try {
+                assertThat(stand.checked.await(2, TimeUnit.SECONDS)).isTrue();
+                assertThatThrownBy(() -> start.get(100, TimeUnit.MILLISECONDS))
+                        .as("the start must stay behind the running sign-in")
+                        .isInstanceOf(TimeoutException.class);
+                stand.credential.set(StartCredentials.State.PRESENT);
+            } finally {
+                stand.end.countDown();
+            }
+            assertThat(start.get(3, TimeUnit.SECONDS)).as("the new sign-in is taken").isNull();
+        } finally {
+            stand.end.countDown();
+        }
+    }
 }

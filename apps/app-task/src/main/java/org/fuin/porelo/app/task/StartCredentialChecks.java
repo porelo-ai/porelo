@@ -20,6 +20,7 @@ import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.vault.AgentSignInRuns;
 import org.fuin.porelo.app.vault.AuthorizationsNeeded;
 import org.fuin.porelo.app.vault.CredentialChoice;
+import org.fuin.porelo.app.vault.ProviderSignIn;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
@@ -365,11 +366,18 @@ final class StartCredentialChecks {
                                 : context.paths().tasks().taskRecord(container));
         final String recordedKey = brokerCredential(helpers);
         final String[] unsaid = {null};
+        final ProviderCredentials.Held[] ended = {null};
         final Supplier<StartCredentials.State> available =
                 () -> {
                     unsaid[0] = null;
+                    ended[0] = null;
                     if (recordedKey != null) {
-                        return CredentialWiring.credentialUnavailable(context, recordedKey);
+                        final StartCredentials.State state =
+                                CredentialWiring.credentialUnavailable(context, recordedKey);
+                        if (state == StartCredentials.State.ENDED) {
+                            ended[0] = CredentialWiring.recordedModel(context, recordedKey);
+                        }
+                        return state;
                     }
                     final var stored = context.readableCredentials();
                     if (stored.isEmpty()) {
@@ -377,15 +385,20 @@ final class StartCredentialChecks {
                     }
                     final var definition = context.providers().get(provider);
                     try {
-                        return definition != null
-                                        && new ProviderCredentials(context)
+                        final ProviderCredentials.Held held =
+                                definition == null
+                                        ? null
+                                        : new ProviderCredentials(context)
                                                 .held(
                                                         definition,
                                                         request.get().credentialType(),
                                                         List.of())
-                                                .isPresent()
-                                ? StartCredentials.State.PRESENT
-                                : StartCredentials.State.MISSING;
+                                                .orElse(null);
+                        final StartCredentials.State state = CredentialWiring.stateOf(held);
+                        if (state == StartCredentials.State.ENDED) {
+                            ended[0] = held;
+                        }
+                        return state;
                     } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
                         unsaid[0] = ex.getMessage();
                         return StartCredentials.State.MISSING;
@@ -413,23 +426,44 @@ final class StartCredentialChecks {
                             StartCredentialRefusals.reasonOf(recorded), List.of(), false),
                     recorded);
         }
+        final ProviderCredentials.Held gone = ended[0];
+        final var definition = context.providers().get(provider);
+        final ProviderSignIn way =
+                definition == null
+                        ? new ProviderSignIn(provider, List.of())
+                        : ProviderSignIn.of(context, definition, agent);
+        final List<String> command;
+        if (gone != null) {
+            command = StartCredentialRefusals.anew(gone, way);
+        } else {
+            command =
+                    way.command().isEmpty()
+                            ? StartCredentialRefusals.nextCommand(definition, provider)
+                            : way.command();
+        }
         return new Verdict(
                 new StartResult.Refused(
                         StartCredentialRefusals.reasonOf(recorded),
                         List.of(
-                                String.valueOf(
-                                        CredentialWiring.reason(
-                                                refusal.state(),
-                                                recordedKey == null ? provider : recordedKey,
-                                                unsaid[0])),
+                                gone != null
+                                        ? CredentialWiring.ended(gone)
+                                        : String.valueOf(
+                                                CredentialWiring.reason(
+                                                        refusal.state(), provider, unsaid[0])),
                                 "nothing was created; "
-                                        + StartCredentialRefusals.nextStep(
-                                                agent,
-                                                false,
-                                                context.providers().get(provider),
-                                                recordedKey == null ? provider : recordedKey)),
+                                        + StartCredentialRefusals.nextStep(command)),
                         false),
                 recorded);
+    }
+
+    private List<String> anew(InstalledAgent agent, ProviderCredentials.Held ended) {
+        final var selection = credentials.get().provider(agent);
+        return StartCredentialRefusals.anew(
+                ended,
+                ProviderSignIn.of(
+                        context,
+                        selection == null ? null : selection.definition(),
+                        agent.definition()));
     }
 
     private static @Nullable String brokerCredential(TaskHelpers helpers) {
@@ -523,16 +557,27 @@ final class StartCredentialChecks {
                             StartCredentialRefusals.reasonOf(recorded), List.of(), false),
                     recorded);
         }
+        final ProviderCredentials.Held ended =
+                refusal.state() == StartCredentials.State.ENDED
+                        ? credentials.get().held(agent)
+                        : null;
         final String unavailable =
-                java.util.Objects.requireNonNull(
-                        CredentialWiring.reason(
-                                refusal.state(),
-                                credentials.get().credentialLabel(agent),
-                                credentials.get().refusal()),
-                        "a refused credential has a reason");
+                ended != null
+                        ? CredentialWiring.ended(ended)
+                        : java.util.Objects.requireNonNull(
+                                CredentialWiring.reason(
+                                        refusal.state(),
+                                        credentials.get().credentialLabel(agent),
+                                        credentials.get().refusal()),
+                                "a refused credential has a reason");
+        final List<String> anew = ended == null ? List.of() : anew(agent, ended);
         final Offer offered = offer.get();
-        final List<String> command =
-                offered == Offer.NOBODY ? List.of() : signInCommand.apply(agent);
+        final List<String> command;
+        if (offered == Offer.NOBODY) {
+            command = List.of();
+        } else {
+            command = ended == null ? signInCommand.apply(agent) : anew;
+        }
         if (!command.isEmpty()
                 && offered.resolve(
                         credentialRemedy(
@@ -551,6 +596,8 @@ final class StartCredentialChecks {
             return Verdict.NONE;
         }
         if (command.isEmpty()) {
+            final String step =
+                    ended == null ? signIn.apply(agent) : StartCredentialRefusals.nextStep(anew);
             return new Verdict(
                     new StartResult.Refused(
                             StartCredentialRefusals.reasonOf(recorded),
@@ -559,10 +606,9 @@ final class StartCredentialChecks {
                                     "nothing was created; "
                                             + (mode == TaskMode.UNATTENDED
                                                     ? "an unattended run cannot ask anybody, so it is refused rather than started to fail. "
-                                                            + signIn.apply(agent)
-                                                                    .replaceFirst("; $", "")
+                                                            + step.replaceFirst("; $", "")
                                                     : "the agent would start without a credential and fail on its first request. "
-                                                            + signIn.apply(agent)
+                                                            + step
                                                             + "'--attach shell' starts the task without one.")),
                             false),
                     recorded);

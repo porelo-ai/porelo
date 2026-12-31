@@ -820,4 +820,140 @@ class StartCredentialEffectsTest {
                     .containsSubsequence(StepLines.pair("porelo-p_work", "wait-sign-in", "ok"));
         }
     }
+
+    private org.fuin.porelo.vault.VaultFile.Opener opened(final PoreloContext context)
+            throws Exception {
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault().write(Map.of(), "test passphrase".toCharArray());
+        return context.openerAsking(false, sink).orElseThrow();
+    }
+
+    private static void ended(final PoreloContext context, final boolean renewed) throws Exception {
+        ProviderRecords.ended(
+                context,
+                "provider-a",
+                ProviderCredentials.OAUTH,
+                renewed,
+                "test passphrase".toCharArray());
+    }
+
+    /** Harm: a task is built and the agent in it fails on its first request. */
+    @Test
+    void anEndedSignInRefusesANewStartUntilANewOneIsStored() throws Exception {
+        final PoreloContext context = context().asking(shown -> "test passphrase".toCharArray());
+        requireStub(context);
+        final var opener = opened(context);
+        ended(context, false);
+        final TaskLaunch launch = launch(context);
+
+        assertThat(launch.launch(new PrintingNotices(sink, sink), running -> 0).exitCode())
+                .as("an ended sign-in: %s", text)
+                .isEqualTo(69);
+
+        nothingMade(context, launch);
+        assertThat(launch.credentialRefusal())
+                .isEqualTo(new TaskLaunch.CredentialRefusal(AGENT, false, null));
+        assertThat(text.toString())
+                .contains("sign-in for 'provider-a' ended at 2020-01-01T00:00:00Z")
+                .contains("'porelo vault login " + AGENT + "'")
+                .doesNotContain("vault import");
+
+        new ProviderCredentials(context)
+                .store(
+                        context.providers().get("provider-a"),
+                        ProviderCredentials.Signed.of(
+                                ProviderCredentials.OAUTH, "fixture", null, null, Map.of(), null),
+                        opener);
+        assertThat(launch(context).credentialsReady(new PrintingNotices(sink, sink)))
+                .as("the new sign-in lets the same start through: %s", text)
+                .isEmpty();
+    }
+
+    /** Harm: a person signs in again for a sign-in the broker renews by itself. */
+    @Test
+    void anEndedSignInThatCanBeRenewedRefusesNothing() throws Exception {
+        final PoreloContext context = context().asking(shown -> "test passphrase".toCharArray());
+        requireStub(context);
+        opened(context);
+        ended(context, true);
+
+        assertThat(launch(context).credentialsReady(new PrintingNotices(sink, sink)))
+                .as("%s", text)
+                .isEmpty();
+    }
+
+    /** Harm: the window asks for a sign-in although a start goes through with the other one. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "oauth,api-key,true",
+        "oauth,api-key,false",
+        "api-key,oauth,true",
+        "api-key,oauth,false"
+    })
+    void anAgentIsSignedInWhileOneOfItsCredentialsHasNotEnded(
+            final String over, final String good, final boolean endedFirst) throws Exception {
+        final PoreloContext context = context().asking(shown -> "test passphrase".toCharArray());
+        requireStub(context);
+        final var opener = opened(context);
+        final char[] passphrase = "test passphrase".toCharArray();
+        if (endedFirst) {
+            ProviderRecords.ended(context, "provider-a", over, false, passphrase);
+            assertThat(signedIn(context)).as("all it holds has ended").isFalse();
+        }
+        new ProviderCredentials(context)
+                .store(
+                        context.providers().get("provider-a"),
+                        ProviderCredentials.Signed.of(good, "fixture", null, null, Map.of(), null),
+                        opener);
+        if (!endedFirst) {
+            ProviderRecords.ended(context, "provider-a", over, false, passphrase);
+        }
+
+        assertThat(signedIn(context)).as("%s ended, %s good", over, good).isTrue();
+    }
+
+    private static boolean signedIn(final PoreloContext context) {
+        try (var agents = context.agents()) {
+            return org.fuin.porelo.app.kernel.HeldSignIn.holds(
+                    org.fuin.porelo.app.base.ProviderViews.readable(context).orElseThrow(),
+                    AGENT,
+                    org.fuin.porelo.app.kernel.SelectedProvider.consider(
+                            context.providers(),
+                            agents.find(AGENT).orElseThrow().definition(),
+                            "provider-a"));
+        }
+    }
+
+    @Test
+    void anEndedSignInRefusesAStoppedTaskBeforeRepairingHooks() throws Exception {
+        final PoreloContext context = context().asking(shown -> "test passphrase".toCharArray());
+        requireStub(context);
+        opened(context);
+        ended(context, false);
+        final TaskLaunch launch = launch(context);
+        stoppedTask(context);
+        new TaskProfile(
+                        TaskProfile.VERSION,
+                        AGENT,
+                        TaskMode.AGENT,
+                        null,
+                        null,
+                        "",
+                        "deny",
+                        null,
+                        "provider-a",
+                        null,
+                        null,
+                        0)
+                .writeTo(
+                        Files.createDirectories(
+                                context.paths().tasks().taskRecord("porelo-p-work")));
+
+        final LaunchExisting existing =
+                launch.startExisting(new PrintingNotices(sink, sink), false);
+
+        assertThat(existing).as("the stopped task is refused: %s", text).isNotNull();
+        assertThat(existing.code()).isEqualTo(69);
+        nothingMade(context, launch);
+    }
 }

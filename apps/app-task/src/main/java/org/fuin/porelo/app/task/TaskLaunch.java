@@ -7109,10 +7109,7 @@ public final class TaskLaunch {
         final org.fuin.porelo.agent.api.ProviderDefinition provider =
                 selection == null ? null : context.providers().get(selection.name());
         return StartCredentialRefusals.nextCommand(
-                agent == null ? null : agent.name(),
-                false,
-                provider,
-                agent == null ? "" : credentials().credentialLabel(agent));
+                provider, agent == null ? "" : credentials().credentialLabel(agent));
     }
 
     private String signIn(@Nullable InstalledAgent agent) {
@@ -7125,10 +7122,8 @@ public final class TaskLaunch {
         final org.fuin.porelo.agent.api.ProviderDefinition provider =
                 selection == null ? null : context.providers().get(selection.name());
         return StartCredentialRefusals.nextStep(
-                agent == null ? null : agent.name(),
-                false,
-                provider,
-                agent == null ? "" : credentials().credentialLabel(agent));
+                StartCredentialRefusals.nextCommand(
+                        provider, agent == null ? "" : credentials().credentialLabel(agent)));
     }
 
     /**

@@ -1,5 +1,7 @@
 package org.fuin.porelo.app.kernel;
 
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -8,6 +10,8 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.ProviderDefinition;
+import org.fuin.porelo.app.account.CredentialSecrets;
+import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.vault.VaultEntry;
 import org.jspecify.annotations.Nullable;
 
@@ -96,8 +100,10 @@ public record HeldSignIn(State state, SelectedProvider.Choice choice, List<Strin
                 stored.get(SelectedProvider.credentialKey(agentName, choice.wanted()));
         final SelectedProvider selection = choice.selection();
         // As a start judges it: a kind the provider's route cannot carry, and a sign-in lacking
-        // what its provider sends beside the token, are refused there, so they are none here.
+        // what its provider sends beside the token, are refused there, so they are none here. The
+        // same holds for one that ended and that nothing renews.
         return entry != null
+                && !endedForGood(entry, Instant.now())
                 && (selection == null || selection.route().unbrokerableReason(entry.type()) == null)
                 && CredentialHeaders.lacking(
                                 entry,
@@ -105,5 +111,28 @@ public record HeldSignIn(State state, SelectedProvider.Choice choice, List<Strin
                                         ? Map.of()
                                         : selection.definition().credentialHeaders())
                         == null;
+    }
+
+    /**
+     * Says whether a stored credential has passed its recorded end and the broker cannot renew it:
+     * it renews one that names both where and as which client.
+     *
+     * @param entry The credential as an entry reads.
+     * @param now The time.
+     * @return Whether only a new one helps; {@code false} without an end that can be read.
+     */
+    public static boolean endedForGood(final VaultEntry entry, final Instant now) {
+        final String end = entry.settings().get(CredentialSecrets.EXPIRES_AT);
+        if (end == null
+                || entry.settings().containsKey(Credential.TOKEN_URL)
+                        && entry.settings().containsKey(Credential.CLIENT_ID)) {
+            return false;
+        }
+        try {
+            return !Instant.parse(end).isAfter(now);
+        } catch (DateTimeParseException ex) {
+            // A plain entry's settings are a person's own words.
+            return false;
+        }
     }
 }

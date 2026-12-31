@@ -236,4 +236,38 @@ class SignInOrderTest {
 
         assertThat(answer.loginCommand()).containsExactly("porelo", "vault", "login", "only");
     }
+
+    /** Harm: a person is told to go ahead, or to make a copy that ends the same way. */
+    @Test
+    void aCredentialThatEndedIsMissingAndNamesANewOneNeverTheImport(@TempDir final Path dir)
+            throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                KernelKeyring.available(), "no kernel keyring here");
+        final StartCheck.Result signIn = ended(dir.resolve("a"), "oauth");
+        final StartCheck.Result key = ended(dir.resolve("b"), "api-key");
+
+        assertThat(signIn.outcome()).isEqualTo(StartCheck.Outcome.CREDENTIAL_MISSING);
+        assertThat(signIn.detail())
+                .contains("sign-in for 'alpha' ended at 2020-01-01T00:00:00Z", LOGIN)
+                .doesNotContain("vault import");
+        assertThat(signIn.importCommand()).isEmpty();
+        assertThat(signIn.loginCommand()).containsExactly("porelo", "vault", "login", "only");
+        assertThat(key.outcome()).isEqualTo(StartCheck.Outcome.CREDENTIAL_MISSING);
+        assertThat(key.detail())
+                .contains("key for 'alpha' ended at", "porelo vault put alpha")
+                .doesNotContain("vault login", "vault import");
+        assertThat(key.importCommand()).isEmpty();
+    }
+
+    private static StartCheck.Result ended(final Path dir, final String kind) throws Exception {
+        final PoreloContext context = withAgent(Files.createDirectories(dir), true);
+        final KernelKeyring keyring = AgentChoiceTest.openVault(context, Map.of());
+        try {
+            ProviderRecords.ended(
+                    context, "alpha", kind, false, "made-up-passphrase".toCharArray());
+            return start(context, dir);
+        } finally {
+            keyring.forget();
+        }
+    }
 }

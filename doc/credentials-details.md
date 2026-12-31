@@ -491,6 +491,11 @@ warning, since no task finds it there.
   without the wait, the same error answers at once, naming a running sign-in when there is one. A locked
   vault answers `VaultLocked`. Other missing credentials (forge, builds or another OAuth grant) never cause
   this wait.
+- **A sign-in that has passed its recorded end and that Porelo cannot renew is treated as a missing one**, so
+  the start waits for a running sign-in or answers `SignInNeeded`, and goes on once a new one is stored. A
+  terminal is told when it ended and which command signs in; for a key with a recorded end, which command
+  stores a new one. A sign-in Porelo can renew refuses nothing: the broker renews it at the first request. One
+  the provider took back before its recorded end is found only by the first model request.
 - These refusals precede hook repair, credential extraction, upstream probes, token purchases and container
   creation, on a new start and a resume alike. `waitForSignIn` is not offered to a task through MCP; a task's
   start never waits for a person's sign-in.

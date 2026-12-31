@@ -24,6 +24,7 @@ import org.fuin.porelo.app.model.MirrorFile;
 import org.fuin.porelo.app.model.MissingCredential;
 import org.fuin.porelo.app.model.ModelChoice;
 import org.fuin.porelo.app.model.OnlineStart;
+import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RepositorySettingsSignature;
 import org.fuin.porelo.app.model.RepositorySettingsText;
@@ -2898,7 +2899,7 @@ public final class StartCheck {
                             + "' is there cannot be"
                             + " answered; 'porelo vault unlock' at the machine");
         }
-        final boolean answered = choice.held(agent) != null;
+        final ProviderCredentials.Held held = choice.held(agent);
         if (choice.refusal() != null) {
             return new Result(
                     Outcome.CREDENTIAL_MISSING,
@@ -2907,7 +2908,16 @@ public final class StartCheck {
                     credential,
                     choice.refusal());
         }
-        if (!answered) {
+        if (held != null && CredentialWiring.stateOf(held) == StartCredentials.State.ENDED) {
+            return ended(
+                    context,
+                    agent,
+                    provider,
+                    credential,
+                    held,
+                    serving.selection() == null ? null : serving.selection().definition());
+        }
+        if (held == null) {
             // The sign-in first, for an agent that has one: a new person told only what is
             // missing went on to the one start that needs no credential, a shell where the
             // agent said "Not logged in".
@@ -2955,5 +2965,35 @@ public final class StartCheck {
                 provider,
                 credential,
                 "'" + credential + "' is stored and usable");
+    }
+
+    /** Names what puts a new credential in the place of one that ended, never a copy. */
+    private static Result ended(
+            final PoreloContext context,
+            final InstalledAgent agent,
+            final String provider,
+            final String credential,
+            final ProviderCredentials.Held held,
+            final org.fuin.porelo.agent.api.@Nullable ProviderDefinition definition) {
+        final java.util.List<String> anew =
+                StartCredentialRefusals.anew(
+                        held, ProviderSignIn.of(context, definition, agent.definition()));
+        final boolean key = "put".equals(anew.get(1));
+        final AgentChoice.SignInWays ways =
+                AgentChoice.SignInWays.of(
+                        agent.name(), key ? java.util.List.of() : anew, java.util.List.of());
+        return new Result(
+                        Outcome.CREDENTIAL_MISSING,
+                        agent.name(),
+                        provider,
+                        credential,
+                        CredentialWiring.ended(held)
+                                + "; "
+                                + (key
+                                        ? "store a new one with 'porelo "
+                                                + String.join(" ", anew)
+                                                + "'"
+                                        : ways.say()))
+                .importing(ways);
     }
 }

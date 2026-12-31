@@ -72,26 +72,49 @@ public record ProviderSignIn(String provider, List<String> command) {
     }
 
     /**
+     * Chooses the way for an agent known by its name alone, which need not be installed.
+     *
+     * @param context The machine.
+     * @param provider The provider.
+     * @param agent The name of the agent that needs the credential.
+     * @return The way.
+     */
+    public static ProviderSignIn of(
+            final PoreloContext context, final ProviderDefinition provider, final String agent) {
+        try (InstalledAgents agents = context.agents()) {
+            return of(
+                    provider,
+                    agents.find(agent).map(InstalledAgent::definition).orElse(null),
+                    () -> definitions(agents),
+                    definition -> AgentLogin.signsInHere(context, definition));
+        }
+    }
+
+    /**
      * Chooses the way: the provider's grant where it has one, else the agent's own sign-in, else
      * that of the first installed agent whose default provider it is.
      *
      * @param provider The provider, or {@code null} for an agent that is not brokered.
-     * @param agent The agent that needs or holds the credential.
+     * @param agent The agent that needs or holds the credential, or {@code null} for one that is
+     *     not installed, which is only asked with a provider.
      * @param installed The installed agents, asked only where another one matters.
      * @param signsInHere Whether {@code vault login} can sign an agent in from here.
      * @return The way.
      */
     static ProviderSignIn of(
             final @Nullable ProviderDefinition provider,
-            final AgentDefinition agent,
+            final @Nullable AgentDefinition agent,
             final Supplier<List<AgentDefinition>> installed,
             final Predicate<AgentDefinition> signsInHere) {
         if (provider != null && !provider.grant().isEmpty()) {
             return new ProviderSignIn(
                     provider.name(), authorizing(provider.name(), agent, installed.get()));
         }
-        final String name = provider == null ? agent.name() : provider.name();
-        if (servesByDefault(agent, name) && signsInHere.test(agent)) {
+        final String name =
+                provider == null
+                        ? Objects.requireNonNull(agent, "an agent or a provider").name()
+                        : provider.name();
+        if (agent != null && servesByDefault(agent, name) && signsInHere.test(agent)) {
             return new ProviderSignIn(name, List.of("vault", "login", agent.name()));
         }
         if (provider == null) {
@@ -122,7 +145,7 @@ public record ProviderSignIn(String provider, List<String> command) {
      */
     private static List<String> authorizing(
             final String provider,
-            final AgentDefinition agent,
+            final @Nullable AgentDefinition agent,
             final List<AgentDefinition> installed) {
         final List<String> granting =
                 installed.stream()
@@ -140,7 +163,9 @@ public record ProviderSignIn(String provider, List<String> command) {
                 "authorize",
                 provider,
                 "--agent",
-                granting.contains(agent.name()) ? agent.name() : granting.getFirst());
+                agent != null && granting.contains(agent.name())
+                        ? agent.name()
+                        : granting.getFirst());
     }
 
     private static List<AgentDefinition> definitions(final InstalledAgents agents) {

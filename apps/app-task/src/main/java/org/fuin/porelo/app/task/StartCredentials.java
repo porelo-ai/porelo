@@ -10,6 +10,10 @@ final class StartCredentials {
     enum State {
         PRESENT,
         MISSING,
+
+        /** It is there, has passed its end, and nothing here can renew it. */
+        ENDED,
+
         VAULT_LOCKED
     }
 
@@ -28,7 +32,7 @@ final class StartCredentials {
         if (state == State.PRESENT) {
             return null;
         }
-        if (state == State.MISSING && waitForSignIn && signIns != null) {
+        if (signInHelps(state) && waitForSignIn && signIns != null) {
             if (signIns.running(agent).isPresent()) {
                 signIns.await(agent);
             }
@@ -39,8 +43,12 @@ final class StartCredentials {
                 : new Refusal(
                         agent,
                         state,
-                        state == State.MISSING && signIns != null
+                        signInHelps(state) && signIns != null
                                 ? signIns.running(agent).orElse(null)
                                 : null);
+    }
+
+    private static boolean signInHelps(State state) {
+        return state == State.MISSING || state == State.ENDED;
     }
 }

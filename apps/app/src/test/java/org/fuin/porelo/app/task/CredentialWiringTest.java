@@ -2,6 +2,7 @@ package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.TaskProcessFixture;
@@ -122,11 +123,15 @@ class CredentialWiringTest {
                         """),
                         "openrouter.yaml");
 
-        assertThat(StartCredentialRefusals.nextStep(null, false, providerA, "provider-a"))
+        assertThat(
+                        StartCredentialRefusals.nextStep(
+                                StartCredentialRefusals.nextCommand(providerA, "provider-a")))
                 .isEqualTo("Grant it first with 'porelo vault authorize provider-a'; ");
-        assertThat(StartCredentialRefusals.nextStep("agent-a", true, null, "provider-a"))
+        assertThat(StartCredentialRefusals.nextStep(List.of("vault", "login", "agent-a")))
                 .isEqualTo("Sign in first with 'porelo vault login agent-a'; ");
-        assertThat(StartCredentialRefusals.nextStep("pi", false, openrouter, "openrouter"))
+        assertThat(
+                        StartCredentialRefusals.nextStep(
+                                StartCredentialRefusals.nextCommand(openrouter, "openrouter")))
                 .isEqualTo("Store its key first with 'porelo vault put openrouter'; ");
     }
 

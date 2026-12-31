@@ -302,4 +302,104 @@ class ProviderRecordFlowTest {
         assertThat(context.vault().read(PASSPHRASE)).as("the vault is as it was").isEqualTo(before);
         assertThat(out.toString() + err).doesNotContain("walnut", "plumtree");
     }
+
+    /** Harm: a stopped task comes back to fail, or its refusal names an entry nobody can act on. */
+    @Test
+    void aStoppedTasksRecordedSignInThatEndedIsRefusedByItsProvidersName() throws IOException {
+        final String end =
+                org.fuin.porelo.app.ProviderRecords.ended(
+                        context, "example", ProviderCredentials.OAUTH, false, PASSPHRASE);
+
+        final StartResult.Refused gone = recorded().refused();
+
+        assertThat(gone).isNotNull();
+        assertThat(gone.reason()).isEqualTo(StartRefusal.SIGN_IN_NEEDED);
+        assertThat(String.join("\n", gone.detail()))
+                .contains("sign-in for 'example' ended at " + end)
+                .as("a key would stand beside the ended sign-in and replace nothing")
+                .contains("'porelo vault put example --type oauth'")
+                .doesNotContain("credential/");
+
+        org.fuin.porelo.app.ProviderRecords.ended(
+                context, "example", ProviderCredentials.OAUTH, true, PASSPHRASE);
+        assertThat(recorded().refuses()).as("the broker renews it").isFalse();
+    }
+
+    /** What a stopped task whose broker was started with the provider's sign-in is answered. */
+    private StartCredentialChecks.Verdict recorded() throws IOException {
+        final Path file = dir.resolve("project.yml");
+        Files.writeString(
+                file,
+                """
+                project: {name: p, security_class: guarded}
+                image: {from: 'ubuntu:24.04'}
+                """);
+        new org.fuin.porelo.app.taskstate.TaskHelpers(
+                        List.of(
+                                new org.fuin.porelo.app.taskstate.TaskHelpers.Helper(
+                                        "vault",
+                                        List.of(
+                                                "porelo",
+                                                "vault",
+                                                "serve",
+                                                "--credential",
+                                                "credential/example-oauth"),
+                                        Map.of(),
+                                        org.fuin.porelo.app.taskstate.TaskHelpers.BEFORE)))
+                .writeTo(
+                        Files.createDirectories(
+                                context.paths().tasks().taskRecord("porelo-p-work")));
+        final LaunchRequest request =
+                LaunchRequest.builder()
+                        .task("work")
+                        .projectFile(file)
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .mode(org.fuin.porelo.wire.TaskMode.AGENT)
+                        .minutes(1)
+                        .repository("p")
+                        .build();
+        final StartCredentialChecks checks =
+                new StartCredentialChecks(
+                        context,
+                        org.fuin.porelo.app.account.RecordLending.of(context),
+                        () -> request,
+                        () -> {
+                            throw new AssertionError("the installed agent is not asked here");
+                        },
+                        () -> {
+                            throw new AssertionError("the wiring is not asked here");
+                        },
+                        () -> org.fuin.porelo.app.account.Offer.NOBODY,
+                        java.util.Optional::empty,
+                        () -> false,
+                        project -> "porelo-p-work",
+                        agent -> List.of(),
+                        agent -> "");
+        return checks.recordedCredentialsRefusal(
+                new org.fuin.porelo.wire.TaskProfile(
+                        org.fuin.porelo.wire.TaskProfile.VERSION,
+                        "agent-a",
+                        org.fuin.porelo.wire.TaskMode.AGENT,
+                        null,
+                        null,
+                        "",
+                        "deny",
+                        null,
+                        "example",
+                        null,
+                        null,
+                        0),
+                "porelo-p-work",
+                org.fuin.porelo.core.project.file.ProjectReader.plain().read(file),
+                org.fuin.porelo.wire.TaskMode.AGENT,
+                new PrintWriter(err));
+    }
 }

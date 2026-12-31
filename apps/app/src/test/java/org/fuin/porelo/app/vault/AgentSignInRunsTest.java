@@ -581,4 +581,39 @@ class AgentSignInRunsTest {
                 new java.util.concurrent.CompletableFuture<>(),
                 new java.util.concurrent.CompletableFuture<>());
     }
+
+    private static Optional<Map<String, VaultEntry>> ending(final Map<String, String> settings) {
+        return Optional.of(
+                Map.of("provider-f", new VaultEntry("made-up-value", "oauth", settings)));
+    }
+
+    /** Harm: the window says signed in for a sign-in every start fails with. */
+    @Test
+    void aSignInThatEndedIsNoneUnlessItCanBeRenewed() {
+        final AgentDefinition agent = agent(DIALECT_B + ", default: provider-f }");
+        final String past = "2020-01-01T00:00:00Z";
+
+        assertThat(AgentSignInRuns.state(PROVIDERS, agent, ending(Map.of("expires_at", past))))
+                .as("ended, and nothing renews it")
+                .isEqualTo(AgentSignInRuns.State.NOT_SIGNED_IN);
+        assertThat(
+                        AgentSignInRuns.state(
+                                PROVIDERS,
+                                agent,
+                                ending(
+                                        Map.of(
+                                                "expires_at",
+                                                past,
+                                                "token_url",
+                                                "https://provider.example.org/token",
+                                                "client_id",
+                                                "client"))))
+                .as("ended, and renewed at the first request")
+                .isEqualTo(AgentSignInRuns.State.SIGNED_IN);
+        for (final String end : List.of("2999-01-01T00:00:00Z", "some day")) {
+            assertThat(AgentSignInRuns.state(PROVIDERS, agent, ending(Map.of("expires_at", end))))
+                    .as("not known to have ended: " + end)
+                    .isEqualTo(AgentSignInRuns.State.SIGNED_IN);
+        }
+    }
 }

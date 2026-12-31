@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.app.account.CredentialSecrets;
+import org.fuin.porelo.app.kernel.HeldSignIn;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;
@@ -168,9 +169,9 @@ public final class ProviderViews {
 
     /**
      * Reads the vault's plain entries with each provider's credential in place of what its name
-     * held: the entry of the provider's first kind a record keeps, as a reader of entries by the
-     * provider's name has always read it. An entry plainly named like a provider is not that
-     * provider's credential, and is left out, also where the provider's file is refused.
+     * held: the entry of the provider's first kind a record keeps that has not ended for good, or
+     * the first ended one where it keeps no other. An entry plainly named like a provider is not
+     * that provider's credential, and is left out, also where the provider's file is refused.
      *
      * @param context The machine.
      * @return The entries, or empty when the vault is shut.
@@ -191,6 +192,7 @@ public final class ProviderViews {
             return Optional.of(merged);
         }
         final Map<String, VaultEntry> everything = context.vault().read(opener.get());
+        final java.time.Instant now = java.time.Instant.now();
         for (final ProviderDefinition provider : providers.values()) {
             kinds:
             for (final String kind : KINDS) {
@@ -198,8 +200,12 @@ public final class ProviderViews {
                     if (of(provider, record) && record.kind().equals(kind)) {
                         final Optional<Lent> lent = lend(record, everything);
                         if (lent.isPresent()) {
-                            merged.put(provider.name(), view(record, lent.get()));
-                            break kinds;
+                            final VaultEntry entry = view(record, lent.get());
+                            if (!HeldSignIn.endedForGood(entry, now)) {
+                                merged.put(provider.name(), entry);
+                                break kinds;
+                            }
+                            merged.putIfAbsent(provider.name(), entry);
                         }
                     }
                 }

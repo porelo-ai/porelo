@@ -1,6 +1,8 @@
 package org.fuin.porelo.app.task;
 
 import java.util.List;
+import org.fuin.porelo.app.model.ProviderCredentials;
+import org.fuin.porelo.app.vault.ProviderSignIn;
 import org.fuin.porelo.wire.TaskMode;
 import org.jspecify.annotations.Nullable;
 
@@ -45,21 +47,12 @@ final class StartCredentialRefusals {
     }
 
     /**
-     * Returns the one command that gets a task its credential, said where a start is refused for
-     * want of it.
+     * Says the command that gets a task its credential, where a start is refused for want of it.
      *
-     * @param agent The agent's name, or {@code null} when none is installed.
-     * @param logsIn Whether the agent declares a login of its own.
-     * @param provider The provider chosen, or {@code null}.
-     * @param credential The vault entry the credential would be under.
+     * @param command Its arguments after {@code porelo}, or empty when there is nothing to name.
      * @return The sentence, ending in "; ", or empty when there is nothing to name.
      */
-    static String nextStep(
-            @Nullable String agent,
-            boolean logsIn,
-            org.fuin.porelo.agent.api.@Nullable ProviderDefinition provider,
-            String credential) {
-        final List<String> command = nextCommand(agent, logsIn, provider, credential);
+    static String nextStep(List<String> command) {
         if (command.isEmpty()) {
             return "";
         }
@@ -72,26 +65,41 @@ final class StartCredentialRefusals {
     }
 
     /**
-     * Returns the one command that gets a task its credential, as {@link #nextStep} says it, as
-     * arguments.
+     * Returns the one command that gets a task its credential where no agent signs in for it.
      *
-     * @param agent The agent's name, or {@code null} when none is installed.
-     * @param logsIn Whether the agent declares a login of its own.
      * @param provider The provider chosen, or {@code null}.
      * @param credential The vault entry the credential would be under.
      * @return Its arguments after {@code porelo}, or empty when there is nothing to name.
      */
     static List<String> nextCommand(
-            @Nullable String agent,
-            boolean logsIn,
-            org.fuin.porelo.agent.api.@Nullable ProviderDefinition provider,
-            String credential) {
+            org.fuin.porelo.agent.api.@Nullable ProviderDefinition provider, String credential) {
         if (provider != null && !provider.grant().isEmpty()) {
             return List.of("vault", "authorize", provider.name());
         }
-        if (agent != null && logsIn) {
-            return List.of("vault", "login", agent);
-        }
         return credential.isEmpty() ? List.of() : List.of("vault", "put", credential);
+    }
+
+    /**
+     * Returns the one command that puts a new credential in the place of one that ended: storing a
+     * key anew, else the sign-in, never a copy, which would end the same way.
+     *
+     * @param ended The credential that ended.
+     * @param signIn The way to sign in for its provider.
+     * @return Its arguments after {@code porelo}.
+     */
+    static List<String> anew(ProviderCredentials.Held ended, ProviderSignIn signIn) {
+        final String provider = ended.record().instance().adapter();
+        if (isKey(ended)) {
+            return List.of("vault", "put", provider);
+        }
+        // Of the same kind: without it a key is stored beside the sign-in that ended.
+        return signIn.command().isEmpty()
+                ? List.of("vault", "put", provider, "--type", ended.record().kind())
+                : signIn.command();
+    }
+
+    /** Returns whether a model credential is a key a person stores, not a sign-in. */
+    static boolean isKey(ProviderCredentials.Held held) {
+        return ProviderCredentials.API_KEY.equals(held.record().kind());
     }
 }

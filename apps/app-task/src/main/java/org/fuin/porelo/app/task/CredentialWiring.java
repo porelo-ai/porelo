@@ -7,6 +7,8 @@ import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.account.VaultNames;
 import org.fuin.porelo.app.base.Destination;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.ProviderViews;
+import org.fuin.porelo.app.kernel.HeldSignIn;
 import org.fuin.porelo.app.kernel.SelectedProvider;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.model.TaskSecrets;
@@ -532,11 +534,56 @@ public final class CredentialWiring {
         }
         final String id = name.substring(VaultNames.CREDENTIAL_PREFIX.length());
         final NeedCredentials needs = new NeedCredentials(context);
+        if (context.credentialRegistry().all().stream()
+                .filter(record -> record.id().equals(id))
+                .noneMatch(record -> needs.secretOf(record) != null)) {
+            return StartCredentials.State.MISSING;
+        }
+        final ProviderCredentials.Held model = recordedModel(context, name);
+        // Another record's end is judged where it is lent.
+        return model == null ? StartCredentials.State.PRESENT : stateOf(model);
+    }
+
+    /**
+     * Finds the model credential a stopped task's broker was started with.
+     *
+     * @param context The machine.
+     * @param name The recorded name of a record's secret.
+     * @return The record and its secret, or {@code null} when it is none of a provider's here.
+     */
+    static ProviderCredentials.@Nullable Held recordedModel(PoreloContext context, String name) {
+        final ProviderCredentials models = new ProviderCredentials(context);
         return context.credentialRegistry().all().stream()
-                        .filter(record -> record.id().equals(id))
-                        .anyMatch(record -> needs.secretOf(record) != null)
-                ? StartCredentials.State.PRESENT
-                : StartCredentials.State.MISSING;
+                .filter(record -> record.vaultName().equals(name))
+                .filter(record -> ProviderCredentials.isModel(context, record))
+                .findFirst()
+                .flatMap(
+                        record ->
+                                models.lend(record)
+                                        .map(
+                                                lent ->
+                                                        new ProviderCredentials.Held(
+                                                                record,
+                                                                ProviderViews.view(record, lent))))
+                .orElse(null);
+    }
+
+    /** Returns what a start is told of a model credential it looked for. */
+    static StartCredentials.State stateOf(ProviderCredentials.@Nullable Held held) {
+        if (held == null) {
+            return StartCredentials.State.MISSING;
+        }
+        return HeldSignIn.endedForGood(held.view(), java.time.Instant.now())
+                ? StartCredentials.State.ENDED
+                : StartCredentials.State.PRESENT;
+    }
+
+    /** Says that a model credential ended, and when. */
+    static String ended(ProviderCredentials.Held held) {
+        final String name = "for '" + held.record().instance().adapter() + "' ended at ";
+        return StartCredentialRefusals.isKey(held)
+                ? "the key " + name + held.record().expires()
+                : "the sign-in " + name + held.record().expires() + " and cannot be renewed";
     }
 
     /** Renders a credential state for a person at a terminal. */
@@ -553,6 +600,7 @@ public final class CredentialWiring {
         return switch (state) {
             case PRESENT -> null;
             case MISSING -> "the vault holds no credential for '" + name + "'";
+            case ENDED -> "the credential for '" + name + "' ended and cannot be renewed";
             case VAULT_LOCKED ->
                     "the vault is locked, so this task cannot authenticate;"
                             + " 'porelo vault unlock' and start it again";
@@ -611,9 +659,7 @@ public final class CredentialWiring {
         if (choice.provider(agent) == null) {
             return credentialUnavailable(stored, agent.name());
         }
-        return choice.held(agent) != null
-                ? StartCredentials.State.PRESENT
-                : StartCredentials.State.MISSING;
+        return stateOf(choice.held(agent));
     }
 
     /**

@@ -1467,7 +1467,6 @@ account.
 A credential that carries no end is accepted, never refused: some providers hand out nothing else. The store says it has
 no expiry and the list of credentials shows it with no `Expires` line, because a long-lived key is the one secret whose
 leak does not decay, and the person who could replace it with a shorter-lived one should see that every time they look.
-**Not yet built:** storing and listing a credential do not yet say or mark that it has no expiry.
 
 ## A subscription sign-in is never copied
 
