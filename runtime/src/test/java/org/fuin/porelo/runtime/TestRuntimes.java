@@ -317,6 +317,11 @@ public final class TestRuntimes {
         }
 
         @Override
+        public Optional<java.nio.file.Path> running() {
+            return host.running();
+        }
+
+        @Override
         public List<String> commandLine(final List<String> arguments) {
             return host.commandLine(arguments);
         }

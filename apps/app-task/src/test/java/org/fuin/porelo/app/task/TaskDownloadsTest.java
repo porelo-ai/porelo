@@ -108,7 +108,8 @@ class TaskDownloadsTest {
                         dir.resolve("run/listings"),
                         clock,
                         () -> LimitFactors.DEFAULT,
-                        () -> List.of("porelo", "task", "read-folder")));
+                        () -> List.of("porelo", "task", "read-folder"),
+                        id -> null));
     }
 
     @Test

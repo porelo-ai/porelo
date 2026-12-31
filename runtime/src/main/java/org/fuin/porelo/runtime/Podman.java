@@ -322,6 +322,11 @@ public class Podman
                     }
 
                     @Override
+                    public Optional<java.nio.file.Path> running() {
+                        return podman.folder("{{.Store.RunRoot}}");
+                    }
+
+                    @Override
                     public List<String> commandLine(final List<String> arguments) {
                         return podman.arguments(arguments);
                     }
@@ -732,12 +737,12 @@ public class Podman
      * @return The folder, or empty when podman cannot be asked or names none.
      */
     Optional<java.nio.file.Path> layers() {
-        final CommandResult result =
-                runner.run(
-                        podman(
-                                "info",
-                                "--format",
-                                "{{.Store.GraphRoot}}/{{.Store.GraphDriverName}}"));
+        return folder("{{.Store.GraphRoot}}/{{.Store.GraphDriverName}}");
+    }
+
+    /** Returns a folder podman names of itself, or empty when it does not say one. */
+    private Optional<java.nio.file.Path> folder(final String format) {
+        final CommandResult result = runner.run(podman("info", "--format", format));
         final String said = result.trimmedOutput();
         return result.successful() && said.startsWith("/") && said.lines().count() == 1
                 ? Optional.of(java.nio.file.Path.of(said))

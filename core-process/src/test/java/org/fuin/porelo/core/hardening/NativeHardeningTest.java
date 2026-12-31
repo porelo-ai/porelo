@@ -11,9 +11,10 @@ import org.junit.jupiter.api.parallel.Isolated;
 
 /**
  * The hardening downcalls as an image makes them, built with porelo-core-process's own metadata and
- * nobody else's: {@code umask}, {@code prctl}, {@code openat}, {@code close}, {@code lgetxattr} and
- * {@code lremovexattr}. A downcall the jar does not register fails, and the test with it. Isolated,
- * since the umask is the process's.
+ * nobody else's: {@code umask}, {@code prctl}, {@code openat}, {@code close}, {@code lgetxattr},
+ * {@code lremovexattr}, {@code fgetxattr}, {@code fsetxattr} and {@code fremovexattr}. A downcall
+ * the jar does not register fails, and the test with it. Isolated, since the umask is the
+ * process's.
  */
 @Isolated
 class NativeHardeningTest {
@@ -63,5 +64,27 @@ class NativeHardeningTest {
         DefaultAccessLists.remove(folder);
 
         assertThat(DefaultAccessLists.on(folder)).as("the list afterwards").isFalse();
+    }
+
+    @Test
+    void writesReadsAndTakesAwayTheListsOfAnOpenDirectory(@TempDir final Path folder)
+            throws IOException {
+        final DirectoryAccess access = DirectoryAccess.ofSystem();
+        final AccessList list =
+                AccessList.of(Files.getPosixFilePermissions(folder))
+                        .with(new AccessList.Entry(AccessList.Tag.USER, 101000, AccessList.ALL))
+                        .with(new AccessList.Entry(AccessList.Tag.MASK, 0, AccessList.ALL));
+        try (LinuxReadDescriptor open = LinuxReadDescriptor.open(folder, true)) {
+            access.write(open, DirectoryAccess.Kind.INHERITED, list);
+            assertThat(access.read(open, DirectoryAccess.Kind.INHERITED))
+                    .as("the list written")
+                    .isEqualTo(list);
+
+            access.removeInherited(open);
+
+            assertThat(access.read(open, DirectoryAccess.Kind.INHERITED))
+                    .as("the list afterwards")
+                    .isNull();
+        }
     }
 }

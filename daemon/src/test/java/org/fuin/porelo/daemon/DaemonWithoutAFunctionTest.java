@@ -64,6 +64,8 @@ class DaemonWithoutAFunctionTest {
                     Map.entry("certificateMeantToEnd", true),
                     Map.entry("waitForSignIn", true),
                     Map.entry("given", Map.of()),
+                    Map.entry("hostDirectory", "/srv/shared"),
+                    Map.entry("hostDirectoryAccepted", true),
                     Map.entry("clearance", "prompt"));
 
     @TempDir Path dir;
@@ -179,14 +181,19 @@ class DaemonWithoutAFunctionTest {
     void itDoesNotNameTheFunctionAndItsCallsAreNotFound(final String missing) throws Exception {
         final Set<String> calls = new TreeSet<>();
         final Set<String> others = new TreeSet<>();
-        for (final org.fuin.porelo.contracts.http.ContractRoutes contract : everyContract()) {
+        final List<org.fuin.porelo.contracts.http.ContractRoutes> every = everyContract();
+        final List<String> gone = StartInputsTest.goingWith(missing, every);
+        for (final org.fuin.porelo.contracts.http.ContractRoutes contract : every) {
             contract.routes()
                     .forEach(
                             route ->
                                     (route.operation().function().equals(missing) ? calls : others)
                                             .add(route.operation().call()));
         }
-        assertThat(calls).as("the calls of %s", missing).isNotEmpty();
+        // HostDirectory is only members of a start, which the test over the inputs covers.
+        assertThat(calls.isEmpty())
+                .as("the calls of %s", missing)
+                .isEqualTo("HostDirectory".equals(missing));
 
         serving(
                 StartInputsTest.without(missing),
@@ -195,8 +202,8 @@ class DaemonWithoutAFunctionTest {
                     assertThat(named)
                             .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
                             .contains("TaskControl")
-                            .doesNotContain(missing)
-                            .hasSize(OfferedFunctions.ALL.offered().size() - 1);
+                            .doesNotContainAnyElementsOf(gone)
+                            .hasSize(OfferedFunctions.ALL.offered().size() - gone.size());
                     for (final String call : calls) {
                         assertThat(answer(client, call, Map.of()))
                                 .as(call)
@@ -230,6 +237,7 @@ class DaemonWithoutAFunctionTest {
                         "Agents",
                         "Egress",
                         "Gate",
+                        "HostDirectory",
                         "Messaging",
                         "Projects",
                         "TaskCertificates",

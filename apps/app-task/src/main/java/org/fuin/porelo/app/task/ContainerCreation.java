@@ -146,6 +146,13 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
         void start(StartSpec spec) throws IOException;
 
         /**
+         * Returns the directory of this host this start mounts, checked and held open.
+         *
+         * @return It, or {@code null} for none.
+         */
+        StartSpec.@Nullable Exchange exchange();
+
+        /**
          * Notes that the task holds nothing to hand on.
          *
          * @param container The task's container name.
@@ -306,6 +313,7 @@ final class ContainerCreation implements LaunchStep<ContainerAsked, ContainerSta
                         .startGate(ports.startGate())
                         .containerImages(
                                 containers ? ContainerService.names(project) : java.util.List.of())
+                        .exchange(ports.exchange())
                         .build());
         if (request.reads()) {
             // What it reads cannot be written, so it holds nothing to hand on: said from the

@@ -194,6 +194,16 @@ public record TaskPaths(PoreloPaths paths) {
     }
 
     /**
+     * Returns the directory holding which directories of this host are mounted into which tasks,
+     * and what Porelo changed in their access lists for it.
+     *
+     * @return The directory, in this account's lasting state.
+     */
+    public Path hostDirectories() {
+        return paths.xdg().state().resolve("host-directories");
+    }
+
+    /**
      * Returns the lock under which a task's ports on this host are chosen, and taken again when it
      * comes back: two tasks of the account never get the same.
      *

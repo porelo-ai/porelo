@@ -45,6 +45,13 @@ public interface RuntimeHost {
     Optional<Path> layers();
 
     /**
+     * Returns the folder the runtime keeps what it knows of its running containers in.
+     *
+     * @return The folder, or empty when it cannot be asked.
+     */
+    Optional<Path> running();
+
+    /**
      * Returns the whole command line that runs the runtime with these arguments, for a caller that
      * runs it on its own terminal.
      *

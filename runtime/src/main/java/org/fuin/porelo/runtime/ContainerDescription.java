@@ -64,7 +64,10 @@ public class ContainerDescription {
             RESULT,
 
             /** A live channel between the host and the task, read and written all the time. */
-            LIVE_CHANNEL
+            LIVE_CHANNEL,
+
+            /** A directory of the person's own, which they and the task both work in. */
+            EXCHANGE
         }
     }
 

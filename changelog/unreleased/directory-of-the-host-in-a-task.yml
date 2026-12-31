@@ -1,0 +1,2 @@
+title: "A person can have one directory of the host mounted into a task at `/porelo/exchange`, with `porelo task start --host-directory` or over the daemon, after a reminder that this is potentially insecure; Porelo's own directories and the SSH directory stay closed, the directory's owner stays the same, and its access list is set back when the task is removed"
+type: added

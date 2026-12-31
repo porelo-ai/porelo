@@ -425,6 +425,77 @@ class PoreloDaemonTest {
                 .noneMatch(line -> line.startsWith("podman build"));
     }
 
+    // Harm: a client that starts a stopped task cannot say which directory of the host is missing.
+    @ParameterizedTest
+    @CsvSource({"false, NOT_THERE", "true, REPLACED"})
+    void aStoppedTaskWhoseDirectoryOfTheHostIsGoneOrReplacedIsRefusedWithItsPath(
+            final boolean replaced, final String reason, @TempDir final Path dir) throws Exception {
+        final PoreloContext context = hooked(dir);
+        projectFile(dir);
+        final String container = "porelo-uc-shell";
+        final String id = "c0ffee0000000000000000000000000000000000000000000000000000000000";
+        runner.answering("container inspect", id + "\n");
+        runner.answering("GraphRoot", dir.resolve("storage/overlay").toString());
+        runner.answering("RunRoot", dir.resolve("running").toString());
+        runner.answering(
+                "ps",
+                container
+                        + "\tExited (0) 1 minute ago\t1700000000\t1700000100\tuc\tguarded\tuc\t\t"
+                        + id
+                        + "\n");
+        org.fuin.porelo.wire.Sidecar.recordId(context.paths().tasks().taskRecord(container), id);
+        org.fuin.porelo.app.model.RunPlace.recordParts(
+                context.paths().tasks().taskRecord(container),
+                org.fuin.porelo.gate.review.TaskParts.ownWork());
+        org.fuin.porelo.wire.Sidecar.recordId(
+                context.paths().tasks().containerState(container), id);
+        resolverAndProxy(context, container);
+        final Path shared = Files.createDirectory(dir.toRealPath().resolve("shared"));
+        try (var pinned =
+                org.fuin.porelo.app.taskstate.HostDirectories.of(context).open(shared.toString())) {
+            pinned.take(231000, container, java.time.Instant.EPOCH).made(id);
+        }
+        Files.move(shared, shared.resolveSibling("moved"));
+        if (replaced) {
+            Files.createDirectory(shared);
+        }
+
+        servingContext(
+                context,
+                dir,
+                socket -> {
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        assertThatThrownBy(
+                                        () ->
+                                                client.call(
+                                                        "Start",
+                                                        Map.of(
+                                                                "project", PROJECT, "task",
+                                                                "shell")))
+                                .isInstanceOfSatisfying(
+                                        ContractException.class,
+                                        refused -> {
+                                            assertThat(refused.error())
+                                                    .isEqualTo("HostDirectoryRefused");
+                                            assertThat(refused.parameters())
+                                                    .hasEntrySatisfying(
+                                                            "path",
+                                                            path ->
+                                                                    assertThat(path)
+                                                                            .hasToString(
+                                                                                    shared
+                                                                                            .toString()))
+                                                    .hasEntrySatisfying(
+                                                            "reason",
+                                                            said ->
+                                                                    assertThat(said)
+                                                                            .hasToString(reason));
+                                        });
+                    }
+                });
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman start"));
+    }
+
     @Test
     void startTakesAContainerNameAsTheTaskItNames(@TempDir Path dir) throws Exception {
 

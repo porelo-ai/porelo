@@ -216,6 +216,11 @@ class ContainerCreationTest {
                     }
 
                     @Override
+                    public StartSpec.@Nullable Exchange exchange() {
+                        return null;
+                    }
+
+                    @Override
                     public void heldNothing(final String container) {
                         seen.add("held nothing");
                     }

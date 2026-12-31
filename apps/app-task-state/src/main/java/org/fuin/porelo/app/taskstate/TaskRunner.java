@@ -390,8 +390,11 @@ public class TaskRunner {
         progress.imageDone();
         progress.containerStarted();
 
+        final StartSpec.@Nullable Exchange exchange = spec.exchange();
+        final ExchangeAccount account =
+                exchange == null ? null : exchangeAccount(images.orElse(null), image);
         final ContainerDescription specification =
-                new ContainerDescription(container, image)
+                new ContainerDescription(container, account == null ? image : account.image())
                         .command("sleep", "infinity")
                         // The project's alone, whichever of its repositories the task works on.
                         .limits(project.limits())
@@ -482,6 +485,10 @@ public class TaskRunner {
             specification.volumeReadOnly(
                     reading.directory(), TaskRepositories.MOUNT, Purpose.HAND_IN);
         }
+        if (exchange != null) {
+            specification.volume(
+                    exchange.directory().path(), HostDirectories.MOUNT, Purpose.EXCHANGE);
+        }
         // The id podman gives back is what makes it Porelo's task, never its name: recorded before
         // it first starts, so every act on it after this, and its hooks, go to this container and
         // no other of the same name.
@@ -491,9 +498,12 @@ public class TaskRunner {
         // and first started in it: a stop that came between the two would not list a container
         // that is not running yet, and it would start after the stop.
         final StartGate gate = spec.startGate();
-        gate.starting(
-                () -> {
+        final Making making =
+                use -> {
                     final String id = podman.containers().create(specification);
+                    if (use != null) {
+                        use.made(id);
+                    }
                     recordCreated(container, id);
                     out.println("container " + container);
                     // Asked once more with the container made: a stop that waited past
@@ -516,9 +526,86 @@ public class TaskRunner {
                     result.clear(container);
                     podman.containers().start(container);
                     return id;
-                });
+                };
+        gate.starting(
+                () ->
+                        exchange == null || account == null
+                                ? making.run(null)
+                                : exchanging(exchange, account.number(), container, making));
         out.println("started   yes");
         return prepared;
+    }
+
+    /** Makes, records and first starts a container, for a use of a directory of this host. */
+    @FunctionalInterface
+    private interface Making {
+        String run(HostDirectories.@Nullable Taken use) throws IOException;
+    }
+
+    /**
+     * Whom a directory of this host is opened to.
+     *
+     * @param image The id of the image the number was read from, which the container is made from.
+     * @param number The number of the task's user on this host.
+     */
+    private record ExchangeAccount(String image, long number) {}
+
+    private static ExchangeAccount exchangeAccount(
+            final org.fuin.porelo.runtime.container.@Nullable TaskImages images, final String image)
+            throws IOException {
+        final String id = images == null ? null : images.id(image).orElse(null);
+        final java.util.OptionalLong number =
+                images == null || id == null
+                        ? java.util.OptionalLong.empty()
+                        : images.hostUser(id, org.fuin.porelo.runtime.Podman.AGENT_USER);
+        if (id == null || number.isEmpty()) {
+            throw new IOException(
+                    "which account of this host the task's user is cannot be told, so no directory"
+                            + " is opened to it");
+        }
+        return new ExchangeAccount(id, number.getAsLong());
+    }
+
+    /**
+     * Makes and starts a container that has a directory of this host. One that does not come to run
+     * with exactly this directory is removed, since nobody worked in it yet, and then what was
+     * changed for it is undone.
+     */
+    private String exchanging(
+            final StartSpec.Exchange exchange,
+            final long account,
+            final String container,
+            final Making making)
+            throws IOException {
+        final HostDirectories.Taken use =
+                exchange.directory().take(account, container, exchange.accepted());
+        try {
+            exchange.directory().refuseReplaced();
+            final String id = making.run(use);
+            // Before anything of the task's user runs: the runtime took a path, and what stood
+            // there at that moment is only told by what the container has.
+            HostDirectories.refuseOther(
+                    podman.files(),
+                    podman.commands(),
+                    container,
+                    exchange.directory(),
+                    factors.get());
+            return id;
+        } catch (final IOException | RuntimeException refused) {
+            try {
+                final String made = use.container();
+                final String kept = made == null ? null : podman.containers().forceRemove(made);
+                if (kept == null) {
+                    use.release();
+                } else {
+                    refused.addSuppressed(
+                            new IOException("the container made is not removed: " + kept));
+                }
+            } catch (final IOException | RuntimeException left) {
+                refused.addSuppressed(left);
+            }
+            throw refused;
+        }
     }
 
     /**

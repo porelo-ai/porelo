@@ -687,8 +687,32 @@ the current folder. It works for a running task and for a stopped one, which sta
   The record outlives the task. A copy made with `podman cp` is not in it.
 
 An interface on another computer takes a file out over the daemon's socket in parts, with the calls `TakeOut` and
-`FilesOf`, which lists a folder to choose from and names a place mounted into the task as one it does not read. Only the
-person's socket has them, never a task's.
+`FilesOf`, which lists a folder to choose from, a directory of the host a person had mounted included, and names a place
+Porelo itself mounted into the task as one it does not read. Only the person's socket has them, never a task's.
+
+## Sharing a directory of the host with a task
+
+`--host-directory DIR` at a task's first start mounts a directory of the host the task runs on at `/porelo/exchange`. The
+person and the task both read, change and delete what is in it. [What this opens](security.md#a-directory-of-the-host-in-a-task)
+is why Porelo asks first.
+
+- **You are reminded once** for a task and its directory: a later start of the same task asks nothing. Without a terminal
+  the start is refused, unless `--accept-reminder` says that you know; `--yes` does not.
+- **The path is absolute and one of the host the task runs on**, which for a task on another host is that host.
+- **Refused are** a directory that is not there, a file, a directory that stays closed (Porelo's own, the containers' and the
+  SSH directory, with all that hold them or lie in them), and one on a file system without access lists.
+- **It is chosen at the first start only.** A task that exists takes no other directory and none later.
+- **A file that is there already keeps its rights.** One closed to others, and one that either side closes later (mode
+  `0600`), stays closed to the other side. What is made in the directory from then on is open to both.
+- **A stop, a start and a restart of the machine keep the directory.** Where it is gone, or another one stands at its path,
+  the start is refused, names it, and the task stays stopped with its work. Put the directory back to go on.
+- **Several tasks may use the same directory.**
+- **Under gVisor it works with `runtime: gvisor`.** Where podman itself is set to run every container with `runsc`, the
+  start is refused.
+- **Removing the task leaves the directory and every file in it**, and takes Porelo's entries from the directory's access
+  list, unless another task still uses it. Files the task made keep belonging to the agent's user of the container, and
+  the entries of the files themselves stay.
+- **`porelo task status` names the directory.**
 
 ## Being told what the build of a push did
 

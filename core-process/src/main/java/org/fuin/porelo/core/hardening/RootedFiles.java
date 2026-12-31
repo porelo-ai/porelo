@@ -14,6 +14,8 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.Predicate;
 
 /**
@@ -88,6 +90,9 @@ public final class RootedFiles implements AutoCloseable {
 
     private final int root;
 
+    /** Folders that stand at a place of the tree, over what the tree has there. */
+    private final Map<String, Integer> mounted = new HashMap<>();
+
     /** What a file is. */
     public enum Kind {
         /** A plain file. */
@@ -150,6 +155,44 @@ public final class RootedFiles implements AutoCloseable {
                         folder.toAbsolutePath().toString().getBytes(StandardCharsets.UTF_8),
                         NAME_ONLY | CLOSE_ON_EXEC | folderOnly(),
                         NO_MAGIC_LINKS));
+    }
+
+    /**
+     * Puts another folder of this machine at a place of the tree, as a mount does: a path goes on
+     * in it, and neither a link nor {@code ..} in it leads anywhere but to a place of the tree.
+     *
+     * @param place The place, absolute and without a link in it.
+     * @param folder The folder, by a path of this machine without a link in it.
+     * @param identity Which folder it has to be.
+     * @throws NotThere When another one stands there.
+     * @throws NoAccess When it may not be looked at.
+     * @throws IOException When it cannot be opened.
+     */
+    public void mount(
+            final String place, final Path folder, final ClosedDirectories.Identity identity)
+            throws IOException {
+        final int fd =
+                open(
+                        CURRENT_FOLDER,
+                        folder.toString().getBytes(StandardCharsets.UTF_8),
+                        NAME_ONLY | CLOSE_ON_EXEC | folderOnly(),
+                        NO_LINKS | NO_MAGIC_LINKS);
+        boolean taken = false;
+        try {
+            // What was opened is judged, not the path, which can lead elsewhere by now.
+            if (!ClosedDirectories.Identity.of(Path.of("/proc/self/fd/" + fd)).equals(identity)) {
+                throw new NotThere("another folder stands there");
+            }
+            final Integer before = mounted.put(place, fd);
+            taken = true;
+            if (before != null) {
+                close(before);
+            }
+        } finally {
+            if (!taken) {
+                close(fd);
+            }
+        }
     }
 
     /**
@@ -255,7 +298,7 @@ public final class RootedFiles implements AutoCloseable {
      * @throws IOException When it cannot be read, or what takes the names ended it.
      */
     public void names(final String path, final Names names) throws IOException {
-        final int fd = open(root, bytes(path), CLOSE_ON_EXEC | folderOnly(), INSIDE);
+        final int fd = open(path, CLOSE_ON_EXEC | folderOnly());
         try (Arena arena = Arena.ofConfined()) {
             final MemorySegment errno = arena.allocate(STATE);
             final MemorySegment buffer = arena.allocate(NAMES_BYTES, Long.BYTES);
@@ -286,7 +329,13 @@ public final class RootedFiles implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
-        close(root);
+        try {
+            for (final int fd : mounted.values()) {
+                close(fd);
+            }
+        } finally {
+            close(root);
+        }
     }
 
     /** What the kernel is held to below the root. */
@@ -294,7 +343,22 @@ public final class RootedFiles implements AutoCloseable {
 
     /** Names what is at a path, a link itself where one is there. */
     private int named(final String path) throws IOException {
-        return open(root, bytes(path), NAME_ONLY | CLOSE_ON_EXEC | NoFollowFlag.here(), INSIDE);
+        return open(path, NAME_ONLY | CLOSE_ON_EXEC | NoFollowFlag.here());
+    }
+
+    /** Opens a place without a link in it, in the folder that stands there. */
+    private int open(final String path, final int flags) throws IOException {
+        for (final Map.Entry<String, Integer> each : mounted.entrySet()) {
+            final String place = each.getKey();
+            if (path.equals(place) || path.startsWith(place + "/")) {
+                return open(
+                        each.getValue(),
+                        bytes("/" + path.substring(place.length())),
+                        flags,
+                        INSIDE);
+            }
+        }
+        return open(root, bytes(path), flags, INSIDE);
     }
 
     private static byte[] bytes(final String path) {

@@ -59,6 +59,7 @@ import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.model.WorkTarget;
+import org.fuin.porelo.app.taskstate.HostDirectories.HostDirectoryRefused;
 import org.fuin.porelo.app.taskstate.StartSpec;
 import org.fuin.porelo.app.taskstate.TaskCertificates;
 import org.fuin.porelo.app.taskstate.TaskGiven;
@@ -423,6 +424,11 @@ public final class TaskLaunch {
 
     /** The project of the task this start reserved last. */
     private String reservedProject = "";
+
+    /** The directory of this host this start mounts, held open while it goes on. */
+    private StartSpec.@Nullable Exchange exchange;
+
+    private @Nullable HostDirectoryRefused hostDirectoryRefused;
 
     /** The refusal of a start whose container name another task holds, or {@code null}. */
     private TaskReservations.@Nullable ContainerNameTaken nameTaken;
@@ -1596,6 +1602,12 @@ public final class TaskLaunch {
 
             /** {@inheritDoc} */
             @Override
+            public void hostDirectoryRefused(final HostDirectoryRefused refusal) {
+                hostDirectoryRefused = refusal;
+            }
+
+            /** {@inheritDoc} */
+            @Override
             public LaunchRequest adopt(final Project project, final StartNotices notices) {
                 TaskLaunch.this.adopt(project, notices);
                 return request;
@@ -2748,6 +2760,7 @@ public final class TaskLaunch {
         notReleased = null;
         checkoutMade = null;
         checkoutRefused = null;
+        hostDirectoryRefused = null;
         taskMade = false;
         namedFor = null;
         steps.reopen();
@@ -2847,6 +2860,7 @@ public final class TaskLaunch {
             // An error no catch above takes, or one that ended no stage; before the clean-up,
             // whose time is not the step's.
             steps.unlogged();
+            closeExchange();
             // However it ended: the helpers of a task not handed on are nobody's.
             cleanup.endUnhanded();
             undo.run();
@@ -2996,6 +3010,7 @@ public final class TaskLaunch {
                         this::refusedWithoutProcesses,
                         this::refusedForRuntime,
                         this::refusedForMemory,
+                        this::openExchange,
                         this::makeCheckout,
                         this::readPullRequest,
                         this::settleRepository,
@@ -3238,6 +3253,53 @@ public final class TaskLaunch {
         return refused == null
                 ? CARRY_ON
                 : java.util.Optional.of(reporter.refuse(StartRefusal.MEMORY_SHORT, true, refused));
+    }
+
+    /** Opens the directory of this host the start names, or refuses it, before a checkout. */
+    private java.util.Optional<StartResult> openExchange(final LaunchReporter reporter) {
+        final LaunchRequest.HostDirectoryAsked asked = request.hostDirectory();
+        if (asked == null) {
+            return CARRY_ON;
+        }
+        try {
+            asked.refuseUnaccepted();
+            exchange =
+                    new StartSpec.Exchange(
+                            org.fuin.porelo.app.taskstate.HostDirectories.of(context)
+                                    .open(asked.path()),
+                            java.time.Instant.now());
+            return CARRY_ON;
+        } catch (final HostDirectoryRefused ex) {
+            hostDirectoryRefused = ex;
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.WRONG_USE, true, String.valueOf(ex.getMessage())));
+        } catch (final java.io.IOException ex) {
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.SETUP_FAILED, true, String.valueOf(ex.getMessage())));
+        }
+    }
+
+    /** Lets go of the directory; what a running task has of it is the container's own. */
+    private void closeExchange() {
+        final StartSpec.Exchange held = exchange;
+        exchange = null;
+        if (held != null) {
+            try {
+                held.directory().close();
+            } catch (final java.io.IOException ex) {
+                // Only the open file is left, which ends with this program.
+            }
+        }
+    }
+
+    /**
+     * Returns why the directory of this host the start named was not mounted.
+     *
+     * @return The refusal, or {@code null}.
+     */
+    public @Nullable HostDirectoryRefused hostDirectoryRefused() {
+        return hostDirectoryRefused;
     }
 
     /**
@@ -4258,6 +4320,16 @@ public final class TaskLaunch {
                     container,
                     reporter,
                     StartRefusal.STARTS_HELD,
+                    String.valueOf(ex.getMessage()));
+        } catch (HostDirectoryRefused ex) {
+            // The container made was removed where it was refused: nobody worked in it.
+            hostDirectoryRefused = ex;
+            cleanup.removeOnRefusal();
+            return failed(
+                    runner,
+                    container,
+                    reporter,
+                    StartRefusal.WRONG_USE,
                     String.valueOf(ex.getMessage()));
         } catch (TaskCertificates.Refused ex) {
             return failed(
@@ -5743,6 +5815,12 @@ public final class TaskLaunch {
                                     public void start(final StartSpec spec)
                                             throws java.io.IOException {
                                         prepared = runner.start(spec);
+                                    }
+
+                                    /** {@inheritDoc} */
+                                    @Override
+                                    public StartSpec.@Nullable Exchange exchange() {
+                                        return exchange;
                                     }
 
                                     /** {@inheritDoc} */

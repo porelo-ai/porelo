@@ -27,7 +27,8 @@ The numbers here are checked against the code by a test.
 | The git gate, the credential broker, the package repository broker, the task's resolver, its proxy and the server for its builds' containers | One address and a port each on this machine, never "the machine", and none of another task | control |
 | A declared `egress.host_services` name | Reaches the host's loopback on TCP 443 only, beside those ports, including offline | control |
 | Another task | No path: separate containers, no shared workspace. Messages between tasks go through the filter and the peer table, both on the host | control |
-| The host's files | Nothing outside what Porelo itself mounts or writes | control |
+| The host's files | Nothing outside what Porelo itself mounts or writes, and the one directory a person had mounted | control |
+| A directory of the host mounted into a task | Only where the person named it at the task's start and accepted the reminder; never a task, a project's or a repository's file or an agent's definition. One directory, at `/porelo/exchange`: the task reads, changes and deletes everything in it that Porelo's entries in its access list open. Porelo's own files, the container storage, the SSH directory and whatever holds or lies in them stay closed. What a program the task leaves there does once a person runs it is not bounded | control |
 
 **A port of a task opened with `porelo task port`** goes one way, into the task: only the person's
 command opens it, it listens on this machine's `127.0.0.1` and `::1` and on no other address, it

@@ -65,6 +65,7 @@ class AttachDuringStartTest extends TaskRunCommandSupport {
         final PoreloContext context = endedRunContext(dir, true);
         recordSubagents(shellState(context), "preview", 0, org.fuin.porelo.wire.TaskMode.AGENT);
         existing(RUNNING_SHELL);
+        runner.answering("{{.Id}}", "a1b2c3d4e5f6");
         projectFile(dir, MINIMAL);
         recordedTasks(context);
         return context;

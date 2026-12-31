@@ -13,8 +13,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.contracts.daemon.taskfiles.FolderReason;
 import org.fuin.porelo.contracts.daemon.taskfiles.TaskFileEntry;
+import org.fuin.porelo.core.hardening.ClosedDirectories;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,7 +50,7 @@ class TaskFolderTest {
             final @Nullable String after,
             final String... covered) {
         return new TaskFolder.Question(
-                "id", path, hidden, after, List.of(covered), Duration.ofMinutes(1));
+                "id", path, hidden, after, List.of(covered), null, Duration.ofMinutes(1));
     }
 
     private TaskFolder.Answer listed(final String path, final String... covered)
@@ -237,5 +239,47 @@ class TaskFolderTest {
                                 runtime.files()))
                 .isEqualTo(1);
         assertThat(said.toString()).contains("cannot be read");
+    }
+
+    /** Asks as the daemon does, through the text that goes to the helper. */
+    private TaskFolder.Answer exchanged(
+            final Path directory, final ClosedDirectories.Identity identity) throws IOException {
+        final TaskFolder.Question question =
+                new TaskFolder.Question(
+                        "id",
+                        HostDirectories.MOUNT,
+                        false,
+                        null,
+                        List.of("/porelo/files", HostDirectories.MOUNT),
+                        new HostDirectories.Standing(directory, identity),
+                        Duration.ofMinutes(1));
+        return TaskFolder.list(TaskFolder.Question.read(question.json()), root);
+    }
+
+    @Test
+    void whatThePersonHadMountedIsListedAndNothingBesideIt() throws IOException {
+        Files.createDirectories(root.resolve("porelo/exchange"));
+        final Path shared = Files.createDirectories(dir.resolve("shared"));
+        Files.writeString(shared.resolve("note"), "shared");
+        Files.writeString(dir.resolve("letter"), "the person's own words");
+        Files.createSymbolicLink(shared.resolve("out"), Path.of("../letter"));
+
+        final TaskFolder.Answer answer = exchanged(shared, ClosedDirectories.Identity.of(shared));
+
+        assertThat(answer.refused()).isNull();
+        assertThat(entry(answer, "note").readable()).isTrue();
+        assertThat(entry(answer, "note").bytes()).isEqualTo(6);
+        assertThat(entry(answer, "out").readable()).isFalse();
+    }
+
+    @Test
+    void anotherDirectoryAtItsPathIsNotListed() throws IOException {
+        Files.createDirectories(root.resolve("porelo/exchange"));
+        final Path shared = Files.createDirectories(dir.resolve("shared"));
+        final Path other = Files.createDirectories(dir.resolve("other"));
+        Files.writeString(other.resolve("letter"), "the person's own words");
+
+        assertThat(exchanged(other, ClosedDirectories.Identity.of(shared)).refused())
+                .isEqualTo("NO_ACCESS");
     }
 }

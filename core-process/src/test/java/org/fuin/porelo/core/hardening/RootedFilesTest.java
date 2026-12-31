@@ -154,4 +154,54 @@ class RootedFilesTest {
 
         assertThat(read).containsExactlyInAnyOrderElementsOf(made);
     }
+
+    @Test
+    void aMountedFolderIsPartOfTheTreeAndLeadsNowhereElse() throws IOException {
+        final Path shared = Files.createDirectories(dir.resolve("shared/inner")).getParent();
+        Files.writeString(shared.resolve("inner/note"), "shared");
+        Files.createSymbolicLink(shared.resolve("into-the-tree"), Path.of("/work/report.txt"));
+        Files.createSymbolicLink(shared.resolve("up"), Path.of("../report.txt"));
+        Files.createSymbolicLink(shared.resolve("out"), Path.of("../person/letter"));
+        Files.createSymbolicLink(shared.resolve("whole"), dir.resolve("person/letter"));
+        Files.createSymbolicLink(root.resolve("work/there"), Path.of("exchange/inner/note"));
+        Files.createDirectories(root.resolve("work/exchange"));
+
+        try (RootedFiles files = RootedFiles.in(root)) {
+            files.mount("/work/exchange", shared, ClosedDirectories.Identity.of(shared));
+
+            assertThat(files.find("/work/there", each -> false))
+                    .isEqualTo(
+                            new RootedFiles.Place(
+                                    "/work/exchange/inner/note", RootedFiles.Kind.FILE, 6));
+            assertThat(files.find("/work/exchange/into-the-tree", each -> false).path())
+                    .isEqualTo("/work/report.txt");
+            assertThat(files.find("/work/exchange/up", each -> false).path())
+                    .isEqualTo("/work/report.txt");
+            for (final String out : java.util.List.of("out", "whole")) {
+                assertThatThrownBy(() -> files.find("/work/exchange/" + out, each -> false))
+                        .as(out)
+                        .isInstanceOf(RootedFiles.NotThere.class);
+            }
+            final java.util.List<String> names = new java.util.ArrayList<>();
+            files.names("/work/exchange", names::add);
+            assertThat(names)
+                    .containsExactlyInAnyOrder("inner", "into-the-tree", "up", "out", "whole");
+        }
+    }
+
+    @Test
+    void anotherFolderThanTheOneMeantIsNotMounted() throws IOException {
+        final Path shared = Files.createDirectories(dir.resolve("shared"));
+        final ClosedDirectories.Identity meant = ClosedDirectories.Identity.of(shared);
+        final Path person = dir.resolve("person");
+        final Path link = Files.createSymbolicLink(dir.resolve("link"), shared);
+
+        try (RootedFiles files = RootedFiles.in(root)) {
+            assertThatThrownBy(() -> files.mount("/work", person, meant))
+                    .isInstanceOf(RootedFiles.NotThere.class);
+            assertThatThrownBy(() -> files.mount("/work", link, meant))
+                    .isInstanceOf(RootedFiles.NotThere.class);
+            assertThat(files.find("/work/report.txt", each -> false).bytes()).isEqualTo(6);
+        }
+    }
 }

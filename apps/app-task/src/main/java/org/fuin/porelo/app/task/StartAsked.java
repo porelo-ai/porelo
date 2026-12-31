@@ -11,6 +11,7 @@ import org.fuin.porelo.agent.api.SubagentLimit;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.app.kernel.ConversationName;
 import org.fuin.porelo.app.model.RunLimit;
+import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.contracts.daemon.taskcontrol.Mode;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
 import org.fuin.porelo.core.project.ShortName;
@@ -40,12 +41,18 @@ public final class StartAsked {
      * @param request What the call sent.
      * @return It.
      * @throws BadRequest Naming a whole number that is no int, or an address that would be read as
-     *     an option.
+     *     an option, or a directory of this machine that is no absolute path the container runtime
+     *     takes.
      */
     public static StartAsked of(final StartRequest request) {
         whole("tokenHours", request.tokenHours());
         StartAsks.address("upstream", request.upstream());
         whole("maxTurns", request.maxTurns());
+        final String directory = request.hostDirectory();
+        if (directory != null
+                && (!directory.startsWith("/") || HostDirectories.unmountable(directory))) {
+            throw new BadRequest("hostDirectory");
+        }
         return new StartAsked(request, StartAsks.of(request));
     }
 
@@ -380,6 +387,19 @@ public final class StartAsked {
     public Map<String, String> credentialsGiven() {
         final Map<String, String> credentials = request.credentials();
         return credentials == null ? new LinkedHashMap<>() : new LinkedHashMap<>(credentials);
+    }
+
+    /**
+     * Returns the directory of this machine to mount into the task.
+     *
+     * @return It, or {@code null} when none was given.
+     */
+    public LaunchRequest.@Nullable HostDirectoryAsked hostDirectoryGiven() {
+        final String directory = request.hostDirectory();
+        return directory == null
+                ? null
+                : new LaunchRequest.HostDirectoryAsked(
+                        directory, on(request.hostDirectoryAccepted()));
     }
 
     /**

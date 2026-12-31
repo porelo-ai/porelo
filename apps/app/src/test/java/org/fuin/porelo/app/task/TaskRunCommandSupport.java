@@ -2419,6 +2419,7 @@ abstract class TaskRunCommandSupport {
     PoreloContext agentTaskWithoutSession(Path dir) throws IOException {
         final PoreloContext context = countingContext(dir);
         existing(RUNNING_SHELL);
+        runner.answering("{{.Id}}", "a1b2c3d4e5f6");
         runner.failing("has-session", 1, "");
         new org.fuin.porelo.wire.TaskProfile(
                         org.fuin.porelo.wire.TaskProfile.VERSION,
@@ -3192,10 +3193,16 @@ abstract class TaskRunCommandSupport {
 
     /** What a start with these arguments would have the host run. */
     List<String> hostArguments(Path dir, String... args) throws IOException {
+        return hostArguments(dir, false, args);
+    }
+
+    /** The same, where the person accepted the reminder of a directory here. */
+    List<String> hostArguments(Path dir, boolean reminded, String... args) throws IOException {
         final CommandLine cmd = PoreloCli.commandLine(context(dir, false));
         cmd.parseArgs(args);
         return TaskRunCommand.hostArguments(
-                cmd.getSubcommands().get("task").getSubcommands().get("start").getCommandSpec());
+                cmd.getSubcommands().get("task").getSubcommands().get("start").getCommandSpec(),
+                reminded);
     }
 
     /** What a start on a host with these arguments answers, with its exit code first. */

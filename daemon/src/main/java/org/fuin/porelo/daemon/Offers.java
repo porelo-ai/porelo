@@ -100,14 +100,18 @@ final class Offers {
      * Answers {@code Describe} for a server, reading what it registered when it is asked.
      *
      * @param served The socket's contracts.
+     * @param offered The functions the daemon offers.
      * @param context The machine.
      * @param kept The server's last reading of the probes.
      * @return The answer.
      */
     static DescribeAnswer answer(
-            final List<ContractRoutes> served, final PoreloContext context, final Kept kept) {
+            final List<ContractRoutes> served,
+            final OfferedFunctions offered,
+            final PoreloContext context,
+            final Kept kept) {
         return DescribeAnswer.builder()
-                .functions(functions(served))
+                .functions(functions(served, offered))
                 .protections(
                         protections(
                                 context.facts().guarantees(),
@@ -199,20 +203,32 @@ final class Offers {
 
     /**
      * Names each function whose every call a socket answers. A call only a task's own socket
-     * carries is not counted, or its function would never be named on the person's socket.
+     * carries is not counted, or its function would never be named on the person's socket. A
+     * function without a call stands for members of another one's, so it is named when it is
+     * offered.
      *
      * @param served The socket's contracts.
+     * @param offered The functions the daemon offers.
      * @return The functions, in the contracts' order.
      */
-    static List<String> functions(final List<ContractRoutes> served) {
+    static List<String> functions(
+            final List<ContractRoutes> served, final OfferedFunctions offered) {
         final Set<String> answered =
                 served.stream()
-                        .flatMap(contract -> contract.routes().stream())
-                        .map(route -> route.operation().call())
+                        .flatMap(
+                                contract ->
+                                        contract.routes().stream()
+                                                .map(route -> route.operation().call())
+                                                // The list still holds a call that was cut.
+                                                .filter(call -> contract.route(call).isPresent()))
                         .collect(Collectors.toUnmodifiableSet());
         return served.stream()
                 .flatMap(contract -> contract.contract().functions().stream())
-                .filter(function -> whole(function.calls(), answered))
+                .filter(
+                        function ->
+                                function.calls().isEmpty()
+                                        ? offered.offers(function.name())
+                                        : whole(function.calls(), answered))
                 .map(org.fuin.porelo.contracts.base.Function::name)
                 .toList();
     }

@@ -6,6 +6,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.account.DefaultProject;
 import org.fuin.porelo.app.account.EcosystemDetector;
 import org.fuin.porelo.app.account.EcosystemLookup;
+import org.fuin.porelo.app.account.MachineName;
 import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.OrganizationProjects;
 import org.fuin.porelo.app.account.ProjectSource;
@@ -36,6 +37,7 @@ import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.model.ToolsDraft;
 import org.fuin.porelo.app.model.WorkOrigin;
 import org.fuin.porelo.app.taskstate.AgentBinary;
+import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskGuide;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
@@ -480,6 +482,21 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     private @Nullable String host;
 
     @Option(
+            names = "--host-directory",
+            paramLabel = "<dir>",
+            description =
+                    "Mounts this directory, an absolute path on the host the task runs on, into a new"
+                            + " task at /porelo/exchange. Potentially insecure: the task can change and"
+                            + " delete everything in it. A terminal asks first.")
+    private @Nullable String hostDirectory;
+
+    @Option(
+            names = "--accept-reminder",
+            description =
+                    "Accepts the reminder of --host-directory without being asked; --yes never does.")
+    private boolean acceptReminder;
+
+    @Option(
             names = "--certify-stdin",
             hidden = true,
             description =
@@ -580,6 +597,12 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
      */
     Offer.Asker uncertifiedAsker = TerminalQuestions.asker();
 
+    /** Who is asked to accept the reminder of a directory of the host. */
+    private Offer.Asker reminderAsker = TerminalQuestions.asker();
+
+    /** Whether the reminder was accepted, so that a start tried again asks once. */
+    private boolean reminded;
+
     /** The host's helper for this machine; a test names one whose files read as root's. */
     java.util.function.Function<PoreloContext, HostPerson> hosts = HostPerson::new;
 
@@ -615,6 +638,17 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
      */
     TaskRunCommand refusingTo(final java.util.function.Consumer<StartRefusal> listener) {
         this.refusals = java.util.Objects.requireNonNull(listener, "listener");
+        return this;
+    }
+
+    /**
+     * Has the reminder of a directory of the host asked of this instead of the terminal's person.
+     *
+     * @param asker Who is asked.
+     * @return This command.
+     */
+    TaskRunCommand remindingBy(final Offer.Asker asker) {
+        this.reminderAsker = java.util.Objects.requireNonNull(asker, "asker");
         return this;
     }
 
@@ -845,9 +879,11 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
      * detached there.
      *
      * @param spec The parsed start.
+     * @param reminded Whether the person accepted here the reminder of a directory of the host,
+     *     which nobody can be asked there.
      * @return The host's Porelo arguments.
      */
-    static java.util.List<String> hostArguments(final CommandSpec spec) {
+    static java.util.List<String> hostArguments(final CommandSpec spec, final boolean reminded) {
         final java.util.List<String> host =
                 java.util.List.of("--certify-stdin", "--detach", "--no-input");
         final java.util.List<String> arguments =
@@ -859,7 +895,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         for (final picocli.CommandLine.Model.OptionSpec option :
                 new java.util.LinkedHashSet<>(parsed.matchedOptions())) {
             final String name = option.longestName();
-            if (name.equals("--host") || host.contains(name)) {
+            if (name.equals("--host")
+                    || host.contains(name)
+                    || reminded && name.equals(HostDirectoryReminder.ACCEPT)) {
                 continue;
             }
             if (option.arity().max() == 0) {
@@ -870,6 +908,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             for (final String value : option.originalStringValues()) {
                 arguments.add(name + "=" + value);
             }
+        }
+        if (reminded) {
+            arguments.add(HostDirectoryReminder.ACCEPT);
         }
         arguments.addAll(host);
         final java.util.List<String> positionals = new java.util.ArrayList<>();
@@ -953,8 +994,14 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                             + " computer, where your card's key is in your ssh-agent; none is"
                             + " running here");
         }
-        final java.util.List<String> arguments = hostArguments(spec);
         final String destination = java.util.Objects.requireNonNull(host);
+        // Whether its task is there already, and what its path holds, only that host can say.
+        final String unreminded = reminderRefusal(destination, err);
+        if (unreminded != null) {
+            // The host's start is never asked: nobody is at a terminal there.
+            return refused(err, StartRefusal.WRONG_USE, unreminded, true);
+        }
+        final java.util.List<String> arguments = hostArguments(spec, reminded);
         final OrganizationHostPin.@Nullable Pin pin;
         try {
             pin = OrganizationHostPin.choose(destination, organization.read(context));
@@ -1039,6 +1086,78 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             return "--host takes --set NAME=VALUE only: the host's environment is not this shell's";
         }
         return null;
+    }
+
+    /**
+     * Has the person accept the reminder of the directory the start names, once for all its tries.
+     *
+     * @param on The host the directory is on.
+     * @param err Where the reminder is shown.
+     * @return Why the start does not go on, or {@code null} when it does.
+     */
+    private @Nullable String reminderRefusal(final String on, final PrintWriter err) {
+        final String directory = hostDirectory;
+        if (directory == null || acceptReminder || reminded) {
+            return null;
+        }
+        final HostDirectoryReminder reminder = new HostDirectoryReminder(directory, on);
+        // --yes is not asked about: it takes harmless remedies, and this is none.
+        if (noInput || dryRun || !terminal.getAsBoolean()) {
+            return reminder.unaccepted();
+        }
+        reminded = reminder.accepted(reminderAsker, err);
+        return reminded ? null : reminder.declined();
+    }
+
+    /** Says why the directory named cannot be one of this host's, or {@code null}. */
+    private @Nullable String hostDirectoryRefusal() {
+        final String directory = hostDirectory;
+        if (directory == null) {
+            return null;
+        }
+        if (restarted) {
+            return "--restarted brings back tasks with the directory each was made with, so it"
+                    + " takes no --host-directory";
+        }
+        if (!directory.startsWith("/") || HostDirectories.unmountable(directory)) {
+            return "--host-directory takes an absolute path without a colon or a control character,"
+                    + " not "
+                    + TerminalText.line(directory);
+        }
+        return null;
+    }
+
+    /**
+     * Tells whether the task named is there already, as far as that shows before its project is
+     * read, so that nobody accepts a reminder for a start that is refused; {@link #exists} has the
+     * last word.
+     */
+    private boolean namedAndThere() {
+        if (!spec.commandLine().getParseResult().hasMatchedPositional(0)) {
+            return false;
+        }
+        if (projectName == null
+                && (existingOutsideACheckout() != null
+                        || WorkOrigin.startedHere(context, standing, task) != null)) {
+            return true;
+        }
+        final String project =
+                projectName == null ? org.fuin.porelo.app.account.DefaultProject.NAME : projectName;
+        return new TaskIdentities(context).lookup(task, project)
+                        instanceof TaskIdentities.Found found
+                && context.containers().poreloTasks().stream()
+                        .anyMatch(each -> each.name().equals(found.identity().container()));
+    }
+
+    /** Refuses a directory for a task that is there: it was mounted when it was made, or never. */
+    private int directoryKept(final PrintWriter err) {
+        return refused(
+                err,
+                StartRefusal.TASK_KEPT_AS_MADE,
+                task
+                        + " is there already and keeps the directory it was made with, or none;"
+                        + " start it again without --host-directory, or start a new task under"
+                        + " another name");
     }
 
     @Override
@@ -1738,6 +1857,11 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         if (host != null) {
             return onHost(out, err);
         }
+        final String badDirectory = hostDirectoryRefusal();
+        if (badDirectory != null) {
+            // Before a question or a project taken; the start refuses it the same way.
+            return refused(err, StartRefusal.WRONG_USE, badDirectory);
+        }
         final java.util.Map<String, String> givenRead = new java.util.LinkedHashMap<>();
         final String givenRefused = readGiven(givenRead);
         if (givenRefused != null) {
@@ -1834,6 +1958,18 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     noProcesses.orElseThrow().reason(),
                     noProcesses.orElseThrow().detail().getFirst(),
                     true);
+        }
+
+        if (hostDirectory != null) {
+            // Before a project is taken or an entry made: declined, nothing is.
+            if (namedAndThere()) {
+                return directoryKept(err);
+            }
+            final String unreminded =
+                    reminderRefusal("this host (" + MachineName.hostName() + ")", err);
+            if (unreminded != null) {
+                return refused(err, StartRefusal.WRONG_USE, unreminded, true);
+            }
         }
 
         final Path projectFile;
@@ -2094,6 +2230,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             // Its parameters are read from the caller's shell before the start, which needs them.
             return refused(err, StartRefusal.PROJECT_REFUSED, ex.getMessage());
         }
+        if (hostDirectory != null && exists(read)) {
+            // Its options would be dropped; running, stopping it first would not help either.
+            return directoryKept(err);
+        }
         try {
             given = given(read.parameters());
         } catch (final ProjectException ex) {
@@ -2263,6 +2403,11 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                         .checkout(newCheckout)
                         .conversation(conversation)
                         .online(online)
+                        .hostDirectory(
+                                hostDirectory == null
+                                        ? null
+                                        : new LaunchRequest.HostDirectoryAsked(
+                                                hostDirectory, acceptReminder || reminded))
                         .build();
         final LaunchOptions.Builder options =
                 LaunchOptions.builder(request)

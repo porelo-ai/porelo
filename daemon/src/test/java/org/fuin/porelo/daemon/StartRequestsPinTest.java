@@ -172,6 +172,52 @@ class StartRequestsPinTest {
                 });
     }
 
+    // Harm: a directory is mounted without the person's yes, or a preview opens it to a task.
+    @Test
+    void aDirectoryOfTheHostIsJudgedByADryRunWhichChangesNothing() throws Exception {
+        final Path shared = Files.createDirectory(dir.resolve("shared"));
+        final Path inside = Files.createDirectories(dir.resolve("state/porelo/inside"));
+        final Path link = Files.createSymbolicLink(dir.resolve("link"), inside);
+        runtime.state().layers = dir.resolve("storage/overlay");
+        serving(
+                client -> {
+                    assertThat(answer(client, "Start", directory(dir.resolve("gone"), false)))
+                            .as("not accepted, said before the disk is read")
+                            .isEqualTo(refusedDirectory(dir.resolve("gone"), "NOT_ACCEPTED"));
+                    assertThat(answer(client, "Start", directory(dir.resolve("gone"), true)))
+                            .as("nothing there")
+                            .isEqualTo(refusedDirectory(dir.resolve("gone"), "NOT_THERE"));
+                    assertThat(answer(client, "Start", directory(link, true)))
+                            .as("a link into Porelo's own state")
+                            .isEqualTo(refusedDirectory(link, "KEPT_CLOSED"));
+                    assertThat(answer(client, "Start", directory(Path.of("shared"), true)))
+                            .as("no absolute path")
+                            .isEqualTo(invalid("hostDirectory"));
+                    assertThat(answer(client, "Start", directory(shared, true)))
+                            .as("one that may be mounted")
+                            .containsEntry("exitCode", 0L)
+                            .doesNotContainKey("reason");
+                });
+        assertThat(dir.resolve("state/porelo/host-directories")).as("no record").doesNotExist();
+        try (var open = org.fuin.porelo.core.hardening.LinuxReadDescriptor.open(shared, true)) {
+            for (final var kind : org.fuin.porelo.core.hardening.DirectoryAccess.Kind.values()) {
+                assertThat(
+                                org.fuin.porelo.core.hardening.DirectoryAccess.ofSystem()
+                                        .read(open, kind))
+                        .as("the directory's %s list", kind)
+                        .isNull();
+            }
+        }
+    }
+
+    private static Map<String, Object> directory(final Path path, final boolean accepted) {
+        return dryRun("hostDirectory", path.toString(), "hostDirectoryAccepted", accepted);
+    }
+
+    private static Map<String, Object> refusedDirectory(final Path path, final String reason) {
+        return error("HostDirectoryRefused", "path", path, "reason", reason);
+    }
+
     @Test
     void aStartWithItsOptionalFieldsGivenIsAnsweredAsBefore() throws Exception {
         serving(

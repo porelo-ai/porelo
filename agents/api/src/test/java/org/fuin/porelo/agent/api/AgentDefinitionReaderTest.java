@@ -44,6 +44,20 @@ class AgentDefinitionReaderTest {
                 .hasMessageContaining("login.flow");
     }
 
+    // Harm: an agent's definition mounts a directory of whoever starts a task with it.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "hostDirectory: /srv/shared",
+                "host_directory: /srv/shared",
+                "hostDirectoryAccepted: true"
+            })
+    void noDefinitionMountsADirectoryOfTheHostOrAcceptsOne(final String line) {
+        assertThat(read(MINIMAL + line + "\n"))
+                .as("the definition says nothing more with it")
+                .isEqualTo(read(MINIMAL));
+    }
+
     @ParameterizedTest
     @CsvSource({"paste-code, PASTE_CODE", "device-code, DEVICE_CODE", "loopback, LOOPBACK"})
     void readsEachDeclaredLoginFlow(String value, LoginFlow expected) {

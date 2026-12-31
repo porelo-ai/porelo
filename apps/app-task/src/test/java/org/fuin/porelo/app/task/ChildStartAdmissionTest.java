@@ -196,6 +196,22 @@ class ChildStartAdmissionTest {
         return (ChildStartAdmission.Admitted) answer;
     }
 
+    // Harm: an agent opens a directory of the person's machine to a task it starts.
+    @Test
+    void aTaskMountsNoDirectoryOfTheHostIntoAnother() throws Exception {
+        final Map<String, Object> named = start("child", "alpha");
+        named.put("hostDirectory", "/srv/shared");
+        final Map<String, Object> accepted = start("child", "alpha");
+        accepted.put("hostDirectoryAccepted", true);
+
+        assertThat(refused(named, ONE))
+                .as("the directory")
+                .isEqualTo(new ChildStartRefusal.ParameterNotAllowed("hostDirectory"));
+        assertThat(refused(accepted, ONE))
+                .as("the acceptance, which is the person's")
+                .isEqualTo(new ChildStartRefusal.ParameterNotAllowed("hostDirectoryAccepted"));
+    }
+
     @Test
     void aStartWithinEveryRuleIsAdmittedWithItsNameAndAgentSettled() throws Exception {
         final ChildStartAdmission.Admitted admitted = admitted(start("child", "alpha"), ONE);

@@ -186,6 +186,40 @@ class StartExistingReasonTest {
                 .containsOnlyOnce("run-started");
     }
 
+    // Harm: a program that starts a stopped task cannot tell why its directory refused it, and asks
+    // the person for something else.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aStoppedTaskWhoseDirectoryOfTheHostIsGoneOrReplacedSaysSo(
+            final boolean replaced, @TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        installHooks(context);
+        task(context, STOPPED);
+        runner.answering("container inspect", "c0ffeec0ffee");
+        runner.answering("GraphRoot", dir.resolve("storage/overlay").toString());
+        runner.answering("RunRoot", dir.resolve("running").toString());
+        LegacyTaskFixture.resolverAndProxy(context, CONTAINER);
+        final Path shared = Files.createDirectory(dir.toRealPath().resolve("shared"));
+        try (var pinned =
+                org.fuin.porelo.app.taskstate.HostDirectories.of(context).open(shared.toString())) {
+            pinned.take(231000, CONTAINER, java.time.Instant.EPOCH).made("c0ffeec0ffee");
+        }
+        Files.move(shared, shared.resolveSibling("moved"));
+        if (replaced) {
+            Files.createDirectory(shared);
+        }
+
+        final TaskLaunch launch = new TaskLaunch(context, request(dir).build());
+        final LaunchExisting existing = launch.startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).as("%s", said(dir)).isEqualTo(StartRefusal.WRONG_USE);
+        final var refused = java.util.Objects.requireNonNull(launch.hostDirectoryRefused());
+        assertThat(refused.reason().name()).isEqualTo(replaced ? "REPLACED" : "NOT_THERE");
+        assertThat(refused.getMessage()).contains(shared.toString());
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman start"));
+    }
+
     /** The task's saved copy says its agent runs it with nobody attached. */
     private static void unattended(final PoreloContext context) throws IOException {
         Files.writeString(

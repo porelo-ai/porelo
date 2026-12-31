@@ -111,6 +111,9 @@ class PodmanTest {
         runner.answering("info", "/home/alice/storage/overlay\n");
 
         assertThat(podman.layers()).contains(java.nio.file.Path.of("/home/alice/storage/overlay"));
+        assertThat(podman.host().orElseThrow().running())
+                .contains(java.nio.file.Path.of("/home/alice/storage/overlay"));
+        assertThat(runner.lines().getLast()).contains("{{.Store.RunRoot}}");
     }
 
     @Test

@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.daemon.taskfiles.FolderReason;
 import org.fuin.porelo.contracts.daemon.taskfiles.TaskFileEntry;
@@ -51,6 +52,7 @@ final class TaskFolder {
      * @param after The bytes of the name the entries come after, one character for each, or {@code
      *     null} for the first ones.
      * @param covered The places at which the task has something else than is found here.
+     * @param mounted The directory of this machine a person had mounted, or {@code null} for none.
      * @param limit How long it may take.
      */
     record Question(
@@ -59,6 +61,7 @@ final class TaskFolder {
             boolean hidden,
             @Nullable String after,
             List<String> covered,
+            HostDirectories.@Nullable Standing mounted,
             Duration limit) {
 
         /** Copies the list. */
@@ -73,6 +76,7 @@ final class TaskFolder {
             all.put("hidden", hidden);
             all.put("after", after);
             all.put("covered", covered);
+            all.put("mounted", mounted == null ? null : mounted.asMap());
             all.put("limit", limit.toMillis());
             return Json.write(all);
         }
@@ -97,6 +101,9 @@ final class TaskFolder {
                         hidden,
                         all.get("after") instanceof String after ? after : null,
                         covered.stream().map(String::valueOf).toList(),
+                        all.get("mounted") instanceof Map<?, ?> mounted
+                                ? HostDirectories.Standing.read(mounted)
+                                : null,
                         Duration.ofMillis(limit.longValue()));
             }
             throw new IOException("the question for a folder cannot be read");
@@ -192,6 +199,7 @@ final class TaskFolder {
         final long until = System.nanoTime() + question.limit().toNanos();
         try (RootedFiles files = RootedFiles.in(root)) {
             final Set<String> covered = covered(files, question.covered());
+            stand(files, question.mounted(), covered);
             final RootedFiles.Place folder;
             try {
                 folder = files.find(raw(question.path()), covered::contains);
@@ -215,6 +223,23 @@ final class TaskFolder {
                 return Answer.refusing(FolderReason.NO_ACCESS);
             }
             return page(files, folder.path(), question.path(), names, covered, until);
+        }
+    }
+
+    /** Puts the person's directory where the task has it; another one at its path stays unread. */
+    private static void stand(
+            final RootedFiles files,
+            final HostDirectories.@Nullable Standing mounted,
+            final Set<String> covered)
+            throws IOException {
+        if (mounted == null || !covered.contains(HostDirectories.MOUNT)) {
+            return;
+        }
+        try {
+            files.mount(HostDirectories.MOUNT, mounted.path(), mounted.identity());
+            covered.remove(HostDirectories.MOUNT);
+        } catch (final RootedFiles.NotThere | RootedFiles.NoAccess ex) {
+            // Listed as a place that is not read.
         }
     }
 

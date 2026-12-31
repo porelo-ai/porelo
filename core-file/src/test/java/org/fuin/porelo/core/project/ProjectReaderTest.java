@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -187,6 +188,28 @@ class ProjectReaderTest {
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining(":" + (MINIMAL.lines().count() + 1) + ":")
                 .hasMessageContaining("'mirror' is not a setting this Porelo knows");
+    }
+
+    // Harm: a file from a repository mounts a directory of whoever starts its task.
+    @Test
+    void noFileMountsADirectoryOfTheHost() {
+        for (final String key : List.of("hostDirectory", "host_directory")) {
+            assertThatThrownBy(() -> read(MINIMAL + key + ": \"/srv/shared\"\n"))
+                    .as("the project's own %s", key)
+                    .isInstanceOf(ProjectException.class)
+                    .hasMessageContaining("'" + key + "' is not a setting");
+            assertThatThrownBy(
+                            () ->
+                                    read(
+                                            MINIMAL
+                                                    + "repositories:\n  one:\n    "
+                                                    + key
+                                                    + ": \"/srv/shared\"\n"))
+                    .as("a repository's %s", key)
+                    .isInstanceOf(ProjectException.class)
+                    .hasMessageContaining(key)
+                    .hasMessageContaining("is not a setting");
+        }
     }
 
     @Test

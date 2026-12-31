@@ -121,6 +121,13 @@ public final class RecordingImages implements TaskImages {
     }
 
     @Override
+    public java.util.OptionalLong hostUser(final String id, final String user) {
+        state.ask("hostUser " + id + " " + user);
+        final Long number = state.hostUser;
+        return number == null ? java.util.OptionalLong.empty() : java.util.OptionalLong.of(number);
+    }
+
+    @Override
     public Optional<String> built(final String image) {
         state.ask("built " + image);
         return Optional.ofNullable(image(image)).map(held -> held.built);

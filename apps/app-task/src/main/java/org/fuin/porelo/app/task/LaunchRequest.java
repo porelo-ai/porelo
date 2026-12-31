@@ -3,6 +3,7 @@ package org.fuin.porelo.app.task;
 import java.nio.file.Path;
 import org.fuin.porelo.app.account.UnclearAddress;
 import org.fuin.porelo.app.model.TaskBase;
+import org.fuin.porelo.app.taskstate.HostDirectories.HostDirectoryRefused;
 import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.core.project.AddressCredential;
@@ -59,6 +60,7 @@ import org.jspecify.annotations.Nullable;
  * @param goesOnIn The address of the open pull request the task goes on in, or {@code null}.
  * @param online Whether the start chose online for this one task of {@code default}; its machine
  *     then reads the project as {@link org.fuin.porelo.app.model.OnlineStart} made it.
+ * @param hostDirectory The directory of the machine it runs on to mount into it, or {@code null}.
  */
 public record LaunchRequest(
         String task,
@@ -100,7 +102,29 @@ public record LaunchRequest(
         @Nullable String conversation,
         @Nullable LandedBase fromLanded,
         @Nullable String goesOnIn,
-        boolean online) {
+        boolean online,
+        @Nullable HostDirectoryAsked hostDirectory) {
+
+    /**
+     * A directory of the machine the task runs on that a start names.
+     *
+     * @param path Its absolute path there.
+     * @param accepted Whether the person was reminded, for this directory and this start, that it
+     *     is potentially insecure, and goes on.
+     */
+    public record HostDirectoryAsked(String path, boolean accepted) {
+
+        /**
+         * Refuses a start whose reminder was not accepted, before anything is read of the disk.
+         *
+         * @throws HostDirectoryRefused When it was not.
+         */
+        public void refuseUnaccepted() {
+            if (!accepted) {
+                throw new HostDirectoryRefused(path, HostDirectoryRefused.Reason.NOT_ACCEPTED);
+            }
+        }
+    }
 
     /**
      * Keeps the files in the order they were given, and unchangeable, and the upstream without the
@@ -334,6 +358,7 @@ public record LaunchRequest(
         builder.fromLanded = fromLanded;
         builder.goesOnIn = goesOnIn;
         builder.online = online;
+        builder.hostDirectory = hostDirectory;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -407,6 +432,7 @@ public record LaunchRequest(
 
         private @Nullable String goesOnIn;
         private boolean online;
+        private @Nullable HostDirectoryAsked hostDirectory;
 
         private Builder() {}
 
@@ -910,6 +936,18 @@ public record LaunchRequest(
         }
 
         /**
+         * Sets {@code hostDirectory}. Defaults to {@code null}.
+         *
+         * @param value The directory to mount into the task, or {@code null} for none.
+         * @return This builder.
+         */
+        public Builder hostDirectory(final @Nullable HostDirectoryAsked value) {
+            this.hostDirectory = value;
+            supplied.add("hostDirectory");
+            return this;
+        }
+
+        /**
          * Builds the LaunchRequest.
          *
          * @return The LaunchRequest.
@@ -962,7 +1000,8 @@ public record LaunchRequest(
                     conversation,
                     fromLanded,
                     goesOnIn,
-                    online);
+                    online,
+                    hostDirectory);
         }
     }
 

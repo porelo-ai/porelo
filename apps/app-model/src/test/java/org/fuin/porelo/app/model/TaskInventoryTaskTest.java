@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import org.fuin.porelo.app.taskstate.HelperEndings;
+import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,6 +32,10 @@ class TaskInventoryTaskTest {
 
     private static final List<HelperEndings.Ended> HELPERS_ENDED =
             List.of(new HelperEndings.Ended("gate", HelperEndings.Bound.HELPER));
+
+    private static final HostDirectories.Known DIRECTORY =
+            new HostDirectories.Known.Mounted(
+                    "/srv/shared", java.time.Instant.parse("2026-01-01T00:00:03Z"));
 
     private static final RecordComponent[] COMPONENTS =
             TaskInventory.Task.class.getRecordComponents();
@@ -112,6 +117,7 @@ class TaskInventoryTaskTest {
                 .helpersEnded(HELPERS_ENDED)
                 .readable("Analysis · #728")
                 .certificateMeantToEnd(true)
+                .hostDirectory(DIRECTORY)
                 .build();
     }
 
@@ -225,7 +231,31 @@ class TaskInventoryTaskTest {
                                 null,
                                 List.of(),
                                 null,
-                                false));
+                                false,
+                                new HostDirectories.Known.Unknown()));
+    }
+
+    @Test
+    void aDirectoryThatCannotBeToldIsNeverSaidToBeNone() {
+        // Harm: a client that recreates the task would leave the person's directory out unasked.
+        assertThat(requiredBut("").build().asMap())
+                .as("nothing is said where it cannot be told")
+                .doesNotContainKey("hostDirectory");
+        assertThat(
+                        requiredBut("")
+                                .hostDirectory(new HostDirectories.Known.None())
+                                .build()
+                                .asMap()
+                                .get("hostDirectory"))
+                .as("a task without one says so")
+                .isEqualTo(Map.of("path", ""));
+        assertThat(full().asMap().get("hostDirectory"))
+                .as("a task with one says which, where and since when it was accepted")
+                .isEqualTo(
+                        Map.of(
+                                "path", "/srv/shared",
+                                "place", "/porelo/exchange",
+                                "accepted", "2026-01-01T00:00:03Z"));
     }
 
     @ParameterizedTest
@@ -427,6 +457,7 @@ class TaskInventoryTaskTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final TaskInventory.Task.Builder reversed = TaskInventory.Task.builder();
+        reversed.hostDirectory(DIRECTORY);
         reversed.certificateMeantToEnd(true);
         reversed.readable("Analysis · #728");
         reversed.helpersEnded(HELPERS_ENDED);

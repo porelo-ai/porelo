@@ -15,6 +15,7 @@ import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.TakeOuts;
+import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.containers.ArchivedFile;
 import org.fuin.porelo.contracts.daemon.taskfiles.FileKind;
 import org.fuin.porelo.contracts.daemon.taskfiles.FolderReason;
@@ -82,7 +83,8 @@ public final class TaskDownloads {
             Path locks,
             Clock clock,
             Supplier<LimitFactors> limits,
-            Supplier<List<String>> reader) {
+            Supplier<List<String>> reader,
+            Mounted mounted) {
 
         /**
          * Takes them from the machine.
@@ -101,8 +103,22 @@ public final class TaskDownloads {
                     context.paths().xdg().runtime().resolve("folder-listings"),
                     Clock.systemUTC(),
                     context::limits,
-                    () -> List.of(PoreloBinary.path(), "task", TaskReadFolderCommand.NAME));
+                    () -> List.of(PoreloBinary.path(), "task", TaskReadFolderCommand.NAME),
+                    id -> HostDirectories.standing(context.paths().tasks(), id));
         }
+    }
+
+    /** Tells which directory of this machine a person had mounted into a task. */
+    @FunctionalInterface
+    public interface Mounted {
+
+        /**
+         * Tells it.
+         *
+         * @param id The container's id.
+         * @return The directory, or {@code null} for none and for one that cannot be told.
+         */
+        HostDirectories.@Nullable Standing of(String id);
     }
 
     /** Tells the most bytes one file out of a task may have. */
@@ -736,6 +752,7 @@ public final class TaskDownloads {
                             hidden,
                             after,
                             view.covered(),
+                            parts.mounted().of(view.id()),
                             limits.machines(LISTING));
             // One look at a container's files at a time, whichever process of Porelo looks.
             result =

@@ -18,6 +18,7 @@ import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.model.UnhandedWork;
 import org.fuin.porelo.app.taskstate.HelperEndings;
+import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.core.process.HelperScope;
@@ -263,6 +264,7 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         line(out, "forge", task.forgeBranch());
         line(out, "reviewing", task.waiting() > 0 ? task.waiting() + " waiting at the gate" : null);
         line(out, "workspace", workspace(task));
+        line(out, "directory", directoryLine(task.hostDirectory()));
         line(out, "prompt", task.prompt());
         // What it was started with, each with where it came from: the shell that gave a value is
         // gone by the time somebody asks why the branch has that name.
@@ -429,6 +431,24 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
                             " never pushed to the gate - 'porelo task remove TASK --rescue' pushes it there");
         }
         return line.toString();
+    }
+
+    /**
+     * Says which directory of this host is mounted into the task, that there is none, or that it
+     * cannot be told, which must never read as none.
+     */
+    private static String directoryLine(final HostDirectories.Known known) {
+        return switch (known) {
+            case HostDirectories.Known.Mounted(String path, java.time.Instant accepted) ->
+                    TerminalText.line(path)
+                            + " of this host, at "
+                            + HostDirectories.MOUNT
+                            + ", accepted "
+                            + accepted;
+            case HostDirectories.Known.None none -> "none of this host";
+            case HostDirectories.Known.Unknown unknown ->
+                    warn("cannot say - what was recorded of it cannot be read");
+        };
     }
 
     private String workspace(TaskInventory.Task task) {

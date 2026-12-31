@@ -867,6 +867,9 @@ final class TaskBringBack {
                         reporter, container, project.name(), StartRefusal.STARTS_HELD, null, held);
             }
             final TaskControl.Resumed resumed = started.get();
+            if (resumed.directory() != null) {
+                ports.hostDirectoryRefused(resumed.directory());
+            }
             if (resumed.outcome() == TaskControl.Outcome.ALREADY_RUNNING
                     && new BringBackChecks(context, ports).runsAgent(request, goingIn, container)) {
                 // Another start brought it up since this one listed it: its agent may work.
@@ -948,7 +951,7 @@ final class TaskBringBack {
             case MEMORY_SHORT -> StartRefusal.MEMORY_SHORT;
             case LAST_RUN_NOT_KEPT -> StartRefusal.LAST_RUN_NOT_KEPT;
             case LAST_RUN_JUST_ENDED -> StartRefusal.LAST_RUN_JUST_ENDED;
-            case NOT_A_TASK -> StartRefusal.WRONG_USE;
+            case NOT_A_TASK, HOST_DIRECTORY_REFUSED -> StartRefusal.WRONG_USE;
             case NO_CONTAINER -> StartRefusal.CONTAINER_GONE;
             case RUNTIME_UNREACHABLE -> StartRefusal.RECORD_UNREADABLE;
             case LOAN_REFUSED -> StartRefusal.CREDENTIAL_REFUSED;

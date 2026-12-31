@@ -18,6 +18,7 @@ would change the answer.
 | A session id is an identifier, not a credential | it may go on a command line; it authorizes nothing | [entry](#a-session-id-is-an-identifier-not-a-credential) |
 | An image's readiness is judged against the project file alone | computed from the project file's image fields and Porelo's base recipe, without an agent's layers; a task with another agent rebuilds only those layers | [entry](#an-images-readiness-is-judged-against-the-project-file-alone) |
 | A file handed to a task goes to /porelo/files, and only a person takes one out | a root-owned directory of its own in every task; a base image with `/porelo` is refused; a file comes out one at a time, after a reminder, into a new file | [entry](#a-file-handed-to-a-task-goes-to-porelofiles-and-only-a-person-takes-one-out) |
+| A directory of the host is mounted only where the person asks for it and accepts the risk | one directory at `/porelo/exchange`, after a reminder; never from a task or a file; Porelo's own directories and the SSH directory stay closed; the owner stays, the access list is extended and set back | [entry](#a-directory-of-the-host-is-mounted-only-where-the-person-asks-for-it-and-accepts-the-risk) |
 | A task learns of handed-in files from Porelo, not from its prompt | one guide to all of Porelo in the task, and a line at the prompt when a file arrives | [entry](#a-task-learns-of-handed-in-files-from-porelo-not-from-its-prompt) |
 | Every class pushes through its gate | no key, socket or route to the upstream in any container; an online task's gate passes its own branch on at once | [entry](#every-class-pushes-through-its-gate) |
 | A build is read from the host, never by the task | an online task is handed its builds' verdicts and logs; no forge token, route or verb in it | [entry](#a-build-is-read-from-the-host-never-by-the-task) |
@@ -269,6 +270,32 @@ or unpacked. No task and no agent can ask for it. The file is the agent's and Po
 is reminded each time that it may do harm when it is opened or run, and has to accept that. It becomes a new file that
 cannot be run and replaces nothing, under a name the person typed. Each one is written down as a hand-in is, in a
 record of its own.
+
+## A directory of the host is mounted only where the person asks for it and accepts the risk
+
+A task sees nothing of the host's files, and that stays the rule: a working copy of the host would let the agent write
+git hooks that run as the person. Handing files over one by one is too slow where a person and a task work on the same
+files, so a person may name one directory at a task's start. It is potentially insecure, since the task can read,
+change and delete everything in it, and a program it leaves there runs as the person when they use it. Porelo says so and
+the person decides. The reminder is accepted once for a task and its directory, and the general `--yes` never accepts it.
+
+- **Only the person can ask for it.** A task that starts another one is refused, and a project's file, a repository's
+  file and an agent's definition have no word for it, since each of them can be written by an agent.
+- **What stays closed is closed to the person's acceptance too**: Porelo's own configuration, data, state and runtime
+  directory, the container storage, the SSH directory, and every directory that is, holds or lies in one of them, by
+  whatever path or link it is named. A task that reads them would hold what Porelo keeps from every task.
+- **One directory, readable and writable, at `/porelo/exchange`**, chosen at the first start. Porelo keeps which one it
+  is, by its number on its file system and not only by its path. A later start with another directory at that
+  path, or with none, is refused and never goes on without it.
+- **The access list, never the owner.** The agent's user is another account to the host, which cannot write in a person's
+  directory. Porelo gives it an entry, and an inherited one for what is made later, for the agent and the person alike.
+  A change of the owner or of the mode would open the directory to more than the two. Porelo writes down what it is
+  about to change before it changes it, and takes away its own entries alone. A file system without access lists is
+  refused.
+- **The shared SELinux label.** The private one would shut the directory to every other task that uses it.
+
+**What would change the answer:** a container runtime that maps a mounted directory to the agent's user by itself, for an
+account without rights of its own.
 
 ## A task learns of handed-in files from Porelo, not from its prompt
 

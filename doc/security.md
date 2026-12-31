@@ -123,7 +123,8 @@ gate and in which no hook runs. Two things to know about the shortcut:
 
 - **The agent's own working copy cannot be offered instead.** It stays inside the container on
   purpose. A bind-mounted one would let the agent write `.git/hooks/`, which then run with the
-  privileges of whoever next runs git in that directory.
+  privileges of whoever next runs git in that directory. The same holds for
+  [a directory of the host](#a-directory-of-the-host-in-a-task) a person has mounted.
 
 - **An editor attached to the container is not made to work.** It would need the editor vendor's hosts or an
   editor server copied in. `porelo gate checkout` is the way to look at the work, and the pre-push guard of
@@ -1132,6 +1133,28 @@ A page served there also shares the browser's cookies of every other site on `12
 cookies of another local service the person uses. And since the port forward carries bytes without reading
 a `Host` header, a page on another site can reach the forwarded server through DNS rebinding, a name
 of its own that resolves to `127.0.0.1`, and read what it answers.
+
+### A directory of the host in a task
+
+**A person can open one directory of the host to a task**, with `--host-directory` at the task's start. It is
+potentially insecure, and Porelo starts such a task only after the person accepted that.
+
+- **The task reads, changes and deletes everything in it** that the access list opens to it. A program, a script or a git
+  hook the task leaves there runs with the person's rights when they use it. Porelo looks at nothing in the directory.
+- **What stays closed, also to a person who accepts:** Porelo's own configuration, data, state and runtime directory, the
+  storage and settings of the containers, the SSH directory, and every directory that is, holds or lies in one of them.
+  The home directory therefore stays closed. Links are resolved first, what is mounted below the directory is judged as
+  well, and a part of a closed directory that is mounted a second time elsewhere stays closed there. Where one of the
+  closed directories cannot be read, nothing is mounted.
+- **The directory that was checked is the one that is mounted.** Porelo holds it open from the check on, and compares what
+  the running container has mounted before anything of the agent's user runs. Another one ends the start. gVisor numbers
+  what it mounts itself, so there Porelo makes an empty file `.porelo-<random>` in the directory for a moment and looks
+  whether the container has it.
+- **The access list is extended, the owner stays.** The agent's user gets an entry in the directory's access list, and it and
+  the person get an inherited one for what is made in it later. No other account gains rights by it.
+- **On a machine with SELinux the directory gets the label every container of the account may use.** So another container
+  of this account that has the directory mounted can use it too. The label stays after the task is removed.
+- **No task can ask for it**, and no project's file, repository's file or agent's definition can name a directory.
 
 ### Image build trust
 

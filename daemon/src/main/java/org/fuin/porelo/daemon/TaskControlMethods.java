@@ -146,15 +146,11 @@ final class TaskControlMethods implements TaskControlServer {
 
     @Override
     public DescribeAnswer describe(final Call<DescribeRequest> call) {
-        final DescribeAnswer answer =
-                Offers.answer(parts.contracts().routes(), parts.context(), parts.kept());
-        // A contract's routes list the calls of a function that is not offered too.
-        return answer.toBuilder()
-                .functions(
-                        answer.functions().stream()
-                                .filter(parts.contracts().functions()::offers)
-                                .toList())
-                .build();
+        return Offers.answer(
+                parts.contracts().routes(),
+                parts.contracts().functions(),
+                parts.context(),
+                parts.kept());
     }
 
     @Override

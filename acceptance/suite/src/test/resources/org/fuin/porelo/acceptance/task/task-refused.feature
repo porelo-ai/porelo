@@ -93,3 +93,21 @@ Feature: A task that must not start, and what its refusal leaves behind
         And its output does not contain "exit 0"
         And its output contains "no gate mirror was made"
         And its output contains "no container was made"
+
+    Scenario: a start that names a directory of the host without accepting its reminder makes nothing
+        Given a project called "shared" of class "guarded" with a file in it
+        # The general --yes is there to show that it does not accept this.
+        When a script runs:
+            """
+            mkdir -p ~/shared-exchange
+            before=$(stat -c '%a %u %g %Z' ~/shared-exchange)
+            porelo task start reader --project shared --repository shared --agent stub --attach shell --detach --clearance deny --yes --host-directory ~/shared-exchange
+            echo "exit $?"
+            podman ps -a --format '{{.Names}}' | grep -q '^porelo-shared_reader' && echo "a container was made" || echo "no container was made"
+            test "$before" = "$(stat -c '%a %u %g %Z' ~/shared-exchange)" && echo "the directory is as it was" || echo "the directory was changed"
+            rmdir ~/shared-exchange
+            """
+        Then its output contains "--accept-reminder"
+        And its output contains "exit 64"
+        And its output contains "no container was made"
+        And its output contains "the directory is as it was"

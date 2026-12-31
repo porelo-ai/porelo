@@ -49,6 +49,8 @@ class McpStartSignInTest {
                         "display",
                         "endWithAgent",
                         "given",
+                        "hostDirectory",
+                        "hostDirectoryAccepted",
                         "online",
                         "readOnly",
                         "stopOnExit",

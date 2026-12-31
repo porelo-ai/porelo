@@ -671,6 +671,9 @@
       "type": "org.fuin.porelo.app.task.TaskRunCommand",
       "fields": [
         {
+          "name": "acceptReminder"
+        },
+        {
           "name": "agentName"
         },
         {
@@ -732,6 +735,9 @@
         },
         {
           "name": "host"
+        },
+        {
+          "name": "hostDirectory"
         },
         {
           "name": "json"

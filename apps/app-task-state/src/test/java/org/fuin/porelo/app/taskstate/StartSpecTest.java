@@ -65,6 +65,26 @@ class StartSpecTest {
     /** A gate other than the open one, kept once so two specs naming it are equal. */
     private static final TaskRunner.StartGate GATE = start -> start.run();
 
+    /** A directory of this host, opened once and let go of: no test here uses it. */
+    private static final StartSpec.Exchange EXCHANGE = exchange();
+
+    private static StartSpec.Exchange exchange() {
+        final java.nio.file.Path none = java.nio.file.Path.of("/dev/null");
+        final HostDirectories directories =
+                new HostDirectories(
+                        none,
+                        () -> new org.fuin.porelo.core.hardening.ClosedDirectories(List.of(), none),
+                        org.fuin.porelo.core.hardening.DirectoryAccess.ofSystem(),
+                        0,
+                        id -> false);
+        try (HostDirectories.Pinned pinned =
+                directories.open(System.getProperty("java.io.tmpdir"))) {
+            return new StartSpec.Exchange(pinned, java.time.Instant.EPOCH);
+        } catch (final java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
     private static StartSpec full() {
         return required()
                 .repository(PROJECT.repository("backend"))
@@ -78,6 +98,7 @@ class StartSpecTest {
                 .shortName("bk")
                 .containerImages(List.of("docker.io/library/postgres:16"))
                 .startGate(GATE)
+                .exchange(EXCHANGE)
                 .build();
     }
 
@@ -168,6 +189,7 @@ class StartSpecTest {
     void theSetterOrderDoesNotMatter() {
         final StartSpec reversed =
                 StartSpec.builder()
+                        .exchange(EXCHANGE)
                         .shortName("bk")
                         .startGate(GATE)
                         .task("explicit")

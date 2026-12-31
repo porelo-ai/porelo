@@ -73,6 +73,16 @@ final class ResumeLines {
                 err.flush();
                 return 69;
             }
+            case HOST_DIRECTORY_REFUSED -> {
+                err.println(
+                        "porelo: "
+                                + container
+                                + " cannot be started again: "
+                                + String.join("; ", result.problems())
+                                + "; it is stopped, and its workspace and records are kept");
+                err.flush();
+                return 64;
+            }
             case ALREADY_RUNNING -> {
                 out.println("running   " + container + " is already up; nothing to resume");
                 if (result.state() != null) {

@@ -212,6 +212,26 @@ class TaskBringBackTest {
         assertThat(ports.released).as("and let go of").isEqualTo(1);
     }
 
+    // Harm: a person believes a directory was mounted into a task that is there already.
+    @Test
+    void aDirectoryGivenToATaskThatIsThereIsRefusedNamingIt(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = new Ports();
+        runner.answering("ps", STOPPED);
+        final LaunchRequest request =
+                request(dir)
+                        .hostDirectory(new LaunchRequest.HostDirectoryAsked("/srv/shared", true))
+                        .build();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> bring(context(dir), request, ports, false))
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.app.base.BadRequest.class,
+                        bad -> assertThat(bad.field()).isEqualTo("hostDirectory"));
+
+        assertThat(ports.reserved).as("nothing of the task is touched").isEmpty();
+    }
+
     @Test
     void aTaskListedUnderAnotherProjectIsRefusedAsOfAnotherProject(@TempDir final Path dir)
             throws Exception {
@@ -1568,6 +1588,12 @@ class TaskBringBackTest {
         public void credentialRefusal(
                 final TaskLaunch.@org.jspecify.annotations.Nullable CredentialRefusal refusal) {
             credentialRefusals.add(refusal);
+        }
+
+        @Override
+        public void hostDirectoryRefused(
+                final org.fuin.porelo.app.taskstate.HostDirectories.HostDirectoryRefused refusal) {
+            throw new AssertionError("no task here has a directory of this host", refusal);
         }
 
         @Override

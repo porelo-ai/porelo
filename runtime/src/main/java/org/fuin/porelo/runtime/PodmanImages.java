@@ -31,6 +31,7 @@ import org.fuin.porelo.runtime.container.Rebuild;
 import org.fuin.porelo.runtime.container.TaskImages;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.LimitFactors;
+import org.jspecify.annotations.Nullable;
 
 /** A task's images through podman, with its limits and factors. */
 final class PodmanImages implements TaskImages {
@@ -603,5 +604,63 @@ final class PodmanImages implements TaskImages {
                                         "{{index .Labels \"" + ImageSettings.LABEL + "\"}}",
                                         image));
         return result.successful() ? ImageSettings.parse(result.trimmedOutput()) : Optional.empty();
+    }
+
+    @Override
+    public java.util.OptionalLong hostUser(final String id, final String user) {
+        // Asked of the image itself: which number its agent has is the image's own business.
+        final CommandResult asked =
+                settings.runner()
+                        .run(
+                                settings.podman(
+                                        "run",
+                                        "--rm",
+                                        "--pull=never",
+                                        "--network=none",
+                                        "--cap-drop=ALL",
+                                        "--security-opt=no-new-privileges",
+                                        "--entrypoint=id",
+                                        id,
+                                        "-u",
+                                        user));
+        final String inside = asked.trimmedOutput();
+        if (!asked.successful() || !inside.matches("[0-9]{1,10}")) {
+            return java.util.OptionalLong.empty();
+        }
+        final CommandResult mapped =
+                settings.runner()
+                        .run(settings.podman("info", "--format", "{{json .Host.IDMappings}}"));
+        return mapped.successful()
+                ? mapped(mapped.trimmedOutput(), Long.parseLong(inside))
+                : java.util.OptionalLong.empty();
+    }
+
+    /** Reads podman's own mapping of the numbers inside a container to this host's. */
+    private static java.util.OptionalLong mapped(final String mappings, final long inside) {
+        try {
+            if (org.fuin.porelo.contracts.base.Json.parse(mappings) instanceof Map<?, ?> map
+                    && map.get("uidmap") instanceof List<?> ranges) {
+                for (final Object each : ranges) {
+                    if (each instanceof Map<?, ?> range) {
+                        final long first = number(range.get("container_id"));
+                        if (inside >= first && inside - first < number(range.get("size"))) {
+                            return java.util.OptionalLong.of(
+                                    number(range.get("host_id")) + inside - first);
+                        }
+                    }
+                }
+            }
+        } catch (final RuntimeException ex) {
+            // Not what podman writes: then nothing is known.
+            return java.util.OptionalLong.empty();
+        }
+        return java.util.OptionalLong.empty();
+    }
+
+    private static long number(final @Nullable Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        throw new IllegalArgumentException("not a number: " + value);
     }
 }

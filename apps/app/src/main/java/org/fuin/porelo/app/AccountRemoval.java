@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.task.StartsHolds;
+import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.app.vault.AgentLogin;
@@ -58,6 +59,7 @@ final class AccountRemoval {
      * @param reservations The names of tasks.
      * @param holds The locks of the starts.
      * @param helpers Ends what is left of the helpers of a task that has ended.
+     * @param directories The directories of this host tasks had.
      * @param secrets Forgets what the keyring and a daemon still running hold of the vault.
      */
     record Parts(
@@ -72,6 +74,7 @@ final class AccountRemoval {
             TaskReservations reservations,
             StartsHolds holds,
             Function<String, RunAnswer> helpers,
+            HostDirectories directories,
             Supplier<KernelKeyring.Forgotten> secrets) {
 
         static Parts of(final PoreloContext context) throws IOException {
@@ -88,6 +91,7 @@ final class AccountRemoval {
                     read.reservations(),
                     new StartsHolds(context),
                     TaskRunner.of(context)::reapOrphans,
+                    HostDirectories.of(context),
                     new VaultForgetting(context)::forget);
         }
     }
@@ -155,6 +159,13 @@ final class AccountRemoval {
             out.println("removed   " + file);
         }
         containers();
+        // Before the folder with its records goes: nothing could take those rights back after it.
+        for (final String elsewhere : parts.directories().settleAll()) {
+            out.println(
+                    "kept      the rights tasks had in "
+                            + elsewhere
+                            + ", which is not there any more");
+        }
         images();
         // Resolved while it is there: a vault that is a link stays where the link points.
         final Path vault = Files.exists(parts.vault()) ? parts.vault().toRealPath() : parts.vault();

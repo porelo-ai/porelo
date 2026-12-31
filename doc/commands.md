@@ -87,6 +87,7 @@ Choose start options for the job:
 | Work on several repositories in a new checkout | `--source ADDRESS[@BRANCH][=DIRECTORY]`, `--checkout [FOLDER/]NAME` |
 | Read all project repositories | `--all-repositories` |
 | Read one repository | `--read-only` |
+| Exchange files with the task in a directory of its host, which is potentially insecure | `--host-directory DIR`, `--accept-reminder` without a terminal |
 | Give text files at the start | `--given <name>=<file>` |
 | Skip the message filter for given files | `--no-screen-given` |
 | Ask for a text file back | `--result NAME` |

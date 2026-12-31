@@ -65,6 +65,11 @@ final class BringBackChecks {
             final org.fuin.porelo.runtime.ContainerSummary summary)
             throws java.io.IOException {
         final PrintWriter err = reporter.err();
+        // Mounted when the task was made, with a reminder of its own: none is added or changed,
+        // and the same one named again would read as if it could be.
+        if (request.hostDirectory() != null) {
+            throw new org.fuin.porelo.app.base.BadRequest("hostDirectory");
+        }
         if (request.prompt() != null
                 || ports.opening() != null
                 || !goingIn && ports.continuesFromInbox(container)) {

@@ -228,6 +228,83 @@ class TaskStatusIdentityTest {
                     "certified",
                     "verified");
 
+    // Harm: a record that does not read is taken for no directory, and the task is made again
+    // without the one it has.
+    @Test
+    void theDirectoryOfTheHostIsNamedAndNoneIsToldApartFromNotKnown(@TempDir final Path dir)
+            throws Exception {
+        final var runner = new FakeCommandRunner();
+        final String id = "0123456789abcdef";
+        runner.answering("ps", "porelo-uc-shell-1\tExited (0)\t\t\tuc\t\t\t\t" + id + "\n");
+        final var context = context(runner, dir);
+        final Path record =
+                Files.createDirectories(context.paths().tasks().hostDirectories().resolve("uses"))
+                        .resolve(id + ".json");
+
+        assertThat(directoryLine(context)).as("no record").startsWith("directory  none");
+        assertThat(directoryField(context)).isEqualTo(Map.of("path", ""));
+
+        Files.writeString(
+                record,
+                Json.write(
+                        Map.of(
+                                "path",
+                                "/srv/shared",
+                                "device",
+                                "1",
+                                "inode",
+                                "2",
+                                "agent",
+                                "101000",
+                                "container",
+                                "porelo-uc-shell-1",
+                                "accepted",
+                                "2026-09-07T10:00:00Z")));
+        assertThat(directoryLine(context))
+                .as("the directory")
+                .contains("/srv/shared", "/porelo/exchange", "2026-09-07T10:00:00Z");
+        assertThat(directoryField(context))
+                .isEqualTo(
+                        Map.of(
+                                "path",
+                                "/srv/shared",
+                                "place",
+                                "/porelo/exchange",
+                                "accepted",
+                                "2026-09-07T10:00:00Z"));
+
+        Files.writeString(record, "{\"path\":");
+        assertThat(directoryLine(context))
+                .as("a record cut short")
+                .contains("cannot say")
+                .doesNotContain("none");
+        assertThat(directoryField(context)).as("left out, never empty").isNull();
+    }
+
+    private static String directoryLine(final PoreloContext context) {
+        return status(context)
+                .lines()
+                .filter(line -> line.startsWith("directory "))
+                .findFirst()
+                .orElse("no such line");
+    }
+
+    private static @org.jspecify.annotations.Nullable Object directoryField(
+            final PoreloContext context) {
+        return ((Map<?, ?>) Json.parse(status(context, "--json"))).get("hostDirectory");
+    }
+
+    private static String status(final PoreloContext context, final String... more) {
+        final var said = new StringWriter();
+        final var cli = PoreloCli.commandLine(context);
+        cli.setOut(new PrintWriter(said));
+        final java.util.List<String> args =
+                new java.util.ArrayList<>(java.util.List.of("task", "status", "porelo-uc-shell-1"));
+        args.addAll(java.util.List.of(more));
+        assertThat(cli.execute(args.toArray(String[]::new))).isZero();
+        return said.toString();
+    }
+
     private static PoreloContext context(final FakeCommandRunner runner, final Path dir) {
         final var xdg =
                 XdgPaths.of(

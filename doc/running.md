@@ -256,6 +256,17 @@ You want a file the agent made that belongs in no commit, such as a report or a 
 
 See [what comes out and what is refused](running-details.md#taking-a-file-out-of-a-task).
 
+## Sharing a directory of the host with a task
+
+You want to work on the same files as a task, without handing them over one by one.
+
+1. Make a directory for it, such as `/srv/exchange`. Keep nothing in it the task must not read, change or delete.
+2. Start the task with `--host-directory /srv/exchange`.
+3. Read the reminder and answer `y`. The directory is `/porelo/exchange` in the task.
+
+This is potentially insecure: do not run a program from there that you did not check. See
+[what is refused and what stays behind](running-details.md#sharing-a-directory-of-the-host-with-a-task).
+
 ## Being told what the build of a push did
 
 You want a task in an `online` project to receive build results.

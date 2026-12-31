@@ -1,6 +1,7 @@
 package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.IOException;
@@ -10,12 +11,16 @@ import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.signing.SigningShim;
+import org.fuin.porelo.app.taskstate.HostDirectories;
+import org.fuin.porelo.app.taskstate.HostDirectories.HostDirectoryRefused;
 import org.fuin.porelo.app.taskstate.ScreenFile;
 import org.fuin.porelo.app.taskstate.StartSpec;
 import org.fuin.porelo.app.taskstate.TaskGiven;
@@ -25,6 +30,10 @@ import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.app.taskstate.TaskWiring;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.hardening.AccessList;
+import org.fuin.porelo.core.hardening.DirectoryAccess;
+import org.fuin.porelo.core.hardening.DirectoryAccess.Kind;
+import org.fuin.porelo.core.hardening.LinuxReadDescriptor;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.ContainerDescription;
@@ -182,6 +191,166 @@ class TaskRunnerVolumesTest {
         assertThat(said.toString()).contains("loading   docker.io/library/postgres:16");
         assertThat(PodmanArguments.create(runtime.state().described.getFirst()))
                 .anyMatch(argument -> argument.matches("porelo-[0-9a-f]{64}\\.slice"));
+    }
+
+    /** The number a task's user has on this host in these tests. */
+    private static final long AGENT = 101000;
+
+    private Path shared() throws IOException {
+        return Files.createDirectories(dir.toRealPath().resolve("shared"));
+    }
+
+    private static String identity(final Path directory) throws IOException {
+        return Files.getAttribute(directory, "unix:dev")
+                + " "
+                + Files.getAttribute(directory, "unix:ino");
+    }
+
+    /** Whether the directory's own list names the task's user. */
+    private boolean opened() throws IOException {
+        try (var open = LinuxReadDescriptor.open(shared(), true)) {
+            final AccessList list = DirectoryAccess.ofSystem().read(open, Kind.ACCESS);
+            return list != null && list.entry(AccessList.Tag.USER, AGENT) != null;
+        }
+    }
+
+    /** Starts a task with the shared directory, whose container says it has {@code inside}. */
+    private RecordingRuntime startWithDirectory(final RecordingRuntime runtime, final String inside)
+            throws IOException {
+        return startWithDirectory(runtime, inside, 0);
+    }
+
+    /** The same, with what a look for a file in the container's directory answers. */
+    private RecordingRuntime startWithDirectory(
+            final RecordingRuntime runtime, final String inside, final int look)
+            throws IOException {
+        runtime.state().layers = dir.resolve("storage/overlay");
+        runtime.state().hostUser = AGENT;
+        runtime.state()
+                .during
+                .put(
+                        "start",
+                        () -> {
+                            final var answers = runtime.state().tasks.get(CONTAINER).answers;
+                            answers.put("stat", new RecordingRuntime.Reply(0, inside));
+                            answers.put("test", new RecordingRuntime.Reply(look, ""));
+                        });
+        final Project project =
+                ProjectReader.read(
+                        new StringReader(
+                                """
+                project:
+                  name: shop
+                  security_class: guarded
+                image:
+                  from: ubuntu:24.04
+                """),
+                        "test");
+        final PoreloContext context =
+                new PoreloContext(new FakeCommandRunner(), paths(), arguments -> 0)
+                        .withRuntimes(settings -> runtime);
+        try (HostDirectories.Pinned pinned =
+                HostDirectories.of(context).open(shared().toString())) {
+            new TaskRunner(new FakeCommandRunner(), paths(), runtime)
+                    .start(
+                            StartSpec.builder()
+                                    .project(project)
+                                    .container(CONTAINER)
+                                    .exchange(new StartSpec.Exchange(pinned, Instant.EPOCH))
+                                    .out(new PrintWriter(new StringWriter()))
+                                    .build());
+        }
+        return runtime;
+    }
+
+    @Test
+    void aDirectoryOfTheHostIsMountedForBothSidesAndKeptWithItsTask() throws IOException {
+        final RecordingRuntime runtime =
+                startWithDirectory(new RecordingRuntime(), identity(shared()));
+
+        final ContainerDescription description = runtime.state().described.getFirst();
+        assertThat(PodmanArguments.create(description))
+                .as("writable, at its place, with the label other tasks share")
+                .contains(shared() + ":/porelo/exchange:z");
+        assertThat(description.image())
+                .as("made from the very image the user's number was read from")
+                .matches("[0-9a-f]{64}");
+        assertThat(opened()).as("the task's user may work in it").isTrue();
+        assertThat(HostDirectories.known(paths().tasks(), runtime.state().tasks.get(CONTAINER).id))
+                .isEqualTo(new HostDirectories.Known.Mounted(shared().toString(), Instant.EPOCH));
+    }
+
+    // Harm: the task works in another directory than the one that was judged and accepted.
+    @Test
+    void aContainerThatHasAnotherDirectoryIsRemovedAndTheRightsGo() throws IOException {
+        final RecordingRuntime runtime = new RecordingRuntime();
+
+        assertThatThrownBy(() -> startWithDirectory(runtime, "1 1"))
+                .isInstanceOfSatisfying(
+                        HostDirectoryRefused.class,
+                        refused ->
+                                assertThat(refused.reason())
+                                        .isEqualTo(HostDirectoryRefused.Reason.REPLACED));
+
+        assertThat(runtime.state().tasks).as("the container").isEmpty();
+        assertThat(opened()).as("the right in the directory").isFalse();
+    }
+
+    // Harm: under gVisor, which numbers what it mounts itself, no task gets its directory, or the
+    // same inode number of another file system passes for it.
+    @Test
+    void underGvisorTheNumbersInsideSayNothingAndAFileShowsTheDirectory() throws IOException {
+        final RecordingRuntime runtime = new RecordingRuntime();
+        runtime.state().archivesWhileRunning = false;
+
+        startWithDirectory(runtime, "23 1");
+        assertThat(opened()).as("the task's user may work in it").isTrue();
+    }
+
+    @Test
+    void underGvisorAContainerWithoutTheFileIsRemovedWhateverItsNumbers() throws IOException {
+        final RecordingRuntime runtime = new RecordingRuntime();
+        runtime.state().archivesWhileRunning = false;
+        final String same = "23 " + Files.getAttribute(shared(), "unix:ino");
+
+        assertThatThrownBy(() -> startWithDirectory(runtime, same, 1))
+                .isInstanceOfSatisfying(
+                        HostDirectoryRefused.class,
+                        refused ->
+                                assertThat(refused.reason())
+                                        .isEqualTo(HostDirectoryRefused.Reason.REPLACED));
+
+        assertThat(runtime.state().tasks).as("the container").isEmpty();
+        assertThat(opened()).as("the right in the directory").isFalse();
+    }
+
+    // Harm: what cannot be compared is taken for the same directory.
+    @Test
+    void aContainerThatDoesNotSayWhatItHasIsRemoved() throws IOException {
+        final RecordingRuntime runtime = new RecordingRuntime();
+
+        assertThatThrownBy(() -> startWithDirectory(runtime, "")).isInstanceOf(IOException.class);
+
+        assertThat(runtime.state().tasks).as("the container").isEmpty();
+        assertThat(opened()).as("the right in the directory").isFalse();
+    }
+
+    // Harm: a container with the directory stays behind that no record names.
+    @Test
+    void aContainerWhoseUseCannotBeKeptIsRemoved() throws IOException {
+        final RecordingRuntime runtime = new RecordingRuntime();
+        final Path uses = paths().tasks().hostDirectories().resolve("uses");
+        runtime.state().during.put("create", () -> uses.toFile().setWritable(false));
+
+        try {
+            assertThatThrownBy(() -> startWithDirectory(runtime, identity(shared())))
+                    .isInstanceOf(IOException.class);
+        } finally {
+            assertThat(uses.toFile().setWritable(true)).isTrue();
+        }
+
+        assertThat(runtime.state().tasks).as("the container").isEmpty();
+        assertThat(runtime.state().asked).as("it never ran").doesNotContain("start " + CONTAINER);
     }
 
     @Test

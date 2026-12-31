@@ -10,6 +10,7 @@ import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.model.UnhandedWork;
+import org.fuin.porelo.app.taskstate.HostDirectories.HostDirectoryRefused;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.runtime.container.ContainerState;
@@ -125,6 +126,12 @@ public final class TaskControl {
          * missing named; the task is as it was.
          */
         GUARANTEE_MISSING,
+
+        /**
+         * Not started, or stopped again before its agent ran: the directory of this host the task
+         * was made with is gone, is another one, or may not be mounted any more.
+         */
+        HOST_DIRECTORY_REFUSED,
 
         /**
          * Not started: a person's credential record the task was lent can no longer be lent as it
@@ -309,6 +316,7 @@ public final class TaskControl {
      * @param imageDrift The image name when it has been rebuilt since, otherwise {@code null}.
      * @param state The task's state directory, or {@code null} when it has none.
      * @param problems What could not be started, empty when everything did.
+     * @param directory Why the task's directory of this host refused it, or {@code null}.
      */
     public record Resumed(
             Outcome outcome,
@@ -318,7 +326,41 @@ public final class TaskControl {
             @Nullable Path state,
             List<String> problems,
             boolean restored,
-            String refreshed) {
+            String refreshed,
+            @Nullable HostDirectoryRefused directory) {
+
+        /**
+         * Constructor for a resume no directory of this host refused.
+         *
+         * @param outcome What became of the request.
+         * @param started How many helpers were started.
+         * @param recorded How many were recorded.
+         * @param imageDrift The image rebuilt since the task started, or {@code null}.
+         * @param state The task's state directory, or {@code null}.
+         * @param problems What went wrong.
+         * @param restored Whether what a restart took was restored.
+         * @param refreshed What was brought in from the task's source.
+         */
+        public Resumed(
+                Outcome outcome,
+                int started,
+                int recorded,
+                @Nullable String imageDrift,
+                @Nullable Path state,
+                List<String> problems,
+                boolean restored,
+                String refreshed) {
+            this(
+                    outcome,
+                    started,
+                    recorded,
+                    imageDrift,
+                    state,
+                    problems,
+                    restored,
+                    refreshed,
+                    null);
+        }
 
         /**
          * Constructor for a resume that brought nothing in from the task's source.

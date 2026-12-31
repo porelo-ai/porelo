@@ -580,6 +580,38 @@ class AccountTakeOffTest {
         isOff();
     }
 
+    // Harm: the rights of tasks stay in a person's directory with nothing left that knows of them.
+    @Test
+    void theRightsTasksHadInADirectoryOfTheHostGoAndItsFilesStay() throws IOException {
+        setUp();
+        runtime.state().layers = dir.resolve("storage/overlay");
+        final Path shared = Files.createDirectory(dir.toRealPath().resolve("shared"));
+        final Path file = Files.writeString(shared.resolve("notes"), "marker");
+        try (var pinned =
+                org.fuin.porelo.app.taskstate.HostDirectories.of(context())
+                        .open(shared.toString())) {
+            pinned.take(231000, "porelo-shop_fix-7", java.time.Instant.EPOCH).made(ID);
+        }
+        assertThat(listed(shared)).as("while the task is there").isTrue();
+
+        assertThat(takeOff()).as(err.toString()).isZero();
+
+        assertThat(listed(shared)).as("Porelo is off").isFalse();
+        assertThat(file).hasContent("marker");
+        isOff();
+    }
+
+    private static boolean listed(final Path directory) throws IOException {
+        try (var open = org.fuin.porelo.core.hardening.LinuxReadDescriptor.open(directory, true)) {
+            final var list =
+                    org.fuin.porelo.core.hardening.DirectoryAccess.ofSystem()
+                            .read(open, org.fuin.porelo.core.hardening.DirectoryAccess.Kind.ACCESS);
+            return list != null
+                    && list.entry(org.fuin.porelo.core.hardening.AccessList.Tag.USER, 231000)
+                            != null;
+        }
+    }
+
     @Test
     void aFolderThatIsALinkStopsItBeforeAnythingGoes() throws IOException {
         setUp();
@@ -671,6 +703,7 @@ class AccountTakeOffTest {
                                         mine.reservations(),
                                         mine.holds(),
                                         mine.helpers(),
+                                        mine.directories(),
                                         () -> KernelKeyring.Forgotten.CLEARED),
                                 new PrintWriter(out));
                 assertThatThrownBy(removal::run)

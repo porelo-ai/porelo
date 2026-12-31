@@ -20,6 +20,8 @@ import org.fuin.porelo.app.signing.SigningShim;
 import org.fuin.porelo.app.task.TaskControl.Outcome;
 import org.fuin.porelo.app.task.TaskControl.Resumed;
 import org.fuin.porelo.app.taskstate.HelperEndings;
+import org.fuin.porelo.app.taskstate.HostDirectories;
+import org.fuin.porelo.app.taskstate.HostDirectories.HostDirectoryRefused;
 import org.fuin.porelo.app.taskstate.ScreenFile;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
@@ -489,7 +491,30 @@ final class TaskResumer {
                     logs,
                     List.of(earlier));
         }
+        // Read before anything else of it is judged: what cannot be told is never taken for none.
+        final HostDirectories.@Nullable Held directory;
+        try {
+            directory =
+                    directoryOf(
+                            listed.map(org.fuin.porelo.runtime.ContainerSummary::id).orElse(null));
+        } catch (final IOException ex) {
+            return new Resumed(
+                    Outcome.GUARANTEE_MISSING,
+                    0,
+                    recorded.helpers().size(),
+                    null,
+                    logs,
+                    List.of(NOT_COMPARED + ": " + ex.getMessage()));
+        }
         if (up) {
+            // A start that broke off before it was compared left it up unseen.
+            final Resumed other =
+                    directoryDiffers(
+                            container, state, directory, List.of(), 0, recorded, null, logs,
+                            List.of(), true);
+            if (other != null) {
+                return other;
+            }
             // Up already, and an agent's session may come up in it next: its loaded rules are
             // compared with the recorded ones first, and it is stopped, never removed, where they
             // differ.
@@ -584,6 +609,20 @@ final class TaskResumer {
                     null,
                     logs,
                     runtime.get().detail());
+        }
+        // Beside it: only with the very directory of this host it was made with, never without it.
+        final Resumed changed =
+                directoryRefuses(
+                        directory == null ? null : directory::refuseChanged,
+                        container,
+                        state,
+                        List.of(),
+                        recorded,
+                        null,
+                        logs,
+                        List.of());
+        if (changed != null) {
+            return changed;
         }
         // Beside it: without pasta's mapping it would come back without a way to its gate.
         final java.util.Optional<String> unreached =
@@ -838,7 +877,27 @@ final class TaskResumer {
                         .flatMap(TaskRuntime::of),
                 problems);
         if (recorded.helpers().isEmpty()) {
+            final Resumed moved =
+                    directoryRefuses(
+                            directory == null ? null : directory::renew,
+                            container,
+                            state,
+                            List.of(),
+                            recorded,
+                            null,
+                            logs,
+                            problems);
+            if (moved != null) {
+                return moved;
+            }
             restarts.startAgain(container);
+            final Resumed other =
+                    directoryDiffers(
+                            container, state, directory, List.of(), 0, recorded, null, logs,
+                            problems, false);
+            if (other != null) {
+                return other;
+            }
             final Resumed differ =
                     rulesDiffer(container, state, List.of(), 0, recorded, null, logs, problems);
             if (differ != null) {
@@ -893,8 +952,28 @@ final class TaskResumer {
         // the broker started for it ran on with no poststop hook ever coming to reap it.
         boolean containerStarted = false;
         try {
+            final Resumed moved =
+                    directoryRefuses(
+                            directory == null ? null : directory::renew,
+                            container,
+                            state,
+                            own,
+                            recorded,
+                            drift,
+                            logs,
+                            problems);
+            if (moved != null) {
+                return moved;
+            }
             restarts.startAgain(container);
             containerStarted = true;
+            final Resumed other =
+                    directoryDiffers(
+                            container, state, directory, own, started, recorded, drift, logs,
+                            problems, false);
+            if (other != null) {
+                return other;
+            }
             // Before anything enters it or serves its agent: the rules its hook loaded are the ones
             // its start recorded, or it is taken down with the helpers started before it.
             final Resumed differ =
@@ -1126,24 +1205,28 @@ final class TaskResumer {
             return FileLocks.holding(
                             lock,
                             () -> {
+                                final Resumed other = otherDirectory(container, state);
                                 final Resumed refused =
-                                        blockNotShown(
-                                                container,
-                                                state,
-                                                TaskHelpers.readFrom(state),
-                                                List.of(),
-                                                0,
-                                                null,
-                                                state,
-                                                List.of(),
-                                                true);
+                                        other != null
+                                                ? other
+                                                : blockNotShown(
+                                                        container,
+                                                        state,
+                                                        TaskHelpers.readFrom(state),
+                                                        List.of(),
+                                                        0,
+                                                        null,
+                                                        state,
+                                                        List.of(),
+                                                        true);
                                 return refused == null
                                         ? java.util.Optional.<SessionRefusal>empty()
                                         : java.util.Optional.of(
                                                 new SessionRefusal(
                                                         refused.problems(),
                                                         switch (refused.outcome()) {
-                                                            case BLOCK_UNREADABLE_KEPT ->
+                                                            case BLOCK_UNREADABLE_KEPT,
+                                                                    GUARANTEE_MISSING ->
                                                                     SessionRefusal.After.KEPT;
                                                             case NOT_TAKEN_BACK ->
                                                                     SessionRefusal.After.UNCERTAIN;
@@ -1154,6 +1237,26 @@ final class TaskResumer {
         } catch (final java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         }
+    }
+
+    /** Refuses a new session in a running task that has another directory of this host. */
+    private @Nullable Resumed otherDirectory(final String container, final Path state) {
+        final TaskHelpers recorded = TaskHelpers.readFrom(state);
+        final HostDirectories.@Nullable Held directory;
+        try {
+            directory = directoryOf(context.containers().idOf(container).orElse(null));
+        } catch (final IOException | org.fuin.porelo.core.process.CommandException ex) {
+            return directoryAnswer(
+                    null,
+                    true,
+                    0,
+                    recorded,
+                    null,
+                    state,
+                    List.of(NOT_COMPARED + ": " + ex.getMessage()));
+        }
+        return directoryDiffers(
+                container, state, directory, List.of(), 0, recorded, null, state, List.of(), true);
     }
 
     /**
@@ -1245,6 +1348,123 @@ final class TaskResumer {
                         List.copyOf(said));
             }
         };
+    }
+
+    private static final String NOT_COMPARED =
+            "the directory of this host the task has cannot be compared with the one it was made"
+                    + " with";
+
+    /** A judgement of a task's directory of this host before its container starts. */
+    @FunctionalInterface
+    private interface DirectoryCheck {
+
+        void run() throws IOException;
+    }
+
+    /** The directory of this host a container was made with, or {@code null} for none. */
+    private HostDirectories.@Nullable Held directoryOf(final @Nullable String id)
+            throws IOException {
+        if (HostDirectories.known(context.paths().tasks(), id)
+                instanceof HostDirectories.Known.None) {
+            return null;
+        }
+        if (id == null) {
+            throw new IOException("the runtime does not list its container");
+        }
+        return HostDirectories.of(context).held(id).orElse(null);
+    }
+
+    /**
+     * Judges the task's directory of this host while its container is stopped. Where it refuses,
+     * the helpers this resume started end again and the container never starts.
+     */
+    private @Nullable Resumed directoryRefuses(
+            final @Nullable DirectoryCheck check,
+            final String container,
+            final Path state,
+            final List<ProcessHandle> own,
+            final TaskHelpers recorded,
+            final @Nullable String drift,
+            final @Nullable Path logs,
+            final List<String> problems) {
+        if (check == null) {
+            return null;
+        }
+        final List<String> said = new ArrayList<>(problems);
+        HostDirectoryRefused refused = null;
+        try {
+            check.run();
+            return null;
+        } catch (final HostDirectoryRefused ex) {
+            refused = ex;
+            said.add(String.valueOf(ex.getMessage()));
+        } catch (final IOException ex) {
+            said.add(NOT_COMPARED + ": " + ex.getMessage());
+        }
+        final boolean down = own.isEmpty() || unwind(container, state, own, false, said);
+        return directoryAnswer(refused, down, 0, recorded, drift, logs, said);
+    }
+
+    /**
+     * Compares the directory of this host the running container has with the one it was made with,
+     * before anything of its agent's user runs in it. Another one stops it, never removes it.
+     *
+     * @param live Whether the task was running before this: one that cannot be read then refuses
+     *     what was asked and leaves the task as it is.
+     */
+    private @Nullable Resumed directoryDiffers(
+            final String container,
+            final Path state,
+            final HostDirectories.@Nullable Held directory,
+            final List<ProcessHandle> own,
+            final int started,
+            final TaskHelpers recorded,
+            final @Nullable String drift,
+            final @Nullable Path logs,
+            final List<String> problems,
+            final boolean live) {
+        if (directory == null) {
+            return null;
+        }
+        final List<String> said = new ArrayList<>(problems);
+        HostDirectoryRefused refused = null;
+        try {
+            HostDirectories.refuseOther(
+                    context.files(), context.commands(), container, directory, context.limits());
+            return null;
+        } catch (final HostDirectoryRefused ex) {
+            refused = ex;
+            said.add(String.valueOf(ex.getMessage()));
+        } catch (final IOException | org.fuin.porelo.core.process.CommandException ex) {
+            said.add(NOT_COMPARED + ": " + ex.getMessage());
+        }
+        final boolean down = live && refused == null || unwind(container, state, own, true, said);
+        return directoryAnswer(refused, down, started, recorded, drift, logs, said);
+    }
+
+    private static Resumed directoryAnswer(
+            final @Nullable HostDirectoryRefused refused,
+            final boolean down,
+            final int started,
+            final TaskHelpers recorded,
+            final @Nullable String drift,
+            final @Nullable Path logs,
+            final List<String> said) {
+        return new Resumed(
+                // What could not be stopped is said, never that the task is down.
+                !down
+                        ? Outcome.NOT_TAKEN_BACK
+                        : refused == null
+                                ? Outcome.GUARANTEE_MISSING
+                                : Outcome.HOST_DIRECTORY_REFUSED,
+                started,
+                recorded.helpers().size(),
+                drift,
+                logs,
+                List.copyOf(said),
+                false,
+                "",
+                down ? refused : null);
     }
 
     /**

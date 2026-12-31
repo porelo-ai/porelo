@@ -663,6 +663,25 @@ UTF-8 text, until the next start of the task; the file taken at `Done` is final.
 A name with a directory part, `.`, `..`, a control character or more than 255 bytes is refused (exit 64), and so
 is another name for a task brought back. See [a file the task hands back](running.md#a-file-the-task-hands-back).
 
+#### Mounting a directory of the host
+
+`--host-directory DIR` mounts a directory of the host the task runs on into a new task at `/porelo/exchange`, so that
+you and the task exchange files in it directly. `DIR` is an absolute path; with `--host` it is a path on that host.
+This is potentially insecure, so at a terminal `start` first shows a reminder and asks, with no as the default. It
+names the host and the directory and says:
+
+- The task can read, change and delete everything in it.
+- A program the task leaves there, a git hook for instance, runs as you when you use it.
+- Porelo changes the directory's access list so that you and the task can both work there; its owner stays the same.
+
+`--accept-reminder` accepts it without the question. Without a terminal, or with `--no-input` or `--dry-run`, a start
+that lacks it is refused (exit 64) and makes nothing; `--yes` never accepts it. The option goes with a new task only:
+for a task that is there already it is refused (exit 64), and starting that task again without it asks nothing.
+
+`porelo task status` has the line `directory`: the directory with its place and when the reminder was accepted, that
+there is none, or that it cannot say. Under `--json` that is `hostDirectory`: an object with `path`, `place` and
+`accepted`, one with an empty `path` for a task that has none, and no such field where it cannot be told.
+
 #### Starting a running task
 
 **A running task is gone into**, as `attach` does: at a terminal, `start` on it starts its agent again where the

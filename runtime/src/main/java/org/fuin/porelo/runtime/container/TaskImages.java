@@ -165,4 +165,16 @@ public interface TaskImages {
      * @return The settings, or empty.
      */
     Optional<ImageSettings> settings(String image);
+
+    /**
+     * Returns the number an account of an image has on this host, where a container of the image
+     * runs as this account's ordinary containers do.
+     *
+     * @param id The image's id, so no other image can come to stand under the name meanwhile.
+     * @param user The account's name in the image.
+     * @return The number, or empty when the image has no such account, or the runtime does not say.
+     */
+    default java.util.OptionalLong hostUser(final String id, final String user) {
+        return java.util.OptionalLong.empty();
+    }
 }

@@ -1594,10 +1594,16 @@ class McpTaskSocketsTest {
         asked.put("fromLanded", Map.of("task", "other", "branch", "main"));
         asked.put("goesOnIn", "https://forge.example/uc/shop/pull/7");
         asked.put("online", true);
+        asked.put("hostDirectory", "/srv/shared");
+        asked.put("hostDirectoryAccepted", true);
 
         final org.fuin.porelo.app.task.LaunchRequest request =
                 StartCalls.request(asked, context, Callers.PERSON);
 
+        assertThat(request.hostDirectory())
+                .isEqualTo(
+                        new org.fuin.porelo.app.task.LaunchRequest.HostDirectoryAsked(
+                                "/srv/shared", true));
         assertThat(request.task()).isEqualTo("named-task");
         assertThat(request.projectFile()).isEqualTo(PoreloDaemon.projectFile("uc", context));
         assertThat(request.agentName()).isEqualTo("some-agent");
@@ -1648,7 +1654,7 @@ class McpTaskSocketsTest {
         assertThat(request.endWhenSettled()).as("the command line's alone").isFalse();
         assertThat(org.fuin.porelo.app.task.LaunchRequest.class.getRecordComponents())
                 .as("every component is asserted above")
-                .hasSize(40);
+                .hasSize(41);
     }
 
     @Test

@@ -54,6 +54,11 @@ public final class LinuxReadDescriptor implements AutoCloseable {
         return Path.of("/proc/self/fd/" + fd);
     }
 
+    /** The number the system's calls on an open file take. */
+    int number() {
+        return fd;
+    }
+
     @Override
     public void close() throws IOException {
         try {

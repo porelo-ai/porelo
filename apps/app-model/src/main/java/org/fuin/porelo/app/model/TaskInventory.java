@@ -17,6 +17,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.kernel.TaskPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.taskstate.HelperEndings;
+import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
@@ -148,6 +149,8 @@ public final class TaskInventory {
      *     and two tasks may have the same.
      * @param certificateMeantToEnd Whether its start said that its work is meant to end with the
      *     time its key was released for, and it still holds that certificate.
+     * @param hostDirectory The directory of the host that is mounted into it, that it has none, or
+     *     that it cannot be told.
      */
     public record Task(
             String name,
@@ -201,7 +204,8 @@ public final class TaskInventory {
             @Nullable Boolean viewOpen,
             List<HelperEndings.Ended> helpersEnded,
             @Nullable String readable,
-            boolean certificateMeantToEnd) {
+            boolean certificateMeantToEnd,
+            HostDirectories.Known hostDirectory) {
 
         /**
          * Returns the task's name within its project.
@@ -415,6 +419,22 @@ public final class TaskInventory {
             map.put("handInLimit", handIns.limit());
             // The same for a file taken out of it.
             map.put("takeOutLimit", takeOutLimit);
+            // Left out where it cannot be told, which a client never takes for none.
+            switch (hostDirectory) {
+                case HostDirectories.Known.Mounted(String path, java.time.Instant accepted) ->
+                        map.put(
+                                "hostDirectory",
+                                Map.of(
+                                        "path",
+                                        path,
+                                        "place",
+                                        HostDirectories.MOUNT,
+                                        "accepted",
+                                        accepted.toString()));
+                case HostDirectories.Known.None none ->
+                        map.put("hostDirectory", Map.of("path", ""));
+                case HostDirectories.Known.Unknown unknown -> {}
+            }
             // What is in /porelo/files now, as it was handed in by this run.
             map.put("files", handIns.files().stream().map(HandIns.HandedFile::asMap).toList());
             // What the builds of its pushes did, the newest push first: the verdict a person sees
@@ -505,6 +525,7 @@ public final class TaskInventory {
             builder.helpersEnded = helpersEnded;
             builder.readable = readable;
             builder.certificateMeantToEnd = certificateMeantToEnd;
+            builder.hostDirectory = hostDirectory;
             builder.supplied.addAll(Builder.REQUIRED);
             return builder;
         }
@@ -596,6 +617,7 @@ public final class TaskInventory {
             private List<HelperEndings.Ended> helpersEnded = List.of();
             private @Nullable String readable;
             private boolean certificateMeantToEnd;
+            private HostDirectories.Known hostDirectory = new HostDirectories.Known.Unknown();
 
             private Builder() {}
 
@@ -1096,6 +1118,18 @@ public final class TaskInventory {
             }
 
             /**
+             * Sets {@code hostDirectory}. Defaults to not known.
+             *
+             * @param value The value of {@code hostDirectory}.
+             * @return This builder.
+             */
+            public Builder hostDirectory(final HostDirectories.Known value) {
+                this.hostDirectory = java.util.Objects.requireNonNull(value, "hostDirectory");
+                supplied.add("hostDirectory");
+                return this;
+            }
+
+            /**
              * Sets {@code certificateMeantToEnd}. Defaults to {@code false}.
              *
              * @param value Whether its current certificate is meant to end.
@@ -1313,7 +1347,8 @@ public final class TaskInventory {
                         viewOpen,
                         helpersEnded,
                         readable,
-                        certificateMeantToEnd);
+                        certificateMeantToEnd,
+                        hostDirectory);
             }
         }
     }
@@ -2569,6 +2604,7 @@ public final class TaskInventory {
                 .agentEnded(ended)
                 .handIns(parts.handIns().apply(summary.name()))
                 .takeOutLimit(takeOutLimit(summary.name()))
+                .hostDirectory(HostDirectories.known(parts.paths().get().tasks(), summary.id()))
                 .builds(
                         buildsOf(
                                 summary.name(),

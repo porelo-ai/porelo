@@ -88,6 +88,11 @@ class HostNetworkTest {
                     }
 
                     @Override
+                    public java.util.Optional<java.nio.file.Path> running() {
+                        return java.util.Optional.empty();
+                    }
+
+                    @Override
                     public java.util.List<String> commandLine(
                             final java.util.List<String> arguments) {
                         return arguments;

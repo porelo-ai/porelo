@@ -351,6 +351,158 @@ class TaskResumerTest {
                 .noneMatch(line -> line.contains("podman start") || line.contains("podman rm"));
     }
 
+    // Harm: a task comes back with another directory of the host than the one that was accepted.
+    @Test
+    void aTaskWhoseDirectoryOfTheHostCannotBeComparedStaysStopped() throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        final String id = context.containers().poreloTasks().getFirst().id();
+        final Path uses = context.paths().tasks().hostDirectories().resolve("uses");
+        Files.createDirectories(uses);
+        Files.writeString(uses.resolve(id + ".json"), "{");
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome()).isEqualTo(TaskControl.Outcome.GUARANTEE_MISSING);
+        assertThat(resumed.problems())
+                .singleElement()
+                .asString()
+                .contains("the directory of this host");
+        assertThat(HelperStandIn.started(network())).as("no helper started").isZero();
+        assertThat(runner.lines())
+                .noneMatch(line -> line.contains("podman start") || line.contains("podman rm"));
+    }
+
+    /** Gives the task a directory of this host, as its start did, and returns it. */
+    private Path exchanged(final PoreloContext context) throws Exception {
+        final Path shared = Files.createDirectory(dir.toRealPath().resolve("shared"));
+        // Where podman does not say where its storage is, every directory stays closed.
+        runner.answering("GraphRoot", dir.resolve("storage/overlay").toString());
+        runner.answering("RunRoot", dir.resolve("running").toString());
+        final var directories = org.fuin.porelo.app.taskstate.HostDirectories.of(context);
+        try (var pinned = directories.open(shared.toString())) {
+            pinned.take(231000, CONTAINER, java.time.Instant.EPOCH).made(ID);
+        }
+        return shared;
+    }
+
+    private void seenInside(final Path directory) throws Exception {
+        runner.answering(
+                "stat -c %d %i /porelo/exchange",
+                Files.getAttribute(directory, "unix:dev")
+                        + " "
+                        + Files.getAttribute(directory, "unix:ino"));
+    }
+
+    // Harm: a stopped task never comes back, or its agent runs before its directory was compared.
+    @Test
+    void aTaskComesBackWithTheDirectoryOfTheHostItWasMadeWith() throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        seenInside(exchanged(context));
+
+        comesUp();
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        assertThat(resumed.outcome())
+                .as("%s", resumed.problems())
+                .isEqualTo(TaskControl.Outcome.RESUMED);
+        final List<String> lines = runner.lines();
+        final int start = indexOf(lines, "podman start");
+        assertThat(indexOf(lines, "/porelo/exchange"))
+                .as("the first thing asked inside, right after the start: %s", lines)
+                .isGreaterThan(start)
+                .isEqualTo(
+                        java.util.stream.IntStream.range(start, lines.size())
+                                .filter(at -> lines.get(at).contains("podman exec"))
+                                .findFirst()
+                                .orElseThrow());
+    }
+
+    private static int indexOf(final List<String> lines, final String part) {
+        return java.util.stream.IntStream.range(0, lines.size())
+                .filter(at -> lines.get(at).contains(part))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(part + " in " + lines));
+    }
+
+    // Harm: a task comes back without its directory, or with one nobody accepted.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false, NOT_THERE", "true, REPLACED"})
+    void aTaskWhoseDirectoryOfTheHostIsGoneOrReplacedStaysAsItWas(
+            final boolean replaced, final String reason) throws Exception {
+        final PoreloContext context = task("Exited (0)");
+        final Path shared = exchanged(context);
+        Files.move(shared, shared.resolveSibling("moved"));
+        if (replaced) {
+            Files.createDirectory(shared);
+        }
+
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        refusedFor(resumed, shared, reason);
+        assertThat(HelperStandIn.started(network())).as("no helper started").isZero();
+        assertThat(runner.lines())
+                .noneMatch(line -> line.contains("podman start") || line.contains("podman rm"));
+    }
+
+    // Harm: the directory is exchanged between the look at it and the runtime's own mount.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"Exited (0)", "Up 4 minutes"})
+    void aTaskThatHasAnotherDirectoryOfTheHostInsideIsStoppedAndKept(final String state)
+            throws Exception {
+        final PoreloContext context = task(state);
+        final Path shared = exchanged(context);
+        seenInside(Files.createDirectory(shared.resolveSibling("other")));
+
+        comesUp();
+        final TaskControl.Resumed resumed = new TaskResumer(context).resume(CONTAINER);
+
+        refusedFor(resumed, shared, "REPLACED");
+        assertThat(runner.lines())
+                .anyMatch(line -> line.contains("podman stop"))
+                .noneMatch(line -> line.contains("podman rm"));
+        assertThat(runner.lines().stream().filter(line -> line.contains("podman exec")).toList())
+                .as("nothing of its agent ran")
+                .allMatch(line -> line.contains("/porelo/exchange"));
+    }
+
+    // Harm: an attach begins the agent's session anew in a container that has another directory.
+    @Test
+    void anAgentsNewSessionInATaskWithAnotherDirectoryOfTheHostIsRefusedAndTheTaskStopped()
+            throws Exception {
+        final PoreloContext context = task("Up 4 minutes");
+        final Path shared = exchanged(context);
+        seenInside(Files.createDirectory(shared.resolveSibling("other")));
+
+        final TaskResumer.SessionRefusal refused =
+                new TaskResumer(context).sessionRefused(CONTAINER);
+
+        assertThat(refused).isNotNull();
+        assertThat(refused.lines()).anyMatch(line -> line.contains(shared.toString()));
+        assertThat(refused.task()).isEqualTo(TaskResumer.SessionRefusal.After.STOPPED);
+        assertThat(runner.lines()).anyMatch(line -> line.contains("podman stop"));
+    }
+
+    private static void refusedFor(
+            final TaskControl.Resumed resumed, final Path shared, final String reason) {
+        assertThat(resumed.outcome())
+                .as("%s", resumed.problems())
+                .isEqualTo(TaskControl.Outcome.HOST_DIRECTORY_REFUSED);
+        final var refused = java.util.Objects.requireNonNull(resumed.directory());
+        assertThat(refused.reason().name()).isEqualTo(reason);
+        assertThat(resumed.problems()).singleElement().asString().contains(shared.toString());
+        final java.io.StringWriter said = new java.io.StringWriter();
+        final int code =
+                ResumeLines.render(
+                        resumed,
+                        CONTAINER,
+                        new java.io.PrintWriter(said),
+                        new java.io.PrintWriter(said),
+                        null);
+        assertThat(TaskBringBack.resumeAnswer(CONTAINER, "uc", code, resumed.outcome()))
+                .as("a refusal with its own exit code")
+                .isInstanceOf(BringBackOutcome.Refused.class);
+    }
+
     @Test
     void aTaskRecordedWithoutALookupPortIsRefusedBeforeAnyHelperStartsAndKeepsItsWork()
             throws Exception {

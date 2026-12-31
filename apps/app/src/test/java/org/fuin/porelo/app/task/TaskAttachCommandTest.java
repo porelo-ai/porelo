@@ -643,6 +643,48 @@ class TaskAttachCommandTest {
                         "run-numbers");
     }
 
+    // Harm: a person goes into a task that lost the directory it works in, and does not see it.
+    @Test
+    void anAttachToAStoppedTaskWhoseDirectoryOfTheHostIsGoneStartsNothing(@TempDir final Path dir)
+            throws Exception {
+        final String container = "porelo-uc-shell-1";
+        final PoreloContext context = context(dir);
+        org.fuin.porelo.wire.Sidecar.recordId(
+                context.paths().tasks().containerState(container), "a1b2c3d4e5f6");
+        LegacyTaskFixture.resolverAndProxy(context, container);
+        runner.answering(
+                "ps", LegacyTaskFixture.listed(container + "\tExited (0)\n", "a1b2c3d4e5f6"));
+        runner.answering("{{.Id}}", "a1b2c3d4e5f6");
+        runner.answering("GraphRoot", dir.resolve("storage/overlay").toString());
+        runner.answering("RunRoot", dir.resolve("running").toString());
+        final Path shared = java.nio.file.Files.createDirectory(dir.toRealPath().resolve("shared"));
+        try (var pinned =
+                org.fuin.porelo.app.taskstate.HostDirectories.of(context).open(shared.toString())) {
+            pinned.take(231000, container, java.time.Instant.EPOCH).made("a1b2c3d4e5f6");
+        }
+        java.nio.file.Files.move(shared, shared.resolveSibling("moved"));
+        final TaskAttachCommand attach =
+                new TaskAttachCommand() {
+                    @Override
+                    boolean offerToStart(
+                            final PrintWriter asked,
+                            final java.io.@org.jspecify.annotations.Nullable Console tty) {
+                        return true;
+                    }
+                };
+        attach.setContext(context);
+        attach.terminal = () -> false;
+        final CommandLine cmd = new CommandLine(attach);
+        cmd.setOut(new PrintWriter(out));
+        cmd.setErr(new PrintWriter(err));
+
+        assertThat(cmd.execute(container)).isEqualTo(64);
+
+        assertThat(out.toString() + err).contains(shared.toString());
+        assertThat(attached).as("it went in").isEmpty();
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman start"));
+    }
+
     @Test
     void theOfferToStartIsOneWaitOfThatTask() {
         // Named after no task, the wait could not be told from another command's.

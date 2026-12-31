@@ -64,6 +64,7 @@ class LaunchRequestTest {
                 .fromLanded(new LandedBase("a", "main", null))
                 .goesOnIn("https://forge.example/a/b/pull/7")
                 .online(true)
+                .hostDirectory(new LaunchRequest.HostDirectoryAsked("/srv/shared", true))
                 .build();
     }
 
@@ -158,7 +159,8 @@ class LaunchRequestTest {
                                 null,
                                 null,
                                 null,
-                                false));
+                                false,
+                                null));
     }
 
     @ParameterizedTest
@@ -251,6 +253,9 @@ class LaunchRequestTest {
         assertThat(full.fromLanded()).as("fromLanded").isEqualTo(new LandedBase("a", "main", null));
         assertThat(full.goesOnIn()).as("goesOnIn").isEqualTo("https://forge.example/a/b/pull/7");
         assertThat(full.online()).as("online").isTrue();
+        assertThat(full.hostDirectory())
+                .as("hostDirectory")
+                .isEqualTo(new LaunchRequest.HostDirectoryAsked("/srv/shared", true));
     }
 
     @Test
@@ -276,6 +281,7 @@ class LaunchRequestTest {
     void theSetterOrderDoesNotMatter() {
         final LaunchRequest.Builder reversed = LaunchRequest.builder();
         reversed.goesOnIn("https://forge.example/a/b/pull/7");
+        reversed.hostDirectory(new LaunchRequest.HostDirectoryAsked("/srv/shared", true));
         reversed.online(true);
         reversed.fromLanded(new LandedBase("a", "main", null));
         reversed.conversation("plan-7");

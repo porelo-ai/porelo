@@ -42,7 +42,13 @@ final class RecordingHost implements RuntimeHost {
     @Override
     public Optional<Path> layers() {
         state.ask("layers");
-        return Optional.empty();
+        return Optional.ofNullable(state.layers);
+    }
+
+    @Override
+    public Optional<Path> running() {
+        state.ask("running");
+        return Optional.ofNullable(state.layers).map(layers -> layers.resolveSibling("running"));
     }
 
     @Override

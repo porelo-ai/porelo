@@ -27,6 +27,8 @@ import org.fuin.porelo.app.task.StartRefusal;
 import org.fuin.porelo.app.task.StartResult;
 import org.fuin.porelo.app.task.StartTold;
 import org.fuin.porelo.app.task.TaskLaunch;
+import org.fuin.porelo.app.taskstate.HostDirectories;
+import org.fuin.porelo.app.taskstate.HostDirectories.HostDirectoryRefused;
 import org.fuin.porelo.app.taskstate.StateScan.UnrecognizedState;
 import org.fuin.porelo.contracts.daemon.common.Failed;
 import org.fuin.porelo.contracts.daemon.common.NoSuchDestination;
@@ -240,6 +242,14 @@ final class TaskStart {
     }
 
     private void run() throws IOException {
+        final LaunchRequest.HostDirectoryAsked directory = start.hostDirectoryGiven();
+        if (directory != null) {
+            try {
+                directory.refuseUnaccepted();
+            } catch (final HostDirectoryRefused ex) {
+                throw typed(ex);
+            }
+        }
         if (refusedAsWrongUse()) {
             return;
         }
@@ -435,6 +445,13 @@ final class TaskStart {
         notReleasedRefused(launch.notReleased());
         credentialRefused(launch.credentialRefusal());
         startsHeld(launch);
+        // Of a new task and of one brought back alike: only the error names the path and the
+        // reason.
+        final HostDirectoryRefused directory = launch.hostDirectoryRefused();
+        if (directory != null) {
+            System.out.println(startLine(start.asks().named(), "", code));
+            throw typed(directory);
+        }
         if (existing == null && code != 0) {
             refuseTyped(launch, code);
         }
@@ -502,6 +519,7 @@ final class TaskStart {
      */
     private boolean onlineRefused(final org.fuin.porelo.app.task.TaskNames.@Nullable Chosen unnamed)
             throws IOException {
+        refuseDirectoryAhead();
         final OnlineStart.Made made;
         try {
             made =
@@ -523,6 +541,26 @@ final class TaskStart {
             start = StartAsked.of(request);
         }
         return false;
+    }
+
+    /** Checks the directory before an online start's entry is made; the launch checks it again. */
+    private void refuseDirectoryAhead() throws IOException {
+        final LaunchRequest.HostDirectoryAsked directory = start.hostDirectoryGiven();
+        if (directory == null) {
+            return;
+        }
+        try {
+            HostDirectories.of(context).open(directory.path()).close();
+        } catch (final HostDirectoryRefused ex) {
+            throw typed(ex);
+        }
+    }
+
+    /** The contract's error for a directory of this machine that is not mounted. */
+    private static org.fuin.porelo.contracts.daemon.taskcontrol.HostDirectoryRefused typed(
+            final HostDirectoryRefused refused) {
+        return new org.fuin.porelo.contracts.daemon.taskcontrol.HostDirectoryRefused(
+                refused.path(), refused.reason().name());
     }
 
     /**

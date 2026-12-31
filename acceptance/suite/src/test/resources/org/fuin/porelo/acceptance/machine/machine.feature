@@ -176,7 +176,7 @@ Feature: The commands a machine answers about itself
             """
         Then it exits zero
         And its output contains "every function and protection named"
-        And its output has a line matching "functions +TaskControl, TaskFiles, .*, Events"
+        And its output has a line matching "functions +TaskControl, .*TaskFiles, .*, Events"
         And its output has a line matching "protections +keeps_work_over_stop, .*, gate"
 
     # Guards the copy a core dump makes: the daemon reads the vault, so a dump of it, or a debugger of the same user

@@ -74,6 +74,12 @@ public final class RecordingRuntime implements ContainerRuntime {
          */
         public @Nullable String rootlessNetwork = "pasta";
 
+        /** Where it keeps its images' layers, or {@code null} when it does not say. */
+        public java.nio.file.@Nullable Path layers;
+
+        /** The number a task's user has on this host, or {@code null} when it does not say. */
+        public @Nullable Long hostUser;
+
         /** What a probe of a task's network block answers; holding unless a test says otherwise. */
         public ProbeResult probe = new ProbeResult.Holds();
 

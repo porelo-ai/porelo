@@ -16,6 +16,7 @@ import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.http.ContractRoutes;
 import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -306,9 +307,31 @@ class StartInputsTest {
     void aFunctionLeftOutTakesItsContractWithItAndNoOther(
             final String missing, @TempDir final java.nio.file.Path dir) {
         final List<String> expected = new ArrayList<>(served(dir));
-        expected.remove(missing);
+        expected.removeAll(goingWith(missing, registered(dir, OfferedFunctions.ALL)));
 
         assertThat(served(dir, without(missing))).containsExactlyElementsOf(expected);
+    }
+
+    /**
+     * What goes with a function: all of its contract when that is never without it, else itself.
+     */
+    static List<String> goingWith(final String missing, final List<ContractRoutes> contracts) {
+        return contracts.stream()
+                .map(contract -> contract.contract().functions())
+                .filter(
+                        functions ->
+                                functions.stream()
+                                        .anyMatch(
+                                                each ->
+                                                        each.mandatory()
+                                                                && each.name().equals(missing)))
+                .findFirst()
+                .map(
+                        functions ->
+                                functions.stream()
+                                        .map(org.fuin.porelo.contracts.base.Function::name)
+                                        .toList())
+                .orElse(List.of(missing));
     }
 
     /** Every function but one. */
@@ -324,6 +347,11 @@ class StartInputsTest {
 
     /** The functions of the contracts a daemon registers, in their order. */
     private static List<String> served(
+            final java.nio.file.Path dir, final OfferedFunctions functions) {
+        return Offers.functions(registered(dir, functions), functions);
+    }
+
+    private static List<ContractRoutes> registered(
             final java.nio.file.Path dir, final OfferedFunctions functions) {
         final XdgPaths xdg =
                 new XdgPaths(
@@ -351,10 +379,7 @@ class StartInputsTest {
                     ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()),
                     null);
         }
-        return contracts.routes().stream()
-                .flatMap(contract -> contract.contract().functions().stream())
-                .map(org.fuin.porelo.contracts.base.Function::name)
-                .toList();
+        return contracts.routes();
     }
 
     private static Set<String> members(final String call) {

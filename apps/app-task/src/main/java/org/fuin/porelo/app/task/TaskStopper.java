@@ -20,6 +20,7 @@ import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.model.UnhandedWork;
 import org.fuin.porelo.app.task.TaskControl.Outcome;
 import org.fuin.porelo.app.task.TaskControl.Stopped;
+import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskGuide;
@@ -455,6 +456,21 @@ final class TaskStopper {
         }
     }
 
+    /**
+     * Takes back what Porelo changed in the access lists of directories of this host no task uses
+     * any more, the removed one's among them.
+     */
+    private void settleDirectories() throws java.io.IOException {
+        for (final String elsewhere : HostDirectories.of(context).settle()) {
+            ProgramLog.line(
+                    "porelo: the directory "
+                            + elsewhere
+                            + " a removed task had is not there any more; the rights the task had in"
+                            + " it are taken back once it is there again",
+                    "a directory of this host a removed task had is not there any more");
+        }
+    }
+
     /** Something a removal deletes. */
     @FunctionalInterface
     private interface Deletion {
@@ -492,6 +508,7 @@ final class TaskStopper {
                         () ->
                                 new HoldJournal(context.paths().gate().reviewHolds())
                                         .remove(container),
+                        this::settleDirectories,
                         more)) {
             try {
                 deletion.run();

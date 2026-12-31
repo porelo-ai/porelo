@@ -308,7 +308,21 @@ public final class Reach {
                 new Row(
                         Part.REACH,
                         "The host's files",
-                        "Nothing outside what Porelo itself mounts or writes",
+                        "Nothing outside what Porelo itself mounts or writes"
+                                + ", and the one directory a person had mounted",
+                        Kind.CONTROL),
+                new Row(
+                        Part.REACH,
+                        "A directory of the host mounted into a task",
+                        "Only where the person named it at the task's start and"
+                                + " accepted the reminder; never a task, a project's or a"
+                                + " repository's file or an agent's definition. One"
+                                + " directory, at `/porelo/exchange`: the task reads, changes"
+                                + " and deletes everything in it that Porelo's entries in its"
+                                + " access list open. Porelo's own files, the container"
+                                + " storage, the SSH directory and whatever holds or lies in"
+                                + " them stay closed. What a program the task leaves there"
+                                + " does once a person runs it is not bounded",
                         Kind.CONTROL),
                 new Row(
                         Part.HOLD,

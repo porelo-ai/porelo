@@ -435,10 +435,11 @@ class DescribeTest {
 
     @Test
     void overTheDaemonsRegistrationEveryFunctionIsNamed() {
-        assertThat(Offers.functions(registered()))
+        assertThat(Offers.functions(registered(), OfferedFunctions.ALL))
                 .as("SignFor, which the person's socket does not carry, is not counted")
                 .containsExactly(
                         "TaskControl",
+                        "HostDirectory",
                         "TaskFiles",
                         "TakeOut",
                         "TaskReports",
@@ -458,7 +459,7 @@ class DescribeTest {
     @Test
     void aFunctionWithOneCallNotServedIsNotNamedAndNoOtherChanges() {
         final List<ContractRoutes> registered = registered();
-        final List<String> all = Offers.functions(registered);
+        final List<String> all = Offers.functions(registered, OfferedFunctions.ALL);
 
         for (final ContractRoutes lacking : registered) {
             final var operation = lacking.routes().iterator().next().operation();
@@ -471,7 +472,9 @@ class DescribeTest {
             // A contract can hold more than one, and the others stay.
             expected.remove(operation.function());
 
-            assertThat(Offers.functions(less)).as("without %s", call).isEqualTo(expected);
+            assertThat(Offers.functions(less, OfferedFunctions.ALL))
+                    .as("without %s", call)
+                    .isEqualTo(expected);
         }
     }
 
@@ -513,7 +516,8 @@ class DescribeTest {
             }
 
             assertThat(answer).containsOnlyKeys("functions", "protections");
-            assertThat(answer.get("functions")).isEqualTo(Offers.functions(registered()));
+            assertThat(answer.get("functions"))
+                    .isEqualTo(Offers.functions(registered(), OfferedFunctions.ALL));
             // A test's account has no hooks registered, so no start would go on here.
             assertThat((List<?>) answer.get("protections")).isEmpty();
         }
@@ -525,7 +529,9 @@ class DescribeTest {
                 new Offers.Kept(System::nanoTime, Offers.KEPT, DEADLINE, DescribeTest::ok);
 
         assertThat(
-                        ContractCalls.document(Offers.answer(List.of(), context(), kept))
+                        ContractCalls.document(
+                                        Offers.answer(
+                                                List.of(), OfferedFunctions.ALL, context(), kept))
                                 .get("protections"))
                 .as("every word, as written")
                 .isEqualTo(Offers.words());

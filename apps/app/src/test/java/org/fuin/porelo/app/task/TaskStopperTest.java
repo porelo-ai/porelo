@@ -141,6 +141,39 @@ class TaskStopperTest {
         return new TaskRunRecords(context).since("uc", java.time.Instant.EPOCH).getFirst();
     }
 
+    // Harm: the agent keeps its rights in a person's directory after the task is removed, or the
+    // files go with it.
+    @Test
+    void aRemovalTakesBackTheTasksRightsInADirectoryOfTheHostAndAStopDoesNot() throws Exception {
+        final PoreloContext context = running();
+        final Path shared = Files.createDirectory(dir.toRealPath().resolve("shared"));
+        final Path file = Files.writeString(shared.resolve("notes"), "marker");
+        runner.answering("GraphRoot", dir.resolve("storage/overlay").toString());
+        runner.answering("RunRoot", dir.resolve("running").toString());
+        try (var pinned =
+                org.fuin.porelo.app.taskstate.HostDirectories.of(context).open(shared.toString())) {
+            pinned.take(231000, CONTAINER, java.time.Instant.EPOCH).made(ID);
+        }
+
+        stopper(context).stop(CONTAINER);
+        assertThat(named(shared)).as("a stopped task can come back").isTrue();
+
+        assertThat(stopper(context).remove(CONTAINER, false, true).removed()).isTrue();
+        assertThat(named(shared)).as("the removed task's rights").isFalse();
+        assertThat(file).hasContent("marker");
+    }
+
+    private static boolean named(final Path directory) throws java.io.IOException {
+        try (var open = org.fuin.porelo.core.hardening.LinuxReadDescriptor.open(directory, true)) {
+            final var list =
+                    org.fuin.porelo.core.hardening.DirectoryAccess.ofSystem()
+                            .read(open, org.fuin.porelo.core.hardening.DirectoryAccess.Kind.ACCESS);
+            return list != null
+                    && list.entry(org.fuin.porelo.core.hardening.AccessList.Tag.USER, 231000)
+                            != null;
+        }
+    }
+
     @Test
     void aStopOfATaskWhoseContainerARestartStoppedWritesItsEnd() throws Exception {
         final PoreloContext context = running();

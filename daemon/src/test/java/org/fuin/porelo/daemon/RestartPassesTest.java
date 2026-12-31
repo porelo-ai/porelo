@@ -31,6 +31,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Pins how the daemon brings back what a restart of the host interrupted: a task is back once its
@@ -462,6 +464,102 @@ class RestartPassesTest {
         }
     }
 
+    // Harm: after the machine's restart a task runs on without the directory its person gave it, or
+    // on another one, and nobody hears why it did not come back.
+    @ParameterizedTest
+    @CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    void aTaskWhoseDirectoryOfTheHostIsGoneOrReplacedStaysDownAndItsPathIsSaid(
+            final boolean byPorelod, final boolean replaced) throws Exception {
+        final FakeCommandRunner runner = new FakeCommandRunner();
+        final PoreloContext context = context(dir, runner);
+        final Path shared = savedWithADirectory(context, runner);
+        Files.move(shared, shared.resolveSibling("moved"));
+        if (replaced) {
+            Files.createDirectory(shared);
+        }
+        final ReadingSweep sweep = new ReadingSweep(java.time.Duration.ofMinutes(10));
+        try {
+            if (byPorelod) {
+                lift(
+                        registered(context, sweep),
+                        StartsHolds.RESTART,
+                        new StartsHolds(context).holds().getFirst().id());
+                eventually(
+                        () -> assertThat(state(context)).isEqualTo(RestartReturns.State.NOT_BACK));
+            } else {
+                liftRestart(context);
+            }
+        } finally {
+            sweep.close();
+        }
+
+        final RestartReturns.Standing standing = standing(context);
+        assertThat(standing.state()).isEqualTo(RestartReturns.State.NOT_BACK);
+        assertThat(standing.why()).contains(shared.toString());
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman start"));
+    }
+
+    /** What a restart of the machine leaves of a task: its saved files, and no runtime ones. */
+    private Path savedWithADirectory(final PoreloContext context, final FakeCommandRunner runner)
+            throws IOException {
+        final String id = "1".repeat(12);
+        final Path bin = Files.createDirectories(context.paths().binaryDirectory());
+        for (final String name :
+                List.of("porelo-hook-nft", "porelo-hook-supervisor", "porelo-hook-reader")) {
+            Files.writeString(bin.resolve(name), "#!/bin/sh\n");
+            assertThat(bin.resolve(name).toFile().setExecutable(true)).isTrue();
+        }
+        new org.fuin.porelo.runtime.HookInstaller(context.paths().hooksDirectory(), bin).install();
+        final Path project =
+                Files.writeString(
+                        dir.resolve("project.yml"),
+                        """
+                        project:
+                          name: "p"
+                          security_class: "guarded"
+                        image:
+                          from: "ubuntu:24.04"
+                        repositories:
+                          r:
+                            upstream: "https://forge.example.org/p/r.git"
+                        """);
+        Files.writeString(
+                Files.createDirectories(dir.resolve("data/porelo/projects")).resolve("p"),
+                project.toAbsolutePath() + "\n");
+        final Path saved = context.paths().tasks().taskRecord(NIGHT);
+        org.fuin.porelo.wire.Sidecar.recordId(saved, id);
+        final Path runtime = context.paths().tasks().containerState(NIGHT);
+        new org.fuin.porelo.wire.Sidecar(
+                        org.fuin.porelo.wire.Sidecar.VERSION,
+                        "p",
+                        "guarded",
+                        runtime.resolve("ruleset.nft").toString(),
+                        "/usr/bin/porelo",
+                        runtime.toString())
+                .writeTo(saved.resolve("sidecar.json"));
+        org.fuin.porelo.app.model.RunPlace.recordParts(
+                saved, org.fuin.porelo.gate.review.TaskParts.ownWork());
+        new org.fuin.porelo.app.taskstate.TaskHelpers(
+                        List.of(
+                                new org.fuin.porelo.app.taskstate.TaskHelpers.Helper(
+                                        "egress",
+                                        org.fuin.porelo.app.testsupport.NetworkServicesStandIn
+                                                .recorded(runtime),
+                                        Map.of(),
+                                        org.fuin.porelo.app.taskstate.TaskHelpers.BEFORE)))
+                .writeTo(saved);
+        Files.writeString(saved.resolve("host-address"), "169.254.1.2");
+        runner.answering("container inspect", id);
+        runner.answering("GraphRoot", dir.resolve("storage/overlay").toString());
+        runner.answering("RunRoot", dir.resolve("running").toString());
+        final Path shared = Files.createDirectory(dir.toRealPath().resolve("shared"));
+        try (var pinned =
+                org.fuin.porelo.app.taskstate.HostDirectories.of(context).open(shared.toString())) {
+            pinned.take(231000, NIGHT, java.time.Instant.EPOCH).made(id);
+        }
+        return shared;
+    }
+
     private static String traceId(final @Nullable String trace) {
         return trace == null ? "none" : trace.split("-")[1];
     }
@@ -499,10 +597,13 @@ class RestartPassesTest {
     }
 
     private static RestartReturns.State state(final PoreloContext context) {
+        return standing(context).state();
+    }
+
+    private static RestartReturns.Standing standing(final PoreloContext context) {
         return new RestartReturns(context)
                 .standings(new TaskInventory(TaskInventory.Parts.of(context)).tasks())
-                .get(NIGHT)
-                .state();
+                .get(NIGHT);
     }
 
     private static void register(

@@ -10,6 +10,7 @@ import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.app.task.TaskLaunch.CredentialRefusal;
 import org.fuin.porelo.app.task.TaskLaunch.PartsRefused;
+import org.fuin.porelo.app.taskstate.HostDirectories.HostDirectoryRefused;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
@@ -51,6 +52,13 @@ interface BringBackPorts {
      * @param refusal What it recorded, or {@code null} for nothing.
      */
     void credentialRefusal(@Nullable CredentialRefusal refusal);
+
+    /**
+     * Keeps why the task's directory of this host refused it.
+     *
+     * @param refusal The refusal.
+     */
+    void hostDirectoryRefused(HostDirectoryRefused refusal);
 
     /**
      * Takes the container a task name gives for the task it is of, saying so as a notice.

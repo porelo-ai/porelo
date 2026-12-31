@@ -179,7 +179,14 @@ public final class PodmanArguments {
                                     host
                                             + ":"
                                             + volume.mountPoint()
-                                            + (volume.readOnly() ? ":ro,Z" : ":Z"));
+                                            + (volume.readOnly() ? ":ro," : ":")
+                                            // Shared for the person's own directory alone: a
+                                            // private label would shut it to every other task.
+                                            + (volume.purpose()
+                                                            == ContainerDescription.Volume.Purpose
+                                                                    .EXCHANGE
+                                                    ? "z"
+                                                    : "Z"));
                         });
 
         arguments.add(description.image());

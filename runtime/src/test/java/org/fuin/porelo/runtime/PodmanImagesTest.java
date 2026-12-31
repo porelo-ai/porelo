@@ -103,6 +103,31 @@ class PodmanImagesTest extends TaskImagesContract {
                 .hasMessageContaining("cannot open storage");
     }
 
+    // Harm: a person's directory is opened to an account of this host that is not the task's.
+    @Test
+    void anImagesUserIsMappedToThisHostAsPodmanMapsIt() {
+        runner.answering("--entrypoint=id c0ffee -u agent", "1001\n")
+                .answering(
+                        "IDMappings",
+                        "{\"gidmap\":[],\"uidmap\":["
+                                + "{\"container_id\":0,\"host_id\":1000,\"size\":1},"
+                                + "{\"container_id\":1,\"host_id\":100000,\"size\":65536}]}\n");
+
+        assertThat(podman.hostUser("c0ffee", "agent")).as("in the second range").hasValue(101000);
+    }
+
+    @Test
+    void aUserPodmanDoesNotMapOrTheImageLacksHasNoNumber() {
+        runner.answering("--entrypoint=id c0ffee -u agent", "70000\n")
+                .failing("--entrypoint=id c0ffee -u gone", 1, "id: 'gone': no such user")
+                .answering(
+                        "IDMappings",
+                        "{\"uidmap\":[{\"container_id\":0,\"host_id\":1000,\"size\":1}]}\n");
+
+        assertThat(podman.hostUser("c0ffee", "agent")).as("outside every range").isEmpty();
+        assertThat(podman.hostUser("c0ffee", "gone")).as("no such user").isEmpty();
+    }
+
     // Harm: a container of the person's goes with an image of Porelo's.
     @Test
     void anImageAContainerUsesIsRemovedOnlyByForce() {

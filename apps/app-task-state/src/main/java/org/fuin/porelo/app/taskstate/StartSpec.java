@@ -32,6 +32,7 @@ import org.jspecify.annotations.Nullable;
  * @param startGate What the container is made, recorded and first started through.
  * @param containerImages The full names of the images the task's builds may start containers from;
  *     empty for a task whose builds start none.
+ * @param exchange The directory of this host the person had mounted, or {@code null} for none.
  */
 public record StartSpec(
         Project project,
@@ -47,7 +48,16 @@ public record StartSpec(
         String task,
         @Nullable String shortName,
         TaskRunner.StartGate startGate,
-        List<String> containerImages) {
+        List<String> containerImages,
+        @Nullable Exchange exchange) {
+
+    /**
+     * A directory of this host that is mounted into the task.
+     *
+     * @param directory It, checked and held open.
+     * @param accepted When the person accepted the reminder.
+     */
+    public record Exchange(HostDirectories.Pinned directory, java.time.Instant accepted) {}
 
     /** Reports nothing: what a start that names no progress is given. */
     private static final TaskRunner.StartProgress NO_PROGRESS =
@@ -99,7 +109,8 @@ public record StartSpec(
                 .task(task)
                 .shortName(shortName)
                 .startGate(startGate)
-                .containerImages(containerImages);
+                .containerImages(containerImages)
+                .exchange(exchange);
     }
 
     /**
@@ -130,7 +141,20 @@ public record StartSpec(
 
         private List<String> containerImages = List.of();
 
+        private @Nullable Exchange exchange;
+
         private Builder() {}
+
+        /**
+         * Sets {@code exchange}. Defaults to {@code null}.
+         *
+         * @param value The directory of this host the person had mounted, or {@code null}.
+         * @return This builder.
+         */
+        public Builder exchange(final @Nullable Exchange value) {
+            this.exchange = value;
+            return this;
+        }
 
         /**
          * Sets {@code containerImages}. Defaults to {@code List.of()}.
@@ -333,7 +357,8 @@ public record StartSpec(
                             : ContainerName.taskIn(chosen.name(), named),
                     shortName,
                     startGate,
-                    containerImages);
+                    containerImages,
+                    exchange);
         }
     }
 }
