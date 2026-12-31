@@ -1,0 +1,2 @@
+title: Every task image gets unzip and xz where the base image lacks them and has a package manager, so an agent unpacks a .zip and a .tar.xz
+type: added

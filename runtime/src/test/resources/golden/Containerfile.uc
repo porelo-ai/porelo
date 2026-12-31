@@ -117,13 +117,18 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
     else echo 'no curl/git/ssh/tmux/setpriv/dig/socat and no known package manager in ubuntu:24.04' >&2; exit 1; \
     fi
 
-# Python 3 for the agents that evaluate it and less for the programs that page through it, each added
-# where it is missing and the image has a package manager. Neither is one of the tools above that a
-# task needs: an image without them, and without a way to add them, still builds.
+# Python 3 for the agents that evaluate it, less for the programs that page through it, unzip and xz
+# to unpack a .zip and a .tar.xz, each added where it is missing and the image has a package manager.
+# None is one of the tools above that a task needs: an image without them, and without a way to add
+# them, still builds.
 RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives,sharing=locked set -eux; \
     missing=; \
     command -v python3 >/dev/null 2>&1 || missing="$missing python3"; \
     command -v less >/dev/null 2>&1 || missing="$missing less"; \
+    command -v unzip >/dev/null 2>&1 || missing="$missing unzip"; \
+    if command -v xz >/dev/null 2>&1; then :; \
+    elif command -v apt-get >/dev/null 2>&1; then missing="$missing xz-utils"; \
+    else missing="$missing xz"; fi; \
     if [ -z "$missing" ]; then :; \
     elif command -v apt-get >/dev/null 2>&1; then \
         porelo_bound=180; porelo_log=/var/tmp/porelo-apt-log; mkdir -p /var/tmp; porelo_failing=; \
@@ -313,6 +318,6 @@ ENV PATH=/usr/local/bin:/usr/bin:/bin:/home/agent/.local/bin
 ENV LANG=C.UTF-8
 
 LABEL org.fuin.porelo.project="uc"
-LABEL org.fuin.porelo.recipe="c507b83fec869c7e"
+LABEL org.fuin.porelo.recipe="76f4cfbc8d438d71"
 LABEL org.fuin.porelo.security-class="guarded"
 LABEL org.fuin.porelo.settings=""

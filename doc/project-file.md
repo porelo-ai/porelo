@@ -134,9 +134,10 @@ repositories:
 
 image:
 
-  # Required. What the task image is built from. Porelo adds curl, git, ssh, tmux, dig, python3
-  # and less with apt, apk or dnf; a base without them must ship curl, git, ssh, tmux and dig itself,
-  # and builds without python3 or less if it has neither the program nor a package manager.
+  # Required. What the task image is built from. Porelo adds curl, git, ssh, tmux, dig, python3,
+  # less, unzip and xz with apt, apk or dnf; a base without them must ship curl, git, ssh, tmux and
+  # dig itself, and builds without python3, less, unzip or xz if it has neither the program nor a
+  # package manager.
   # An image made for another processor than this machine's is refused before anything is built, and
   # so is one a COPY in 'run' names. A tag or the digest of an index gives this machine's own.
   # On Alpine a task runs only with an agent built for its C library; another one is refused.

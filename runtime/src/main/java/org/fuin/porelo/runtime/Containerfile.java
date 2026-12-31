@@ -156,7 +156,9 @@ public final class Containerfile {
                     "tmux",
                     "util-linux",
                     "python3",
-                    "less");
+                    "less",
+                    "unzip",
+                    "xz-utils");
 
     /** Where the sources step's per-source commands go, replaced once the lines are listed. */
     private static final String POINTING = "\u0000pointing";
@@ -766,13 +768,18 @@ public final class Containerfile {
                                         + "' >&2; exit 1; \\",
                                 "    fi",
                                 "",
-                                "# Python 3 for the agents that evaluate it and less for the programs that page through it, each added",
-                                "# where it is missing and the image has a package manager. Neither is one of the tools above that a",
-                                "# task needs: an image without them, and without a way to add them, still builds.",
+                                "# Python 3 for the agents that evaluate it, less for the programs that page through it, unzip and xz",
+                                "# to unpack a .zip and a .tar.xz, each added where it is missing and the image has a package manager.",
+                                "# None is one of the tools above that a task needs: an image without them, and without a way to add",
+                                "# them, still builds.",
                                 aptRun(project),
                                 "    missing=; \\",
                                 "    command -v python3 >/dev/null 2>&1 || missing=\"$missing python3\"; \\",
                                 "    command -v less >/dev/null 2>&1 || missing=\"$missing less\"; \\",
+                                "    command -v unzip >/dev/null 2>&1 || missing=\"$missing unzip\"; \\",
+                                "    if command -v xz >/dev/null 2>&1; then :; \\",
+                                "    elif command -v apt-get >/dev/null 2>&1; then missing=\"$missing xz-utils\"; \\",
+                                "    else missing=\"$missing xz\"; fi; \\",
                                 "    if [ -z \"$missing\" ]; then :; \\",
                                 "    elif command -v apt-get >/dev/null 2>&1; then \\",
                                 UPDATE + "$missing",

@@ -85,7 +85,9 @@ class ImageSettingsTest {
                         "tmux",
                         "util-linux",
                         "python3",
-                        "less");
+                        "less",
+                        "unzip",
+                        "xz-utils");
     }
 
     @Test

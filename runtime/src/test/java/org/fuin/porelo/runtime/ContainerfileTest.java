@@ -126,7 +126,7 @@ class ContainerfileTest {
     }
 
     @Test
-    void everyTaskImageGetsPython3AndLessWhereItCanAndNoImageFailsForWantOfThem() {
+    void everyTaskImageGetsTheOptionalToolsWhereItCanAndNoImageFailsForWantOfThem() {
 
         // An agent that evaluates Python warned at every start in 'default': its image had no
         // Python, and a person cannot change 'default'.
@@ -143,6 +143,8 @@ class ContainerfileTest {
         assertThat(rendered)
                 .contains("command -v python3 >/dev/null 2>&1 || missing=\"$missing python3\";")
                 .contains("command -v less >/dev/null 2>&1 || missing=\"$missing less\";")
+                .contains("command -v unzip >/dev/null 2>&1 || missing=\"$missing unzip\";")
+                .contains("if command -v xz >/dev/null 2>&1; then :;")
                 .contains("apt-get install -y --no-install-recommends $missing")
                 .contains("apk add --no-cache $missing")
                 .contains("dnf install -y $missing");
@@ -153,19 +155,36 @@ class ContainerfileTest {
     }
 
     @Test
-    void aBaseThatBringsPython3ButNoLessGetsLessAlone(@TempDir Path directory) throws Exception {
-        final Run run = runOptionalToolsStep(directory, "python3", "apt-get");
+    void aBaseThatBringsPython3AndTheUnpackersButNoLessGetsLessAlone(@TempDir Path directory)
+            throws Exception {
+        final Run run = runOptionalToolsStep(directory, "python3", "unzip", "xz", "apt-get");
 
         assertThat(run.code()).as("the build goes on: %s", run.output()).isZero();
         assertThat(run.log())
                 .as("the base's own python3 is not joined by the distribution's")
                 .contains("install -y --no-install-recommends less")
-                .doesNotContain("python3");
+                .doesNotContain("python3", "unzip", "xz");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "apt-get,install -y --no-install-recommends unzip xz-utils",
+        "apk,add --no-cache unzip xz",
+        "dnf,install -y unzip xz"
+    })
+    void aBaseWithoutUnzipAndXzGetsThemByTheNamesOfItsPackageManager(
+            final String manager, final String asked, @TempDir final Path directory)
+            throws Exception {
+        final Run run = runOptionalToolsStep(directory, "python3", "less", manager);
+
+        assertThat(run.code()).as("the build goes on: %s", run.output()).isZero();
+        assertThat(run.log().lines().map(String::strip)).contains(asked);
     }
 
     @Test
-    void aBaseWithBothOptionalToolsAsksNoPackageManager(@TempDir Path directory) throws Exception {
-        final Run run = runOptionalToolsStep(directory, "python3", "less", "apt-get");
+    void aBaseWithEveryOptionalToolAsksNoPackageManager(@TempDir Path directory) throws Exception {
+        final Run run =
+                runOptionalToolsStep(directory, "python3", "less", "unzip", "xz", "apt-get");
 
         assertThat(run.code()).as("the build goes on: %s", run.output()).isZero();
         assertThat(run.log()).isEmpty();
@@ -178,7 +197,7 @@ class ContainerfileTest {
 
         assertThat(run.code()).as("the build goes on: %s", run.output()).isZero();
         assertThat(run.output())
-                .contains("no less in ubuntu:24.04 and no package manager to add it");
+                .contains("no less unzip xz in ubuntu:24.04 and no package manager to add it");
     }
 
     /** Runs the optional tools' step where only the named programs are there, each a stand-in. */
