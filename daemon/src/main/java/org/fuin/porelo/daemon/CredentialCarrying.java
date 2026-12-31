@@ -132,14 +132,41 @@ final class CredentialCarrying {
                         || org.fuin.porelo.app.model.ProviderCredentials.ACCESS_TOKEN.equals(kind);
     }
 
-    /** Reads what a provider's record holds, or {@code null} when it has none. */
+    /**
+     * Reads what a provider's record holds, its API key before any sign-in, or {@code null} when it
+     * has none. A record restricted to a service or a function is not looked at: the copy would
+     * carry no restriction, so the host could use it more widely than this machine.
+     */
     private static @Nullable VaultEntry kept(
             final PoreloContext context,
             final org.fuin.porelo.agent.api.ProviderDefinition provider) {
-        return new org.fuin.porelo.app.model.ProviderCredentials(context)
-                .held(provider, null, List.of())
-                .map(org.fuin.porelo.app.model.ProviderCredentials.Held::view)
-                .orElse(null);
+        final org.fuin.porelo.core.credential.CredentialRegistry whole =
+                new org.fuin.porelo.core.credential.CredentialRegistry(
+                        context.credentialRegistry().all().stream()
+                                .filter(record -> record.exception() == null)
+                                .toList());
+        final List<String> kinds =
+                new ArrayList<>(List.of(org.fuin.porelo.app.model.ProviderCredentials.API_KEY));
+        kinds.addAll(org.fuin.porelo.app.model.ProviderCredentials.KINDS);
+        for (final String kind : kinds) {
+            final org.fuin.porelo.core.credential.Credential record;
+            try {
+                record =
+                        whole.answer(
+                                org.fuin.porelo.app.model.ProviderCredentials.need(provider, kind),
+                                java.util.Set.of(kind));
+            } catch (org.fuin.porelo.core.credential.NoCredential none) {
+                continue;
+            }
+            final Optional<VaultEntry> entry =
+                    new org.fuin.porelo.app.model.ProviderCredentials(context)
+                            .lend(record)
+                            .map(lent -> org.fuin.porelo.app.base.ProviderViews.view(record, lent));
+            if (entry.isPresent()) {
+                return entry.get();
+            }
+        }
+        return null;
     }
 
     /** Refuses a sign-in before anything is sealed: its copy could not be renewed there. */

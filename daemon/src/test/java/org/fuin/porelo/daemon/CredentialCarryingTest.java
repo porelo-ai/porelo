@@ -584,6 +584,95 @@ class CredentialCarryingTest {
                 .containsEntry("kind", "api-key");
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "oauth, api-key, SEALED, api-key",
+        "access-token, api-key, SEALED, api-key",
+        "oauth, access-token, SIGN_IN_INSTEAD, ''"
+    })
+    void ofTwoKindsTheKeyIsSealedAndNeverASignIn(
+            final String one, final String two, final String outcome, final String kind)
+            throws Exception {
+        here = unlocked("here", Map.of());
+        host = unlocked("host", Map.of());
+        installed(here, "none");
+        keeps(one);
+        keeps(two);
+
+        assertThat(sealing(here, Map.of("key", receiving().receiver(host).key(), "name", "alpha")))
+                .containsEntry("outcome", outcome)
+                .containsEntry("kind", kind);
+    }
+
+    /** Harm: a host may use a key more widely than the person allowed here. */
+    @Test
+    void aKeyRestrictedToAFunctionIsNotCarried() throws Exception {
+        here = unlocked("here", Map.of());
+        installed(here, "none");
+        restricted();
+        final org.fuin.porelo.vault.CredentialSeal.Receiver alone =
+                org.fuin.porelo.vault.CredentialSeal.receiver();
+
+        assertThat(sealing(here, Map.of("key", alone.publicKey(), "name", "alpha")))
+                .containsEntry("outcome", "NO_SUCH_ENTRY")
+                .containsEntry("sealed", "");
+    }
+
+    /** Harm: a host gets a key the person did not pick. */
+    @Test
+    void besideARestrictedKeyTheWholeProvidersIsCarried() throws Exception {
+        here = unlocked("here", Map.of());
+        installed(here, "none");
+        restricted();
+        keeps("api-key");
+        final org.fuin.porelo.vault.CredentialSeal.Receiver beside =
+                org.fuin.porelo.vault.CredentialSeal.receiver();
+        final Map<String, Object> sealed =
+                sealing(here, Map.of("key", beside.publicKey(), "name", "alpha"));
+
+        assertThat(sealed).containsEntry("outcome", "SEALED");
+        assertThat(beside.open((String) sealed.get("sealed"), "alpha", "api-key").value())
+                .as("the key for the whole provider")
+                .isEqualTo(VALUE);
+    }
+
+    /** Keeps an API key of the provider alpha that is for model calls alone. */
+    private void restricted() throws Exception {
+        final org.fuin.porelo.core.credential.Credential whole =
+                org.fuin.porelo.app.model.ProviderCredentials.record(
+                        here.providers().get("alpha"),
+                        org.fuin.porelo.app.model.ProviderCredentials.Signed.of(
+                                "api-key", "restricted-marker", null, null, Map.of(), null));
+        assertThat(
+                        new org.fuin.porelo.app.model.CredentialDeclarations(here)
+                                .store(
+                                        new org.fuin.porelo.core.credential.Credential(
+                                                "alpha-restricted",
+                                                whole.instance(),
+                                                new org.fuin.porelo.core.credential.Credential
+                                                        .Scope(
+                                                        org.fuin.porelo.app.model
+                                                                .ProviderCredentials.SERVICE,
+                                                        java.util.List.of(
+                                                                org.fuin.porelo.app.model
+                                                                        .ProviderCredentials
+                                                                        .FUNCTION)),
+                                                whole.holder(),
+                                                null,
+                                                whole.kind(),
+                                                Map.of(),
+                                                Map.of(),
+                                                whole.source(),
+                                                null,
+                                                null,
+                                                false),
+                                        "restricted-marker",
+                                        false,
+                                        here.opener().orElseThrow())
+                                .recorded())
+                .isTrue();
+    }
+
     @Test
     void anAgentWithNoSignInAnswersNothingToImportAndNoBlob() throws Exception {
         here = unlocked("here", Map.of());
