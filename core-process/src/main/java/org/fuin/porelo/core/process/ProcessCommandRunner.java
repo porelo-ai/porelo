@@ -164,7 +164,7 @@ public class ProcessCommandRunner implements CommandRunner {
             final Duration limit = limit(command);
             try {
                 if (!process.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {
-                    end(process);
+                    endAndWait(process);
                     finish(outThread, errThread, fifo);
                     throw CommandException.timedOut(command, limit, err.text());
                 }
@@ -177,11 +177,7 @@ public class ProcessCommandRunner implements CommandRunner {
             } catch (InterruptedException ex) {
                 // Called off: the program and everything it started end now, and the caller hears
                 // a cancellation, not a failure of the program's own.
-                end(process);
-                // The caller deletes the folder it ran in next.
-                process.onExit()
-                        .completeOnTimeout(process, OUTPUT_GRACE_MILLIS, TimeUnit.MILLISECONDS)
-                        .join();
+                endAndWait(process);
                 Thread.currentThread().interrupt();
                 throw CommandException.cancelled(command, err.text());
             } finally {
@@ -452,6 +448,9 @@ public class ProcessCommandRunner implements CommandRunner {
      */
     private static final long OUTPUT_GRACE_MILLIS = 2000;
 
+    /** How long until an ended program that is still there is looked at again. */
+    private static final long LOOKED_AGAIN_MILLIS = 10;
+
     /** How long a reader still waiting after the program's end is left before it is told again. */
     private static final long END_SAID_AGAIN_MILLIS = 50;
 
@@ -459,6 +458,22 @@ public class ProcessCommandRunner implements CommandRunner {
     static void end(Process process) {
         process.descendants().forEach(ProcessHandle::destroyForcibly);
         process.destroyForcibly();
+    }
+
+    /**
+     * Ends a program as {@link #end} does and waits a moment until it is gone, since the caller may
+     * delete the folder it ran in next. What it starts until then is ended too: once it is gone,
+     * nothing says any more who started that.
+     */
+    private static void endAndWait(final Process process) {
+        end(process);
+        final long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(OUTPUT_GRACE_MILLIS);
+        while (process.isAlive() && System.nanoTime() < until) {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+            process.onExit()
+                    .completeOnTimeout(process, LOOKED_AGAIN_MILLIS, TimeUnit.MILLISECONDS)
+                    .join();
+        }
     }
 
     private static void joinInput(Thread thread) {

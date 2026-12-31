@@ -16,6 +16,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.core.process.CalledOff;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.FirstAnswer;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.gate.GitCredentials;
@@ -33,12 +34,6 @@ import org.jspecify.annotations.Nullable;
  * with what fixes it.
  */
 public final class UpstreamProbe {
-
-    /**
-     * How long ssh may take to connect, so an unreachable host costs a start seconds, not minutes;
-     * times the services factor.
-     */
-    static final int CONNECT_SECONDS = 10;
 
     /** What a path may not carry into words: a control, format or line character. */
     private static final java.util.regex.Pattern HIDDEN =
@@ -83,8 +78,13 @@ public final class UpstreamProbe {
      * @param refuses Whether the start must stop: there is no mirror yet, and the clone needs the
      *     upstream. With a mirror the start goes on from what it holds, as its refresh already
      *     allows, and this is a warning.
+     * @param silentFor How long the host was waited for without an answer, so that a start does not
+     *     wait for it again; {@code null} for every other cause.
      */
-    public record Finding(Answer answer, boolean refuses) {}
+    public record Finding(Answer answer, boolean refuses, java.time.@Nullable Duration silentFor) {}
+
+    /** What a read that failed says, and how long a silent host was waited for. */
+    private record Unreadable(Answer answer, java.time.@Nullable Duration silentFor) {}
 
     /**
      * Reads the upstream a gated start of one repository would clone or refresh from, and asks it
@@ -135,10 +135,18 @@ public final class UpstreamProbe {
         if (address == null || address.isBlank()) {
             return null;
         }
-        final Answer answer =
-                remote(address) ? probe(context, lending, address, directory) : local(address);
+        final Unreadable found;
+        if (remote(address)) {
+            found = probe(context, lending, address, directory);
+        } else {
+            final Answer answer = local(address);
+            found = answer == null ? null : new Unreadable(answer, null);
+        }
         // An offline project names no upstream, and takes no --upstream: it never gets here.
-        return answer == null ? null : new Finding(answer, !mirrored(context, project, repository));
+        return found == null
+                ? null
+                : new Finding(
+                        found.answer(), !mirrored(context, project, repository), found.silentFor());
     }
 
     /**
@@ -247,10 +255,11 @@ public final class UpstreamProbe {
      */
     public static @Nullable Answer probe(
             final PoreloContext context, final GitCredentials lending, final String url) {
-        return probe(context, lending, url, null);
+        final Unreadable found = probe(context, lending, url, null);
+        return found == null ? null : found.answer();
     }
 
-    private static @Nullable Answer probe(
+    private static @Nullable Unreadable probe(
             final PoreloContext context,
             final GitCredentials lending,
             final String url,
@@ -262,31 +271,48 @@ public final class UpstreamProbe {
             command.addAll(List.of("ls-remote", "--heads", "--end-of-options", url));
             final Command listing =
                     Command.of(command)
-                            .withEnvironment(bounded(lease.environment(), context.limits()));
+                            .withEnvironment(bounded(lease.environment(), context.limits()))
+                            .withLimitInstead(FirstAnswer.limit(context.limits()));
             asked =
                     UnattendedGit.runner(context)
                             .run(directory == null ? listing : listing.in(directory));
         } catch (final org.fuin.porelo.core.net.GitTrustRefused ex) {
-            return trust(context, url, ex.reason());
+            return new Unreadable(trust(context, url, ex.reason()), null);
         } catch (final RuntimeException ex) {
             CalledOff.passOn(ex);
-            return new Answer(
-                    Cause.UNREADABLE,
-                    "the upstream check for "
-                            + url
-                            + " could not finish"
-                            + unfinished(ex)
-                            + ". Check the credential declaration and its source before retrying.",
-                    "porelo credentials list");
+            final java.time.Duration limit =
+                    ex instanceof org.fuin.porelo.core.process.CommandException git
+                            ? git.limit()
+                            : null;
+            if (limit != null) {
+                return new Unreadable(
+                        new Answer(
+                                Cause.UNREACHABLE,
+                                HostKeys.nameOf(url)
+                                        + " did not answer within "
+                                        + limit.toSeconds()
+                                        + " s",
+                                ""),
+                        limit);
+            }
+            return new Unreadable(
+                    new Answer(
+                            Cause.UNREADABLE,
+                            "the upstream check for "
+                                    + url
+                                    + " could not finish"
+                                    + unfinished(ex)
+                                    + ". Check the credential declaration and its source before"
+                                    + " retrying.",
+                            "porelo credentials list"),
+                    null);
         }
         if (asked.successful()) {
             return null;
         }
-        return answer(context, url, asked.standardError() + "\n" + asked.standardOutput());
+        return new Unreadable(
+                answer(context, url, asked.standardError() + "\n" + asked.standardOutput()), null);
     }
-
-    /** How long one listing of branches may take, times the services factor. */
-    private static final java.time.Duration LISTING = java.time.Duration.ofSeconds(30);
 
     /** Branches that were not read, with why and what fixes it. */
     public static final class Unread extends RuntimeException {
@@ -339,7 +365,7 @@ public final class UpstreamProbe {
             final GitCredentials lending,
             final String url,
             final java.util.concurrent.Semaphore places) {
-        return branches(context, lending, url, places, context.limits().services(LISTING));
+        return branches(context, lending, url, places, FirstAnswer.limit(context.limits()));
     }
 
     /** The wait for a place counts against the listing's time, so a caller waits no longer. */
@@ -456,7 +482,7 @@ public final class UpstreamProbe {
                                     UnattendedGit.runner(context),
                                     lending,
                                     lent -> bounded(lent, context.limits()),
-                                    context.limits().services(LISTING))
+                                    FirstAnswer.limit(context.limits()))
                             .branches(url, List.of(beside));
             final String main = read.defaultBranch();
             return main == null
@@ -526,15 +552,19 @@ public final class UpstreamProbe {
                 : " (" + ex.getClass().getSimpleName() + ")";
     }
 
+    /** By how many seconds ssh and git wait longer than the program they run in may. */
+    private static final long LATER = 5;
+
     /**
      * Never a prompt, and never a wait without end: a start has no terminal for ssh to ask on, and
-     * a host that does not answer must cost seconds.
+     * a host that does not answer must cost seconds. Nor does ssh or http give up before a host's
+     * first answer may still come.
      */
     static Map<String, String> bounded(final Map<String, String> lent, final LimitFactors limits) {
-        final long seconds =
-                Math.ceilDiv(
-                        limits.services(java.time.Duration.ofSeconds(CONNECT_SECONDS)).toMillis(),
-                        1000);
+        // Later than the limit the program itself is ended at, so that this end always comes first
+        // and says that the host did not answer; ssh's and git's own would leave it to be asked
+        // again.
+        final long seconds = Math.ceilDiv(FirstAnswer.limit(limits).toMillis(), 1000) + LATER;
         final Map<String, String> environment = new LinkedHashMap<>(lent);
         final String ssh = environment.getOrDefault("GIT_SSH_COMMAND", "ssh");
         environment.put(

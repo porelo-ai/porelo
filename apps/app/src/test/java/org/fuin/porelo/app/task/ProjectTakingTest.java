@@ -95,7 +95,9 @@ class ProjectTakingTest {
                                                 ? helperAnswers(command)
                                                 : machine.runner.run(
                                                         new Command(
-                                                                command.arguments().stream()
+                                                                answeredBy(command)
+                                                                        .arguments()
+                                                                        .stream()
                                                                         .map(
                                                                                 this
                                                                                         ::toTheTestsRepository)
@@ -136,6 +138,20 @@ class ProjectTakingTest {
             server.stop(0);
         }
         machine.close();
+    }
+
+    /** The address whose host stays silent, and how often git was sent there. */
+    private @Nullable String silentAddress;
+
+    private int waited;
+
+    private Command answeredBy(final Command command) {
+        if (silentAddress != null && command.arguments().contains(silentAddress)) {
+            waited++;
+            throw org.fuin.porelo.core.process.CommandException.timedOut(
+                    command, java.time.Duration.ofSeconds(30), "");
+        }
+        return command;
     }
 
     private boolean isTheHostsHelper(final Command command) {
@@ -1088,6 +1104,19 @@ class ProjectTakingTest {
         refusedHoldingNoToken(69, "cannot-say");
 
         assertThat(asked).as("one more, not more").hasSize(2);
+    }
+
+    // Harm: a start waits for one silent host twice, holding the project's lock meanwhile.
+    @Test
+    void a_gate_that_stays_silent_is_not_asked_once_more() throws Exception {
+        silentAddress = gate(SECRET);
+        hostFile("", "", silentAddress);
+        helperGivesToken(SECRET);
+        helperGivesToken(SECRET);
+
+        refusedHoldingNoToken(69, "cannot-say");
+
+        assertThat(waited).as("how often the silent host was waited for").isEqualTo(1);
     }
 
     @Test

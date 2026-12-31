@@ -190,4 +190,17 @@ class UnattendedGitTest {
         UnattendedGit.runner(machine).run(command);
         assertThat(commands).containsExactly(command);
     }
+
+    // Harm: with a high services factor a slow host is cut at the runner's ten minutes all the
+    // same.
+    @Test
+    void aLimitInPlaceOfTheRunnersStaysOne() {
+        UnattendedGit.runner(context())
+                .run(
+                        Command.of("git", "ls-remote", "origin")
+                                .withLimitInstead(java.time.Duration.ofMinutes(15)));
+
+        assertThat(commands.getLast().timeout()).isEqualTo(java.time.Duration.ofMinutes(15));
+        assertThat(commands.getLast().limitInstead()).isTrue();
+    }
 }

@@ -22,6 +22,13 @@ public final class OrgProposalAccess {
                         machine,
                         machine.environment().apply(OrganizationAccess.AGENT),
                         organization);
+        return lent(machine, organization, usual).answeringWithin(usual.firstAnswer());
+    }
+
+    private static FetchAccess lent(
+            final AccountContext machine,
+            final OrganizationForge organization,
+            final FetchAccess usual) {
         return target -> {
             if (!organization.repository().startsWith("https://")
                     || !target.startsWith("https://")) {

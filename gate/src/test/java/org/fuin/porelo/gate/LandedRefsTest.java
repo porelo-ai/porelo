@@ -313,4 +313,24 @@ class LandedRefsTest extends GitGateFixture {
         assertThat(pushed.resolve("task-2")).as("another task's record").exists();
         assertThat(pushed.resolve(".task-2" + GitGate.HOST_PUSH_UNSETTLED)).exists();
     }
+
+    // Harm: a start that goes on in a branch waits ten minutes for a silent host.
+    @Test
+    @org.junit.jupiter.api.Timeout(30)
+    void aStartThatGoesOnInABranchLeavesASilentHostAtTheLimitOfTheAccount() throws Exception {
+        try (java.net.ServerSocket host =
+                new java.net.ServerSocket(0, 10, java.net.InetAddress.getLoopbackAddress())) {
+            final GitGate gate =
+                    new GitGate(
+                                    withGitConfig(Path.of("/dev/null")),
+                                    upstreamWithMain(),
+                                    GateMode.ONLINE,
+                                    "http://127.0.0.1:" + host.getLocalPort() + "/acme/repo.git")
+                            .limitedBy(org.fuin.porelo.wire.LimitFactors.parse("services=0.1"));
+
+            assertThatThrownBy(() -> gate.goOnIn("task-1", "topic", "0".repeat(40)))
+                    .isInstanceOf(GateException.class)
+                    .hasMessageContaining("did not answer within 3 s");
+        }
+    }
 }

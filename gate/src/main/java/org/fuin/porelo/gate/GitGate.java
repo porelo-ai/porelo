@@ -239,6 +239,10 @@ public class GitGate {
     /** How long the gate asks after a push the forge did not answer, at most. */
     private java.time.Duration askingAfter = ASKING_AFTER;
 
+    /** How long the upstream's host may take for its first answer. */
+    private volatile java.time.Duration firstAnswer =
+            org.fuin.porelo.core.process.FirstAnswer.LIMIT;
+
     /** What one git that reads waiting work may take; none before {@link #limitedBy}. */
     private BoundedGit.@Nullable Limit reviewLimit;
 
@@ -251,6 +255,7 @@ public class GitGate {
      */
     public GitGate limitedBy(final org.fuin.porelo.wire.LimitFactors limits) {
         this.askingAfter = askingAfter(limits);
+        this.firstAnswer = org.fuin.porelo.core.process.FirstAnswer.limit(limits);
         this.reviewLimit = HeldGit.limit(limits);
         return this;
     }
@@ -335,7 +340,7 @@ public class GitGate {
         this.mirror = mirror;
         this.mode = mode;
         this.upstreamUrl = upstreamUrl;
-        access = new MirrorAccess(runner, mirror);
+        access = new MirrorAccess(runner, mirror, () -> firstAnswer);
         refusals = new GitRefusals(mirror, upstreamUrl);
         repository =
                 new MirrorRepository(
@@ -479,7 +484,30 @@ public class GitGate {
      * @throws GateException If the mirror cannot be created.
      */
     public void initialize() {
-        repository.initialize();
+        initialize(Runnable::run);
+    }
+
+    /**
+     * As {@link #initialize()}, for a caller that makes several mirrors and copies one at a time.
+     *
+     * @param copying Runs the copy, once the seed's host has answered, so a silent one keeps no
+     *     other copy waiting; never called where the mirror is there.
+     * @throws GateException If the host does not answer or the mirror cannot be created.
+     */
+    public void initialize(final java.util.function.Consumer<Runnable> copying) {
+        repository.initialize(copying);
+    }
+
+    /**
+     * Returns this gate taking that its upstream's host left a question unanswered a moment ago, so
+     * whoever waited for it does not wait again: each question fails at once, as that one did.
+     *
+     * @param limit How long the host was waited for.
+     * @return This gate.
+     */
+    public GitGate leftUnanswered(final java.time.Duration limit) {
+        access.leftUnanswered(limit);
+        return this;
     }
 
     /**

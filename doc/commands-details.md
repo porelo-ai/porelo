@@ -540,9 +540,10 @@ for review is in it.
 
 The task has no gate and pushes nothing. Its end, whatever it holds, asks nothing about work:
 without `--rm` it is stopped and kept, with its result, until `task remove`; with `--rm` it is removed. A
-repository that cannot be read is named and left out, also where its host does not answer and this machine keeps an
-older copy. When none can be read, the start is refused (exit 69), unless every one with an address was left out
-because its host did not answer: then the task starts without them, as it does without a network.
+repository that cannot be read is named and left out, also where its host does not answer within
+[30 seconds](limits.md) and this machine keeps an older copy. When none can be read, the start is refused
+(exit 69), unless every one with an address was left out because its host did not answer: then the task starts
+without them, as it does without a network.
 
 It takes no
 `-r`, `--branch`, `--from`, `--no-gate` or `--upstream` (exit 64). Unnamed, the task is called `all`. A prompt run

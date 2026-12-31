@@ -1,7 +1,9 @@
 package org.fuin.porelo.organization.access;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.core.process.FirstAnswer;
 
 /**
  * What a fetch of the organization's repository needs, asked for by address and lent for the fetch
@@ -20,6 +22,37 @@ public interface FetchAccess {
      * @return The lease, which may hold nothing.
      */
     Lease lend(String address);
+
+    /**
+     * Returns how long the repository's host may take for its first answer. A fetch that follows
+     * the answer is not held to it.
+     *
+     * @return The limit, {@link FirstAnswer#LIMIT} unless the account's factors change it.
+     */
+    default Duration firstAnswer() {
+        return FirstAnswer.LIMIT;
+    }
+
+    /**
+     * Returns this access with another limit for a host's first answer.
+     *
+     * @param limit The limit.
+     * @return It, lending as this one does.
+     */
+    default FetchAccess answeringWithin(final Duration limit) {
+        final FetchAccess lending = this;
+        return new FetchAccess() {
+            @Override
+            public Lease lend(final String address) {
+                return lending.lend(address);
+            }
+
+            @Override
+            public Duration firstAnswer() {
+                return limit;
+            }
+        };
+    }
 
     /** What one fetch may use, and the undoing of it. */
     interface Lease extends AutoCloseable {

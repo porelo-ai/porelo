@@ -451,6 +451,58 @@ class WorkspaceSetupTest {
                 .isTrue();
     }
 
+    // Harm: one silent host keeps every repository this machine has no copy of yet from being
+    // copied, and several of them add up.
+    @Test
+    @org.junit.jupiter.api.Timeout(60)
+    void aSilentHostOfAFirstCopyKeepsNoOtherFirstCopyWaiting() throws Exception {
+        final String unanswered = "https://silent.invalid/acme/front.git";
+        final java.util.concurrent.CountDownLatch copied =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicBoolean meanwhile =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        beforeGit =
+                command -> {
+                    if (command.arguments().contains(unanswered)) {
+                        try {
+                            // Silent until the other copy is made, or longer than it may keep it.
+                            meanwhile.set(copied.await(10, java.util.concurrent.TimeUnit.SECONDS));
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                        }
+                        throw org.fuin.porelo.core.process.CommandException.timedOut(
+                                command, java.time.Duration.ofSeconds(30), "");
+                    }
+                    if (command.arguments().contains("clone")) {
+                        copied.countDown();
+                    }
+                };
+        final PoreloContext context = context();
+        final Project project =
+                project(upstream("front", "index.html"), upstream("back", "server.go"))
+                        .withRepositories(
+                                List.of(
+                                        new Repository("front", unanswered),
+                                        new Repository(
+                                                "back", dir.resolve("upstreams/back").toString())));
+        final StringWriter err = new StringWriter();
+
+        final List<String> read =
+                readAll(
+                        context,
+                        new WorkspaceSetup(context, "all", null),
+                        project,
+                        dir.resolve("state").resolve("all"),
+                        new StringWriter(),
+                        err);
+
+        assertThat(meanwhile).as("the other copy was made meanwhile").isTrue();
+        assertThat(read).containsExactly("back");
+        assertThat(err.toString())
+                .contains("repository 'front' is not read")
+                .contains("silent.invalid did not answer");
+    }
+
     // Harm: the task is given files no secret check has seen.
     @Test
     void filesOfAnEarlierStartThatCannotBeRemovedRefuseTheStart() throws Exception {

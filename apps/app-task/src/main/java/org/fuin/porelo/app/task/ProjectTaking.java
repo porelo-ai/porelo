@@ -28,6 +28,7 @@ import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.ToTheEnd;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.organization.OrganizationQuestions;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.access.OrganizationKeeping;
@@ -478,7 +479,11 @@ public final class ProjectTaking {
                                 ProjectFiles.Read judged =
                                         file.read(from, questionKeys(keys), placement);
                                 for (int left = tries - 1;
-                                        left > 0 && ProjectFiles.CANNOT_SAY.equals(judged.state());
+                                        left > 0
+                                                && ProjectFiles.CANNOT_SAY.equals(judged.state())
+                                                // A silent host is not waited for again.
+                                                && judged.cause()
+                                                        != OrganizationUnreachable.Cause.TIMEOUT;
                                         left--) {
                                     judged = file.read(from, questionKeys(keys), placement);
                                 }

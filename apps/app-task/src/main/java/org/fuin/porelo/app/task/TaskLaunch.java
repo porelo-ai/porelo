@@ -2189,6 +2189,9 @@ public final class TaskLaunch {
         return unreadableUpstream;
     }
 
+    /** How long the upstream's silent host was waited for, or {@code null} when it answered. */
+    private java.time.@Nullable Duration silentFor;
+
     /**
      * Reads the upstream of the repository this start is for, as the gate will.
      *
@@ -2204,11 +2207,14 @@ public final class TaskLaunch {
             return null;
         }
         try {
-            return UpstreamProbe.forStart(
-                    context,
-                    project,
-                    GateSupport.repository(project, request.repository()),
-                    upstream);
+            final UpstreamProbe.Finding found =
+                    UpstreamProbe.forStart(
+                            context,
+                            project,
+                            GateSupport.repository(project, request.repository()),
+                            upstream);
+            silentFor = found == null ? null : found.silentFor();
+            return found;
         } catch (final RuntimeException ex) {
             // A repository that is not there is refused as itself, by the check before this one.
             return null;
@@ -4803,6 +4809,7 @@ public final class TaskLaunch {
                                     public @Nullable TaskWorkspace open(
                                             final Project project, final boolean gated) {
                                         workspace().forgeBranch(forgeBranch);
+                                        workspace().silentFor(silentFor);
                                         return workspace()
                                                 .openWorkspace(
                                                         project,

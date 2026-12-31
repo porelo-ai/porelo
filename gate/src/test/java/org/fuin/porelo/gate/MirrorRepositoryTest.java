@@ -807,10 +807,10 @@ class MirrorRepositoryTest extends GitGateFixture {
                         upstream.toString(),
                         org.fuin.porelo.core.project.BranchScheme.DEFAULT,
                         leases);
-        byDefault.initialize();
+        byDefault.initialize(Runnable::run);
         final MirrorRepository byOwn =
                 repositoryOf(root.resolve("b.git"), upstream.toString(), own, leases);
-        byOwn.initialize();
+        byOwn.initialize(Runnable::run);
 
         assertThat(byDefault.refresh()).isEmpty();
         assertThat(byOwn.refresh()).isEmpty();
@@ -834,7 +834,7 @@ class MirrorRepositoryTest extends GitGateFixture {
                         upstream.toString(),
                         org.fuin.porelo.core.project.BranchScheme.DEFAULT,
                         leases);
-        original.initialize();
+        original.initialize(Runnable::run);
         final int afterInitialize = leases.get();
 
         original.refresh();
@@ -866,5 +866,117 @@ class MirrorRepositoryTest extends GitGateFixture {
                 .isTrue();
         assertThat(original.restoringAt(root.resolve("e.git")).taskBranch("refs/heads/feature/x"))
                 .isFalse();
+    }
+
+    /** A host that accepts a connection and never says a word. */
+    private static java.net.ServerSocket silentHost() throws IOException {
+        return new java.net.ServerSocket(0, 10, java.net.InetAddress.getLoopbackAddress());
+    }
+
+    private static String repositoryAt(final java.net.ServerSocket host) {
+        return "http://127.0.0.1:" + host.getLocalPort() + "/acme/repo.git";
+    }
+
+    /** The mirror at an address, whose host may take a second for its first answer. */
+    private MirrorRepository impatient(final String upstream, final CommandRunner git) {
+        return new MirrorRepository(
+                new MirrorAccess(git, mirror, () -> java.time.Duration.ofSeconds(1)),
+                GateMode.ONLINE,
+                upstream,
+                upstream,
+                () -> GitCredentials.NONE,
+                () -> org.fuin.porelo.core.project.BranchScheme.DEFAULT,
+                () -> null);
+    }
+
+    // Harm: one silent host holds a start for the ten minutes any program may take.
+    @Test
+    @org.junit.jupiter.api.Timeout(30)
+    void aHostThatNeverAnswersIsLeftAtTheLimitAndTheMirrorKeepsWhatItHeld() throws IOException {
+        final CommandRunner git = withGitConfig(Path.of("/dev/null"));
+        impatient(upstreamWithMain().toString(), git).initialize(Runnable::run);
+        final String before = at(mirror, "refs/heads/main");
+        try (java.net.ServerSocket host = silentHost()) {
+            final MirrorRepository silent = impatient(repositoryAt(host), git);
+
+            assertThat(silent.refresh())
+                    .contains("starts from what it holds")
+                    .contains("did not answer within 1 s");
+            assertThatThrownBy(silent::refreshOrFail)
+                    .as("a caller still tells a silent host from one that refuses")
+                    .hasCauseInstanceOf(org.fuin.porelo.core.process.CommandException.class);
+            assertThat(silent.taken("porelo/task-1", false))
+                    .as("whether a branch is free there")
+                    .contains("did not answer within 1 s");
+        }
+        assertThat(at(mirror, "refs/heads/main")).isEqualTo(before);
+    }
+
+    // Harm: a first copy waits for a silent host, and every other first copy waits behind it.
+    @Test
+    @org.junit.jupiter.api.Timeout(30)
+    void aFirstCopyOfASilentHostTakesNoTurnAndLeavesNothing() throws IOException {
+        mirror = root.resolve("gates").resolve("mirror.git");
+        final java.util.concurrent.atomic.AtomicInteger turns =
+                new java.util.concurrent.atomic.AtomicInteger();
+        try (java.net.ServerSocket host = silentHost()) {
+            assertThatThrownBy(
+                            () ->
+                                    impatient(
+                                                    repositoryAt(host),
+                                                    withGitConfig(Path.of("/dev/null")))
+                                            .initialize(
+                                                    copy -> {
+                                                        turns.incrementAndGet();
+                                                        copy.run();
+                                                    }))
+                    .isInstanceOf(GateException.class)
+                    .hasMessageContaining("did not answer within 1 s");
+        }
+        assertThat(turns).as("copies that took their turn").hasValue(0);
+        assertThat(entries(mirror.getParent())).as("what is left beside the mirror").isEmpty();
+    }
+
+    // Harm: a large repository on a slow line can never be copied or brought up to date.
+    @Test
+    @org.junit.jupiter.api.Timeout(60)
+    void aCopyAndAFetchThatTakeLongerThanTheLimitAreNotCut() throws IOException {
+        final Path upstream = upstreamWithMain();
+        final CommandRunner git = withGitConfig(Path.of("/dev/null"));
+        final CommandRunner slow =
+                command -> {
+                    if (!command.arguments().contains("clone")
+                            && !command.arguments().contains("fetch")) {
+                        return git.run(command);
+                    }
+                    final List<String> words =
+                            new java.util.ArrayList<>(
+                                    List.of("sh", "-c", "sleep 2; exec \"$@\"", "sh"));
+                    words.addAll(command.arguments());
+                    return git.run(command.withArguments(words));
+                };
+        final MirrorRepository copied = impatient(upstream.toString(), slow);
+
+        copied.initialize(Runnable::run);
+
+        final Path seed = root.resolve("seed");
+        git(seed, "commit", "--quiet", "--allow-empty", "-m", "moved");
+        git(seed, "push", "--quiet", upstream.toString(), "HEAD:refs/heads/main");
+        assertThat(copied.refresh()).isEmpty();
+        assertThat(at(mirror, "refs/heads/main")).isEqualTo(at(upstream, "refs/heads/main"));
+    }
+
+    // Harm: a start waits for the same silent host twice, once to check it and once to refresh.
+    @Test
+    void aHostThatWasJustWaitedForIsNotAskedAgain() throws IOException {
+        final GitGate gate = counted(upstreamWithMain(), false);
+
+        gate.leftUnanswered(java.time.Duration.ofSeconds(30));
+
+        assertThat(gate.refresh())
+                .contains("starts from what it holds")
+                .contains("did not answer within 30 s");
+        assertThat(gate.taken("porelo/task-1")).contains("did not answer within 30 s");
+        assertThat(asked).as("questions put to the host").isEmpty();
     }
 }

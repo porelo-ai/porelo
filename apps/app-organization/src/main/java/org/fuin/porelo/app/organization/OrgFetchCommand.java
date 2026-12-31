@@ -14,6 +14,7 @@ import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.ForgeServices;
 import org.fuin.porelo.app.account.OrganizationForge;
 import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.FirstAnswer;
 import org.fuin.porelo.core.project.AddressForm;
 import org.fuin.porelo.organization.OfflineOrganization;
 import org.fuin.porelo.organization.OrganizationException;
@@ -78,7 +79,9 @@ public class OrgFetchCommand extends OrgReading {
         final OrganizationForge organization = organization(settings);
         regular(sshKey, "--ssh-key");
         regular(knownHosts, "--known-hosts");
-        final FetchAccess access = new HostKey(sshKey, knownHosts);
+        final FetchAccess access =
+                new HostKey(sshKey, knownHosts)
+                        .answeringWithin(FirstAnswer.limit(machine.limits()));
         saying("fetching the organization's repository");
         try {
             return new LinkedHashMap<>(

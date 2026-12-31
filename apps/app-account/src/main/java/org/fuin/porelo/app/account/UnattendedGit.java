@@ -234,6 +234,11 @@ public final class UnattendedGit {
         final Command bounded = binary == null ? prepared : prepared.withBinaryInput(binary);
         // A command's own limit holds through the preparation.
         final java.time.Duration limit = command.timeout();
-        return limit == null ? bounded : bounded.withTimeout(limit);
+        if (limit == null) {
+            return bounded;
+        }
+        return command.limitInstead()
+                ? bounded.withLimitInstead(limit)
+                : bounded.withTimeout(limit);
     }
 }

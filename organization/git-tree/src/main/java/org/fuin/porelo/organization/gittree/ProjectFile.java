@@ -1072,7 +1072,7 @@ public final class ProjectFile implements ProjectFiles {
         final String acting = change.acting().key();
         final Optional<TreeRepository> empty = TreeRepository.founding(address, runner, access);
         if (empty.isEmpty()) {
-            try (TreeRepository clone = TreeRepository.fetch(address, runner, access)) {
+            try (TreeRepository clone = TreeRepository.fetchAnswered(address, runner, access)) {
                 final Optional<String> made = own(clone, change);
                 if (made.isPresent()) {
                     if (!text.equals(shown(clone, made.orElseThrow()))) {

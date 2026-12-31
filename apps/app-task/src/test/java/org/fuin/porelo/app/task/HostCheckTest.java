@@ -168,7 +168,9 @@ class HostCheckTest {
 
     @Test
     void anUpstreamThatCannotBeReadRefusesWithItsAnswerAndKeepsTheAnswerForTheDaemon() {
-        found = new UpstreamProbe.Finding(answer("The host refused the key", "porelo fix"), true);
+        found =
+                new UpstreamProbe.Finding(
+                        answer("The host refused the key", "porelo fix"), true, null);
         afterStoring = found;
 
         final StartResult.Refused refused = AgentSideFixture.refusal(run(new RecordedNotices()));
@@ -183,8 +185,10 @@ class HostCheckTest {
 
     @Test
     void aRefusedKeyThatAPersonStoredGoesOnWithTheSecondReadsWarning() {
-        found = new UpstreamProbe.Finding(answer("The host refused the key", "porelo fix"), true);
-        afterStoring = new UpstreamProbe.Finding(answer("The mirror is behind", ""), false);
+        found =
+                new UpstreamProbe.Finding(
+                        answer("The host refused the key", "porelo fix"), true, null);
+        afterStoring = new UpstreamProbe.Finding(answer("The mirror is behind", ""), false, null);
         final RecordedNotices notices = new RecordedNotices();
 
         assertThat(run(notices)).isInstanceOf(StepOutcome.GoOn.class);

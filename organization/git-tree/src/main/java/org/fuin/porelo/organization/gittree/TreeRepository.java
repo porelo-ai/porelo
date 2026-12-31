@@ -344,7 +344,7 @@ final class TreeRepository implements AutoCloseable {
         try (FetchAccess.Lease lease = access.lend(address)) {
             final List<String> arguments = new ArrayList<>(lease.arguments());
             arguments.addAll(List.of("ls-remote", "--", address, BRANCH));
-            final CommandResult asked = git(lease, arguments);
+            final CommandResult asked = ask(access, lease, arguments);
             if (!asked.successful()) {
                 throw GitFailures.fromGit(
                         "the repository cannot be reached", asked.standardError(), lease.lent());
@@ -391,15 +391,27 @@ final class TreeRepository implements AutoCloseable {
     static TreeRepository fetch(
             final String address, final CommandRunner runner, final FetchAccess access)
             throws IOException {
-        return ReadTimings.measure(ReadTimings.Phase.FETCH, () -> fetched(address, runner, access));
+        return ReadTimings.measure(
+                ReadTimings.Phase.FETCH, () -> fetched(address, runner, access, false));
+    }
+
+    /** As {@link #fetch}, right after the repository's host answered another question. */
+    static TreeRepository fetchAnswered(
+            final String address, final CommandRunner runner, final FetchAccess access)
+            throws IOException {
+        return ReadTimings.measure(
+                ReadTimings.Phase.FETCH, () -> fetched(address, runner, access, true));
     }
 
     private static TreeRepository fetched(
-            final String address, final CommandRunner runner, final FetchAccess access)
+            final String address,
+            final CommandRunner runner,
+            final FetchAccess access,
+            final boolean answered)
             throws IOException {
         final TreeRepository clone = new TreeRepository(scratch(runner), runner);
         try {
-            clone.fill(address, access);
+            clone.fill(address, access, answered);
             return clone;
         } catch (IOException | RuntimeException ex) {
             if (!Thread.currentThread().isInterrupted())
@@ -425,7 +437,7 @@ final class TreeRepository implements AutoCloseable {
             try (FetchAccess.Lease lease = access.lend(address)) {
                 final List<String> arguments = new ArrayList<>(lease.arguments());
                 arguments.addAll(List.of("ls-remote", "--symref", "--", address, "HEAD"));
-                final CommandResult head = clone.git(lease, arguments);
+                final CommandResult head = clone.ask(access, lease, arguments);
                 final String ref =
                         head.standardOutput()
                                 .lines()
@@ -444,7 +456,7 @@ final class TreeRepository implements AutoCloseable {
                 }
                 clone.branch = ref;
             }
-            clone.fill(address, access);
+            clone.fill(address, access, true);
             return clone;
         } catch (IOException | RuntimeException ex) {
             if (!Thread.currentThread().isInterrupted())
@@ -482,7 +494,7 @@ final class TreeRepository implements AutoCloseable {
             try (FetchAccess.Lease lease = access.lend(address)) {
                 final List<String> arguments = new ArrayList<>(lease.arguments());
                 arguments.addAll(List.of("ls-remote", "--", address));
-                final CommandResult asked = clone.git(lease, arguments);
+                final CommandResult asked = clone.ask(access, lease, arguments);
                 if (notThere(asked.standardError())) {
                     throw new Refused(
                             Refused.NO_REPOSITORY,
@@ -508,7 +520,8 @@ final class TreeRepository implements AutoCloseable {
         }
     }
 
-    private void fill(final String address, final FetchAccess access) throws IOException {
+    private void fill(final String address, final FetchAccess access, final boolean answered)
+            throws IOException {
         final Path template = Files.createDirectory(scratch.resolve("empty-template"));
         final CommandResult init =
                 git("init", "-q", "--bare", "--template=" + template, repository.toString());
@@ -516,6 +529,15 @@ final class TreeRepository implements AutoCloseable {
             throw new IOException("cannot make the organization's clone");
         }
         try (FetchAccess.Lease lease = access.lend(address)) {
+            if (!answered) {
+                final CommandResult asked = greeted(address, access, lease);
+                if (!asked.successful()) {
+                    throw GitFailures.fromGit(
+                            "cannot read the organization's repository",
+                            asked.standardError(),
+                            lease.lent());
+                }
+            }
             final List<String> arguments = new ArrayList<>(lease.arguments());
             arguments.addAll(
                     List.of(
@@ -527,7 +549,7 @@ final class TreeRepository implements AutoCloseable {
                             "--",
                             address,
                             branch + ":" + branch));
-            final CommandResult fetched = git(lease, arguments);
+            final CommandResult fetched = read(lease, arguments);
             if (!fetched.successful() && NO_BRANCH.matcher(fetched.standardError()).find()) {
                 throw new OrganizationUnreachable.Empty(
                         "the organization's repository holds nothing yet");
@@ -1147,7 +1169,8 @@ final class TreeRepository implements AutoCloseable {
                             "--",
                             address,
                             "+" + ref + ":refs/porelo/proposal"));
-            if (!git(lease, arguments).successful()) {
+            if (!greeted(address, access, lease).successful()
+                    || !read(lease, arguments).successful()) {
                 throw new OrganizationUnreachable("the proposal's commit cannot be fetched");
             }
         }
@@ -1181,7 +1204,7 @@ final class TreeRepository implements AutoCloseable {
         try (FetchAccess.Lease lease = access.lend(address)) {
             final List<String> arguments = new ArrayList<>(lease.arguments());
             arguments.addAll(List.of("ls-remote", "--", address, ref));
-            final CommandResult result = git(lease, arguments);
+            final CommandResult result = ask(access, lease, arguments);
             if (!result.successful())
                 throw new OrganizationUnreachable("the remote branch cannot be read");
             return result.standardOutput()
@@ -1319,6 +1342,48 @@ final class TreeRepository implements AutoCloseable {
             return git(lease.environment(), arguments.toArray(String[]::new));
         } catch (final CommandException ex) {
             throw ex.withStandardError(GitFailures.without(ex.standardError(), lease.lent()));
+        }
+    }
+
+    /**
+     * Puts a first question to a repository's host before a fetch, which may take long and so has
+     * no short limit of its own.
+     */
+    private CommandResult greeted(
+            final String address, final FetchAccess access, final FetchAccess.Lease lease)
+            throws OrganizationUnreachable {
+        final List<String> arguments = new ArrayList<>(lease.arguments());
+        arguments.addAll(List.of("ls-remote", "--", address, "HEAD"));
+        return ask(access, lease, arguments);
+    }
+
+    /** Asks a repository's host, waiting only as long as a first answer may take. */
+    private CommandResult ask(
+            final FetchAccess access, final FetchAccess.Lease lease, final List<String> arguments)
+            throws OrganizationUnreachable {
+        return read(
+                lease,
+                command(lease.environment(), arguments.toArray(String[]::new))
+                        .withLimitInstead(access.firstAnswer()));
+    }
+
+    private CommandResult read(final FetchAccess.Lease lease, final List<String> arguments)
+            throws OrganizationUnreachable {
+        return read(lease, command(lease.environment(), arguments.toArray(String[]::new)));
+    }
+
+    /** Runs git against the repository's host; one that ends at its limit was not reached. */
+    private CommandResult read(final FetchAccess.Lease lease, final Command command)
+            throws OrganizationUnreachable {
+        try {
+            return runner.run(command);
+        } catch (final CommandException ex) {
+            final CommandException cleaned =
+                    ex.withStandardError(GitFailures.without(ex.standardError(), lease.lent()));
+            if (cleaned.timedOut()) {
+                throw GitFailures.ofRun(cleaned);
+            }
+            throw cleaned;
         }
     }
 

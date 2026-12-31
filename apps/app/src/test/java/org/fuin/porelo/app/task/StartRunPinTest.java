@@ -518,6 +518,30 @@ class StartRunPinTest {
         }
     }
 
+    // Harm: a start waits for one silent host twice, once to check it and once to refresh.
+    @Test
+    void aSilentHostOfAMirroredRepositoryIsAskedOnceInAStart(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        Files.createDirectories(dir.resolve("data/porelo/mirrors/acme.git/objects"));
+        runner.timingOut("ls-remote");
+        // No work of an earlier task of this name waits.
+        runner.failing("rev-parse --verify --quiet refs/porelo/", 1, "");
+
+        launch(
+                context,
+                request(projectFile(dir, MINIMAL))
+                        .upstream("https://silent.invalid/acme/repo.git")
+                        .build());
+
+        assertThat(said(dir, 0))
+                .contains("silent.invalid did not answer")
+                .contains("the mirror could not be brought up to the upstream's branches");
+        assertThat(runner.lines())
+                .filteredOn(line -> line.contains("ls-remote"))
+                .as("questions put to the silent host")
+                .hasSize(1);
+    }
+
     @Test
     void anUpstreamThisAccountCannotReadWithAMirrorOfItWarnsAndStartsFromTheMirror(
             @TempDir Path dir) throws Exception {

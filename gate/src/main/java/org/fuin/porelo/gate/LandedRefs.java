@@ -167,7 +167,7 @@ final class LandedRefs {
         }
         try (GitCredentials.Lease lease = lending.get().forUrl(upstream)) {
             final String listed =
-                    access.gitWith(lease, "ls-remote", "--heads", "--end-of-options", upstream)
+                    access.ask(lease, "ls-remote", "--heads", "--end-of-options", upstream)
                             .standardOutput();
             for (int next = 2; next < 100; next++) {
                 final String candidate = taken + "-" + next;
@@ -351,7 +351,7 @@ final class LandedRefs {
         final String base = GitGate.BASE + task;
         try (GitCredentials.Lease lease = lending.get().forUrl(upstream)) {
             final String listed =
-                    access.gitWith(
+                    access.ask(
                                     lease,
                                     "ls-remote",
                                     "--end-of-options",

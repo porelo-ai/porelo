@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Set;
+import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
@@ -116,6 +117,13 @@ class LentValueRemovedTest {
                 .doesNotContain(bare);
     }
 
+    /** The host answers the question before a fetch, so that the fetch is what fails. */
+    private static CommandResult answered(final Command command, final CommandRunner real) {
+        return command.arguments().contains("ls-remote")
+                ? new CommandResult(command, 0, "", "")
+                : real.run(command);
+    }
+
     @Test
     void aFetchThatTimedOutKeepsNoLentValueInWhatItThrows() {
         final ProcessCommandRunner real = new ProcessCommandRunner();
@@ -127,7 +135,7 @@ class LentValueRemovedTest {
                                 new java.io.IOException("Timed out after 1 s"),
                                 "fatal: protocol error: unexpected 'lent-token'\n");
                     }
-                    return real.run(command);
+                    return answered(command, real);
                 };
         final FetchAccess access =
                 address ->
@@ -160,7 +168,7 @@ class LentValueRemovedTest {
                                         128,
                                         "",
                                         "fatal: protocol error: unexpected 'lent-token'\n")
-                                : real.run(command);
+                                : answered(command, real);
         final FetchAccess access =
                 address ->
                         new FetchAccess.Lease() {

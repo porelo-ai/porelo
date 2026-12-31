@@ -131,7 +131,7 @@ public final class RemoteBranches {
                             Command.of(command)
                                     .in(Path.of("/"))
                                     .withEnvironment(environment)
-                                    .withTimeout(limit),
+                                    .withLimitInstead(limit),
                             lines::take);
         }
         return result.successful() ? lines.answer(result) : new Answer(result, List.of(), null);

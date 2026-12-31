@@ -149,10 +149,11 @@ class TreeOverSshTest {
                                                     "ssh://git@127.0.0.1:"
                                                             + silent.getLocalPort()
                                                             + "/acme/porelo",
-                                                    runner(5),
-                                                    FetchAccess.NONE)
+                                                    runner(60),
+                                                    FetchAccess.NONE.answeringWithin(
+                                                            Duration.ofSeconds(5)))
                                             .close())
-                    .isInstanceOf(RuntimeException.class);
+                    .isInstanceOf(org.fuin.porelo.organization.OrganizationUnreachable.class);
 
             assertThat(Duration.ofNanos(System.nanoTime() - from))
                     .isBetween(Duration.ofSeconds(4), Duration.ofSeconds(40));

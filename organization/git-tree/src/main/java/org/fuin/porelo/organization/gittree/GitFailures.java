@@ -70,11 +70,17 @@ final class GitFailures {
      * @return It.
      */
     static OrganizationUnreachable ofRun(final CommandException failed) {
-        if (failed.timedOut()) {
-            return new OrganizationUnreachable(
-                    "the organization's repository did not answer in time",
-                    OrganizationUnreachable.Cause.TIMEOUT,
-                    null);
+        final java.time.Duration limit = failed.limit();
+        if (limit != null) {
+            final OrganizationUnreachable silent =
+                    new OrganizationUnreachable(
+                            "the organization's repository did not answer within "
+                                    + limit.toSeconds()
+                                    + " s",
+                            OrganizationUnreachable.Cause.TIMEOUT,
+                            null);
+            silent.initCause(failed);
+            return silent;
         }
         final Throwable cause = failed.getCause();
         final String why =

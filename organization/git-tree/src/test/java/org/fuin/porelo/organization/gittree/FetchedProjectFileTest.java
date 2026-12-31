@@ -165,4 +165,60 @@ class FetchedProjectFileTest {
         assertThat(scratch()).doesNotExist();
         assertThat(memory).doesNotExist();
     }
+
+    private static final FetchAccess IMPATIENT =
+            FetchAccess.NONE.answeringWithin(java.time.Duration.ofSeconds(1));
+
+    // Harm: every start of the organization's projects waits ten minutes for its silent host, or
+    // ends in an error nobody expects in place of the kept answer.
+    @Test
+    @org.junit.jupiter.api.Timeout(30)
+    void aSilentHostIsLeftAtTheLimitAsAnOrganizationThatWasNotReached() throws Exception {
+        try (java.net.ServerSocket host =
+                        new java.net.ServerSocket(
+                                0, 10, java.net.InetAddress.getLoopbackAddress());
+                TreeRepository held =
+                        TreeRepository.fetch(repository.toString(), runner, FetchAccess.NONE)) {
+            final String address = "https://127.0.0.1:" + host.getLocalPort() + "/acme/demo.git";
+
+            for (final org.assertj.core.api.ThrowableAssert.ThrowingCallable question :
+                    List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(
+                            () -> TreeRepository.fetch(address, runner, IMPATIENT),
+                            () -> TreeRepository.fetchDefault(address, runner, IMPATIENT),
+                            () -> TreeRepository.founding(address, runner, IMPATIENT),
+                            () -> held.mainAt(address, IMPATIENT),
+                            () -> held.remoteTip(address, "refs/heads/main", IMPATIENT),
+                            () -> held.proposal(address, "refs/pull/1/head", IMPATIENT))) {
+                assertThatThrownBy(question)
+                        .isInstanceOfSatisfying(
+                                OrganizationUnreachable.class,
+                                ex ->
+                                        assertThat(ex.cause())
+                                                .isEqualTo(OrganizationUnreachable.Cause.TIMEOUT))
+                        .hasMessageContaining("did not answer within 1 s")
+                        .hasCauseInstanceOf(org.fuin.porelo.core.process.CommandException.class);
+            }
+        }
+    }
+
+    // Harm: an organization whose history has grown can never be read over a slow line.
+    @Test
+    @org.junit.jupiter.api.Timeout(30)
+    void aFetchThatTakesLongerThanTheLimitIsNotCut() throws Exception {
+        final org.fuin.porelo.core.process.CommandRunner slow =
+                command -> {
+                    if (!command.arguments().contains("fetch")) {
+                        return runner.run(command);
+                    }
+                    final List<String> words =
+                            new ArrayList<>(List.of("sh", "-c", "sleep 2; exec \"$@\"", "sh"));
+                    words.addAll(command.arguments());
+                    return runner.run(command.withArguments(words));
+                };
+
+        try (TreeRepository fetched =
+                TreeRepository.fetch(repository.toString(), slow, IMPATIENT)) {
+            assertThat(fetched.tip()).hasSize(40);
+        }
+    }
 }

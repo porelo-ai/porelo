@@ -10,6 +10,7 @@ import org.fuin.porelo.app.model.HostForgeLending;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.FirstAnswer;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.jspecify.annotations.Nullable;
@@ -125,6 +126,11 @@ final class HostForgeAccess implements FetchAccess {
      */
     private static String forge(final String address) {
         return address.substring(0, address.indexOf('/', "http://".length()) + 1);
+    }
+
+    @Override
+    public java.time.Duration firstAnswer() {
+        return FirstAnswer.limit(context.limits());
     }
 
     @Override

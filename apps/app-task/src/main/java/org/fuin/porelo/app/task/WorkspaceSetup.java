@@ -210,6 +210,19 @@ final class WorkspaceSetup {
         return takenBranch;
     }
 
+    /** How long this start waited for the upstream's silent host, or {@code null}. */
+    private java.time.@Nullable Duration silentFor;
+
+    /**
+     * Takes that this start waited for the upstream's host already and got no answer: the next
+     * {@link #openWorkspace} does not wait for it a second time.
+     *
+     * @param limit How long it was waited for, or {@code null} when it answered.
+     */
+    void silentFor(final java.time.@Nullable Duration limit) {
+        this.silentFor = limit;
+    }
+
     WorkspaceSetup(
             PoreloContext context,
             String task,
@@ -266,6 +279,10 @@ final class WorkspaceSetup {
             final org.fuin.porelo.gate.GitGate gate =
                     GateSupport.gate(
                             context, project, chosen, upstream, seed(project, chosen, out));
+            final java.time.Duration silent = silentFor;
+            if (silent != null) {
+                gate.leftUnanswered(silent);
+            }
             gate.initialize();
             final org.fuin.porelo.gate.GitGate.Waiting pushed = gate.waitingWork(task);
             final org.fuin.porelo.gate.GitGate.Waiting earlier =
@@ -750,20 +767,20 @@ final class WorkspaceSetup {
     private static void initialize(
             final org.fuin.porelo.gate.GitGate gate,
             final java.util.concurrent.locks.Lock firstCopy) {
-        if (java.nio.file.Files.isDirectory(gate.mirror().resolve("objects"))) {
-            return;
-        }
-        try {
-            firstCopy.lockInterruptibly();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new org.fuin.porelo.core.process.CalledOff(ex);
-        }
-        try {
-            gate.initialize();
-        } finally {
-            firstCopy.unlock();
-        }
+        gate.initialize(
+                copy -> {
+                    try {
+                        firstCopy.lockInterruptibly();
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new org.fuin.porelo.core.process.CalledOff(ex);
+                    }
+                    try {
+                        copy.run();
+                    } finally {
+                        firstCopy.unlock();
+                    }
+                });
     }
 
     /**

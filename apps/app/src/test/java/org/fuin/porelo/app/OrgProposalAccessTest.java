@@ -60,6 +60,24 @@ class OrgProposalAccessTest {
         }
     }
 
+    // Harm: on a slow line the organization is left out although the account allows for the line.
+    @Test
+    void theOrganizationsHostHasAsLongAsTheAccountAllows() throws Exception {
+        final PoreloContext slow =
+                context()
+                        .withAccount(
+                                org.fuin.porelo.app.account.AccountConfig.read(
+                                        new java.io.StringReader("limits:\n  services: 40\n"),
+                                        "t"));
+        final OrganizationForge organization =
+                new OrganizationForge("https://forge.example.org/acme/organization.git", null);
+
+        assertThat(OrganizationAccess.lent(slow, null, organization).firstAnswer())
+                .isEqualTo(java.time.Duration.ofMinutes(20));
+        assertThat(OrgProposalAccess.lent(slow, organization).firstAnswer())
+                .isEqualTo(java.time.Duration.ofMinutes(20));
+    }
+
     @Test
     void theOrganizationTokenIsNotOfferedToAnotherForge() throws Exception {
         PoreloContext machine = context();

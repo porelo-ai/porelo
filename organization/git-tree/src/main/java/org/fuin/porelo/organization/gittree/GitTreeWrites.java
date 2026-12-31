@@ -460,7 +460,7 @@ public final class GitTreeWrites implements OrganizationWrites {
 
     /** Asked again, the founding is answered; anything else already there is somebody's. */
     private Written filledAlready(final Change change, final String subject) throws IOException {
-        try (TreeRepository clone = TreeRepository.fetch(address, runner, access)) {
+        try (TreeRepository clone = TreeRepository.fetchAnswered(address, runner, access)) {
             final TreeRecord record = walk(clone);
             final Optional<String> made =
                     clone.changeNamed(change.id(), PersonCard.fingerprint(change.acting().key()));

@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -78,9 +79,39 @@ final class MirrorRepository {
         this.refreshLock = refreshLock;
     }
 
-    /** Creates the bare mirror if it is not there, cloning the seed when one is configured. */
-    void initialize() {
+    /**
+     * Creates the bare mirror if it is not there, cloning the seed when one is configured.
+     *
+     * @param copying Runs the copy, once the seed's host has answered: a caller that makes copies
+     *     one after another waits for its turn only then.
+     */
+    void initialize(final Consumer<Runnable> copying) {
         if (Files.isDirectory(mirror.resolve("objects"))) {
+            return;
+        }
+        if (seedUrl != null && !onThisMachine(seedUrl)) {
+            // A copy has no short limit, since it may be large: a silent host is met here.
+            try (GitCredentials.Lease lease = lending.get().forUrl(seedUrl)) {
+                access.askOutside(lease, "ls-remote", "--end-of-options", seedUrl, "HEAD");
+            }
+        }
+        copying.accept(this::copy);
+    }
+
+    /** Tells an address git reads from this machine's disk, as git itself does. */
+    private static boolean onThisMachine(final String address) {
+        if (address.contains("://")) {
+            return address.startsWith("file://");
+        }
+        final int colon = address.indexOf(':');
+        final int slash = address.indexOf('/');
+        // A path of Windows begins with its drive, one letter.
+        return colon < 0 || colon == 1 || slash >= 0 && slash < colon;
+    }
+
+    private void copy() {
+        if (Files.isDirectory(mirror.resolve("objects"))) {
+            // Made by another start while this one waited for its turn.
             return;
         }
         // Made beside it, then moved in whole: a failure never removes another start's mirror.
@@ -249,7 +280,7 @@ final class MirrorRepository {
     private void follow(final String upstream, final boolean strict) {
         try (GitCredentials.Lease lease = lending.get().forUrl(upstream)) {
             final CommandResult asked =
-                    access.gitWith(
+                    access.ask(
                             lease,
                             "ls-remote",
                             "--symref",
@@ -509,7 +540,7 @@ final class MirrorRepository {
         final String answer;
         try (GitCredentials.Lease lease = lending.get().forUrl(upstreamUrl)) {
             answer =
-                    access.gitWith(
+                    access.ask(
                                     lease,
                                     "ls-remote",
                                     "--symref",
@@ -557,7 +588,7 @@ final class MirrorRepository {
      */
     private void fetchOnlyOthers(final GitCredentials.Lease lease, final String upstream) {
         final CommandResult asked =
-                access.gitWith(lease, "ls-remote", "--heads", "--end-of-options", upstream);
+                access.ask(lease, "ls-remote", "--heads", "--end-of-options", upstream);
         if (asked.standardOutputCut()) {
             // A branch missing from half a list is not gone.
             throw new GateException("the upstream's list of branches is too long to be read whole");
@@ -663,13 +694,7 @@ final class MirrorRepository {
             final GitCredentials.Lease lease, final String upstream, final boolean strict) {
         try {
             return takeHead(
-                    access.gitWith(
-                                    lease,
-                                    "ls-remote",
-                                    "--symref",
-                                    "--end-of-options",
-                                    upstream,
-                                    "HEAD")
+                    access.ask(lease, "ls-remote", "--symref", "--end-of-options", upstream, "HEAD")
                             .standardOutput());
         } catch (GateException ex) {
             if (strict) {

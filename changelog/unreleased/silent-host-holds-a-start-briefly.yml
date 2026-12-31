@@ -1,0 +1,2 @@
+title: A repository host that takes the connection and never answers holds a task's start for 30 seconds, times `limits.services`, instead of 10 minutes; a copy that is under way is not cut
+type: fixed

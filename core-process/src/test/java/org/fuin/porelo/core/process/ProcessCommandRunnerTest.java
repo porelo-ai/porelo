@@ -949,4 +949,141 @@ class ProcessCommandRunnerTest {
                 .as("what the system's own ssh understood")
                 .contains("userknownhostsfile C:/Max Muster/known hosts", "hostname host.invalid");
     }
+
+    // Harm: a git ended at its limit leaves its ssh behind, connected and holding the credential.
+    @Test
+    @org.junit.jupiter.api.Timeout(20)
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "it has no sh of its own")
+    void whatAProgramStartsWhileItIsEndedAtItsLimitIsEndedToo(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
+        final java.nio.file.Path started = dir.resolve("started");
+        final CommandRunner late =
+                new ProcessCommandRunner() {
+                    @Override
+                    protected Process start(final ProcessBuilder builder)
+                            throws java.io.IOException {
+                        return new EndedLate(super.start(builder), started);
+                    }
+                };
+
+        assertThatThrownBy(
+                        () ->
+                                late.run(
+                                        Command.of(
+                                                        "sh",
+                                                        "-c",
+                                                        "for each in 1 2; do sleep 30 &"
+                                                                + " echo $! >> \"$1\"; wait; done",
+                                                        "sh",
+                                                        started.toString())
+                                                .withTimeout(Duration.ofSeconds(1))))
+                .isInstanceOfSatisfying(
+                        CommandException.class, ex -> assertThat(ex.timedOut()).isTrue());
+
+        final java.util.List<String> children = java.nio.file.Files.readAllLines(started);
+        assertThat(children).as("one before the limit, one while it was ended").hasSize(2);
+        for (final String child : children) {
+            final java.util.Optional<ProcessHandle> left =
+                    ProcessHandle.of(Long.parseLong(child)).filter(ProcessHandle::isAlive);
+            // Dead and not yet collected by the machine counts as alive for a moment.
+            left.ifPresent(
+                    each ->
+                            each.onExit()
+                                    .completeOnTimeout(
+                                            each, 2, java.util.concurrent.TimeUnit.SECONDS)
+                                    .join());
+            final boolean alive = left.map(ProcessHandle::isAlive).orElse(false);
+            left.ifPresent(ProcessHandle::destroyForcibly);
+            assertThat(alive).as("the child %s is still running", child).isFalse();
+        }
+    }
+
+    /**
+     * A real program that goes only once its second child was ended, as one on a busy machine can,
+     * or after five seconds where nobody ends that child.
+     */
+    private static final class EndedLate extends Process {
+
+        private final Process real;
+
+        private final java.nio.file.Path started;
+
+        EndedLate(final Process real, final java.nio.file.Path started) {
+            this.real = real;
+            this.started = started;
+        }
+
+        @Override
+        public Process destroyForcibly() {
+            Thread.ofPlatform()
+                    .daemon()
+                    .start(
+                            () -> {
+                                final long until = System.nanoTime() + 5_000_000_000L;
+                                while (!secondChildEnded() && System.nanoTime() < until) {
+                                    java.util.concurrent.locks.LockSupport.parkNanos(5_000_000);
+                                }
+                                real.destroyForcibly();
+                            });
+            return this;
+        }
+
+        private boolean secondChildEnded() {
+            try {
+                final java.util.List<String> children = java.nio.file.Files.readAllLines(started);
+                return children.size() == 2
+                        && ProcessHandle.of(Long.parseLong(children.getLast()))
+                                .filter(ProcessHandle::isAlive)
+                                .isEmpty();
+            } catch (final java.io.IOException | NumberFormatException ex) {
+                return false;
+            }
+        }
+
+        @Override
+        public java.util.stream.Stream<ProcessHandle> descendants() {
+            return real.descendants();
+        }
+
+        @Override
+        public java.util.concurrent.CompletableFuture<Process> onExit() {
+            return real.onExit();
+        }
+
+        @Override
+        public boolean waitFor(final long timeout, final java.util.concurrent.TimeUnit unit)
+                throws InterruptedException {
+            return real.waitFor(timeout, unit);
+        }
+
+        @Override
+        public java.io.OutputStream getOutputStream() {
+            return real.getOutputStream();
+        }
+
+        @Override
+        public java.io.InputStream getInputStream() {
+            return real.getInputStream();
+        }
+
+        @Override
+        public java.io.InputStream getErrorStream() {
+            return real.getErrorStream();
+        }
+
+        @Override
+        public int waitFor() throws InterruptedException {
+            return real.waitFor();
+        }
+
+        @Override
+        public int exitValue() {
+            return real.exitValue();
+        }
+
+        @Override
+        public void destroy() {
+            real.destroy();
+        }
+    }
 }

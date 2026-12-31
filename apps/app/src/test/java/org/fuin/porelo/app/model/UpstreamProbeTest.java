@@ -134,10 +134,10 @@ class UpstreamProbeTest {
 
         assertThat(commands)
                 .extracting(command -> command.environment().get("GIT_HTTP_LOW_SPEED_TIME"))
-                .as("10 s at 1.0, 20 s at services 2")
-                .containsExactly("10", "20");
+                .as("5 s after the limit of 30 s, and of 60 s at services 2")
+                .containsExactly("35", "65");
         assertThat(commands.getLast().environment().get("GIT_SSH_COMMAND"))
-                .contains("ConnectTimeout=20");
+                .contains("ConnectTimeout=65");
     }
 
     @Test
@@ -188,7 +188,8 @@ class UpstreamProbeTest {
         final var finding =
                 new UpstreamProbe.Finding(
                         new UpstreamProbe.Answer(UpstreamProbe.Cause.KEY_REFUSED, "no agent", ""),
-                        true);
+                        true,
+                        null);
 
         launch.storeRefusedKey(
                 finding,
@@ -464,7 +465,8 @@ class UpstreamProbeTest {
         final var finding =
                 new UpstreamProbe.Finding(
                         new UpstreamProbe.Answer(UpstreamProbe.Cause.KEY_REFUSED, "refused", ""),
-                        true);
+                        true,
+                        null);
 
         launch.storeRefusedKey(
                 finding,
@@ -644,7 +646,7 @@ class UpstreamProbeTest {
         assertThat(asked.arguments())
                 .containsSubsequence("ls-remote", "--heads", "--end-of-options", UPSTREAM);
         assertThat(asked.environment().get("GIT_SSH_COMMAND"))
-                .startsWith("ssh -o BatchMode=yes -o ConnectTimeout=10 ")
+                .startsWith("ssh -o BatchMode=yes -o ConnectTimeout=35 ")
                 .contains("StrictHostKeyChecking=yes");
         assertThat(asked.environment()).containsEntry("GIT_TERMINAL_PROMPT", "0");
     }
@@ -988,5 +990,28 @@ class UpstreamProbeTest {
         } finally {
             Thread.interrupted();
         }
+    }
+
+    // Harm: a silent host holds the check of a start for ten minutes, and the person is then sent
+    // to
+    // their credentials, which are not at fault.
+    @Test
+    void aHostThatStaysSilentIsLeftAtTheLimitAndNamedAsSilent(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        final Project project = project(dir, "guarded");
+        runner.timingOut("ls-remote");
+
+        final UpstreamProbe.Finding found =
+                UpstreamProbe.forStart(context, project, project.repository("backend"), null);
+
+        final java.time.Duration limit = java.time.Duration.ofSeconds(30);
+        assertThat(runner.only("ls-remote").timeout()).isEqualTo(limit);
+        assertThat(runner.only("ls-remote").limitInstead())
+                .as("a services factor above 20 passes the runner's own limit")
+                .isTrue();
+        assertThat(found.answer().cause()).isEqualTo(UpstreamProbe.Cause.UNREACHABLE);
+        assertThat(found.answer().detail()).contains("did not answer within");
+        assertThat(found.silentFor()).as("so the start does not wait for it again").isNotNull();
     }
 }

@@ -120,7 +120,7 @@ final class ProjectShowSource implements AutoCloseable {
                             return OrganizationKeeping.found()
                                     .projectFiles(
                                             machine.runner(),
-                                            guarded,
+                                            guarded.answeringWithin(lending.firstAnswer()),
                                             CommitSigning.agent(""),
                                             OrgAccess.projectFiles(machine))
                                     .fetch(reached);

@@ -130,4 +130,22 @@ class MirrorAccessTest {
         assertThat(asked.getFirst().arguments())
                 .containsExactly("git", "--git-dir", "/other.git", "gc");
     }
+
+    // Harm: the settings of a checkout a person stands in run a program with the lent credential.
+    @Test
+    void aQuestionBeforeThereIsAMirrorIsAskedWhereNoRepositoryLies() {
+        new MirrorAccess(runner, MIRROR)
+                .askOutside(lease(), "ls-remote", "--end-of-options", "url");
+
+        assertThat(asked.getFirst().workingDirectory()).isEqualTo(Path.of("/"));
+        assertThat(asked.getFirst().arguments())
+                .containsExactly(
+                        "git",
+                        "-c",
+                        "credential.helper=marker",
+                        "ls-remote",
+                        "--end-of-options",
+                        "url");
+        assertThat(asked.getFirst().environment()).containsEntry("KEY", "marker");
+    }
 }

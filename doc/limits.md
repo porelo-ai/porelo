@@ -24,6 +24,11 @@ machine is handled by one setting instead of a new build. Each factor is 1.0 unl
 - **Loading an image**: an image a task image is built from that is not on the machine may take 10 minutes to
   load, under `services`. Podman's `registries.conf` names its mirrors: one takes over from a source that refuses,
   never from one that stalls, and the message then names the image, not the mirror.
+- **A repository host's first answer**: a host that takes the connection and stays silent is left out after 30
+  seconds, under `services`, at every question a start asks first, over https and ssh, the organization's
+  repositories and a repository this machine has no copy of yet included. A key that waits for a touch counts the
+  same. The copy that follows an answer is not held to it, however large it is: a host that falls silent within one
+  is waited for 10 minutes.
 - **A forge adapter's call**: one call to a forge adapter may take 330 seconds, under `services`. A wait the
   adapter does at the forge, such as for a new fork to read, lies within that one call.
 - **Local program startup**: a local program becoming ready uses `machines`, not `services`. This applies to

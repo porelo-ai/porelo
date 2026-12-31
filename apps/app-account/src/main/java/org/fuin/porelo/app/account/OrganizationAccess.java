@@ -109,6 +109,11 @@ public final class OrganizationAccess {
         }
 
         @Override
+        public java.time.Duration firstAnswer() {
+            return org.fuin.porelo.core.process.FirstAnswer.limit(context.limits());
+        }
+
+        @Override
         public Lease lend(final String address) {
             final FollowCredential credential =
                     FollowCredential.open(context, address, "organization", needs);
