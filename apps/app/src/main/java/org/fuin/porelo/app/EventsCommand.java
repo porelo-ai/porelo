@@ -21,8 +21,8 @@ import picocli.CommandLine.Spec;
         mixinStandardHelpOptions = true,
         description =
                 "Shows every security-relevant event of this account - approvals, clearances,"
-                        + " hand-ins, credentials, project files applied - and with --verify checks"
-                        + " that none was changed or removed afterwards.")
+                        + " hand-ins, files taken out, credentials, project files applied - and"
+                        + " with --verify checks that none was changed or removed afterwards.")
 public class EventsCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
     @Option(

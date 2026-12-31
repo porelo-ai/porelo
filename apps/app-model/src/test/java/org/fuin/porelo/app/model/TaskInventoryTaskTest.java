@@ -84,6 +84,7 @@ class TaskInventoryTaskTest {
                                 false,
                                 false))
                 .handIns(new HandIns.Summary("r1", 5L, List.of()))
+                .takeOutLimit(6L)
                 .builds(new TaskBuilds.View("reader", "", List.of()))
                 .sources(SOURCES)
                 .parameters(Map.of("x", new TaskInventory.ParameterGiven(List.of("1"), "cli")))
@@ -199,6 +200,7 @@ class TaskInventoryTaskTest {
                                 null,
                                 null,
                                 HandIns.Summary.none(),
+                                64L * 1024 * 1024,
                                 TaskBuilds.View.none(),
                                 TaskSources.NONE,
                                 Map.of(),
@@ -364,6 +366,7 @@ class TaskInventoryTaskTest {
         assertThat(full.handIns())
                 .as("handIns")
                 .isEqualTo(new HandIns.Summary("r1", 5L, List.of()));
+        assertThat(full.takeOutLimit()).as("takeOutLimit").isEqualTo(6L);
         assertThat(full.builds())
                 .as("builds")
                 .isEqualTo(new TaskBuilds.View("reader", "", List.of()));
@@ -451,6 +454,7 @@ class TaskInventoryTaskTest {
         reversed.parameters(Map.of("x", new TaskInventory.ParameterGiven(List.of("1"), "cli")));
         reversed.sources(SOURCES);
         reversed.builds(new TaskBuilds.View("reader", "", List.of()));
+        reversed.takeOutLimit(6L);
         reversed.handIns(new HandIns.Summary("r1", 5L, List.of()));
         reversed.agentEnded(
                 new AgentEnding.Ended(

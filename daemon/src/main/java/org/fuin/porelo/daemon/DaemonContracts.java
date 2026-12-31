@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.fuin.porelo.app.base.BadRequest;
 import org.fuin.porelo.contracts.http.ContractOperation;
 import org.fuin.porelo.contracts.http.ContractRoutes;
@@ -96,7 +97,8 @@ final class DaemonContracts {
     /**
      * Adds a contract, as {@code contracts.<Operation>add(guard -> EventsRoutes.of(server, allowed,
      * guard))}: the operations are named, since they are not inferred through the lambda. A
-     * contract whose function the daemon does not offer is left out.
+     * contract whose mandatory function the daemon does not offer is left out, and so are the calls
+     * of any other function it does not offer.
      *
      * @param <O> The contract's operations.
      * @param contract Makes its routes with the guard given, which it hands to the generated {@code
@@ -107,12 +109,13 @@ final class DaemonContracts {
     <O extends Enum<O> & ContractOperation> void add(
             final Function<Guard<O>, OperationRoutes<O>> contract) {
         final OperationRoutes<O> made = contract.apply(readable(rules.<O>guard()));
-        final List<String> names =
+        OfferedFunctions.requireKnown(
                 made.contract().functions().stream()
                         .map(org.fuin.porelo.contracts.base.Function::name)
-                        .toList();
-        OfferedFunctions.requireKnown(names);
-        if (!functions.offered().containsAll(names)) {
+                        .toList());
+        if (!made.contract().functions().stream()
+                .filter(org.fuin.porelo.contracts.base.Function::mandatory)
+                .allMatch(function -> functions.offers(function.name()))) {
             return;
         }
         for (final ContractRoutes.Route route : made.routes()) {
@@ -121,7 +124,19 @@ final class DaemonContracts {
                         "Two contracts have a call " + route.operation().call());
             }
         }
-        routes.add(rules.cut(made));
+        routes.add(rules.cut(offered(made)));
+    }
+
+    /** Leaves out the calls of a function of the contract that the daemon does not offer. */
+    @SuppressWarnings("unchecked") // a contract's routes hold its own operations alone
+    private <O extends Enum<O> & ContractOperation> OperationRoutes<O> offered(
+            final OperationRoutes<O> made) {
+        final Set<O> offered =
+                made.routes().stream()
+                        .map(route -> (O) route.operation())
+                        .filter(operation -> functions.offers(operation.function()))
+                        .collect(Collectors.toUnmodifiableSet());
+        return offered.size() == made.routes().size() ? made : made.only(() -> offered);
     }
 
     /**

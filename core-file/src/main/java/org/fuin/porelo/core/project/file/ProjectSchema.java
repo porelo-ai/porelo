@@ -526,6 +526,14 @@ final class ProjectSchema {
                             false),
                     key(
                             "limits",
+                            "take_out",
+                            "The largest file 'porelo task take-out' may take out of a task, such"
+                                    + " as 64m; fixed when the task is made.",
+                            "string",
+                            "64m",
+                            false),
+                    key(
+                            "limits",
                             "subagents",
                             "The most subagents a task's agent may run at the same time; 0 for"
                                     + " none. '--subagents' wins; an agent that cannot enforce it is"

@@ -40,8 +40,8 @@ import org.jspecify.annotations.Nullable;
  * Files handed to a running task: taken in parts, placed whole in {@code /porelo/files}, and
  * written down.
  *
- * <p><strong>Inbound only.</strong> Nothing here takes a file out of a task: content leaving a task
- * is what the gate is for, and a copy out would put bytes the agent controls on the host.
+ * <p><strong>Inbound only.</strong> Nothing here takes a file out of a task: work leaves through
+ * the gate, and a single file by the person's own act, which {@link TakeOuts} records.
  *
  * <p><strong>Complete or not at all.</strong> A file arrives on the host in parts, under a name of
  * its own in the runtime directory, and goes into the container only once its size and its sha256

@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
  * @param shown The most pictures Porelo keeps of one task's showing over its own socket; 0 for
  *     none.
  * @param shownBytes The most bytes one shown picture may have.
+ * @param takeOut Bytes one file taken out of a task may have.
  */
 public record Limits(
         @Nullable String memory,
@@ -29,7 +30,8 @@ public record Limits(
         java.time.Duration passOn,
         int reports,
         int shown,
-        long shownBytes) {
+        long shownBytes,
+        long takeOut) {
 
     /** Memory a task gets unless the project says otherwise. */
     public static final String DEFAULT_MEMORY = "8g";
@@ -63,6 +65,9 @@ public record Limits(
      * log or a screenshot fits, a dataset is asked for on purpose.
      */
     public static final long DEFAULT_HAND_IN = 64L * 1024 * 1024;
+
+    /** Bytes one file taken out of a task may have unless the project says otherwise. */
+    public static final long DEFAULT_TAKE_OUT = 64L * 1024 * 1024;
 
     /**
      * How long a gate waits for the forge to take a push unless the project says otherwise: long
@@ -103,7 +108,8 @@ public record Limits(
                 DEFAULT_PASS_ON,
                 0,
                 0,
-                DEFAULT_SHOWN_BYTES);
+                DEFAULT_SHOWN_BYTES,
+                DEFAULT_TAKE_OUT);
     }
 
     /**
@@ -131,6 +137,7 @@ public record Limits(
      * @param reports The most reports one task may hand back.
      * @param shown The most pictures kept of one task's showing.
      * @param shownBytes The most bytes of one shown picture.
+     * @param takeOut Bytes one file taken out of a task may have.
      */
     public Limits {
         if (pids < 1) {
@@ -166,10 +173,15 @@ public record Limits(
                             + " is outside one byte to the most of "
                             + MOST_SHOWN_BYTES);
         }
+        if (takeOut < 1) {
+            throw new ProjectException(
+                    "A take-out limit of " + takeOut + " bytes lets no file out");
+        }
     }
 
     /**
-     * Constructor for limits that let a task show no pictures.
+     * Constructor for limits that let a task show no pictures and leave the size of a file taken
+     * out at its default.
      *
      * @param memory Memory limit, or {@code null}.
      * @param cpus CPU limit, or {@code null}.
@@ -187,7 +199,17 @@ public record Limits(
             int subagents,
             java.time.Duration passOn,
             int reports) {
-        this(memory, cpus, pids, handIn, subagents, passOn, reports, 0, DEFAULT_SHOWN_BYTES);
+        this(
+                memory,
+                cpus,
+                pids,
+                handIn,
+                subagents,
+                passOn,
+                reports,
+                0,
+                DEFAULT_SHOWN_BYTES,
+                DEFAULT_TAKE_OUT);
     }
 
     /**

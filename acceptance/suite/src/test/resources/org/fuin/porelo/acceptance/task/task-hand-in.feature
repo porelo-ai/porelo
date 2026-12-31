@@ -1,11 +1,12 @@
 # Reads porelo's printed form: the status page's file line.
 @slow
-Feature: A file handed to a running task
+Feature: A file handed to a running task, and one a person takes out
 
     Something the work needs and git must not hold - a build log, a screenshot, a specification - is handed to a
     running task with 'porelo task give'. It appears whole in /porelo/files, which holds nothing else, readable by the
     agent and not its to change; it never lands in the work; and every hand-in is written down, also after the task
-    is gone. Nothing here takes a file out of a task.
+    is gone. The other way only a person takes a file, one at a time with 'porelo task take-out', once they accept
+    that it comes from an agent.
 
     Scenario: a file handed in is read whole in /porelo/files, cannot be changed by the agent, and is written down
         Given the suite runs as an unprivileged user
@@ -61,6 +62,37 @@ Feature: A file handed to a running task
             ls -A /porelo/files | wc -l | sed 's/^/files after: /'
             """
         Then its output contains "files after: 0"
+
+    Scenario: a person takes the same bytes out of a running and a stopped task, and nothing without accepting the reminder
+        Given the suite runs as an unprivileged user
+        And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a project called "takeout" of class "guarded" with a file in it
+        When a task is started in "takeout" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            dir=$(mktemp -d)
+            podman exec --user agent {task} sh -c 'head -c 3000000 /dev/urandom > /workspace/report.bin'
+            want=$(podman exec --user agent {task} sha256sum /workspace/report.bin | cut -c1-64)
+            same() { test "$(sha256sum "$1" | cut -c1-64)" = "$want" && echo "$2: the same $(stat -c '%s bytes, mode %a' "$1")"; }
+            porelo task take-out {task} /workspace/report.bin "$dir" < /dev/null; echo "not accepted: exit $?"
+            ls -A "$dir" | wc -l | sed 's/^/files without accepting: /'
+            porelo task take-out {task} /workspace/report.bin "$dir" --accept-reminder; echo "running: exit $?"
+            same "$dir/report.bin" running
+            porelo task stop {task} > /dev/null 2>&1
+            porelo task take-out {task} /workspace/report.bin "$dir/again" --accept-reminder; echo "stopped: exit $?"
+            same "$dir/again" stopped
+            echo "it runs afterwards: $(podman container inspect --format '{{.State.Running}}' {task})"
+            rm -rf "$dir"
+            """
+        Then its output contains "not accepted: exit 65"
+        And its output contains "files without accepting: 0"
+        And its output contains "running: exit 0"
+        And its output contains "running: the same 3000000 bytes, mode 600"
+        And its output contains "stopped: exit 0"
+        And its output contains "stopped: the same 3000000 bytes, mode 600"
+        And its output contains "it runs afterwards: false"
 
     Scenario: a file the task's own porelo-mcp fetched comes in over the task's socket alone and names its address
         Given the suite runs as an unprivileged user

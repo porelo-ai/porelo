@@ -598,6 +598,7 @@ public final class ProjectReader {
         final Integer reports = limits.reports();
         final Integer shown = limits.shown();
         final String shownBytes = limits.shownBytes();
+        final String takeOut = limits.takeOut();
         // 'none' is how a project opts out on purpose, which reads differently from having
         // forgotten to set one.
         return new Limits(
@@ -613,7 +614,10 @@ public final class ProjectReader {
                 shown == null ? 0 : shown,
                 shownBytes == null
                         ? Limits.DEFAULT_SHOWN_BYTES
-                        : Limits.bytes(shownBytes, "limits.shown_bytes"));
+                        : Limits.bytes(shownBytes, "limits.shown_bytes"),
+                takeOut == null
+                        ? Limits.DEFAULT_TAKE_OUT
+                        : Limits.bytes(takeOut, "limits.take_out"));
     }
 
     private static Egress egress(org.fuin.porelo.core.project.file.@Nullable Egress egress) {

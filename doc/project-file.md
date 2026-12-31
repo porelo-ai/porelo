@@ -224,6 +224,7 @@ limits:
   pids: 2048       # process count; stops a fork bomb
   cpus: "4"        # "none" opts out
   hand_in: "64m"   # the largest file 'porelo task give' may hand to a running task
+  take_out: "64m"  # the largest file 'porelo task take-out' may take out of a task
   subagents: 0     # the most subagents a task's agent runs at the same time; 0 for none
   pass_on: "2m"    # how long the gate waits for the forge to take a push an online task passes on or an
                    # approval forwards, 10s to 1h

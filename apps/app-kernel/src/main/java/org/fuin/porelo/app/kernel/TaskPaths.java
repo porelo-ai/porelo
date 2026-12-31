@@ -318,6 +318,19 @@ public record TaskPaths(PoreloPaths paths) {
     }
 
     /**
+     * Returns the file that says who took which file out of a task.
+     *
+     * <p>Under the state directory and kept after the task is removed, as the record of the files
+     * handed in is.
+     *
+     * @param container Container name.
+     * @return The record.
+     */
+    public Path takenFiles(String container) {
+        return paths.xdg().state().resolve("taken-files").resolve(container + ".jsonl");
+    }
+
+    /**
      * Returns the build context directory for a project's image.
      *
      * @param project Project name.

@@ -8,12 +8,19 @@ import java.util.Base64;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.messaging.AgentWake;
 import org.fuin.porelo.app.model.HandIns;
+import org.fuin.porelo.app.task.TaskDownloads;
+import org.fuin.porelo.app.task.TaskPathText;
+import org.fuin.porelo.app.task.TaskWorkspace;
 import org.fuin.porelo.contracts.daemon.common.Failed;
 import org.fuin.porelo.contracts.daemon.common.FileNameRefused;
 import org.fuin.porelo.contracts.daemon.common.HandedFile;
 import org.fuin.porelo.contracts.daemon.common.NoSuchTask;
+import org.fuin.porelo.contracts.daemon.taskfiles.CopyGone;
 import org.fuin.porelo.contracts.daemon.taskfiles.FileDiffers;
 import org.fuin.porelo.contracts.daemon.taskfiles.FileTooLarge;
+import org.fuin.porelo.contracts.daemon.taskfiles.FilesOfAnswer;
+import org.fuin.porelo.contracts.daemon.taskfiles.FilesOfRequest;
+import org.fuin.porelo.contracts.daemon.taskfiles.FolderRefused;
 import org.fuin.porelo.contracts.daemon.taskfiles.HandIn;
 import org.fuin.porelo.contracts.daemon.taskfiles.HandInAnswer;
 import org.fuin.porelo.contracts.daemon.taskfiles.HandInFetchedAnswer;
@@ -23,10 +30,15 @@ import org.fuin.porelo.contracts.daemon.taskfiles.HandInRequest;
 import org.fuin.porelo.contracts.daemon.taskfiles.HandInsAnswer;
 import org.fuin.porelo.contracts.daemon.taskfiles.HandInsRequest;
 import org.fuin.porelo.contracts.daemon.taskfiles.NoSuchFile;
+import org.fuin.porelo.contracts.daemon.taskfiles.NoSuchPath;
+import org.fuin.porelo.contracts.daemon.taskfiles.NotAPlainFile;
 import org.fuin.porelo.contracts.daemon.taskfiles.Operation;
 import org.fuin.porelo.contracts.daemon.taskfiles.PartOutOfOrder;
+import org.fuin.porelo.contracts.daemon.taskfiles.ReminderNotAccepted;
 import org.fuin.porelo.contracts.daemon.taskfiles.TakeBackAnswer;
 import org.fuin.porelo.contracts.daemon.taskfiles.TakeBackRequest;
+import org.fuin.porelo.contracts.daemon.taskfiles.TakeOutAnswer;
+import org.fuin.porelo.contracts.daemon.taskfiles.TakeOutRequest;
 import org.fuin.porelo.contracts.daemon.taskfiles.TaskFilesRoutes;
 import org.fuin.porelo.contracts.daemon.taskfiles.TaskFilesServer;
 import org.fuin.porelo.contracts.http.Allowed;
@@ -43,13 +55,19 @@ final class TaskFilesMethods implements TaskFilesServer {
 
     private final PoreloContext context;
 
+    private final TaskDownloads downloads;
+
+    private final FolderPages pages = new FolderPages();
+
     /**
      * Constructor.
      *
      * @param context The machine.
+     * @param downloads Takes files out of its tasks.
      */
-    TaskFilesMethods(final PoreloContext context) {
+    TaskFilesMethods(final PoreloContext context, final TaskDownloads downloads) {
         this.context = context;
+        this.downloads = downloads;
     }
 
     /**
@@ -66,7 +84,7 @@ final class TaskFilesMethods implements TaskFilesServer {
     /** Whom each call answers. */
     private static Allowed allowed(final Operation operation) {
         return switch (operation) {
-            case HAND_IN, TAKE_BACK -> Allowed.OWNER;
+            case HAND_IN, TAKE_BACK, TAKE_OUT, FILES_OF -> Allowed.OWNER;
             case HAND_INS -> Allowed.OWNER_OR_TASK;
             case HAND_IN_FETCHED -> Allowed.TASK;
         };
@@ -164,6 +182,109 @@ final class TaskFilesMethods implements TaskFilesServer {
         } catch (final IllegalArgumentException notBase64) {
             throw new InvalidParameter("part");
         }
+    }
+
+    @Override
+    public TakeOutAnswer takeOut(final Call<TakeOutRequest> call) {
+        final TakeOutRequest request = call.request();
+        final String path = asked(request.path());
+        // Asked with every part, and before anything of the task is looked at.
+        if (!request.accepted()) {
+            throw new ReminderNotAccepted(path);
+        }
+        final String copy = request.copy();
+        if (request.offset() < 0 || copy == null && request.offset() != 0) {
+            throw new InvalidParameter("offset");
+        }
+        final String task = request.task();
+        final boolean running = RunningTasks.runs(context, task);
+        try {
+            final TaskDownloads.Part part =
+                    copy == null
+                            ? downloads.first(task, running, path, account())
+                            : downloads.next(task, path, copy, request.offset());
+            if (part.offset() == part.bytes()) {
+                // Only now does its caller hold every byte.
+                call.afterAnswer(() -> downloads.done(part.copy()));
+            }
+            return TakeOutAnswer.builder()
+                    .copy(part.copy())
+                    .name(path.substring(path.lastIndexOf('/') + 1))
+                    .bytes(part.bytes())
+                    .sha256(part.sha256())
+                    .offset(part.offset())
+                    .part(Base64.getEncoder().encodeToString(part.content()))
+                    .build();
+        } catch (final TaskDownloads.Refused refused) {
+            throw refusal(refused, task, path, String.valueOf(copy));
+        } catch (final IOException ex) {
+            throw new Failed(
+                    FileFailure.said(
+                            "the file cannot be taken out of task "
+                                    + ContainerName.unprefixed(task),
+                            ex));
+        }
+    }
+
+    @Override
+    public FilesOfAnswer filesOf(final Call<FilesOfRequest> call) {
+        final FilesOfRequest request = call.request();
+        final String named = request.path();
+        final String path = named == null ? TaskWorkspace.MOUNT : asked(named);
+        final boolean hidden = Boolean.TRUE.equals(request.hidden());
+        final String task = request.task();
+        final Long from = request.from();
+        String after = null;
+        if (from != null && from != 0) {
+            after = pages.after(from, task, path, hidden);
+            if (after == null) {
+                throw new InvalidParameter("from");
+            }
+        }
+        RunningTasks.runs(context, task);
+        try {
+            final TaskDownloads.Listed listed = downloads.folder(task, path, hidden, after);
+            final String last = listed.after();
+            return FilesOfAnswer.builder()
+                    .path(path)
+                    .parent(TaskPathText.parent(path))
+                    .home(TaskWorkspace.MOUNT)
+                    .entries(listed.entries())
+                    .next(last == null ? null : pages.next(task, path, hidden, last))
+                    .build();
+        } catch (final TaskDownloads.Refused refused) {
+            throw refusal(refused, task, path, "");
+        } catch (final IOException ex) {
+            throw new Failed(
+                    FileFailure.said(
+                            "the folder cannot be read in task " + ContainerName.unprefixed(task),
+                            ex));
+        }
+    }
+
+    private static String asked(final String path) {
+        final String asked = TaskPathText.asked(path);
+        if (asked == null) {
+            throw new InvalidParameter("path");
+        }
+        return asked;
+    }
+
+    /** What is not taken out or listed, as the contract's error. */
+    private static ContractException refusal(
+            final TaskDownloads.Refused refused,
+            final String task,
+            final String path,
+            final String copy) {
+        return switch (refused.why()) {
+            case NO_SUCH_PATH -> new NoSuchPath(task, path);
+            case NOT_A_PLAIN_FILE -> new NotAPlainFile(path, refused.word());
+            case TOO_LARGE -> new FileTooLarge(refused.bytes(), refused.limit());
+            case OFFSET -> new InvalidParameter("offset");
+            case COPY_GONE -> new CopyGone(TaskPathText.shown(copy));
+            case FOLDER -> new FolderRefused(path, refused.word());
+            case FAILED -> new Failed(String.valueOf(refused.getMessage()));
+        };
     }
 
     @Override

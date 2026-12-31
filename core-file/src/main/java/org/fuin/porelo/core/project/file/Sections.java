@@ -160,6 +160,7 @@ final class Sections {
                         "pids",
                         "cpus",
                         "hand_in",
+                        "take_out",
                         "subagents",
                         "pass_on",
                         "reports",

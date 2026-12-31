@@ -86,7 +86,7 @@ class FileRoundTripTest {
                         List.of("nexus.corp.example"),
                         List.of("forge.internal.example"),
                         List.of("telemetry.nexus.corp.example")),
-                new Limits("16g", 4096, "2.5", "64m", 2, null, 2),
+                new Limits("16g", 4096, "2.5", "64m", 2, null, 2, null, null, "32m"),
                 new Mail(
                         peers,
                         new Mail.Rules("allow", "prompt", "deny"),

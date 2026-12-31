@@ -1,14 +1,23 @@
 package org.fuin.porelo.runtime.recording;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.OpenProgram;
 import org.fuin.porelo.runtime.ContainerException;
 import org.fuin.porelo.runtime.container.FileRead;
 import org.fuin.porelo.runtime.container.TaskFiles;
+import org.fuin.porelo.runtime.container.TaskView;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -143,6 +152,98 @@ public final class RecordingFiles implements TaskFiles {
         task.owners.put(path, AGENT);
         task.modes.put(path, mode);
         return null;
+    }
+
+    @Override
+    public boolean archivesWhileRunning(final String container) {
+        return state.archivesWhileRunning;
+    }
+
+    /** Archives a file of the task, or what the state says the archive of the path holds. */
+    @Override
+    public <T> T archive(
+            final String container,
+            final String path,
+            final Duration limit,
+            final OpenProgram.Answer<T> reader) {
+        state.ask("archive " + container);
+        final RecordingRuntime.Task task = HeldTasks.of(state, container);
+        final Command command = Command.of("podman", "cp");
+        final byte[] given = state.archives.get(path);
+        final String content = task.files.get(path);
+        if (given == null && content == null) {
+            throw new CommandException(
+                    command,
+                    new CommandResult(
+                            command,
+                            125,
+                            "",
+                            "Error: \"" + path + "\" could not be found on container"));
+        }
+        try {
+            return reader.read(
+                    new ByteArrayInputStream(
+                            given != null
+                                    ? given
+                                    : archived(content.getBytes(StandardCharsets.UTF_8))));
+        } catch (final IOException ex) {
+            throw new CommandException(command, ex);
+        }
+    }
+
+    /** One plain file as a tar archive. */
+    private static byte[] archived(final byte[] content) {
+        final byte[] archive = new byte[512 + (content.length + 511) / 512 * 512 + 1024];
+        put(archive, 0, "file");
+        put(archive, 100, "0000644");
+        put(archive, 108, "0000000");
+        put(archive, 116, "0000000");
+        put(archive, 124, String.format("%011o", content.length));
+        put(archive, 136, "00000000000");
+        put(archive, 148, "        ");
+        put(archive, 156, "0");
+        put(archive, 257, "ustar");
+        put(archive, 263, "00");
+        int sum = 0;
+        for (int n = 0; n < 512; n++) {
+            sum += archive[n] & 0xff;
+        }
+        put(archive, 148, String.format("%06o", sum));
+        archive[154] = 0;
+        System.arraycopy(content, 0, archive, 512, content.length);
+        return archive;
+    }
+
+    private static void put(final byte[] archive, final int at, final String text) {
+        final byte[] bytes = text.getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(bytes, 0, archive, at, bytes.length);
+    }
+
+    @Override
+    public TaskView view(final String container) {
+        return new TaskView(HeldTasks.of(state, container).id, List.of("/proc", "/sys", "/dev"));
+    }
+
+    @Override
+    public CommandResult beside(
+            final List<String> program, final String input, final Duration limit) {
+        state.ask("beside " + String.join(" ", program));
+        final var beside = state.beside;
+        if (beside == null) {
+            throw new ContainerException("nothing runs beside the containers");
+        }
+        return beside.apply(input);
+    }
+
+    @Override
+    public <T> T mounted(final String id, final Look<T> look, final Consumer<String> left)
+            throws IOException {
+        state.ask("mounted " + id);
+        final Path root = state.roots.get(id);
+        if (root == null) {
+            throw new ContainerException("no such container " + id);
+        }
+        return look.at(root);
     }
 
     /** Tells whether a path is a link or leads through one. */

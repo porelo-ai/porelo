@@ -95,6 +95,7 @@ final class FileYaml {
             put(limits, "pids", file.limits().pids());
             put(limits, "cpus", file.limits().cpus());
             put(limits, "hand_in", file.limits().handIn());
+            put(limits, "take_out", file.limits().takeOut());
             put(limits, "subagents", file.limits().subagents());
             put(limits, "pass_on", file.limits().passOn());
             put(limits, "reports", file.limits().reports());

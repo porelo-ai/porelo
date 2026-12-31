@@ -20,18 +20,28 @@ final class RunningTasks {
      * @throws ContractException NoSuchTask, or NotRunning.
      */
     static String runningTask(final PoreloContext context, final String task) {
-        final java.util.Optional<org.fuin.porelo.runtime.ContainerSummary> found =
-                ContainerName.isTask(task)
-                        ? context.containers().poreloTasks().stream()
-                                .filter(each -> each.name().equals(task))
-                                .findFirst()
-                        : java.util.Optional.empty();
-        if (found.isEmpty()) {
-            throw new NoSuchTask(task);
-        }
-        if (!found.get().running()) {
+        if (!runs(context, task)) {
             throw new NotRunning(task);
         }
         return task;
+    }
+
+    /**
+     * Tells whether a task, which may be stopped, runs.
+     *
+     * @param context The machine.
+     * @param task The name a caller gave.
+     * @return Whether it does.
+     * @throws ContractException NoSuchTask when it is none of Porelo's.
+     */
+    static boolean runs(final PoreloContext context, final String task) {
+        if (!ContainerName.isTask(task)) {
+            throw new NoSuchTask(task);
+        }
+        return context.containers().poreloTasks().stream()
+                .filter(each -> each.name().equals(task))
+                .findFirst()
+                .orElseThrow(() -> new NoSuchTask(task))
+                .running();
     }
 }

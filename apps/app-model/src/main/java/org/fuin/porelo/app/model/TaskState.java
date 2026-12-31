@@ -60,6 +60,10 @@ public final class TaskState {
 
     static final List<String> DURABLE =
             List.of(
+                    // The limits before the id: a save that breaks off otherwise leaves a task that
+                    // comes back with a default in place of a smaller limit.
+                    TaskRunner.HAND_IN_LIMIT_FILE,
+                    TaskRunner.TAKE_OUT_LIMIT_FILE,
                     org.fuin.porelo.wire.Sidecar.RECORDED_ID,
                     "task.json",
                     TaskBase.FILE,
@@ -74,7 +78,6 @@ public final class TaskState {
                     TaskHelpers.FILE,
                     TaskBuilds.READER_FILE,
                     UnhandedWork.FILE,
-                    TaskRunner.HAND_IN_LIMIT_FILE,
                     TaskLacks.FILE,
                     TaskRunner.HOST_ADDRESS_FILE,
                     TaskRunner.CONTAINERS_FILE,

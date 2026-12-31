@@ -604,6 +604,19 @@ public final class Reach {
                         Kind.CONTROL),
                 new Row(
                         Part.PRODUCE,
+                        "A file a person takes out of a task",
+                        "Only the person asks for it, with `porelo task take-out` or over the"
+                                + " person's socket, never a task or its agent: one plain file by its"
+                                + " path, of at most `limits.take_out`, "
+                                + Limits.DEFAULT_TAKE_OUT / (1024 * 1024)
+                                + " MiB by default, counted as it comes. Porelo reminds the person"
+                                + " each time that it comes from an agent, never opens or unpacks it,"
+                                + " and writes down who took it. The command makes a new file that"
+                                + " cannot be run and replaces none. What the file does once it is"
+                                + " opened is not bounded",
+                        Kind.CONTROL),
+                new Row(
+                        Part.PRODUCE,
                         "`gate protect`'s hook",
                         "Fires on a first, an ordinary and a force push. Four things go round it:"
                                 + " `--no-verify`, a `core.hooksPath` pointing elsewhere, a fresh"

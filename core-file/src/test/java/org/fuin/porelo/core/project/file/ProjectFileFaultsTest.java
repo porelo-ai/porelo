@@ -388,6 +388,21 @@ class ProjectFileFaultsTest {
                         7,
                         "limits.hand_in",
                         "is too large"),
+                refused(
+                        BASE + "limits:\n  take_out: lots\n",
+                        7,
+                        "limits.take_out",
+                        "must be a size such as 64m"),
+                refused(
+                        BASE + "limits:\n  take_out: \"0\"\n",
+                        7,
+                        "limits.take_out",
+                        "lets no file out"),
+                refused(
+                        BASE + "limits:\n  take_out: 99999999999999999g\n",
+                        7,
+                        "limits.take_out",
+                        "is too large"),
                 refused(BASE + "limits:\n  subagents: -1\n", 7, "limits.subagents", "of 0 or more"),
                 refused(BASE + "limits:\n  reports: -1\n", 7, "limits.reports", "of 0 or more"),
                 // Mail.

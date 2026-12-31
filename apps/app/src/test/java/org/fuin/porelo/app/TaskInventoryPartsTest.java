@@ -26,6 +26,7 @@ import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;
+import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.ContainerSummary;
@@ -241,6 +242,18 @@ class TaskInventoryPartsTest {
         assertThat(inventory.unrecognized(tasks)).containsExactly("porelo-unrecognized");
         assertThat(inventory.gone())
                 .containsExactly(new TaskInventory.Gone("porelo-gone", "demo", "gone"));
+
+        assertThat(tasks.getFirst().asMap()).containsEntry("takeOutLimit", 64L * 1024 * 1024);
+        final Path limit = record.resolve(TaskRunner.TAKE_OUT_LIMIT_FILE);
+        Files.writeString(limit, "5");
+        assertThat(inventory.tasks().getFirst().asMap())
+                .as("the limit it was made with, beside the one for a file handed in")
+                .containsEntry("takeOutLimit", 5L)
+                .containsEntry("handInLimit", 123L);
+        Files.writeString(limit, "lots");
+        assertThat(inventory.tasks().getFirst().asMap())
+                .as("nothing comes out of a task whose limit cannot be read")
+                .containsEntry("takeOutLimit", 0L);
 
         vaultLocked.set(false);
         assertThat(inventory.tasks().getFirst().startAction())

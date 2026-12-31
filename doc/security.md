@@ -635,7 +635,8 @@ What such a task gives up or does differently:
 - **`porelo task view` refuses it too**: such a task has no [screen](#the-screen-of-a-task) to look at.
 - **`podman cp` reaches no file of it while it runs**: podman looks for them where only the host's kernel would have
   them. `podman exec -i` with a file on its standard input or output does, and a stopped task's files are copied as any
-  other's.
+  other's. So `porelo task take-out` gives out of such a task, while it runs, only a file its agent can read, by a path
+  without a link; for any other it says to stop the task first.
 - **Many small files are slower to write**: 2,000 of them took about 2.5 times as long as in a standard task, measured
   once.
 - **The project's image is still built on the host's kernel**; only the task and
@@ -767,7 +768,7 @@ The account records each security-relevant event in `$XDG_STATE_HOME/porelo/even
 
 - A connection allowed or denied, or a task's clearance mode changed.
 
-- A file handed into a task or taken back.
+- A file handed into a task or taken back, or a file of a task's taken out by the person.
 
 - Credentials added beyond the agent's own: names and destinations, never values.
 

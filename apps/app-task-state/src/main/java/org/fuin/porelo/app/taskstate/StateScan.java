@@ -61,6 +61,7 @@ public final class StateScan {
                 paths.tasks().usageRecord(container),
                 paths.tasks().clearanceJournal(container),
                 paths.xdg().state().resolve("hand-ins").resolve(container + ".jsonl"),
+                paths.tasks().takenFiles(container),
                 paths.xdg().state().resolve("builds").resolve(container + ".jsonl"),
                 paths.xdg().runtime().resolve("hand-in").resolve(container),
                 paths.xdg().runtime().resolve("mcp").resolve(container + ".sock"),

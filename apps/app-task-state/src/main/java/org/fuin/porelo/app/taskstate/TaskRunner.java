@@ -59,6 +59,12 @@ public class TaskRunner {
     public static final String HAND_IN_LIMIT_FILE = "hand-in.limit";
 
     /**
+     * The file in a task's state holding the bytes one file taken out of it may have, fixed when
+     * the task starts.
+     */
+    public static final String TAKE_OUT_LIMIT_FILE = "take-out.limit";
+
+    /**
      * The file in a task's state holding the address the task reaches this host at, which the
      * clearance watcher never asks about.
      */
@@ -412,6 +418,10 @@ public class TaskRunner {
         Files.writeString(
                 state.resolve(HAND_IN_LIMIT_FILE),
                 String.valueOf(limits.handIn()),
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                state.resolve(TAKE_OUT_LIMIT_FILE),
+                String.valueOf(limits.takeOut()),
                 StandardCharsets.UTF_8);
         TaskLacks.record(state, project.runtime(), podman.facts());
         out.println(

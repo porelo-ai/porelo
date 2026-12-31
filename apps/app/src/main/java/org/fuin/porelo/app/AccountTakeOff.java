@@ -57,6 +57,8 @@ final class AccountTakeOff {
                     "work",
                     "clearance",
                     "hand-ins",
+                    "taken-files",
+                    "take-outs",
                     "builds",
                     "archives",
                     "mail",

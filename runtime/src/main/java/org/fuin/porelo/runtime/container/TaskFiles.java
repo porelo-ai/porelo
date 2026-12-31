@@ -1,6 +1,12 @@
 package org.fuin.porelo.runtime.container;
 
+import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.function.Consumer;
+import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.OpenProgram;
 
 /** Reads and writes files in a task's container; a file's bytes go over standard input. */
 public interface TaskFiles {
@@ -42,4 +48,83 @@ public interface TaskFiles {
      */
     @org.jspecify.annotations.Nullable
     String write(String container, String path, Path content, String mode);
+
+    /**
+     * Tells whether {@link #archive} reaches a container's files while it runs. A runtime that
+     * cannot be asked throws {@link org.fuin.porelo.core.process.CommandException}.
+     *
+     * @param container Container name.
+     * @return Whether it does; a stopped container's files it always reaches.
+     */
+    boolean archivesWhileRunning(String container);
+
+    /**
+     * Reads what is at a path of a container, running or stopped, as a tar archive, a link followed
+     * inside the container. The runtime's program has ended when this returns or throws.
+     *
+     * <p>For a last name with a {@code *} in it a runtime may find another file: the reader has to
+     * compare the name in the archive. One in a folder's name is refused with {@link
+     * org.fuin.porelo.runtime.ContainerException}.
+     *
+     * @param <T> What is made of it.
+     * @param container Container name.
+     * @param path An absolute path in the container.
+     * @param limit How long it may take in all.
+     * @param reader Reads the archive to its end. What it throws unchecked is thrown on and ends
+     *     the reading; interrupting the calling thread ends it too.
+     * @return What the reader made of it, once the runtime said that the archive is whole.
+     * @throws org.fuin.porelo.core.process.CommandException When the runtime refuses, in its words,
+     *     the limit passed or the archive ended early.
+     */
+    <T> T archive(String container, String path, Duration limit, OpenProgram.Answer<T> reader);
+
+    /**
+     * Tells what a look at a container's files from this machine has to know. A runtime that cannot
+     * be asked throws {@link org.fuin.porelo.core.process.CommandException}.
+     *
+     * @param container Container name.
+     * @return It.
+     */
+    TaskView view(String container);
+
+    /**
+     * Runs a program of Porelo's own where {@link #mounted} can be used, as the account's
+     * containers see its files.
+     *
+     * @param program The program and its arguments.
+     * @param input What it reads on its standard input.
+     * @param limit How long it may take.
+     * @return How it ended.
+     * @throws org.fuin.porelo.core.process.CommandException When it cannot be run or took too long.
+     */
+    CommandResult beside(List<String> program, String input, Duration limit);
+
+    /** Looks at a container's files. */
+    @FunctionalInterface
+    interface Look<T> {
+
+        /**
+         * Looks.
+         *
+         * @param root The folder of this machine that is the container's root for the moment. A
+         *     link below it leads anywhere on this machine when it is followed as any other.
+         * @return What was found.
+         * @throws IOException When it cannot be read.
+         */
+        T at(Path root) throws IOException;
+    }
+
+    /**
+     * Has a container's files on this machine for the time of one look; nothing is started, and
+     * nothing below the root is ever removed.
+     *
+     * @param <T> What is found.
+     * @param id The {@link TaskView#id}.
+     * @param look Looks.
+     * @param left Told when the files could not be let go again, in the runtime's words.
+     * @return What was found.
+     * @throws IOException When the look fails.
+     * @throws org.fuin.porelo.core.process.CommandException When the runtime refuses.
+     */
+    <T> T mounted(String id, Look<T> look, Consumer<String> left) throws IOException;
 }

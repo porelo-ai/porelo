@@ -630,7 +630,8 @@ the agent finds it in `/porelo/files`.
   removing the task removes it. A task created again under the same name starts with an empty `/porelo/files`.
 - **The largest file a task takes** is `limits.hand_in` in the [project file](project-file.md), 64 MiB unless it
   says otherwise, fixed when the task starts like its other limits.
-- **Only into a task, never out.** Nothing here takes a file out of a task; work leaves through the gate.
+- **Work leaves through the gate**, never by this way; a single file is
+  [taken out by a person](#taking-a-file-out-of-a-task).
 - **Every hand-in is written down**: who, when, which task, the name, the size and the sha256, never the content.
   `porelo task files TASK` shows it, also after the task is gone, and `porelo task status TASK` lists what the task
   holds now. It records what Porelo did: a file copied into a container with `podman cp` is not in it.
@@ -658,6 +659,36 @@ the socket reaches.
   what is typed is a turn the agent acts on.
 - **Another task of the project is not told the address** in its list of tasks or in a child's record. A task that
   reviews the work is, so that it does not take the file for one a person handed in.
+
+## Taking a file out of a task
+
+`porelo task take-out TASK PATH [DESTINATION]` copies one file of a task into a new file on this machine. `PATH` is the
+file's whole path in the task. `DESTINATION` is the new file or a folder that is there; without it the file goes into
+the current folder. It works for a running task and for a stopped one, which stays stopped.
+
+- **You are reminded each time** that the file comes from an agent and may do harm when it is opened or run. Only `y`
+  takes it; otherwise nothing is read or written. Without a terminal the command refuses, unless `--accept-reminder`
+  says that you know.
+- **Porelo does not open, unpack or check the file.** It prints the size and the sha256 of what it wrote.
+- **The new file replaces nothing**, a link that leads nowhere included, is yours alone to read and cannot be run. It is
+  there whole or not at all: until then its content is in a file beside it whose name begins with `.porelo-` and ends
+  with `.part`.
+- **Its name is the one you typed**, never one the task chose. A folder whose file system has no hard links, such as
+  that of many USB sticks, is refused; take the file into another folder and copy it from there.
+- **Only a plain file comes out**, one at a time: a folder, a pipe, a socket or a device is refused. So is a path
+  through a folder with a `*` in its name, for which podman could find another folder.
+- **The largest file** is `limits.take_out` in the [project file](project-file.md), 64 MiB unless it says otherwise,
+  fixed when the task is made. The bytes that come are counted, whatever size the file says it has. A task whose limit
+  cannot be read lets nothing out.
+- **Under gVisor** a running task gives out only a file its agent can read, by a path without a link; for any other,
+  stop the task first.
+- **Every file is written down** before any of it is handed over: who, when, which run, the path, the size and the
+  sha256, never the content, in `$XDG_STATE_HOME/porelo/taken-files/` and in the [event log](security.md#the-event-log).
+  The record outlives the task. A copy made with `podman cp` is not in it.
+
+An interface on another computer takes a file out over the daemon's socket in parts, with the calls `TakeOut` and
+`FilesOf`, which lists a folder to choose from and names a place mounted into the task as one it does not read. Only the
+person's socket has them, never a task's.
 
 ## Being told what the build of a push did
 

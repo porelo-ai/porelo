@@ -63,6 +63,9 @@ public final class EventLog {
     /** A file handed into a task, or taken back. */
     public static final String HAND_IN = "hand-in";
 
+    /** A file a person took out of a task. */
+    public static final String TAKE_OUT = "take-out";
+
     /** A credential a start gave a task beyond its agent's own. */
     public static final String CREDENTIAL = "credential";
 

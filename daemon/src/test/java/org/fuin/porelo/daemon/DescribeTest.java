@@ -440,6 +440,7 @@ class DescribeTest {
                 .containsExactly(
                         "TaskControl",
                         "TaskFiles",
+                        "TakeOut",
                         "TaskReports",
                         "TaskHistory",
                         "TaskCertificates",
@@ -460,13 +461,15 @@ class DescribeTest {
         final List<String> all = Offers.functions(registered);
 
         for (final ContractRoutes lacking : registered) {
-            final String call = lacking.routes().iterator().next().operation().call();
+            final var operation = lacking.routes().iterator().next().operation();
+            final String call = operation.call();
             final List<ContractRoutes> less =
                     registered.stream()
                             .map(each -> each == lacking ? without(each, call) : each)
                             .toList();
             final List<String> expected = new ArrayList<>(all);
-            lacking.contract().functions().forEach(function -> expected.remove(function.name()));
+            // A contract can hold more than one, and the others stay.
+            expected.remove(operation.function());
 
             assertThat(Offers.functions(less)).as("without %s", call).isEqualTo(expected);
         }

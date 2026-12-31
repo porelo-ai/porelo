@@ -47,6 +47,9 @@ class TaskLimitsLineTest {
                   security_class: guarded
                 image:
                   from: ubuntu:24.04
+                limits:
+                  hand_in: 2m
+                  take_out: 3m
                 repositories:
                   backend:
                 """),
@@ -83,6 +86,14 @@ class TaskLimitsLineTest {
                                 .out(new PrintWriter(new StringWriter(), true))
                                 .build());
         return paths.tasks().containerState("porelo-local-limits");
+    }
+
+    @Test
+    void aTaskKeepsTheSizeOfAFileOutOfItThatItsProjectSaidWhenItWasMade() throws IOException {
+        final Path state = start(LimitFactors.DEFAULT);
+
+        assertThat(state.resolve(TaskRunner.TAKE_OUT_LIMIT_FILE)).hasContent("3145728");
+        assertThat(state.resolve(TaskRunner.HAND_IN_LIMIT_FILE)).hasContent("2097152");
     }
 
     @Test

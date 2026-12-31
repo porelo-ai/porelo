@@ -40,6 +40,7 @@ class NativeTaskCommandsTest {
                     TaskViewCommand.class,
                     TaskPortRelayCommand.class,
                     TaskPrepareCommand.class,
+                    TaskReadFolderCommand.class,
                     TaskRecordsCommand.class,
                     TaskRefreshCommand.class,
                     TaskRemoveCommand.class,
@@ -51,6 +52,7 @@ class NativeTaskCommandsTest {
                     TaskStatusCommand.class,
                     TaskStopCommand.class,
                     TaskTakeBackCommand.class,
+                    TaskTakeOutCommand.class,
                     TaskWatchBuildsCommand.class);
 
     private static final Path METADATA =

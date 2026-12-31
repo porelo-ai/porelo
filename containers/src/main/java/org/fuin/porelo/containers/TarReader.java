@@ -71,8 +71,31 @@ final class TarReader {
         private boolean any;
     }
 
+    /** Whether what a file has beside its content is passed over, as nothing is made of it. */
+    private final boolean contentAlone;
+
+    /** The kind of the last entry, as the archive says it. */
+    private char type;
+
     TarReader(final InputStream in) {
+        this(in, false);
+    }
+
+    /**
+     * Constructor with all data.
+     *
+     * @param in The archive.
+     * @param contentAlone Whether the attributes a file system keeps beside a file are passed over
+     *     rather than refused: only for who takes the content and nothing else.
+     */
+    TarReader(final InputStream in, final boolean contentAlone) {
         this.in = in;
+        this.contentAlone = contentAlone;
+    }
+
+    /** Tells whether the last entry is a pipe. */
+    boolean pipe() {
+        return type == '6';
     }
 
     private static Refused refused(final String why) {
@@ -101,7 +124,7 @@ final class TarReader {
                 return null;
             }
             requireHead();
-            final char type = (char) (block[156] & 0xff);
+            type = (char) (block[156] & 0xff);
             final long size = number(124, 12, "size");
             switch (type) {
                 case 'L' -> before.name = once(before.name, plain(content(size, before)));
@@ -284,7 +307,7 @@ final class TarReader {
     }
 
     /** Reads the extensions of one entry, or of all that follow, which may change none. */
-    private static void extended(final byte[] content, final @Nullable Before before) {
+    private void extended(final byte[] content, final @Nullable Before before) {
         final Map<String, String> found = new HashMap<>();
         final String text = new String(content, StandardCharsets.ISO_8859_1);
         int at = 0;
@@ -306,6 +329,9 @@ final class TarReader {
             at = (int) end;
         }
         found.keySet().removeAll(DROPPED);
+        if (contentAlone) {
+            found.keySet().removeIf(key -> key.startsWith("SCHILY.xattr."));
+        }
         found.forEach((key, value) -> taken(key, value, before));
     }
 

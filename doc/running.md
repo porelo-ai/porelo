@@ -246,6 +246,16 @@ You want an agent to read a log, screenshot, or other file outside its repositor
 
 See [file handling and limits](running-details.md#handing-a-file-to-a-running-task).
 
+## Taking a file out of a task
+
+You want a file the agent made that belongs in no commit, such as a report or a screenshot.
+
+1. Run `porelo task take-out TASK PATH ~/Downloads/`, with the file's whole path in the task, such as
+   `/workspace/shop/report.pdf`. The task may run or be stopped.
+2. Read the reminder: the file comes from an agent and may do harm when it is opened or run. Answer `y` to take it.
+
+See [what comes out and what is refused](running-details.md#taking-a-file-out-of-a-task).
+
 ## Being told what the build of a push did
 
 You want a task in an `online` project to receive build results.

@@ -1033,6 +1033,14 @@ public final class ProjectFileCheck {
                         "'limits.hand_in' is " + bytes + " bytes, which lets no file in");
             }
         }
+        if (limits.takeOut() != null) {
+            final Long bytes = bytes(limits.takeOut(), "limits.take_out");
+            if (bytes != null && bytes < 1) {
+                fault(
+                        "limits.take_out",
+                        "'limits.take_out' is " + bytes + " bytes, which lets no file out");
+            }
+        }
         if (limits.subagents() != null && limits.subagents() < 0) {
             fault(
                     "limits.subagents",

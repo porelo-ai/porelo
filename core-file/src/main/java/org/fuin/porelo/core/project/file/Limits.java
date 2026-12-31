@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
  * @param reports The most reports one task may hand back ({@code reports}).
  * @param shown The most pictures kept of one task's showing ({@code shown}).
  * @param shownBytes The largest shown picture, such as {@code 8m} ({@code shown_bytes}).
+ * @param takeOut The largest file taken out of a task, such as {@code 64m} ({@code take_out}).
  */
 public record Limits(
         @Nullable String memory,
@@ -25,10 +26,12 @@ public record Limits(
         @Nullable String passOn,
         @Nullable Integer reports,
         @Nullable Integer shown,
-        @Nullable String shownBytes) {
+        @Nullable String shownBytes,
+        @Nullable String takeOut) {
 
     /**
-     * Constructor for a section that leaves the pass-on and report limits to their defaults.
+     * Constructor for a section that leaves the pass-on, report, shown and take-out limits to their
+     * defaults.
      *
      * @param memory As podman takes it, or {@code none}.
      * @param pids The most processes.
@@ -42,11 +45,11 @@ public record Limits(
             @Nullable String cpus,
             @Nullable String handIn,
             @Nullable Integer subagents) {
-        this(memory, pids, cpus, handIn, subagents, null, null, null, null);
+        this(memory, pids, cpus, handIn, subagents, null, null, null, null, null);
     }
 
     /**
-     * Constructor for a section that leaves the shown limits to their defaults.
+     * Constructor for a section that leaves the shown and take-out limits to their defaults.
      *
      * @param memory As podman takes it, or {@code none}.
      * @param pids The most processes.
@@ -64,6 +67,6 @@ public record Limits(
             @Nullable Integer subagents,
             @Nullable String passOn,
             @Nullable Integer reports) {
-        this(memory, pids, cpus, handIn, subagents, passOn, reports, null, null);
+        this(memory, pids, cpus, handIn, subagents, passOn, reports, null, null, null);
     }
 }

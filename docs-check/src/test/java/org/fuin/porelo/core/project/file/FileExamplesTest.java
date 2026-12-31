@@ -132,6 +132,7 @@ class FileExamplesTest {
                 .as("the documented services on this host")
                 .containsExactly("forge.internal.example", "registry.internal.example");
         assertThat(file.limits().handIn()).as("the documented hand-in limit").isEqualTo("64m");
+        assertThat(file.limits().takeOut()).as("the documented take-out limit").isEqualTo("64m");
         assertThat(file.repositories()).as("the repositories").containsOnlyKeys("backend", "web");
         assertThat(file.repositories().get("backend").nickname())
                 .as("the documented nickname")

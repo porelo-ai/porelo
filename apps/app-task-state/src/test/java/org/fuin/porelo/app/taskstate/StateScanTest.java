@@ -43,12 +43,12 @@ class StateScanTest {
 
     /** Every index into the state paths, so that each one is tried on its own. */
     static IntStream everyStatePath() {
-        return IntStream.range(0, 16);
+        return IntStream.range(0, 17);
     }
 
     @Test
-    void theStatePathsAreTheSixteenATaskMayLeave() {
-        assertThat(scan().statePaths(NAME)).hasSize(16).doesNotHaveDuplicates();
+    void theStatePathsAreTheSeventeenATaskMayLeave() {
+        assertThat(scan().statePaths(NAME)).hasSize(17).doesNotHaveDuplicates();
     }
 
     @ParameterizedTest

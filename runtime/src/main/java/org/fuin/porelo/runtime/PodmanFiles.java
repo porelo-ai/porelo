@@ -1,12 +1,26 @@
 package org.fuin.porelo.runtime;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.process.OpenProgram;
 import org.fuin.porelo.core.process.ProgramSpan;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.runtime.container.FileRead;
 import org.fuin.porelo.runtime.container.TaskFiles;
+import org.fuin.porelo.runtime.container.TaskView;
 import org.jspecify.annotations.Nullable;
 
 /** Reads and writes files in a task's container through podman. */
@@ -34,6 +48,25 @@ final class PodmanFiles implements TaskFiles {
                     + " exec 3< \"$p\" || exit 1; [ -f /proc/self/fd/3 ] || exit 5;"
                     + " exec head -c \"$n\" <&3";
 
+    /** What podman puts into every container itself and names in no answer. */
+    private static final List<String> ALWAYS_COVERED =
+            List.of(
+                    "/proc",
+                    "/sys",
+                    "/dev",
+                    "/etc/hosts",
+                    "/etc/hostname",
+                    "/etc/resolv.conf",
+                    "/run/.containerenv");
+
+    /** What {@link #read} answers for podman ended at the bound: no exit code of a program. */
+    private static final int READ_CUT = -1;
+
+    /** Asks for the place of every volume, folder of this machine and folder in memory. */
+    private static final String MOUNTED_AT =
+            "{{range .Mounts}}{{json .Destination}}\n{{end}}"
+                    + "{{range $at, $options := .HostConfig.Tmpfs}}{{json $at}}\n{{end}}";
+
     private final PodmanSettings settings;
 
     /**
@@ -53,6 +86,10 @@ final class PodmanFiles implements TaskFiles {
      * regular file reached by no link at all: {@code realpath} of the path must be the path itself.
      * The path is an argument of a fixed script, never text in it. Podman's own start rather than
      * the runner's: it streams to the file, under {@link Podman#READ_TIMEOUT}.
+     *
+     * <p>The bound is kept here too, whatever the script in the container does: it runs as the
+     * agent's user, whose other programs may reach what it writes to. Whatever comes beyond the
+     * bound ends podman, and the read has failed.
      *
      * @param container The task's container.
      * @param path An absolute, normalized path under {@code /workspace}.
@@ -86,7 +123,6 @@ final class PodmanFiles implements TaskFiles {
         try {
             final ProcessBuilder builder =
                     new ProcessBuilder(arguments)
-                            .redirectOutput(target.toFile())
                             .redirectError(ProcessBuilder.Redirect.DISCARD)
                             .redirectInput(
                                     ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
@@ -94,21 +130,97 @@ final class PodmanFiles implements TaskFiles {
                     recorded,
                     container,
                     span -> {
+                        final long until = System.nanoTime() + Podman.READ_TIMEOUT.toNanos();
                         final Process process = builder.start();
-                        if (!process.waitFor(
-                                Podman.READ_TIMEOUT.toMillis(),
-                                java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                        final Bounded bounded = new Bounded(process, most, target);
+                        final Thread copying =
+                                Thread.ofPlatform().daemon().name("task-file-read").start(bounded);
+                        try {
+                            if (!process.waitFor(
+                                            until - System.nanoTime(),
+                                            java.util.concurrent.TimeUnit.NANOSECONDS)
+                                    || !copying.join(
+                                            Duration.ofNanos(
+                                                    Math.max(1, until - System.nanoTime())))) {
+                                span.failed("TimedOut");
+                                throw new RunTimedOut(Podman.READ_TIMEOUT);
+                            }
+                        } finally {
+                            bounded.stop();
                             process.destroyForcibly();
-                            span.failed("TimedOut");
-                            throw new RunTimedOut(Podman.READ_TIMEOUT);
                         }
-                        return process.exitValue();
+                        return bounded.end(process.exitValue());
                     });
         } catch (IOException ex) {
             throw new ContainerException("Cannot read " + path + " in " + container, ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new ContainerException("Interrupted while reading " + path, ex);
+        }
+    }
+
+    /**
+     * Copies what podman writes into a file, up to a bound, and ends podman at the first byte more.
+     */
+    private static final class Bounded implements Runnable {
+
+        private final Process podman;
+
+        private final long most;
+
+        private final Path target;
+
+        private volatile boolean stopped;
+
+        private volatile boolean cut;
+
+        private volatile @Nullable IOException failed;
+
+        Bounded(final Process podman, final long most, final Path target) {
+            this.podman = podman;
+            this.most = most;
+            this.target = target;
+        }
+
+        @Override
+        public void run() {
+            try (InputStream in = podman.getInputStream();
+                    OutputStream out = Files.newOutputStream(target)) {
+                final byte[] buffer = new byte[64 * 1024];
+                long left = most;
+                for (int read = in.read(buffer); read >= 0 && !stopped; read = in.read(buffer)) {
+                    out.write(buffer, 0, (int) Math.min(read, left));
+                    if (read > left) {
+                        cut = true;
+                        podman.destroyForcibly();
+                        return;
+                    }
+                    left -= read;
+                }
+            } catch (final IOException ex) {
+                failed = ex;
+                podman.destroyForcibly();
+            }
+        }
+
+        /** Has nothing more written, once nobody waits for the file any longer. */
+        void stop() {
+            stopped = true;
+        }
+
+        /**
+         * Returns how the read ended.
+         *
+         * @param exit Podman's exit code.
+         * @return It, or {@link #READ_CUT} where more came than was asked for.
+         * @throws IOException When the file could not be written.
+         */
+        int end(final int exit) throws IOException {
+            final IOException ex = failed;
+            if (ex != null) {
+                throw ex;
+            }
+            return cut ? READ_CUT : exit;
         }
     }
 
@@ -163,6 +275,108 @@ final class PodmanFiles implements TaskFiles {
             return "Could not set the permissions of " + path + " in " + container;
         }
         return null;
+    }
+
+    @Override
+    public boolean archivesWhileRunning(final String container) {
+        // Podman looks for a running container's files where only the host's kernel has them.
+        return GvisorContainer.madeFor(settings, settings.target(container)) != TaskRuntime.GVISOR;
+    }
+
+    @Override
+    public <T> T archive(
+            final String container,
+            final String path,
+            final Duration limit,
+            final OpenProgram.Answer<T> reader) {
+        final Command command =
+                settings.podman("cp", settings.target(container) + ":" + literal(path), "-")
+                        .withLimitInstead(limit);
+        try (OpenProgram podman = settings.runner().open(command)) {
+            final T read = podman.ask(new byte[0], reader);
+            final CommandResult ended = podman.finish();
+            if (!ended.successful()) {
+                throw new CommandException(command, ended);
+            }
+            return read;
+        }
+    }
+
+    /**
+     * Returns a path as podman takes it for itself: podman reads it as a pattern, so that a name
+     * such as {@code [id].ts} would find another file.
+     *
+     * <p>Podman finds no {@code *}, marked or not, but any one character for a {@code ?}. So a name
+     * with a {@code *} may find another file, which {@link TaskFiles#archive} says.
+     *
+     * @param path The path.
+     * @return It, each character of a pattern marked as itself, and a {@code ?} for a {@code *}.
+     * @throws ContainerException When this machine cannot hand the path to a program: what it would
+     *     put in a character's place names another file. Also when a folder's name holds a {@code
+     *     *}, since nothing tells which folder was found.
+     */
+    static String literal(final String path) {
+        if (path.lastIndexOf('/') > path.indexOf('*') && path.indexOf('*') >= 0) {
+            throw new ContainerException(
+                    "a folder in the path has a '*' in its name, for which podman may find another"
+                            + " folder; rename the folder in the task or move the file");
+        }
+        final String encoding = System.getProperty("sun.jnu.encoding");
+        final Charset arguments =
+                encoding != null && Charset.isSupported(encoding)
+                        ? Charset.forName(encoding)
+                        : StandardCharsets.US_ASCII;
+        if (!arguments.newEncoder().canEncode(path)) {
+            throw new ContainerException(
+                    "the path holds a character that this machine's language setting ("
+                            + arguments.name()
+                            + ") cannot hand to podman; set LANG to a UTF-8 one");
+        }
+        return path.replaceAll("[\\\\?\\[]", "\\\\$0").replace('*', '?');
+    }
+
+    @Override
+    public TaskView view(final String container) {
+        final String id = settings.target(container);
+        final List<String> covered = new ArrayList<>(ALWAYS_COVERED);
+        settings.runner()
+                .runOrFail(settings.podman("container", "inspect", "--format", MOUNTED_AT, id))
+                .standardOutput()
+                .lines()
+                .filter(line -> !line.isBlank())
+                .forEach(line -> covered.add(String.valueOf(Json.parse(line))));
+        return new TaskView(id, covered);
+    }
+
+    @Override
+    public CommandResult beside(
+            final List<String> program, final String input, final Duration limit) {
+        final List<String> arguments = new ArrayList<>(List.of("unshare"));
+        arguments.addAll(program);
+        return settings.runner()
+                .run(
+                        settings.podman(arguments.toArray(String[]::new))
+                                .withInput(input)
+                                .withLimitInstead(limit));
+    }
+
+    @Override
+    public <T> T mounted(final String id, final Look<T> look, final Consumer<String> left)
+            throws IOException {
+        final String root =
+                settings.runner().runOrFail(settings.podman("mount", id)).trimmedOutput();
+        try {
+            if (!root.startsWith("/") || root.indexOf('\n') >= 0) {
+                throw new ContainerException("podman names no folder for the container's files");
+            }
+            return look.at(Path.of(root));
+        } finally {
+            // Podman counts who has them mounted, so a running container keeps its own.
+            final CommandResult ended = settings.runner().run(settings.podman("unmount", id));
+            if (!ended.successful()) {
+                left.accept(ended.standardError().strip());
+            }
+        }
     }
 
     /**

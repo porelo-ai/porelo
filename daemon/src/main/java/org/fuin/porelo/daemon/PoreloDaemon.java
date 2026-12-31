@@ -1113,6 +1113,9 @@ public final class PoreloDaemon {
             // The socket is this daemon's now, and no call is answered yet: what lies there is an
             // earlier daemon's.
             org.fuin.porelo.app.gate.SignedMerging.clear(owned);
+            new org.fuin.porelo.app.task.TaskDownloads(
+                            org.fuin.porelo.app.task.TaskDownloads.Parts.of(owned))
+                    .clear();
             // A task's start asks for its MCP socket through this; nothing else installs one.
             org.fuin.porelo.app.task.McpDaemonSockets.install(taskSockets);
             // On this thread, before anything that could call podman beside it is started.

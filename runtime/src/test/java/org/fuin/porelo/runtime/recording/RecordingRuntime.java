@@ -117,6 +117,20 @@ public final class RecordingRuntime implements ContainerRuntime {
          */
         public java.util.function.@Nullable BooleanSupplier asking;
 
+        /** What the archive of a path holds, instead of the file there, by path. */
+        public final Map<String, byte[]> archives = new LinkedHashMap<>();
+
+        /** Whether a running container's files are reached from outside. */
+        public boolean archivesWhileRunning = true;
+
+        /** The folder of this machine that is a container's root while it is looked at, by id. */
+        public final Map<String, java.nio.file.Path> roots = new LinkedHashMap<>();
+
+        /** Answers a program run beside the containers, by what it reads; none unless set. */
+        public java.util.function.@Nullable Function<
+                        String, org.fuin.porelo.core.process.CommandResult>
+                beside;
+
         /** Where each task's container runs, or {@code null} to run none beside a task. */
         public BuildContainers.@Nullable Place place;
 

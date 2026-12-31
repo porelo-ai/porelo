@@ -102,7 +102,14 @@ final class TaskMethods {
                                 new CheckoutReviewMethods(
                                         CheckoutReviewMethods.Parts.of(context, starting))),
                         starting));
-        TaskFilesMethods.add(contracts, new TaskFilesMethods(context));
+        final org.fuin.porelo.app.task.TaskDownloads downloads =
+                new org.fuin.porelo.app.task.TaskDownloads(
+                        org.fuin.porelo.app.task.TaskDownloads.Parts.of(context));
+        if (bringingBack != null) {
+            // Only the person takes files out, so only their server lets the copies go.
+            sweep.add(downloads::sweep);
+        }
+        TaskFilesMethods.add(contracts, new TaskFilesMethods(context, downloads));
         TaskReportsMethods.add(contracts, new TaskReportsMethods(context));
         TaskHistoryMethods.add(contracts, new TaskHistoryMethods(context, sweep));
         // The start's waits, which Certify answers, and its pass after a restart's lift.

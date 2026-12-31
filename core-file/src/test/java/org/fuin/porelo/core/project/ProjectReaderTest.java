@@ -313,6 +313,17 @@ class ProjectReaderTest {
     }
 
     @Test
+    void theLargestFileTakenOutIsItsOwnSettingApartFromTheOneHandedIn() {
+        final Project taken = read(MINIMAL + "\nlimits:\n  take_out: 1g\n");
+        final Project handed = read(MINIMAL + "\nlimits:\n  hand_in: 1g\n");
+
+        assertThat(taken.limits().takeOut()).isEqualTo(1024L * 1024 * 1024);
+        assertThat(taken.limits().handIn()).isEqualTo(Limits.DEFAULT_HAND_IN);
+        assertThat(handed.limits().takeOut()).isEqualTo(Limits.DEFAULT_TAKE_OUT);
+        assertThat(read(MINIMAL).limits().takeOut()).isEqualTo(Limits.DEFAULT_TAKE_OUT);
+    }
+
+    @Test
     void refusesAHandInLimitThatIsNoSize() {
         assertThatThrownBy(
                         () ->

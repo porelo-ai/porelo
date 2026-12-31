@@ -25,6 +25,26 @@ class LimitsTest {
     }
 
     @Test
+    void refusesATakeOutLimitThatLetsNoFileOut() {
+        assertThat(Limits.defaults().takeOut()).isEqualTo(64L * 1024 * 1024);
+        assertThatThrownBy(
+                        () ->
+                                new Limits(
+                                        null,
+                                        null,
+                                        1,
+                                        1,
+                                        0,
+                                        Limits.DEFAULT_PASS_ON,
+                                        0,
+                                        0,
+                                        Limits.DEFAULT_SHOWN_BYTES,
+                                        0))
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("lets no file out");
+    }
+
+    @Test
     void refusesAProcessLimitThatLeavesNothingToRun() {
         assertThat(Limits.bytes("512", "k")).isEqualTo(512L);
         assertThat(Limits.bytes("64k", "k")).isEqualTo(64L * 1024);

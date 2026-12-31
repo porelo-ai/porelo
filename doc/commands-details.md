@@ -226,6 +226,7 @@ At a terminal a shut vault asks for its passphrase; a script must unlock it firs
 | `porelo task give TASK FILE [--as NAME]` | Hands a file on this machine to a running task, read-only in its `/porelo/files`. |
 | `porelo task take-back TASK NAME` | Takes a handed-in file out of a running task's `/porelo/files` again. |
 | `porelo task files TASK` | Every file handed to a task, also after it is gone: who, when, size, sha256, and the address a file porelo-mcp fetched came from. |
+| `porelo task take-out TASK PATH [DESTINATION] [--accept-reminder]` | Takes one file out of a running or stopped task into a [new file on this machine](running-details.md#taking-a-file-out-of-a-task), such as `porelo task take-out fix-1 /workspace/shop/report.pdf ~/Downloads/`, and prints its size and sha256. It says first that the file comes from an agent and may do harm when it is opened or run, and asks; `--accept-reminder` accepts that where nobody can be asked. Exits 65 when that is not accepted or the file is no plain one or too large, 66 when nothing is at `PATH`, 69 when there is no such task, 73 when `DESTINATION` is already there or in no folder, and 70 when it fails. |
 | `porelo task subtrees [-C PATH] [--json]` | The repositories a checkout holds as [subtrees](#task-subtrees): each one's address, branch and commit, and whether its source moved. `--json` answers a program as the daemon's `Subtrees` does. |
 | `porelo task subtrees pull DIRECTORY... [-C PATH]` | Brings the named subtrees up to their confirmed sources, each as one squashed merge. |
 | `porelo task subtree-source keep DIRECTORY --address ADDRESS [--branch BRANCH] [-C PATH]` | Confirms where a subtree comes from, once the address holds the commit the subtree was taken at. |
@@ -2715,12 +2716,12 @@ Both take a container of the project's label that no task record verifies, which
 show: without `--force` they name it and remove nothing, and with `--force` they remove it with its
 records, so its name is free again. With `--force` both also finish each start of the project whose container is
 gone, with its runtime folder, task record, session and secrets, and list its retired claim as `CLAIM`; a reserved or
-live start refuses them even then. Both also take the hand-in record, the build record and the
-handed-back file of each of the project's task names, so a later task of the same name shows none of
-them; the event log keeps each hand-in, and each removed task's name stays its own, free for a new start of the
-same task in the same project. A container that carries the project's label but has no claim of the project and a
-name the project and its task label do not make is removed, and the records kept under its name stay; one whose
-claim names another project refuses the clear, and the listing says so instead of naming it. `prune`
+live start refuses them even then. Both also take the hand-in record, the record of files taken out, the build
+record and the handed-back file of each of the project's task names, so a later task of the same name shows none of
+them; the event log keeps each hand-in and each file taken out, and each removed task's name stays its own, free for
+a new start of the same task in the same project. A container that carries the project's label but has no claim of
+the project and a name the project and its task label do not make is removed, and the records kept under its name
+stay; one whose claim names another project refuses the clear, and the listing says so instead of naming it. `prune`
 counts a running container of a project's label that the task list does not show as a running task of that
 project, so it never stops a running container.
 `default` is never cleared this way: `porelo clear` removes the tasks of `default` the task list shows, each as
@@ -3053,9 +3054,9 @@ stay.
 ## events
 
 `porelo events [--since INSTANT]` shows this account's event log: every approval and rejection, every connection
-allowed or denied while a task ran and every change of a task's clearance mode, every file handed in or taken back,
-the credentials a start gave a task beyond its agent's own, every project file applied, and every stop of all tasks
-at once. It also shows each task's life: `task-created`, `run-started`, `run-ended`, `run-numbers`, `task-stopped` and
+allowed or denied while a task ran and every change of a task's clearance mode, every file handed in, taken back or
+taken out, the credentials a start gave a task beyond its agent's own, every project file applied, and every stop of
+all tasks at once. It also shows each task's life: `task-created`, `run-started`, `run-ended`, `run-numbers`, `task-stopped` and
 `task-removed`. A run is the time a task works, from its start or from being brought back to its first end; what it
 used is read in the file, see [a task's life](security.md#a-tasks-life-in-the-log). `porelo events --verify` checks the log's chain and every line against the hashes the user's systemd
 journal holds, and exits 1 when a line was changed, added or removed afterward. It names a hand-over to the journal that

@@ -717,6 +717,28 @@ class McpTaskSocketsTest {
                 .contains("Start");
     }
 
+    // Harm: an agent takes files out of another task, or says itself that the person was reminded.
+    @Test
+    void aTaskTakesNoFileOutOfItselfOrAnotherAndListsNone() throws IOException {
+        final Path socket = openedNamingAll(new EveryMethod(), "[\"TakeOut\", \"FilesOf\"]");
+
+        for (final String task : List.of(LEAD, "porelo-uc-other")) {
+            refused(
+                    socket,
+                    "TakeOut",
+                    Map.of("task", task, "path", "/workspace/x", "accepted", true, "offset", 0),
+                    "MethodNotFound",
+                    Map.of("method", DaemonClient.path("TakeOut")));
+            refused(
+                    socket,
+                    "FilesOf",
+                    Map.of("task", task),
+                    "MethodNotFound",
+                    Map.of("method", DaemonClient.path("FilesOf")));
+        }
+        assertThat(offered(socket)).doesNotContain("TakeOut", "FilesOf");
+    }
+
     // Harm: an agent clears or removes the person's projects, restores or deletes a backup, trusts
     // a host key or changes 'default' through its own socket, even where its file names the method.
     @Test

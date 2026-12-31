@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.fuin.porelo.app.NoTasks;
 import org.fuin.porelo.app.StoppingCommandRunner;
 import org.fuin.porelo.app.TaskIdentityFixture;
@@ -559,6 +560,29 @@ class ClearingTest {
         try (var again = reservations.reserve("uc", "shell", container, "second")) {
             assertThat(again.attempt()).as("a new start of the task takes the name").isNotBlank();
         }
+    }
+
+    @Test
+    void aClearTakesTheRecordOfFilesTakenOutThoughATaskNameHasNoOther(@TempDir final Path dir)
+            throws Exception {
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        project("uc");
+        stopping.answering("for-each-ref", "");
+        retired(context, "uc", "porelo-uc-shell");
+        retired(context, "two", "porelo-two-shell");
+        for (final String name : List.of("porelo-uc-shell", "porelo-two-shell")) {
+            final Path record = context.paths().tasks().takenFiles(name);
+            Files.createDirectories(record.getParent());
+            Files.writeString(record, "{}\n");
+        }
+
+        new Clearing(context).project("uc", false, false);
+
+        assertThat(context.paths().tasks().takenFiles("porelo-uc-shell")).doesNotExist();
+        assertThat(context.paths().tasks().takenFiles("porelo-two-shell"))
+                .as("another project's names keep theirs")
+                .exists();
     }
 
     /** An id no container has, which a stale record names. */

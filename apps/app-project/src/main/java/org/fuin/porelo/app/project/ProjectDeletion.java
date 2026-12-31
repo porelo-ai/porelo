@@ -28,6 +28,7 @@ import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.SubtreeSources;
+import org.fuin.porelo.app.model.TakeOuts;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.UpstreamRecords;
@@ -93,8 +94,9 @@ public final class ProjectDeletion {
      * One thing a deletion removes.
      *
      * @param kind MIRROR, IMAGE, BUILD, REGISTRY, UPSTREAM_RECORD, FOLLOWED_CLONE (the clone or its
-     *     adjacent lock), TASK, TASK_RECORDS (a task name's hand-in record, build record and
-     *     handed-back file), or CLAIM (a task's claim retired because its container is gone).
+     *     adjacent lock), TASK, TASK_RECORDS (a task name's hand-in record, record of files taken
+     *     out, build record and handed-back file), or CLAIM (a task's claim retired because its
+     *     container is gone).
      * @param what The thing itself, as a person would recognise it.
      */
     public record Removal(String kind, String what) {
@@ -758,9 +760,13 @@ public final class ProjectDeletion {
         return names;
     }
 
-    /** Whether a task name keeps a hand-in record, a build record or a handed-back file. */
+    /**
+     * Whether a task name keeps a hand-in record, a record of files taken out, a build record or a
+     * handed-back file.
+     */
     private boolean keepsRecords(String name) {
         return HandIns.of(context).recorded(name)
+                || TakeOuts.of(context).recorded(name)
                 || new TaskBuilds(context.paths().tasks()).recorded(name)
                 || TaskResult.named(name)
                         && Files.exists(
@@ -768,11 +774,13 @@ public final class ProjectDeletion {
     }
 
     /**
-     * Deletes a task name's hand-in record, build record and handed-back file, so a later task of
-     * the name shows none of them. The hand-in events stay in the event log.
+     * Deletes a task name's hand-in record, record of files taken out, build record and handed-back
+     * file, so a later task of the name shows none of them. The events of the files stay in the
+     * event log.
      */
     private void forgetRecords(String name) throws IOException {
         HandIns.of(context).forget(name);
+        TakeOuts.of(context).forget(name);
         new TaskBuilds(context.paths().tasks()).forget(name);
         if (TaskResult.named(name)) {
             new TaskResult(context.paths()).forget(name);

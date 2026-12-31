@@ -108,6 +108,8 @@ public final class TaskInventory {
      * @param credentials What it was given beyond its agent's own credential: entry to destination.
      * @param grants For each credential a person granted: {@code grantedBy} and {@code grantedAt}.
      * @param phase The current start step's text, or empty when no start is active.
+     * @param takeOutLimit The bytes one file taken out of it may have; 0 when its limit cannot be
+     *     read, since then nothing is taken out.
      * @param builds Which reader follows the builds of its pushes, and what they did, the newest
      *     push first.
      * @param sources The source repositories it works on, as its start settled them.
@@ -174,6 +176,7 @@ public final class TaskInventory {
             @Nullable String provider,
             AgentEnding.@Nullable Ended agentEnded,
             HandIns.Summary handIns,
+            long takeOutLimit,
             TaskBuilds.View builds,
             TaskSources sources,
             Map<String, ParameterGiven> parameters,
@@ -410,6 +413,8 @@ public final class TaskInventory {
             // The bytes one file handed to it may have, fixed when it started: a client refuses a
             // larger file before reading it.
             map.put("handInLimit", handIns.limit());
+            // The same for a file taken out of it.
+            map.put("takeOutLimit", takeOutLimit);
             // What is in /porelo/files now, as it was handed in by this run.
             map.put("files", handIns.files().stream().map(HandIns.HandedFile::asMap).toList());
             // What the builds of its pushes did, the newest push first: the verdict a person sees
@@ -474,6 +479,7 @@ public final class TaskInventory {
             builder.provider = provider;
             builder.agentEnded = agentEnded;
             builder.handIns = handIns;
+            builder.takeOutLimit = takeOutLimit;
             builder.builds = builds;
             builder.sources = sources;
             builder.parameters = parameters;
@@ -563,6 +569,7 @@ public final class TaskInventory {
             private @Nullable String provider;
             private AgentEnding.@Nullable Ended agentEnded;
             private HandIns.Summary handIns = HandIns.Summary.none();
+            private long takeOutLimit = org.fuin.porelo.core.project.Limits.DEFAULT_TAKE_OUT;
             private TaskBuilds.View builds = TaskBuilds.View.none();
             private TaskSources sources = TaskSources.NONE;
             private Map<String, ParameterGiven> parameters = Map.of();
@@ -912,6 +919,18 @@ public final class TaskInventory {
             public Builder handIns(final HandIns.Summary value) {
                 this.handIns = java.util.Objects.requireNonNull(value, "handIns");
                 supplied.add("handIns");
+                return this;
+            }
+
+            /**
+             * Sets {@code takeOutLimit}. Defaults to what a project that sets none gets.
+             *
+             * @param value The value of {@code takeOutLimit}.
+             * @return This builder.
+             */
+            public Builder takeOutLimit(final long value) {
+                this.takeOutLimit = value;
+                supplied.add("takeOutLimit");
                 return this;
             }
 
@@ -1269,6 +1288,7 @@ public final class TaskInventory {
                         provider,
                         agentEnded,
                         handIns,
+                        takeOutLimit,
                         builds,
                         sources,
                         parameters,
@@ -2548,6 +2568,7 @@ public final class TaskInventory {
                 .provider(profile == null ? null : profile.provider())
                 .agentEnded(ended)
                 .handIns(parts.handIns().apply(summary.name()))
+                .takeOutLimit(takeOutLimit(summary.name()))
                 .builds(
                         buildsOf(
                                 summary.name(),
@@ -2766,6 +2787,15 @@ public final class TaskInventory {
 
     /** What a task was given beyond its agent's own credential, written when it is launched. */
     public static final String CREDENTIALS_FILE = "credentials.json";
+
+    /** The most bytes of a file out of a task; 0 where it cannot be read, as nothing comes out. */
+    private long takeOutLimit(final String container) {
+        try {
+            return TakeOuts.limit(parts.paths().get().tasks(), container);
+        } catch (final java.io.IOException ex) {
+            return 0;
+        }
+    }
 
     /**
      * Whom a task acts as: for each credential a person granted, who and when, written when it is

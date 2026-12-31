@@ -69,6 +69,7 @@ class TaskNamesBothWaysCommandsTest {
                     "<mode>", "deny",
                     "FILE", HANDED,
                     "NAME", "handed.txt",
+                    "PATH", "/workspace/report.txt",
                     "CAPTION", "a caption",
                     "PORT", "8080");
 

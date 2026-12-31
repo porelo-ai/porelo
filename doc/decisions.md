@@ -17,7 +17,7 @@ would change the answer.
 | Only the last session is recorded, and a failed continuation is forgotten | a failed continuation is forgotten and the next start is fresh (not yet built) | [entry](#only-the-last-session-is-recorded-and-a-failed-continuation-is-forgotten) |
 | A session id is an identifier, not a credential | it may go on a command line; it authorizes nothing | [entry](#a-session-id-is-an-identifier-not-a-credential) |
 | An image's readiness is judged against the project file alone | computed from the project file's image fields and Porelo's base recipe, without an agent's layers; a task with another agent rebuilds only those layers | [entry](#an-images-readiness-is-judged-against-the-project-file-alone) |
-| A file handed to a task goes to /porelo/files, and only in | a root-owned directory of its own in every task; a base image with `/porelo` is refused; nothing comes out | [entry](#a-file-handed-to-a-task-goes-to-porelofiles-and-only-in) |
+| A file handed to a task goes to /porelo/files, and only a person takes one out | a root-owned directory of its own in every task; a base image with `/porelo` is refused; a file comes out one at a time, after a reminder, into a new file | [entry](#a-file-handed-to-a-task-goes-to-porelofiles-and-only-a-person-takes-one-out) |
 | A task learns of handed-in files from Porelo, not from its prompt | one guide to all of Porelo in the task, and a line at the prompt when a file arrives | [entry](#a-task-learns-of-handed-in-files-from-porelo-not-from-its-prompt) |
 | Every class pushes through its gate | no key, socket or route to the upstream in any container; an online task's gate passes its own branch on at once | [entry](#every-class-pushes-through-its-gate) |
 | A build is read from the host, never by the task | an online task is handed its builds' verdicts and logs; no forge token, route or verb in it | [entry](#a-build-is-read-from-the-host-never-by-the-task) |
@@ -250,7 +250,7 @@ otherwise have tokens restored, helpers started for it, its guide written, or an
 task's helpers reaped. A container with no record is not a task, and nothing is adopted by name, since an adoption by
 name is exactly the hole the record closes.
 
-## A file handed to a task goes to /porelo/files, and only in
+## A file handed to a task goes to /porelo/files, and only a person takes one out
 
 A file handed to a running task appears whole in `/porelo/files`, a directory that holds nothing else in every task
 from its start, owned by root and readable by the agent, which cannot change or remove it. Not `/workspace`, where
@@ -258,10 +258,17 @@ the agent would commit it and the gate carry it out; not `/run/porelo/`, which i
 `/porelo` is Porelo's root: a base image that already has it is refused when the task's image is
 built - which every preparation and every start of a changed image does - because a mixed directory would make
 "everything in it was handed in" quietly false. The same holds in every security class, since it carries nothing
-across a boundary that keeps tasks apart. Nothing takes a file out of a task: content leaving is what the gate is
-for. Every hand-in is written down - who, when, which run, the name, the size and the sha256 - in the state
-directory, so it outlives the task, and never the content, which is often the thing kept out of git on purpose.
-The record says what Porelo did: a file copied in with `podman cp` is not in it.
+across a boundary that keeps tasks apart. Every hand-in is written down - who, when, which run, the name, the size
+and the sha256 - in the state directory, so it outlives the task, and never the content, which is often the thing
+kept out of git on purpose. The record says what Porelo did: a file copied in with `podman cp` is not in it.
+
+Work leaves a task through the gate. A report, a picture or an archive that belongs in no commit is still wanted by
+the person, who would otherwise reach for `podman cp`, which unpacks an archive the agent made onto the host. So the
+person takes such a file out with Porelo: one plain file at a time, by a path they name, copied once and never opened
+or unpacked. No task and no agent can ask for it. The file is the agent's and Porelo does not judge it, so the person
+is reminded each time that it may do harm when it is opened or run, and has to accept that. It becomes a new file that
+cannot be run and replaces nothing, under a name the person typed. Each one is written down as a hand-in is, in a
+record of its own.
 
 ## A task learns of handed-in files from Porelo, not from its prompt
 

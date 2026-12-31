@@ -1,0 +1,2 @@
+title: "`porelo task take-out TASK PATH [DESTINATION]` and the daemon's `TakeOut` and `FilesOf` give a person one file out of a running or stopped task, after a reminder that it comes from an agent; it becomes a new file that replaces nothing, may be as large as the project file's new `limits.take_out` says, and who took it is written down"
+type: added

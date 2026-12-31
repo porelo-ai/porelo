@@ -391,6 +391,20 @@ class AccountTakeOffTest {
                                 + "]");
     }
 
+    @Test
+    void whatWasTakenOutOfTasksIsNamedAsLost() throws IOException {
+        final PoreloPaths paths = context().paths();
+        for (final String folder : List.of("taken-files", "take-outs")) {
+            final Path kept = Files.createDirectories(paths.xdg().state().resolve(folder));
+            Files.writeString(kept.resolve("left"), "");
+            out.getBuffer().setLength(0);
+
+            assertThat(ask()).isZero();
+            assertThat(out.toString()).as(folder).contains("{\"kind\":\"tasks\"");
+            Files.delete(kept.resolve("left"));
+        }
+    }
+
     private Path root(final String under) {
         return dir.resolve(under).resolve("porelo");
     }

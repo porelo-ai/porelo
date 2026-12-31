@@ -121,6 +121,17 @@ class RepositorySettingsTest {
     }
 
     @Test
+    void aRepositorysFileNamesTheLargestFileTakenOutAsItNamesTheOneHandedIn() {
+        final WithRepository read = read("limits:\n  hand_in: 2m\n  take_out: 3m\n");
+
+        assertThat(read.project().limits().takeOut()).isEqualTo(3L * 1024 * 1024);
+        assertThat(read.asked())
+                .extracting(RepositorySettings.Asked::toString)
+                .anyMatch(each -> each.contains("hand_in"))
+                .anyMatch(each -> each.contains("take_out"));
+    }
+
+    @Test
     void aRunFileInTheRepositorysFileReadsBesideTheProjectsRun(@TempDir final Path dir)
             throws Exception {
         final Path project = Files.createDirectories(dir.resolve("project")).resolve("project.yml");
