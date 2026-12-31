@@ -635,13 +635,23 @@ public final class CredentialWiring {
         if (agent == null) {
             return StartCredentials.State.PRESENT;
         }
+        return takesCredential(choice, agent)
+                ? availability(agent)
+                : StartCredentials.State.PRESENT;
+    }
+
+    /**
+     * Says whether an agent is given a brokered credential for the provider chosen: the provider is
+     * reached through a route, and it or the agent names the variable a token goes in.
+     *
+     * @param choice What the credential is chosen from.
+     * @param agent The agent.
+     * @return Whether it is.
+     */
+    static boolean takesCredential(
+            final CredentialChoice choice, final org.fuin.porelo.agent.api.InstalledAgent agent) {
         final SelectedProvider selection = choice.provider(agent);
-        final org.fuin.porelo.agent.api.ProviderRoute route =
-                selection == null ? null : selection.route();
-        if (route == null || choice.tokenVariable(agent) == null) {
-            return StartCredentials.State.PRESENT;
-        }
-        return availability(agent);
+        return selection != null && choice.tokenVariable(agent) != null;
     }
 
     /**

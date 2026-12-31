@@ -183,4 +183,77 @@ class RecordRenewalTest {
         assertThat(held.view().value()).as("the token as it was").isEqualTo("at-1");
         assertThat(credentials.lend(held.record()).orElseThrow().refreshToken()).isEqualTo("rt-1");
     }
+
+    /** Harm: after a new sign-in the token of one account is sent with the other account's id. */
+    @Test
+    void aSignInMadeAnewIsTakenWithWhatIsSentBesideItsToken() throws Exception {
+        carrying("at-1", "account-1", now.plusSeconds(10));
+        final RecordRenewal broker = broker();
+        carrying("at-9", "account-9", now.plusSeconds(3600));
+
+        final var entry = broker.entry();
+
+        assertThat(entry.value()).isEqualTo("at-9");
+        assertThat(entry.settings()).containsEntry("account_id", "account-9");
+        assertThat(bodies).isEmpty();
+    }
+
+    /** Harm: the person signs in again and again, since nothing says what the task waits for. */
+    @Test
+    void aSignInRenewedInAnotherWayIsNotTakenAndTheRefusalNamesStoppingAndStarting()
+            throws Exception {
+        signedIn(now.plusSeconds(10));
+        final RecordRenewal broker = broker();
+        credentials.store(
+                provider,
+                ProviderCredentials.Signed.of(
+                        ProviderCredentials.OAUTH,
+                        "at-9",
+                        null,
+                        null,
+                        Map.of(),
+                        now.plusSeconds(3600)));
+
+        assertThatThrownBy(broker::current)
+                .isInstanceOf(TokenPurchase.Refused.class)
+                .hasMessageContaining("porelo task stop")
+                .hasMessageContaining("porelo task start")
+                .hasMessageNotContaining("at-9");
+        assertThat(bodies).isEmpty();
+    }
+
+    /** Harm: a task goes on failing for a moment after the person signed in, and gives up. */
+    @Test
+    void aSignInMadeRightAfterARefusalIsUsedAtOnce() throws Exception {
+        signedIn(now.plusSeconds(10));
+        status.set(400);
+        answer.set("{\"error\":\"invalid_grant\"}");
+        final RecordRenewal broker = broker();
+        assertThatThrownBy(broker::current).isInstanceOf(TokenPurchase.Ended.class);
+        assertThatThrownBy(broker::current).isInstanceOf(TokenPurchase.Ended.class);
+        assertThat(bodies).as("the refusal is remembered meanwhile").hasSize(1);
+
+        carrying("at-9", null, now.plusSeconds(3600));
+
+        assertThat(broker.current()).isEqualTo("at-9");
+    }
+
+    private void carrying(final String token, final String account, final Instant ends)
+            throws IOException {
+        credentials.store(
+                provider,
+                new ProviderCredentials.Signed(
+                        ProviderCredentials.OAUTH,
+                        token,
+                        "rt-1",
+                        null,
+                        Map.of(
+                                ProviderCredentials.TOKEN_URL,
+                                "http://127.0.0.1:" + server.getAddress().getPort() + "/token",
+                                ProviderCredentials.CLIENT_ID,
+                                "client-one"),
+                        account == null ? Map.of() : Map.of("account_id", account),
+                        null,
+                        ends));
+    }
 }

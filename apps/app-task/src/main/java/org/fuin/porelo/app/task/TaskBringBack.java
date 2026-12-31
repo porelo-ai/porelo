@@ -247,15 +247,22 @@ final class TaskBringBack {
         }
         // What a person is asked from here on names the task in the step log.
         try (PersonWait.Within _ = PersonWait.start(() -> container)) {
-            return broughtBack(reporter, goingIn, project, container);
+            return broughtBack(reporter, goingIn, project, container, false);
         }
     }
 
+    /**
+     * Brings the task back or answers for it.
+     *
+     * @param credentialAsked Whether this start asked about the task's credential already, before
+     *     it stopped the task: then it is not decided a second time.
+     */
     private BringBackOutcome broughtBack(
             final LaunchReporter reporter,
             final boolean goingIn,
             final Project project,
-            final String container)
+            final String container,
+            final boolean credentialAsked)
             throws java.io.IOException {
         final PrintWriter out = reporter.out();
         final PrintWriter err = reporter.err();
@@ -326,11 +333,24 @@ final class TaskBringBack {
                         runtime.get().detail().toArray(String[]::new));
             }
         }
-        final BringBackOutcome kept;
+        final BringBackChecks checks = new BringBackChecks(context, ports);
+        // A run again in a container still up: refused before anything of its last run is touched.
+        final boolean runsAgain;
+        BringBackOutcome kept;
         try {
-            kept =
-                    new BringBackChecks(context, ports)
-                            .refusal(request, reporter, goingIn, project, container, summary.get());
+            kept = checks.refusal(request, reporter, goingIn, project, container, summary.get());
+            final boolean asks =
+                    kept == null && summary.get().running() && runsByItself(goingIn, container);
+            runsAgain = asks && runEnded.test(container);
+            if (runsAgain) {
+                kept = rerunRefused(reporter, container, project);
+            }
+            if (asks && !runsAgain) {
+                // Its run may end from here on: nothing of it is touched before it is asked about.
+                kept = checks.tooSoon(reporter, project, container);
+            } else if (kept == null) {
+                kept = checks.kept(request, reporter, goingIn, project, container, summary.get());
+            }
         } catch (CommandException ex) {
             return runtimeNotAsked(reporter, container, project.name(), ex.getMessage());
         }
@@ -340,7 +360,7 @@ final class TaskBringBack {
         final String recorded = summary.get().repository();
 
         if (summary.get().running()) {
-            return running(reporter, goingIn, container, project);
+            return running(reporter, goingIn, container, project, runsAgain);
         }
         final String unwatched =
                 SettledWatch.choiceOf(context, container) == null ? null : ports.unwatched();
@@ -351,8 +371,7 @@ final class TaskBringBack {
         // A stopped task brought back to run its agent with nobody attached, by a prompt or from
         // its inbox, waits while the account's starts are held; one a person goes into waits only
         // for the host's hold for the reason down.
-        final boolean unattended =
-                ports.runsUnattended() || !goingIn && ports.continuesFromInbox(container);
+        final boolean unattended = runsByItself(goingIn, container);
         final String heldBack = ports.held(unattended);
         if (heldBack != null) {
             return refused(
@@ -424,7 +443,10 @@ final class TaskBringBack {
         }
         try {
             final StartRefusal credentials =
-                    ports.credentialsRefused(project, worked, profile, container, reporter);
+                    credentialAsked
+                            ? null
+                            : ports.credentialsRefused(
+                                    project, worked, profile, container, reporter);
             if (credentials != null) {
                 return new BringBackOutcome.Refused(container, project.name(), credentials, null);
             }
@@ -462,12 +484,54 @@ final class TaskBringBack {
         }
     }
 
-    /** What a running task is answered: gone into, run again, or refused for running. */
+    /** Whether this start runs the task's agent with nobody attached. */
+    private boolean runsByItself(final boolean goingIn, final String container) {
+        return ports.runsUnattended() || !goingIn && ports.continuesFromInbox(container);
+    }
+
+    /** Refuses a run again in a container still up for a hold or for the credential it runs on. */
+    private @Nullable BringBackOutcome rerunRefused(
+            final LaunchReporter reporter, final String container, final Project project) {
+        final BringBackOutcome held = rerunHeld(reporter, container, project);
+        if (held != null) {
+            return held;
+        }
+        final TaskProfile profile = ports.keptProfile(container);
+        final StartRefusal credential =
+                profile == null
+                        ? null
+                        : ports.servingCredentialRefused(profile, container, reporter);
+        return credential == null
+                ? null
+                : new BringBackOutcome.Refused(container, project.name(), credential, null);
+    }
+
+    /** Refuses a run again in a container still up, which runs an agent with nobody attached. */
+    private @Nullable BringBackOutcome rerunHeld(
+            final LaunchReporter reporter, final String container, final Project project) {
+        final String held = ports.held(true);
+        return held == null
+                ? null
+                : refused(
+                        reporter,
+                        container,
+                        project.name(),
+                        StartRefusal.STARTS_HELD,
+                        BringBackOutcome.RUNNING,
+                        held);
+    }
+
+    /**
+     * What a running task is answered: gone into, run again, or refused for running.
+     *
+     * @param credentialAsked Whether this start asked about the task's credential already.
+     */
     private BringBackOutcome running(
             final LaunchReporter reporter,
             final boolean goingIn,
             final String container,
-            final Project project)
+            final Project project,
+            final boolean credentialAsked)
             throws java.io.IOException {
         // Its live helpers need current stop hooks even when no new task is being started.
         if (!ports.hooksReady(reporter.notices())) {
@@ -484,17 +548,17 @@ final class TaskBringBack {
         // Without a prompt only an unattended task's is, from its inbox.
         final boolean ended = runEnded.test(container);
         if (ended && (request.prompt() != null || ports.continuesFromInbox(container))) {
-            // A run again in a container still up runs an agent with nobody attached too.
-            final String heldRerun = ports.held(true);
-            if (heldRerun != null) {
-                return refused(
-                        reporter,
-                        container,
-                        project.name(),
-                        StartRefusal.STARTS_HELD,
-                        BringBackOutcome.RUNNING,
-                        heldRerun);
+            // Looked at again: a hold may have been set while the start waited for a sign-in, and
+            // a run may have ended only since the first look.
+            final BringBackOutcome refusedNow =
+                    credentialAsked || !runsByItself(goingIn, container)
+                            ? rerunHeld(reporter, container, project)
+                            : rerunRefused(reporter, container, project);
+            if (refusedNow != null) {
+                return refusedNow;
             }
+            // Written already, but for a run that ended only since the first look.
+            ports.placeMoved(container);
             final BringBackOutcome notKept =
                     new BringBackChecks(context, ports).keepEnded(reporter, project, container);
             if (notKept != null) {
@@ -681,7 +745,7 @@ final class TaskBringBack {
         }
         // Reserved anew below as every stopped task is; another start in between refuses this one.
         ports.releaseReservation();
-        return broughtBack(reporter, goingIn, project, container);
+        return broughtBack(reporter, goingIn, project, container, true);
     }
 
     /** Puts a task back among its conversations and runs its resume. */

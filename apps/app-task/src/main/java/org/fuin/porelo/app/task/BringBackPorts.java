@@ -118,7 +118,8 @@ interface BringBackPorts {
     void startingBranch(@Nullable TaskBase base);
 
     /**
-     * Gives a task brought back its recorded parts and place, and says what refuses that.
+     * Gives a task brought back its recorded parts and place, and says what refuses that. A place
+     * it moves to is written by {@link #placeMoved}.
      *
      * @param project The project's name.
      * @param container The task's container.
@@ -126,6 +127,14 @@ interface BringBackPorts {
      * @throws IOException When its record cannot be read.
      */
     @Nullable String broughtBackAt(String project, String container) throws IOException;
+
+    /**
+     * Records the place {@link #broughtBackAt} let the task move to, if any.
+     *
+     * @param container The task's container.
+     * @throws IOException When it cannot be written.
+     */
+    void placeMoved(String container) throws IOException;
 
     /**
      * Returns why the start was refused for its parts.
@@ -161,6 +170,19 @@ interface BringBackPorts {
             @Nullable TaskProfile profile,
             String container,
             LaunchReporter reporter);
+
+    /**
+     * Checks the model credential that serves a task that is up, before its agent is run again in
+     * it, and says what refuses it as notices. Nothing else its project names is asked about: the
+     * task runs with what it was given.
+     *
+     * @param profile Its record.
+     * @param container The task's container.
+     * @param reporter Where a refusal is said.
+     * @return The reason it was refused, or {@code null} when its agent may run.
+     */
+    @Nullable StartRefusal servingCredentialRefused(
+            TaskProfile profile, String container, LaunchReporter reporter);
 
     /**
      * Makes sure podman will run Porelo's hooks.

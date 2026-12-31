@@ -20,15 +20,36 @@ public interface TokenExchange {
      *     that takes none: nothing is attached then.
      * @param scope Which credential the token stands for, which picks where the request goes when a
      *     task holds more than one; {@code null} for the one route a broker had before.
+     * @param headers The headers sent beside the credential, by name, from the same reading of it;
+     *     {@code null} for those its route was made with.
      */
     record Granted(
             @org.jspecify.annotations.Nullable String credential,
-            @org.jspecify.annotations.Nullable String scope)
+            @org.jspecify.annotations.Nullable String scope,
+            java.util.@org.jspecify.annotations.Nullable Map<String, String> headers)
             implements Result {
+
+        /** Keeps the headers unchangeable. */
+        public Granted {
+            headers = headers == null ? null : java.util.Map.copyOf(headers);
+        }
+
         /** Without what it holds, as a line must never carry that. */
         @Override
         public String toString() {
             return "Granted[scope=" + scope + "]";
+        }
+
+        /**
+         * A grant whose route says what is sent beside the credential.
+         *
+         * @param credential The real credential, or {@code null}, as above.
+         * @param scope Which credential the token stands for, or {@code null}, as above.
+         */
+        public Granted(
+                @org.jspecify.annotations.Nullable String credential,
+                @org.jspecify.annotations.Nullable String scope) {
+            this(credential, scope, null);
         }
 
         /**
@@ -38,7 +59,7 @@ public interface TokenExchange {
          * @param credential The real credential.
          */
         public Granted(String credential) {
-            this(credential, null);
+            this(credential, null, null);
         }
     }
 

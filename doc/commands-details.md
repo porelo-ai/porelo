@@ -682,6 +682,10 @@ goes into it, as into a running task; a start that does not go in (no terminal, 
 an unattended task with Porelo's line to read what waits in its inbox, as a detached start of a stopped one does,
 and refuses any other task with 65, telling it the run has ended.
 
+Before it runs the agent, the start checks the model credential that serves the task: one that is missing or has
+[ended and cannot be renewed](credentials-details.md#waiting-for-sign-in-at-start) refuses it with 69, a locked vault
+as for a stopped task, and the task stays as it was.
+
 Its run counts as ended as soon as no waiter of the run lives, no agent process runs in the container, and its log
 names its end or Porelo recorded one, at its time limit for instance; what cannot be read counts as running. `task
 list` says `ended` later, once the log has been still for 10 seconds. While a start is under way, a second start of the
@@ -824,7 +828,8 @@ For a start that needs its agent's model credential, `SignInNeeded` names the ag
 
 A different credential stored by
 the sign-in does not let the start proceed. Other missing credentials never cause this wait. The refusals happen
-before hooks, credential extraction, an upstream probe, a purchase or a container, including on resume.
+before hooks, credential extraction, an upstream probe, a purchase or a container, including on resume and where the
+agent runs again in a task that is up.
 A task's MCP start cannot request the wait.
 
 | Step | What it does |

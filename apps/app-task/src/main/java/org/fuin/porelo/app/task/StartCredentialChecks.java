@@ -1,5 +1,6 @@
 package org.fuin.porelo.app.task;
 
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.List;
@@ -8,13 +9,17 @@ import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.fuin.porelo.agent.api.AgentException;
 import org.fuin.porelo.agent.api.InstalledAgent;
+import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.app.account.PoreloBinary;
 import org.fuin.porelo.app.account.RecordLending;
 import org.fuin.porelo.app.account.RecordLoan;
+import org.fuin.porelo.app.account.VaultNames;
 import org.fuin.porelo.app.account.VaultReading;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.ProviderViews;
 import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
@@ -22,6 +27,8 @@ import org.fuin.porelo.app.vault.AgentSignInRuns;
 import org.fuin.porelo.app.vault.AuthorizationsNeeded;
 import org.fuin.porelo.app.vault.CredentialChoice;
 import org.fuin.porelo.app.vault.ProviderSignIn;
+import org.fuin.porelo.app.vault.RecordsState;
+import org.fuin.porelo.core.credential.CredentialException;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
@@ -362,15 +369,137 @@ final class StartCredentialChecks {
             return Verdict.NONE;
         }
         // The broker's original key wins over a provider alias.
+        return modelRefusal(
+                agent,
+                provider,
+                recordedKey(container),
+                waitForSignIn.getAsBoolean() && otherCredentialsPresent(project),
+                false);
+    }
+
+    /**
+     * Refuses to run the agent of a task that is up again where the model credential that serves it
+     * is missing, ended or in a shut vault, printing the refusal.
+     *
+     * @param profile The task's recorded profile.
+     * @param container The task's container.
+     * @param reporter Where the refusal's lines are said.
+     * @return What the check found.
+     */
+    Verdict refusesServingCredential(
+            TaskProfile profile, String container, LaunchReporter reporter) {
+        final Verdict verdict = servingCredentialRefusal(profile, container, reporter.err());
+        TaskLaunch.printed(verdict.refused(), reporter.notices());
+        return verdict;
+    }
+
+    /**
+     * Refuses as {@link #refusesServingCredential} does. The project's other credentials are never
+     * asked about: the task runs with the ones it was given.
+     *
+     * @param profile The task's recorded profile.
+     * @param container The task's container.
+     * @param asking Where a shut vault asks to be opened.
+     * @return What the check found.
+     */
+    Verdict servingCredentialRefusal(TaskProfile profile, String container, PrintWriter asking) {
+        final String agent = profile.agent();
+        final String provider = profile.provider();
+        if (agent == null || provider == null) {
+            return Verdict.NONE;
+        }
+        final String key = recordedKey(container);
+        // A broker of a task without a model credential was started with another one's name.
+        final boolean model =
+                key != null
+                        && (key.startsWith(VaultNames.CREDENTIAL_PREFIX) || key.equals(provider));
+        if (!model) {
+            return takesCredential(agent, provider)
+                    ? notUsable(
+                            "the task was started without a credential for '"
+                                    + provider
+                                    + "' and is given none later; start a new task")
+                    : Verdict.NONE;
+        }
+        context.openIfShut(true, true, asking);
+        return modelRefusal(agent, provider, key, waitForSignIn.getAsBoolean(), true);
+    }
+
+    /** Whether a new start would give the agent a credential; what cannot be told counts as yes. */
+    private boolean takesCredential(String agent, String provider) {
+        try (InstalledAgents agents = context.agents()) {
+            final InstalledAgent installed = agents.find(agent).orElse(null);
+            return installed == null
+                    || CredentialWiring.takesCredential(
+                            new CredentialChoice(
+                                    context, provider, request.get().credentialType(), agent),
+                            installed);
+        } catch (AgentException ex) {
+            return true;
+        }
+    }
+
+    /**
+     * Refuses to run the agent of a task that is up for what no sign-in repairs: nothing is
+     * recorded of the credential, which would have the daemon ask for one.
+     */
+    private static Verdict notUsable(String why) {
+        return new Verdict(
+                new StartResult.Refused(
+                        StartRefusal.CREDENTIAL_REFUSED,
+                        List.of(why, "nothing was started"),
+                        false),
+                null);
+    }
+
+    /**
+     * Refuses where the credential a running task's broker holds ended and what was stored since is
+     * one that broker does not take.
+     */
+    private Verdict replacedRefusal(ProviderCredentials.Held ended) {
+        final String provider = ended.record().instance().adapter();
+        try {
+            return RecordsState.replaced(context, ended.record())
+                    ? notUsable(RecordsState.notTaken(provider))
+                    : Verdict.NONE;
+        } catch (IOException | CredentialException ex) {
+            return notUsable(
+                    "whether the running task takes the new credential for '"
+                            + provider
+                            + "' cannot be read: "
+                            + ex.getMessage());
+        }
+    }
+
+    /** Returns the credential a task's broker was started with, or {@code null}. */
+    private @Nullable String recordedKey(String container) {
         final Path runtime = context.paths().tasks().containerState(container);
-        final TaskHelpers helpers =
+        return brokerCredential(
                 TaskHelpers.readFrom(
                         java.nio.file.Files.isDirectory(runtime)
                                 ? runtime
-                                : context.paths().tasks().taskRecord(container));
-        final String recordedKey = brokerCredential(helpers);
+                                : context.paths().tasks().taskRecord(container)));
+    }
+
+    /**
+     * Refuses a task whose model credential is not usable.
+     *
+     * @param agent The task's agent.
+     * @param provider Its provider.
+     * @param recordedKey The credential its broker was started with, or {@code null}.
+     * @param waits Whether a running sign-in is waited for.
+     * @param up Whether the task is up, so that only its own kind of credential reaches it.
+     */
+    private Verdict modelRefusal(
+            String agent,
+            String provider,
+            @Nullable String recordedKey,
+            boolean waits,
+            boolean up) {
         final String[] unsaid = {null};
         final ProviderCredentials.Held[] ended = {null};
+        // What the first look found ended: a wait for a sign-in may store another in its place.
+        final ProviderCredentials.Held[] endedBefore = {null};
         final Supplier<StartCredentials.State> available =
                 () -> {
                     unsaid[0] = null;
@@ -380,6 +509,9 @@ final class StartCredentialChecks {
                                 CredentialWiring.credentialUnavailable(context, recordedKey);
                         if (state == StartCredentials.State.ENDED) {
                             ended[0] = CredentialWiring.recordedModel(context, recordedKey);
+                            if (endedBefore[0] == null) {
+                                endedBefore[0] = ended[0];
+                            }
                         }
                         return state;
                     }
@@ -410,13 +542,10 @@ final class StartCredentialChecks {
                 };
         final Optional<AgentSignInRuns> runs = signIns.get();
         final StartCredentials.Refusal refusal =
-                StartCredentials.check(
-                        agent,
-                        available,
-                        runs.orElse(null),
-                        waitForSignIn.getAsBoolean() && otherCredentialsPresent(project));
+                StartCredentials.check(agent, available, runs.orElse(null), waits);
         if (refusal == null) {
-            return Verdict.NONE;
+            final ProviderCredentials.Held before = endedBefore[0];
+            return up && before != null ? replacedRefusal(before) : Verdict.NONE;
         }
         final TaskLaunch.CredentialRefusal recorded =
                 new TaskLaunch.CredentialRefusal(
@@ -436,8 +565,11 @@ final class StartCredentialChecks {
                 definition == null
                         ? new ProviderSignIn(provider, List.of())
                         : ProviderSignIn.of(context, definition, agent);
+        final String kind = up ? kindOf(provider, recordedKey) : null;
         final List<String> command;
-        if (gone != null) {
+        if (kind != null) {
+            command = StartCredentialRefusals.anew(provider, kind, way, gone != null);
+        } else if (gone != null) {
             command = StartCredentialRefusals.anew(gone, way);
         } else {
             command =
@@ -454,10 +586,24 @@ final class StartCredentialChecks {
                                         : String.valueOf(
                                                 CredentialWiring.reason(
                                                         refusal.state(), provider, unsaid[0])),
-                                "nothing was created; "
+                                (up ? "nothing was started; " : "nothing was created; ")
                                         + StartCredentialRefusals.nextStep(command)),
                         false),
                 recorded);
+    }
+
+    /** Returns the kind of a provider's credential a broker was started with, or {@code null}. */
+    private static @Nullable String kindOf(String provider, @Nullable String recordedKey) {
+        if (recordedKey == null) {
+            return null;
+        }
+        return ProviderViews.KINDS.stream()
+                .filter(
+                        kind ->
+                                recordedKey.equals(
+                                        VaultNames.CREDENTIAL_PREFIX + provider + "-" + kind))
+                .findFirst()
+                .orElse(null);
     }
 
     private List<String> anew(InstalledAgent agent, ProviderCredentials.Held ended) {

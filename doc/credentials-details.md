@@ -496,6 +496,10 @@ warning, since no task finds it there.
   terminal is told when it ended and which command signs in; for a key with a recorded end, which command
   stores a new one. A sign-in Porelo can renew refuses nothing: the broker renews it at the first request. One
   the provider took back before its recorded end is found only by the first model request.
+- **A start that runs the agent again in a task that is up asks the same of the credential that serves the
+  task**, and of no other credential of its project. A refusal leaves the container, its helpers and what the
+  last run left as they are, and names how to renew the kind of credential the task uses. Going into the task,
+  and a message that wakes its agent, are never refused for it.
 - These refusals precede hook repair, credential extraction, upstream probes, token purchases and container
   creation, on a new start and a resume alike. `waitForSignIn` is not offered to a task through MCP; a task's
   start never waits for a person's sign-in.
@@ -715,8 +719,16 @@ the sign-in due, then start a new task. Its broker renews the sign-in on the fir
 prints `porelo: renewed the sign-in for '<name>' on the host; it now ends <instant>` to its standard
 error. `porelo vault list` shows the new `Expires` date. A running task keeps its token until its own end.
 
-- **A pasted token is never renewed.** `vault put --type oauth` keeps the token alone; store a new one, or sign in
-  with `porelo vault login <agent>`, when it has ended.
+- **A pasted token is never renewed.** `vault put --type oauth` keeps the token alone, and it is used until its
+  recorded end; store a new one, or sign in with `porelo vault login <agent>`, when it has ended.
+- **A running task takes a new credential of the same kind without being stopped**: in the place of one Porelo
+  cannot renew at its next request, in the place of one it can renew once that one is due. An answer that is still
+  arriving goes on. While the vault is locked the task keeps the one it has: one Porelo cannot renew until its end,
+  one it can renew until 60 seconds before.
+  A new credential of another account or with other renewal parameters is not taken: the broker's refusal says to
+  stop the task with `porelo task stop` and start it with `porelo task start`. So a sign-in of another shape, such as
+  one by `porelo vault login` in the place of a pasted token, needs the task stopped and started. One of another kind
+  is a credential of its own, which the task does not use.
 - **`vault login <agent> --credentials-from <dir>` keeps a sign-in without running one**, for a test
   against a stand-in: the agent's own extractor reads the directory, a copy made for the run, and the
   sign-in is kept as after a real one, renewable. `--token-url` beside it renews against a stand-in,

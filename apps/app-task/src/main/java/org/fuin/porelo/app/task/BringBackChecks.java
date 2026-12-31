@@ -365,6 +365,31 @@ final class BringBackChecks {
                     otherKind);
         }
 
+        return null;
+    }
+
+    /**
+     * Makes the first changes to an existing task a start may bring back: records the place it
+     * moved to and keeps what its last run left. Asked only once nothing else refuses the start.
+     *
+     * @param request What to start.
+     * @param reporter Where the refusals are said.
+     * @param goingIn Whether the caller goes into a running task itself.
+     * @param project The project the task belongs to.
+     * @param container The task's container.
+     * @param summary The container as the runtime lists it.
+     * @return The answer that ends the bring-back, or {@code null} when all is kept.
+     * @throws java.io.IOException When the task's place cannot be written.
+     */
+    @Nullable BringBackOutcome kept(
+            final LaunchRequest request,
+            final LaunchReporter reporter,
+            final boolean goingIn,
+            final Project project,
+            final String container,
+            final org.fuin.porelo.runtime.ContainerSummary summary)
+            throws java.io.IOException {
+        ports.placeMoved(container);
         // Another start may have brought it up between the listing and the reservation.
         final boolean up =
                 summary.running()
@@ -400,6 +425,33 @@ final class BringBackChecks {
             }
         }
         return null;
+    }
+
+    /**
+     * Refuses a start that runs the agent of a task that is up while how its last run ended cannot
+     * be read yet. Changes nothing: a run that ended since the start looked is kept by {@link
+     * #keepEnded}, once the credential its agent needs was asked about.
+     *
+     * @param reporter Where the refusal is said.
+     * @param project The project the task belongs to.
+     * @param container The task's container.
+     * @return The refusal, or {@code null} when there is none.
+     */
+    @Nullable BringBackOutcome tooSoon(
+            final LaunchReporter reporter, final Project project, final String container) {
+        try {
+            return RunSettling.of(context).tooSoon(container)
+                    ? TaskBringBack.refused(
+                            reporter,
+                            container,
+                            project.name(),
+                            StartRefusal.LAST_RUN_JUST_ENDED,
+                            null,
+                            justEnded(container))
+                    : null;
+        } catch (final java.io.IOException ex) {
+            return notKept(reporter, container, project.name(), ex);
+        }
     }
 
     /**

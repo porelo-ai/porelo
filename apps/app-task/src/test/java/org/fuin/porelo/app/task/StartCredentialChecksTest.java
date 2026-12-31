@@ -188,6 +188,79 @@ class StartCredentialChecksTest {
         assertThat(verdict.refused().detail().getLast()).startsWith("nothing was created; ");
     }
 
+    /** Harm: a task that runs well is refused for what its project names since it was started. */
+    @Test
+    void aRunningTaskIsAskedForItsOwnModelCredentialAlone() throws IOException {
+        vaultHolding(Map.of("unrelated", VaultEntry.of("fixture")), true);
+
+        assertThat(checks().servingCredentialRefusal(served(null), "porelo-p-work", sink).refuses())
+                .as("an agent that needs none, in a project that names a missing one")
+                .isFalse();
+
+        brokerOf("credential/provider-a-access-token");
+        final StartResult.Refused refused =
+                checks().servingCredentialRefusal(served("provider-a"), "porelo-p-work", sink)
+                        .refused();
+
+        assertThat(refused).isNotNull();
+        assertThat(refused.reason()).isEqualTo(StartRefusal.SIGN_IN_NEEDED);
+        assertThat(String.join(" ", refused.detail()))
+                .contains("provider-a")
+                .as("another kind is another record, which its broker never reads")
+                .contains("'porelo vault put provider-a --type access-token'")
+                .doesNotContain("forge", "task stop");
+    }
+
+    @Test
+    void aLockedVaultRefusesARunningTaskAsLocked() throws IOException {
+        vaultHolding(Map.of("unrelated", VaultEntry.of("fixture")), false);
+        // As the daemon asks: nobody is there to type the passphrase.
+        context = context.asking(org.fuin.porelo.app.account.VaultPrompt.NOBODY);
+        brokerOf("credential/provider-a-oauth");
+
+        final StartCredentialChecks.Verdict verdict =
+                checks().servingCredentialRefusal(served("provider-a"), "porelo-p-work", sink);
+
+        assertThat(verdict.refused()).isNotNull();
+        assertThat(verdict.refused().reason()).isEqualTo(StartRefusal.VAULT_LOCKED);
+        assertThat(verdict.credential())
+                .isEqualTo(new TaskLaunch.CredentialRefusal("agent-a", true, null));
+    }
+
+    private void brokerOf(final String credential) throws IOException {
+        new org.fuin.porelo.app.taskstate.TaskHelpers(
+                        List.of(
+                                new org.fuin.porelo.app.taskstate.TaskHelpers.Helper(
+                                        "vault",
+                                        List.of(
+                                                "porelo",
+                                                "vault",
+                                                "serve",
+                                                "--credential",
+                                                credential),
+                                        Map.of(),
+                                        org.fuin.porelo.app.taskstate.TaskHelpers.BEFORE)))
+                .writeTo(
+                        Files.createDirectories(
+                                context.paths().tasks().containerState("porelo-p-work")));
+    }
+
+    private static TaskProfile served(final @org.jspecify.annotations.Nullable String provider) {
+        return new TaskProfile(
+                TaskProfile.VERSION,
+                "agent-a",
+                TaskMode.UNATTENDED,
+                null,
+                null,
+                "",
+                "deny",
+                null,
+                provider,
+                null,
+                null,
+                0);
+    }
+
     @Test
     void anUngrantedAuthorizationRefusesAnUnattendedStartUntilAPersonGrantsIt() {
         vaultHolding(Map.of("forge", new VaultEntry("fixture", "oauth-device")), true);

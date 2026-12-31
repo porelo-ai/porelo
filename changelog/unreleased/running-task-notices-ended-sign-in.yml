@@ -1,0 +1,2 @@
+title: A start that gives a running task more work is refused while the agent's sign-in is missing or has ended for good, and the task uses a new sign-in of the same kind without being stopped
+type: fixed

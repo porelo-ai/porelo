@@ -181,6 +181,23 @@ final class RunSettling {
     }
 
     /**
+     * Says whether the last run of a task whose container is up ended just now, so that how cannot
+     * be read yet. Changes nothing.
+     *
+     * @param container The task, which the start reserved.
+     * @return Whether it did.
+     * @throws IOException If its end cannot be read.
+     */
+    boolean tooSoon(final String container) throws IOException {
+        final Path state = context.paths().tasks().containerState(container);
+        final RunLimit.Open open = RunLimit.open(state);
+        return open != null
+                && !open.waited(state, alive)
+                && endOf(container, true, state, open) == null
+                && endedJustNow(true, state, open);
+    }
+
+    /**
      * Keeps what the last run of a task left whose container is up, where it is known that nothing
      * waits on the run and that no agent runs any more: also one its own settlement leaves open, as
      * a stop at its limit that did not go through.

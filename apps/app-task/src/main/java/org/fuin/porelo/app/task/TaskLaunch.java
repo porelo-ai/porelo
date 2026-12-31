@@ -289,6 +289,9 @@ public final class TaskLaunch {
     /** The provider this task was brokered to, once settled, for its profile. */
     private @Nullable String servingName;
 
+    /** The place a task brought back moves to, until it is recorded. */
+    private @Nullable RunPlace movedTo;
+
     /** The hash of the repository overrides this start applied before the fetch. */
     private String ownSettingsHash = "";
 
@@ -1654,6 +1657,16 @@ public final class TaskLaunch {
 
             /** {@inheritDoc} */
             @Override
+            public void placeMoved(final String container) throws java.io.IOException {
+                final RunPlace moved = movedTo;
+                movedTo = null;
+                if (moved != null) {
+                    moved.writeTo(context.paths().tasks().containerState(container));
+                }
+            }
+
+            /** {@inheritDoc} */
+            @Override
             public @Nullable PartsRefused partsRefused() {
                 return partsRefused;
             }
@@ -1686,6 +1699,19 @@ public final class TaskLaunch {
                             : null;
                 }
                 return refusesOtherCredentials(effective, request.mode(), reporter.notices())
+                        ? credentialReason()
+                        : null;
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public @Nullable StartRefusal servingCredentialRefused(
+                    final org.fuin.porelo.wire.TaskProfile profile,
+                    final String container,
+                    final LaunchReporter reporter) {
+                return taken(
+                                credentialChecks.refusesServingCredential(
+                                        profile, container, reporter))
                         ? credentialReason()
                         : null;
             }
@@ -6284,6 +6310,7 @@ public final class TaskLaunch {
     private @Nullable String broughtBackAt(final String project, final String container)
             throws java.io.IOException {
         partsRefused = null;
+        movedTo = null;
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
         final org.fuin.porelo.gate.review.TaskParts kept;
         final RunPlace recordedAt;
@@ -6339,8 +6366,9 @@ public final class TaskLaunch {
                 && recorded.pullRequest() == null
                 && given.pullRequest() != null
                 && given.parts().worksOnItsOwn()) {
-            // Its own gate push moved to its own pull request, with the parts it has.
-            new RunPlace(kept, null, given.name(), null, given.pullRequest()).writeTo(state);
+            // Its own gate push moved to its own pull request, with the parts it has: written once
+            // nothing refuses the start.
+            movedTo = new RunPlace(kept, null, given.name(), null, given.pullRequest());
             return null;
         }
         partsRefused = new PartsRefused(null);

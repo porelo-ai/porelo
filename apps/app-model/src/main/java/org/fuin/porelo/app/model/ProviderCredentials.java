@@ -631,6 +631,58 @@ public final class ProviderCredentials {
     }
 
     /**
+     * Reads a record and its secret anew for a holder of an earlier reading, both from one moment
+     * under the records' lock. Nothing is renewed or written.
+     *
+     * @param record The record as the holder was given it.
+     * @param way What opens the vault.
+     * @return The record as it stands and its secret.
+     * @throws IOException When the records' lock cannot be taken.
+     * @throws CredentialRefusal When the record is gone or binds other fields, or the vault holds
+     *     no secret for it.
+     */
+    public Held standing(final Credential record, final VaultFile.Opener way) throws IOException {
+        return new CredentialDeclarations(context)
+                .records()
+                .underRegistryLock(
+                        () -> {
+                            final Credential now =
+                                    CredentialRegistry.read(
+                                                    context.paths().vault().credentialRegistry())
+                                            .all()
+                                            .stream()
+                                            .filter(each -> each.id().equals(record.id()))
+                                            .findFirst()
+                                            .orElseThrow(
+                                                    () ->
+                                                            new CredentialRefusal(
+                                                                    "MISSING_VALUE",
+                                                                    "there is no record "
+                                                                            + record.id()));
+                            if (!now.checksum().equals(record.checksum())) {
+                                throw new CredentialRefusal(
+                                        "FIELDS_CHANGED",
+                                        "the record "
+                                                + record.id()
+                                                + " is no longer the one given out");
+                            }
+                            final VaultEntry stored =
+                                    context.vault().read(way).get(now.vaultName());
+                            if (stored == null) {
+                                throw new CredentialRefusal(
+                                        "MISSING_VALUE",
+                                        "the vault holds no secret for " + now.id());
+                            }
+                            return new Held(
+                                    now,
+                                    ProviderViews.view(
+                                            now,
+                                            ProviderViews.parts(
+                                                    CredentialSecrets.release(now, stored))));
+                        });
+    }
+
+    /**
      * Finds the record a call uses and reads its secret.
      *
      * @param provider The provider.

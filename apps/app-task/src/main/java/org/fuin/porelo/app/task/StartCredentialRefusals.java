@@ -98,6 +98,28 @@ final class StartCredentialRefusals {
                 : signIn.command();
     }
 
+    /**
+     * Returns the one command that stores a credential of the kind a running task uses: one of
+     * another kind is another record, which its broker never reads.
+     *
+     * @param provider The provider.
+     * @param kind The kind the task uses.
+     * @param signIn The way to sign in for the provider.
+     * @param ended Whether the one it uses ended with nothing to renew it: the broker takes only
+     *     another such token in its place, never a sign-in that brings its own renewal.
+     * @return Its arguments after {@code porelo}.
+     */
+    static List<String> anew(String provider, String kind, ProviderSignIn signIn, boolean ended) {
+        final List<String> command = signIn.command();
+        // An agent's sign-in is kept as 'oauth'; a provider's grant in the kind it had before.
+        final boolean granted = command.size() > 1 && "authorize".equals(command.get(1));
+        return !command.isEmpty()
+                        && (!ended && ProviderCredentials.OAUTH.equals(kind)
+                                || granted && ProviderCredentials.ACCESS_TOKEN.equals(kind))
+                ? command
+                : List.of("vault", "put", provider, "--type", kind);
+    }
+
     /** Returns whether a model credential is a key a person stores, not a sign-in. */
     static boolean isKey(ProviderCredentials.Held held) {
         return ProviderCredentials.API_KEY.equals(held.record().kind());

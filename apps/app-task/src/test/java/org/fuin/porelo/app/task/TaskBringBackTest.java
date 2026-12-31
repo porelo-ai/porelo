@@ -826,8 +826,9 @@ class TaskBringBackTest {
         final var holds =
                 new org.fuin.porelo.gate.review.HoldJournal(context.paths().gate().reviewHolds());
         holdAt(holds, CONTAINER, place, "a".repeat(40), 1);
-        final Ports ports = new Ports();
-        runner.answering("ps", UP);
+        final Ports ports = ranAgain();
+        // The vault shuts once the start was let through: asked again, the review stays stopped.
+        ports.credentials = StartRefusal.VAULT_LOCKED;
         runner.answering("{{.State.Status}}", "running\n");
         final Path state = context.paths().tasks().containerState(CONTAINER);
         for (final Path own : List.of(context.paths().tasks().taskRecord(CONTAINER), state)) {
@@ -858,9 +859,165 @@ class TaskBringBackTest {
         assertThat(ports.reserved)
                 .as("answered %s, said %s", outcome, notices.lines)
                 .containsExactly(CONTAINER, CONTAINER);
+        assertThat(ports.servingAsked).as("asked before it was stopped").isOne();
+        assertThat(ports.credentialsAsked).as("and not again on the way back").isZero();
         assertThat(notices.lines.toString())
                 .as("its own reservation is no other task's")
                 .doesNotContain("task itself;");
+    }
+
+    /** Harm: the last run's end and result are gone although nothing was started in their place. */
+    @Test
+    void aRunAgainRefusedForItsCredentialLeavesTheLastRunAsItWas(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        final Ports ports = ranAgain();
+        ports.serving = StartRefusal.SIGN_IN_NEEDED;
+        final Path state = lastRunUnsettled(context);
+        final Map<String, String> before = files(dir.resolve("state"), dir.resolve("run"));
+
+        final BringBackOutcome outcome =
+                bringWithRunEnded(context, request(dir).prompt("go on").build(), ports, true);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.SIGN_IN_NEEDED, null));
+        assertThat(((BringBackOutcome.Answered) outcome).code()).isEqualTo(69);
+        assertThat(files(dir.resolve("state"), dir.resolve("run")))
+                .as("every file of the task in %s", state)
+                .isEqualTo(before);
+        assertThat(ports.placesMoved).as("nor is its place written").isZero();
+        assertThat(ports.reserved).as("asked under the reservation").containsExactly(CONTAINER);
+        assertThat(ports.released).isEqualTo(1);
+    }
+
+    /** Harm: a person is kept out of a task, or told to sign in for an agent that works. */
+    @Test
+    void onlyAStartThatRunsTheAgentByItselfIsAskedForItsCredential(@TempDir final Path dir)
+            throws Exception {
+        final Ports entered = ranAgain();
+        entered.unattended = false;
+        entered.serving = StartRefusal.SIGN_IN_NEEDED;
+        assertThat(bring(context(dir), request(dir).build(), entered, true))
+                .as("gone into")
+                .isEqualTo(new BringBackOutcome.Running(CONTAINER, "p", 0, null));
+        final Ports opened = ranAgain();
+        opened.unattended = false;
+        opened.opening = "hello";
+        opened.serving = StartRefusal.SIGN_IN_NEEDED;
+        assertThat(
+                        bringWithRunEnded(
+                                context(dir), request(dir).prompt("hello").build(), opened, true))
+                .as("an attended start")
+                .isEqualTo(new BringBackOutcome.Rerun(CONTAINER, "p"));
+        final Ports working = ranAgain();
+        working.serving = StartRefusal.SIGN_IN_NEEDED;
+        assertThat(
+                        bringWithRunEnded(
+                                context(dir), request(dir).prompt("go on").build(), working, false))
+                .as("an agent that works")
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.TASK_RUNNING, "RUNNING"));
+        assertThat(entered.servingAsked + opened.servingAsked + working.servingAsked).isZero();
+    }
+
+    /** Harm: a run that ends between two looks starts an agent whose sign-in has ended. */
+    @Test
+    void aRunThatEndsDuringTheStartIsAskedForItsCredentialToo(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = ranAgain();
+        ports.serving = StartRefusal.SIGN_IN_NEEDED;
+        final PoreloContext context = context(dir);
+        final Path state = lastRunUnsettled(context);
+        final Map<String, String> before = files(dir.resolve("state"), dir.resolve("run"));
+        final LaunchRequest request = request(dir).prompt("go on").build();
+        ports.request = request;
+        final java.util.Iterator<Boolean> looks = List.of(false, true).iterator();
+
+        final BringBackOutcome outcome =
+                new TaskBringBack(parts(), context, request, ports, any -> looks.next())
+                        .bringBack(notices, false);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.SIGN_IN_NEEDED, null));
+        assertThat(files(dir.resolve("state"), dir.resolve("run")))
+                .as("every file of the task in %s", state)
+                .isEqualTo(before);
+        assertThat(ports.placesMoved).as("nor is its place written").isZero();
+    }
+
+    /** Harm: starts are held while a start waits for a sign-in, and its agent runs all the same. */
+    @Test
+    void aHoldSetWhileTheCredentialIsAskedKeepsTheAgentFromRunning(@TempDir final Path dir)
+            throws Exception {
+        final Ports ports = ranAgain();
+        ports.onServingAsked = () -> ports.held = "starts are held";
+
+        final BringBackOutcome outcome =
+                bringWithRunEnded(context(dir), request(dir).prompt("go on").build(), ports, true);
+
+        assertThat(outcome)
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.STARTS_HELD, "RUNNING"));
+    }
+
+    /** Ports of a start that runs the agent of a task that is up by itself. */
+    private Ports ranAgain() {
+        runner.answering("ps", UP);
+        final Ports ports = new Ports();
+        ports.unattended = true;
+        ports.kept =
+                new TaskProfile(
+                        TaskProfile.VERSION,
+                        "agent-a",
+                        TaskMode.UNATTENDED,
+                        null,
+                        null,
+                        "",
+                        "deny",
+                        null,
+                        "provider-a",
+                        null,
+                        null,
+                        0);
+        return ports;
+    }
+
+    /** A last run whose client is gone, with the code it wrote: any settling changes files. */
+    private static Path lastRunUnsettled(final PoreloContext context) throws IOException {
+        final Path state =
+                Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+        new TaskRunRecords(context)
+                .started(CONTAINER, "p", null, Map.of(), "preview", null, "default");
+        org.fuin.porelo.app.model.RunLimit.started(
+                state,
+                30,
+                java.time.Instant.now().minusSeconds(60),
+                new org.fuin.porelo.app.model.RunLimit.Waiter(Integer.MAX_VALUE, 1L),
+                new org.fuin.porelo.app.model.RunLimit.Run("aaaa", MachineBoot.current(), true));
+        Files.writeString(org.fuin.porelo.app.model.RunLimit.exitFile(state, "aaaa"), "0");
+        return state;
+    }
+
+    /** Every file below some folders with its text. */
+    private static Map<String, String> files(final Path... roots) throws IOException {
+        final Map<String, String> all = new java.util.TreeMap<>();
+        for (final Path root : roots) {
+            if (!Files.exists(root)) {
+                continue;
+            }
+            try (var found = Files.walk(root)) {
+                for (final Path file : found.filter(Files::isRegularFile).toList()) {
+                    all.put(file.toString(), Files.readString(file));
+                }
+            }
+        }
+        return all;
     }
 
     @Test
@@ -1375,6 +1532,16 @@ class TaskBringBackTest {
 
         int credentialsAsked;
 
+        /** What the credential that serves a running task answers. */
+        @org.jspecify.annotations.Nullable StartRefusal serving;
+
+        int servingAsked;
+
+        /** What happens while that credential is asked about. */
+        Runnable onServingAsked = () -> {};
+
+        int placesMoved;
+
         @Override
         public Supplier<InstalledAgents> installedAgents() {
             return () -> {
@@ -1487,6 +1654,19 @@ class TaskBringBackTest {
                 final LaunchReporter reporter) {
             credentialsAsked++;
             return credentials;
+        }
+
+        @Override
+        public @org.jspecify.annotations.Nullable StartRefusal servingCredentialRefused(
+                final TaskProfile profile, final String container, final LaunchReporter reporter) {
+            servingAsked++;
+            onServingAsked.run();
+            return serving;
+        }
+
+        @Override
+        public void placeMoved(final String container) {
+            placesMoved++;
         }
 
         @Override

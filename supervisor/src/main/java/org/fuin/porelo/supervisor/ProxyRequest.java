@@ -362,13 +362,14 @@ final class ProxyRequest {
         return MCP_HEADERS.contains(name) || name.startsWith("mcp-param-");
     }
 
-    private Route own() {
+    /** The agent's own route, with the headers read with its credential where it was read anew. */
+    private Route own(final @Nullable Map<String, String> read) {
         return new Route(
                 upstream,
                 authHeader,
                 authPrefix,
                 authQuery,
-                ownHeaders,
+                read == null ? ownHeaders : read,
                 usage == null ? null : usage.provider());
     }
 
@@ -506,7 +507,9 @@ final class ProxyRequest {
         final TokenExchange.Granted granted = (TokenExchange.Granted) result;
         final String real = granted.credential();
         final Route route =
-                granted.scope() == null ? own() : routes.getOrDefault(granted.scope(), own());
+                granted.scope() == null
+                        ? own(granted.headers())
+                        : routes.getOrDefault(granted.scope(), own(granted.headers()));
 
         if (route.kind() == Route.Kind.MCP) {
             return mcp(head, in, out, granted, route);

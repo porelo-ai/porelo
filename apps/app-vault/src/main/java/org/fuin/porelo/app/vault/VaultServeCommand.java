@@ -256,7 +256,9 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             org.fuin.porelo.vault.@Nullable VaultEntry entry, Map<String, String> headers) {
         final String lacking = CredentialHeaders.lacking(entry, credentialHeaders);
         if (lacking != null) {
-            return "holds no usable '" + lacking + "'; sign in again with 'porelo vault login'";
+            return "holds no usable '"
+                    + lacking
+                    + "'; sign in again with 'porelo vault login <agent>'";
         }
         credentialHeaders.forEach(
                 (header, setting) ->
@@ -547,6 +549,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                 err.flush();
                 return 2;
             }
+            final RecordsState written = RecordsState.of(context);
             final ProviderCredentials.@Nullable Held recorded = recorded(credential, err);
             if (credential.startsWith(VaultNames.CREDENTIAL_PREFIX) && recorded == null) {
                 return 2;
@@ -618,7 +621,20 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                 if (entry != null
                         && recorded != null
                         && name.equals(credential)
-                        && LoginCredentials.renewable(entry)) {
+                        && !LoginCredentials.renewable(entry)) {
+                    // Nothing here renews it: used until its end, or until another is stored.
+                    purchases.put(
+                            name,
+                            new RecordAsStored(
+                                    context,
+                                    recorded,
+                                    written,
+                                    context.vault().unlockCommand(),
+                                    java.time.Clock.systemUTC(),
+                                    context.limits()));
+                    continue;
+                }
+                if (entry != null && recorded != null && name.equals(credential)) {
                     // An agent's own sign-in, made in a throwaway container and so Porelo's alone:
                     // renewed here, on the host, from the refresh token kept in the record's
                     // secret, when its access token nears its end.
@@ -700,6 +716,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                         purchases,
                                         ungranted,
                                         keyless,
+                                        this::sent,
                                         (scope, state) -> {
                                             final String project =
                                                     new TaskInventory(context).projectOf(task);
@@ -878,6 +895,8 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
             Map<String, org.fuin.porelo.vault.oauth.TokenSource> purchases,
             java.util.Set<String> ungranted,
             java.util.Set<String> keyless,
+            java.util.function.Function<org.fuin.porelo.vault.VaultEntry, TokenExchange.Result>
+                    recorded,
             java.util.function.BiConsumer<String, String> needed) {
 
         // The grant names the credential its token was scoped to, which is what picks the route. A
@@ -912,6 +931,9 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                         return new TokenExchange.Granted(real, scope);
                                     }
                                     try {
+                                        if (purchase instanceof RecordSource source) {
+                                            return recorded.apply(source.entry());
+                                        }
                                         return new TokenExchange.Granted(purchase.current(), scope);
                                     } catch (org.fuin.porelo.vault.oauth.TokenPurchase.Ended ex) {
                                         // The grant ended at the service: a person authorizes
@@ -948,6 +970,15 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                                                     issued.expiresAt()))
                                             .orElseGet(TokenExchange.Rejected::new);
                                 });
+    }
+
+    /** Grants the task's own record with the headers of the same reading, or says what it lacks. */
+    private TokenExchange.Result sent(final org.fuin.porelo.vault.VaultEntry read) {
+        final Map<String, String> headers = new java.util.LinkedHashMap<>();
+        final String lacking = headerValues(read, headers);
+        return lacking == null
+                ? new TokenExchange.Granted(read.value(), credential, headers)
+                : new TokenExchange.Unavailable("credential '" + credential + "' " + lacking);
     }
 
     /**
