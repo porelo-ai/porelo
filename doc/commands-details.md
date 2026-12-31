@@ -2979,6 +2979,10 @@ Makes this account ready. Each step runs only if needed, so running it again is 
   same two commands in the same order, and the daemon's answer to a start check carries them whole as
   `loginCommand` and `importCommand`.
 
+- says of a sign-in that ended and that Porelo cannot renew, and of an API key whose end has passed, when it ended
+  and what puts a new one in its place, in the words a refused start has. Where another credential of the same
+  provider is still good, it says nothing.
+
 It ends by saying whether the account is ready. `--hooks-only` registers only the hooks.
 
 `--uninstall` takes Porelo off this account, for good and without asking:

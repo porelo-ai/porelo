@@ -259,6 +259,56 @@ class SignInOrderTest {
         assertThat(key.importCommand()).isEmpty();
     }
 
+    /** Harm: a person told that all is well meets the refusal only at the start. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"oauth", "api-key"})
+    void setupSaysOfACredentialThatEndedWhatAStartSays(final String kind, @TempDir final Path dir)
+            throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                KernelKeyring.available(), "no kernel keyring here");
+        final PoreloContext context = withAgent(dir, true);
+        final KernelKeyring keyring = AgentChoiceTest.openVault(context, Map.of());
+        try {
+            ProviderRecords.ended(
+                    context, "alpha", kind, false, "made-up-passphrase".toCharArray());
+
+            assertThat(setup(context).lines())
+                    .contains("credential only: " + start(context, dir).detail());
+        } finally {
+            keyring.forget();
+        }
+    }
+
+    /** Harm: a person signs in anew although Porelo renews the sign-in, or another one holds. */
+    @Test
+    void setupSaysNothingOfAnEndedSignInThatIsRenewedOrStandsBesideAGoodKey(@TempDir final Path dir)
+            throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                KernelKeyring.available(), "no kernel keyring here");
+        assertThat(setupBeside(dir.resolve("renewed"), true, Map.of()))
+                .doesNotContain("credential only");
+        assertThat(
+                        setupBeside(
+                                dir.resolve("beside"),
+                                false,
+                                Map.of("alpha", VaultEntry.of("made-up-value"))))
+                .doesNotContain("credential only");
+    }
+
+    private static String setupBeside(
+            final Path dir, final boolean renewed, final Map<String, VaultEntry> kept)
+            throws Exception {
+        final PoreloContext context = withAgent(Files.createDirectories(dir), true);
+        final KernelKeyring keyring = AgentChoiceTest.openVault(context, kept);
+        try {
+            ProviderRecords.ended(
+                    context, "alpha", "oauth", renewed, "made-up-passphrase".toCharArray());
+            return setup(context);
+        } finally {
+            keyring.forget();
+        }
+    }
+
     private static StartCheck.Result ended(final Path dir, final String kind) throws Exception {
         final PoreloContext context = withAgent(Files.createDirectories(dir), true);
         final KernelKeyring keyring = AgentChoiceTest.openVault(context, Map.of());

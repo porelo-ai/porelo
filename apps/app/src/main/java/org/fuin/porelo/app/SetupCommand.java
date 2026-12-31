@@ -8,7 +8,9 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.identity.Probe;
 import org.fuin.porelo.app.kernel.SelectedProvider;
+import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.app.organization.OrgSetup;
+import org.fuin.porelo.app.task.StartCheck;
 import org.fuin.porelo.app.vault.CredentialChoice;
 import org.fuin.porelo.app.vault.ProviderSignIn;
 import org.fuin.porelo.app.vault.VaultInitCommand;
@@ -301,7 +303,8 @@ public class SetupCommand implements Callable<Integer>, PoreloFactory.ContextAwa
     /**
      * Says, for each installed agent that needs a model provider's credential the vault does not
      * hold, how to give it one: the sign-in for Porelo first, a copy of the API key the agent holds
-     * here as the alternative. Neither is run and nobody is asked: both are the person's choice.
+     * here as the alternative; and of one that ended and nothing renews, what a start says of it.
+     * Neither is run and nobody is asked: both are the person's choice.
      */
     private void credentials(final PrintWriter out) {
         final boolean readable;
@@ -322,10 +325,19 @@ public class SetupCommand implements Callable<Integer>, PoreloFactory.ContextAwa
                 final CredentialChoice choice =
                         new CredentialChoice(context, null, null, agent.name());
                 final SelectedProvider selection = choice.provider(agent);
-                if (selection == null
-                        || choice.tokenVariable(agent) == null
-                        || choice.held(agent) != null
-                        || choice.refusal() != null) {
+                if (selection == null || choice.tokenVariable(agent) == null) {
+                    continue;
+                }
+                final ProviderCredentials.Held held = choice.held(agent);
+                if (choice.refusal() != null) {
+                    continue;
+                }
+                if (held != null) {
+                    final String ended =
+                            StartCheck.endedForGood(context, agent, held, selection.definition());
+                    if (ended != null) {
+                        out.println("credential " + agent.name() + ": " + ended);
+                    }
                     continue;
                 }
                 final var declared = agent.definition().provider();

@@ -2975,25 +2975,66 @@ public final class StartCheck {
             final String credential,
             final ProviderCredentials.Held held,
             final org.fuin.porelo.agent.api.@Nullable ProviderDefinition definition) {
-        final java.util.List<String> anew =
-                StartCredentialRefusals.anew(
-                        held, ProviderSignIn.of(context, definition, agent.definition()));
-        final boolean key = "put".equals(anew.get(1));
-        final AgentChoice.SignInWays ways =
-                AgentChoice.SignInWays.of(
-                        agent.name(), key ? java.util.List.of() : anew, java.util.List.of());
+        final java.util.List<String> anew = anew(context, agent, held, definition);
+        final AgentChoice.SignInWays ways = waysAnew(agent, anew);
         return new Result(
                         Outcome.CREDENTIAL_MISSING,
                         agent.name(),
                         provider,
                         credential,
-                        CredentialWiring.ended(held)
-                                + "; "
-                                + (key
-                                        ? "store a new one with 'porelo "
-                                                + String.join(" ", anew)
-                                                + "'"
-                                        : ways.say()))
+                        saidEnded(held, anew, ways))
                 .importing(ways);
+    }
+
+    /**
+     * Says that an agent's model credential ended for good, when, and what puts a new one in its
+     * place. Public for {@code porelo setup}, which says it in a start's words.
+     *
+     * @param context The machine.
+     * @param agent The agent.
+     * @param held The credential kept for its provider.
+     * @param definition The provider, or {@code null} when none is chosen.
+     * @return The sentence, or {@code null} while the credential holds or can be renewed.
+     */
+    public static @Nullable String endedForGood(
+            final PoreloContext context,
+            final InstalledAgent agent,
+            final ProviderCredentials.Held held,
+            final org.fuin.porelo.agent.api.@Nullable ProviderDefinition definition) {
+        if (CredentialWiring.stateOf(held) != StartCredentials.State.ENDED) {
+            return null;
+        }
+        final java.util.List<String> anew = anew(context, agent, held, definition);
+        return saidEnded(held, anew, waysAnew(agent, anew));
+    }
+
+    private static java.util.List<String> anew(
+            final PoreloContext context,
+            final InstalledAgent agent,
+            final ProviderCredentials.Held held,
+            final org.fuin.porelo.agent.api.@Nullable ProviderDefinition definition) {
+        return StartCredentialRefusals.anew(
+                held, ProviderSignIn.of(context, definition, agent.definition()));
+    }
+
+    private static boolean storesKey(final java.util.List<String> anew) {
+        return "put".equals(anew.get(1));
+    }
+
+    private static AgentChoice.SignInWays waysAnew(
+            final InstalledAgent agent, final java.util.List<String> anew) {
+        return AgentChoice.SignInWays.of(
+                agent.name(), storesKey(anew) ? java.util.List.of() : anew, java.util.List.of());
+    }
+
+    private static String saidEnded(
+            final ProviderCredentials.Held held,
+            final java.util.List<String> anew,
+            final AgentChoice.SignInWays ways) {
+        return CredentialWiring.ended(held)
+                + "; "
+                + (storesKey(anew)
+                        ? "store a new one with 'porelo " + String.join(" ", anew) + "'"
+                        : ways.say());
     }
 }
