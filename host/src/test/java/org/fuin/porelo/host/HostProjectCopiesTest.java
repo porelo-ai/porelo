@@ -302,20 +302,12 @@ class HostProjectCopiesTest {
                                 .until(clock, clock.instant().plusSeconds(120))
                         : runtime;
         new ProjectReadKeys(host.files, questions)
-                .check("forge", "alpha", List.of(Map.of("name", "code", "original_url", ADDRESS)));
+                .check("forge", "alpha", List.of(Map.of("name", "code")));
         centralMissingLast.set(true);
         assertThatThrownBy(
                         () ->
                                 new ProjectReadKeys(host.files, questions)
-                                        .check(
-                                                "forge",
-                                                "alpha",
-                                                List.of(
-                                                        Map.of(
-                                                                "name",
-                                                                "code",
-                                                                "original_url",
-                                                                ADDRESS))))
+                                        .check("forge", "alpha", List.of(Map.of("name", "code"))))
                 .isInstanceOfSatisfying(
                         ProjectReadKeys.Unpushed.class,
                         refusal ->

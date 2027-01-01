@@ -468,6 +468,23 @@ class HostIdentityTest {
                 .isEqualTo(identity);
     }
 
+    // Harm: a host with a repository taken off cannot take its own identity, or forgets the mark.
+    @Test
+    void aRepositoryTakenOffStaysSoOnItsHostAndIsNotSaidInTheIdentity() throws Exception {
+        final Map<String, @Nullable Object> taken = entry("code", CODE, 7L, TITLE_ALPHA);
+        taken.put("taken_off", true);
+        manifest(source, "alpha", List.of(taken));
+        final String identity = export(source).out();
+        assertThat(identity).isEqualTo(expectedIdentity());
+        final Map<String, String> before = snapshot(source.root, true);
+
+        final var home = importing(source, identity);
+
+        assertThat(home.code()).as(home.err()).isZero();
+        assertThat(home.out()).isEqualTo("unchanged\n");
+        assertThat(snapshot(source.root, true)).as("the mark stays").isEqualTo(before);
+    }
+
     @Test
     void importOfTheIdentityAlreadyThereChangesNothing() throws Exception {
         final String identity = export(source).out();

@@ -584,7 +584,9 @@ The token stays in memory and the private forge request.
 .B project take-off <project>
 Read one JSON object containing repository and token (or null) from stdin.
 Check all work before deleting the repository and its read key.
-Without a token, report the central deploy key for its owner to remove.
+Without a token, report the central deploy key for its owner to remove and keep
+the read key, its entry marked taken_off. Until project migrate has made the
+repository again, one of that name made otherwise is not taken for central's.
 .TP
 .B project central-state <project>
 Print the compact JSON central-state record without making an admin token.
@@ -623,8 +625,11 @@ A changed copy exits 65; a Git or cleanup failure exits 69.
 .TP
 .B project check-central <project> <repository>...
 Root without sudo only: compare every local ref with central reachability.
-Read migrated original_url values over /run/porelo-forge/git.sock and clone
-from the token gate on literal 127.0.0.1 at forge.conf's git_port.
+List the forge's repositories over /run/porelo-forge/git.sock and clone from the
+token gate on literal 127.0.0.1 at forge.conf's git_port. Take central's address
+from the repository's entry in the project's read keys, and refuse with 69 before
+any clone without an entry whose key is confirmed, or with 65 when its address
+names another repository or a forge other than the organization's.
 Read the central token from stdin without echo and the local token as its owner;
 no token enters argv or diagnostics. Refuse unpushed commits with 65.
 Send each token with the user name its own forge's adapter declares: the adapter

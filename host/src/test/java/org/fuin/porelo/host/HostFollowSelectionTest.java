@@ -132,13 +132,78 @@ class HostFollowSelectionTest {
                                                                 "rm -f \"$HOME/.config/porelo-host/push")));
     }
 
+    // Harm: a member pushes approved work to an address no read key confirms.
     @ParameterizedTest
-    @ValueSource(strings = {"", "file:///local"})
-    void invalidCentralUrlsNeverBecomeMemberPushConfigurations(String address) throws Exception {
-        f.project.repositories.get("alpha/code").put("original_url", address);
-        assertThatThrownBy(f::run).hasMessageContaining("no valid central address");
+    @ValueSource(strings = {"no entry", "key_id 0", "another repository"})
+    void invalidCentralUrlsNeverBecomeMemberPushConfigurations(String defect) throws Exception {
+        switch (defect) {
+            case "no entry" ->
+                    f.write(FollowFixture.ORG + "read/projects/alpha/repositories.json", "[]");
+            case "key_id 0" -> f.centralEntry("code", ProjectFixture.ADDRESS, 0);
+            default -> f.centralEntry("code", "https://forge.example.org/acme/other.git", 1);
+        }
+        assertThatThrownBy(f::run)
+                .hasMessageContaining(
+                        "alpha: a repository has no valid central address to push to");
         assertThat(f.inputs)
                 .noneMatch(text -> text.startsWith("# Written by porelo-host org follow"));
+    }
+
+    @Test
+    void aManifestThatDoesNotReadGivesNoPushConfiguration() throws Exception {
+        f.write(FollowFixture.ORG + "read/projects/alpha/repositories.json", "{not json");
+        assertThatThrownBy(f::run)
+                .hasMessageContaining(
+                        "alpha: a repository has no valid central address to push to");
+        assertThat(f.inputs)
+                .noneMatch(text -> text.startsWith("# Written by porelo-host org follow"));
+    }
+
+    // Harm: a member pushes a repository made by hand over central's of the same name.
+    @Test
+    void aRepositoryMadeByHandAfterATakeOffGetsNoPushConfiguration() throws Exception {
+        rows();
+        f.passThenRefresh(ProjectFixture.CENTRAL_TOKEN);
+        f.project().put("repositories", List.of("one"));
+        f.run();
+        assertThat(f.project.repositories).doesNotContainKey("alpha/two");
+        f.project.repositories.put(
+                "alpha/two", new LinkedHashMap<>(Map.of("name", "two", "original_url", "")));
+        f.inputs.clear();
+        assertThatThrownBy(f::run)
+                .hasMessageContaining(
+                        "alpha: a repository has no valid central address to push to");
+        assertThat(f.inputs)
+                .noneMatch(text -> text.startsWith("# Written by porelo-host org follow"));
+    }
+
+    // Harm: a member's push sends the person's token to another forge than the organization's.
+    @Test
+    void anEntryAtAnotherForgeNeverBecomesAMemberPushConfiguration() throws Exception {
+        f.centralEntry("code", "https://elsewhere.example.org/acme/code.git", 1);
+        assertThatThrownBy(f::run)
+                .hasMessageContaining("central forge differs from the organization's forge");
+        assertThat(f.inputs)
+                .noneMatch(text -> text.startsWith("# Written by porelo-host org follow"));
+    }
+
+    // Harm: a repository that was landed, not migrated, leaves its project's members unable to
+    // push.
+    @Test
+    void theEntrysAddressReachesThePushConfigurationWhereTheForgeHasNone() throws Exception {
+        f.project.repositories.get("alpha/code").put("original_url", "");
+        f.centralEntry("code", "git@forge.example.org:acme/code.git", 1);
+        f.run();
+        assertThat(
+                        f.inputs.stream()
+                                .filter(
+                                        text ->
+                                                text.startsWith(
+                                                        "# Written by porelo-host org follow")))
+                .as("the ssh form of the entry is written as central's https address")
+                .isNotEmpty()
+                .allMatch(
+                        text -> text.contains("repository code " + ProjectFixture.ADDRESS + "\n"));
     }
 
     @Test

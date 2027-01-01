@@ -1,0 +1,2 @@
+title: "Removing a project, `porelo-host project check-central` and the members' push configuration take a repository's central address from the project's read keys, so a repository whose `original_url` on the host's forge is empty no longer stops them; without a confirmed read key each refuses"
+type: fixed

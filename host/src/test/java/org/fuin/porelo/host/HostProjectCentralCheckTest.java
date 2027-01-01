@@ -13,6 +13,7 @@ import org.fuin.porelo.core.feature.FeatureLocks;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class HostProjectCentralCheckTest {
@@ -20,7 +21,8 @@ class HostProjectCentralCheckTest {
     ProjectFixture host;
     Path localPath;
     Path centralPath;
-    String original = ADDRESS;
+    String address = ADDRESS;
+    long keyId = 1;
     String token = ADMIN_TOKEN;
     int tokenStatus;
     Path adminFile;
@@ -108,7 +110,7 @@ class HostProjectCentralCheckTest {
         final var mapped = new ArrayList<String>();
         for (String arg : argv) {
             mapped.add(
-                    arg.equals(ADDRESS)
+                    arg.matches("https://forge\\.example\\.org/acme/(code|docs)\\.git")
                             ? centralPath.toString()
                             : arg.matches("http://127\\.0\\.0\\.1:3012/alpha/(code|docs)\\.git")
                                     ? localPath.toString()
@@ -119,8 +121,33 @@ class HostProjectCentralCheckTest {
 
     String listed() {
         return repositories.stream()
-                .map(name -> "{\"name\":\"" + name + "\",\"original_url\":\"" + original + "\"}")
+                .map(name -> "{\"name\":\"" + name + "\",\"original_url\":\"\"}")
                 .collect(java.util.stream.Collectors.joining(",", "[", "]"));
+    }
+
+    /** The project's read-key entries, one for each of {@link #repositories}. */
+    private void entries() {
+        try {
+            host.directories("/etc/porelo-host/organization/read/projects/alpha");
+            host.write(
+                    "/etc/porelo-host/organization/read/projects/alpha/repositories.json",
+                    HostJson.write(
+                            repositories.stream()
+                                    .map(
+                                            name ->
+                                                    HostJson.fields(
+                                                            "name",
+                                                            name,
+                                                            "address",
+                                                            address.replace(
+                                                                    "/code.git",
+                                                                    "/" + name + ".git"),
+                                                            "key_id",
+                                                            keyId))
+                                    .toList()));
+        } catch (IOException ex) {
+            throw new AssertionError(ex);
+        }
     }
 
     void noClone() {
@@ -140,6 +167,7 @@ class HostProjectCentralCheckTest {
     }
 
     Answer check(Map<String, String> environment, String... arguments) {
+        entries();
         if (centralInput instanceof ByteArrayInputStream) {
             try {
                 centralInput.reset();
@@ -262,10 +290,59 @@ class HostProjectCentralCheckTest {
         assertThat(check(Map.of(), "alpha", "code").code()).isZero();
         assertThat(environments.stream().filter(env -> env.containsKey("GIT_SSL_CAINFO")))
                 .allSatisfy(env -> assertThat(env.get("GIT_SSL_CAINFO")).isEqualTo(customCa));
-        original = "";
-        final var missing = check(Map.of(), "alpha", "code");
-        assertThat(missing.code()).isEqualTo(69);
-        assertThat(missing.err()).contains("code", "original_url");
+    }
+
+    // Harm: the central token is sent to an address no read key confirms.
+    @ParameterizedTest
+    @ValueSource(strings = {"key_id 0", "no entry"})
+    void aRepositoryWithoutAConfirmedEntryIsSentNoToken(String defect) {
+        switch (defect) {
+            case "key_id 0" -> keyId = 0;
+            default -> {
+                // The forge answers the repository, the entries name none.
+                onCommand =
+                        argv -> {
+                            if (argv.contains("/usr/bin/cat")) {
+                                try {
+                                    host.write(
+                                            "/etc/porelo-host/organization/read/projects/alpha/repositories.json",
+                                            "[]");
+                                } catch (IOException ex) {
+                                    throw new AssertionError(ex);
+                                }
+                            }
+                        };
+            }
+        }
+        final var answer = check(Map.of(), "alpha", "code");
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err())
+                .contains("the project's read keys hold no confirmed central address for code");
+        noClone();
+        assertThat(commands).noneMatch(argv -> argv.contains("fetch"));
+    }
+
+    // Harm: the central token is sent to another repository or to another forge.
+    @ParameterizedTest
+    @CsvSource({
+        "https://forge.example.org/acme/other.git, names another one",
+        "https://elsewhere.example.org/acme/code.git, central forge differs"
+    })
+    void anEntryThatNamesAnotherPlaceIsSentNoToken(String entry, String why) {
+        address = entry;
+        final var answer = check(Map.of(), "alpha", "code");
+        assertThat(answer.code()).as(answer.err()).isEqualTo(65);
+        assertThat(answer.err()).contains(why);
+        noClone();
+        assertThat(commands).noneMatch(argv -> argv.contains("fetch"));
+    }
+
+    @Test
+    void anSshEntryIsAskedAtCentralsHttpsAddress() {
+        address = "git@forge.example.org:acme/code.git";
+        final var answer = check(Map.of(), "alpha", "code");
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(commands).anySatisfy(argv -> assertThat(argv).contains("fetch", ADDRESS));
     }
 
     @ParameterizedTest

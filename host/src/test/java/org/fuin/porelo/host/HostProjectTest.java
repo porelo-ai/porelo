@@ -235,12 +235,53 @@ class HostProjectTest {
                 .doesNotContain("porelo-publisher-alpha");
     }
 
-    @Test
-    void aRepositoryWithoutItsCentralAddressIsKept() throws Exception {
+    // Harm: a project is deleted although nothing says where its work has gone.
+    @ParameterizedTest
+    @CsvSource({
+        "other, https://forge.example.org/acme/other.git, 1",
+        "code, https://forge.example.org/acme/code.git, 0",
+        "code, https://forge.example.org/acme/other.git, 1"
+    })
+    void aRepositoryWithoutItsCentralAddressIsKept(String name, String address, long keyId)
+            throws Exception {
+        registeredKeys();
+        entry(name, address, keyId);
+        refused(remove(), 69, "alpha/code has no confirmed read key for its central address");
+        host.noMutation();
+        refused(host.off(null), 69, "has no confirmed read key for its central address");
+        host.noMutation();
+    }
+
+    // Harm: a project whose repository was landed, not migrated, can never be removed.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://forge.example.org/acme/code.git",
+                "git@forge.example.org:acme/code.git"
+            })
+    void theEntryAloneNamesCentralForARemoval(String address) throws Exception {
         registeredKeys();
         host.repositories.get("alpha/code").put("original_url", "");
-        refused(remove(), 69, "central address");
-        host.noMutation();
+        entry("code", address, 1);
+        final Answer answer = remove();
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(host.organizations).doesNotContain("alpha");
+    }
+
+    private void entry(String name, String address, long keyId) throws IOException {
+        Files.writeString(
+                host.manifest(),
+                Json.write(
+                        List.of(
+                                ProjectRecords.object(
+                                        "name",
+                                        name,
+                                        "address",
+                                        address,
+                                        "key_id",
+                                        keyId,
+                                        "title",
+                                        "porelo host build-host project alpha"))));
     }
 
     @ParameterizedTest
@@ -332,7 +373,7 @@ class HostProjectTest {
         host.pages.put(
                 "/orgs/alpha/repos",
                 List.of(
-                        List.of(Map.of("name", "code", "original_url", ADDRESS)),
+                        List.of(Map.of("name", "code")),
                         List.of(Map.of("name", "unknown-source")),
                         List.of()));
         refused(remove(), 69, "unknown-source");
@@ -960,6 +1001,16 @@ class HostProjectTest {
         assertThat(Files.readString(host.manifest()))
                 .as("manifest contains only recovery metadata")
                 .doesNotContain(CENTRAL_TOKEN);
+        assertThat((List<?>) HostJson.parse(Files.readString(host.manifest())))
+                .as("a token migration leaves a confirmed entry with central's address")
+                .singleElement()
+                .satisfies(
+                        entry -> {
+                            final var row = (Map<?, ?>) entry;
+                            assertThat(row.get("name")).isEqualTo("code");
+                            assertThat(row.get("address")).isEqualTo(ADDRESS);
+                            assertThat(((Number) row.get("key_id")).longValue()).isPositive();
+                        });
         if (missingPublic) {
             try {
                 assertThat(Files.readAllBytes(host.keyPath()))
@@ -978,6 +1029,53 @@ class HostProjectTest {
         assertThat(host.protectedBranches)
                 .as("main protection was installed")
                 .containsKey("alpha/code");
+    }
+
+    // Harm: a landed repository cannot be registered again, so its rules are never repaired.
+    @Test
+    void aTokenRetryTakesCentralFromTheEntryAlone() throws Exception {
+        host.add();
+        host.readKeys();
+        host.repositories.get("alpha/code").put("original_url", "");
+        final Answer answer = migrate(ADDRESS);
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(host.protectedBranches).containsKey("alpha/code");
+    }
+
+    // Harm: a repository made by hand under that name passes as central's copy from then on.
+    @ParameterizedTest
+    @ValueSource(strings = {"no entry", "key_id 0"})
+    void aLocalRepositoryWithoutAConfirmedEntryIsNotTakenAsMigrated(String defect)
+            throws Exception {
+        host.add();
+        host.readKeys();
+        host.centralKeys.clear();
+        if (defect.equals("no entry")) {
+            Files.writeString(host.manifest(), "[]");
+        } else {
+            entry("code", ADDRESS, 0);
+        }
+        final String before = Files.readString(host.manifest());
+        host.clear();
+        refused(
+                migrate(ADDRESS),
+                69,
+                "the local forge has no migration from the project's central address");
+        host.noMutation();
+        assertThat(host.centralCalls).as("no deploy key is registered").isEmpty();
+        assertThat(Files.readString(host.manifest())).isEqualTo(before);
+    }
+
+    @Test
+    void aTokenRetryForAnotherRepositorysAddressIsRefused() throws Exception {
+        host.add();
+        host.readKeys();
+        host.clear();
+        refused(
+                migrate("https://forge.example.org/elsewhere/code.git"),
+                65,
+                "recorded central address differs");
+        host.noMutation();
     }
 
     @Test
@@ -1326,6 +1424,85 @@ class HostProjectTest {
         assertThat(host.organizations)
                 .as("taking off a repository leaves the project")
                 .contains("alpha");
+    }
+
+    /** A carried repository taken off without a token, and one of its name made by hand since. */
+    private void madeByHandAfterTakingOff() throws Exception {
+        registeredKeys();
+        assertThat(host.off(null).code()).as("the take-off without a token").isZero();
+        assertThat(host.repositories).doesNotContainKey("alpha/code");
+        host.repositories.put(
+                "alpha/code", new LinkedHashMap<>(Map.of("name", "code", "original_url", "")));
+        host.clear();
+    }
+
+    private Map<?, ?> onlyEntry() throws IOException {
+        final var entries = (List<?>) HostJson.parse(Files.readString(host.manifest()));
+        assertThat(entries).hasSize(1);
+        return (Map<?, ?>) entries.getFirst();
+    }
+
+    // Harm: a repository made by hand under that name passes as central's copy from then on.
+    @Test
+    void aRepositoryMadeByHandAfterATakeOffIsNotTakenAsMigrated() throws Exception {
+        madeByHandAfterTakingOff();
+        final String before = Files.readString(host.manifest());
+        refused(
+                migrate(ADDRESS),
+                69,
+                "the local forge has no migration from the project's central address");
+        host.noMutation();
+        assertThat(host.centralCalls).as("no deploy key is registered").isEmpty();
+        assertThat(Files.readString(host.manifest())).isEqualTo(before);
+    }
+
+    // Harm: the hand-made repository is deleted as if central were known to hold its work.
+    @Test
+    void aRepositoryMadeByHandAfterATakeOffKeepsItsProject() throws Exception {
+        madeByHandAfterTakingOff();
+        refused(remove(), 69, "alpha/code has no confirmed read key for its central address");
+        host.noMutation();
+    }
+
+    // Harm: a repository taken off could never be carried again, or a failed try opens the gap.
+    @Test
+    void onlyAMigrationThatMadeTheRepositoryAgainTakesTheMarkAway() throws Exception {
+        registeredKeys();
+        assertThat(host.off(null).code()).isZero();
+        assertThat(onlyEntry().get("taken_off")).isEqualTo(true);
+        host.replies.put("POST /repos/migrate", new Reply(503, Map.of()));
+        refused(migrate(ADDRESS), 69, "HTTP 503");
+        assertThat(onlyEntry().get("taken_off")).as("the repository is not there").isEqualTo(true);
+        host.replies.clear();
+        final Answer answer = migrate(ADDRESS);
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(host.repositories).containsKey("alpha/code");
+        assertThat(onlyEntry().containsKey("taken_off")).isFalse();
+        assertThat(remove().code()).as("the project can be removed again").isZero();
+    }
+
+    @Test
+    void aTakeOffRunTwiceAnswersTheSameAndKeepsTheEntry() throws Exception {
+        registeredKeys();
+        final Answer first = host.off(null);
+        final String entry = Files.readString(host.manifest());
+        final Answer second = host.off(null);
+        assertThat(second).isEqualTo(first);
+        assertThat(second.out()).contains("left_at_central");
+        assertThat(Files.readString(host.manifest())).isEqualTo(entry);
+    }
+
+    // Harm: a mark that does not read is taken for none, and the refusal is gone.
+    @Test
+    void aMarkThatDoesNotReadRefusesTheManifest() throws Exception {
+        registeredKeys();
+        Files.writeString(
+                host.manifest(),
+                Files.readString(host.manifest())
+                        .replace("\"key_id\":1", "\"key_id\":1,\"taken_off\":\"yes\""));
+        assertThat(Files.readString(host.manifest())).contains("taken_off");
+        refused(remove(), 65, "manifest");
+        host.noMutation();
     }
 
     @Test

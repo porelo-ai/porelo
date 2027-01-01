@@ -382,47 +382,39 @@ public final class LocalForge implements AutoCloseable {
         return result;
     }
 
-    /** A local repository's migration address, read only on the private socket. */
-    record Repository(String name, String originalUrl) {}
-
-    static @Nullable Object originalUrl(@Nullable Object row) {
-        return row instanceof Map<?, ?> fields ? fields.get("original_url") : null;
-    }
-
     static String api(long port) {
         return "http://127.0.0.1:" + port + "/api/v1";
     }
 
-    List<Repository> repositories(String project) {
-        final List<Repository> result = new ArrayList<>();
+    /** The names of a project's repositories on this forge. */
+    List<String> repositories(String project) {
+        final List<String> result = new ArrayList<>();
         for (Map<?, ?> row : listing("/orgs/" + project + "/repos")) {
-            if (!(row.get("name") instanceof String name)
-                    || badField(name)
-                    || row.get("original_url") != null
-                            && !(row.get("original_url") instanceof String)) {
+            if (!(row.get("name") instanceof String name) || badField(name)) {
                 throw invalidRepositories(project);
             }
-            final String address = row.get("original_url") instanceof String text ? text : "";
-            if (badField(address)) throw invalidRepositories(project);
-            result.add(new Repository(name, address));
+            result.add(name);
         }
         return result;
     }
 
-    List<Repository> pushRepositories(String project) {
-        final List<Repository> result = new ArrayList<>();
+    /** The names of a project's repositories a push configuration can name, sorted. */
+    List<String> pushRepositories(String project) {
+        final List<String> result = new ArrayList<>();
         for (var row : pages("/orgs/" + project + "/repos", "name")) {
             if (!(row.get("name") instanceof String name)
-                    || !name.matches(ProjectRecords.REPOSITORY)
-                    || !(row.get("original_url") instanceof String address)
-                    || !address.matches("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[^\\s?#@]+")) {
-                throw new HostRefusal(
-                        65, project + ": a repository has no valid central address to push to");
+                    || !name.matches(ProjectRecords.REPOSITORY)) {
+                throw noCentralAddress(project);
             }
-            result.add(new Repository(name, address));
+            result.add(name);
         }
-        result.sort(java.util.Comparator.comparing(Repository::name));
+        result.sort(java.util.Comparator.naturalOrder());
         return result;
+    }
+
+    static HostRefusal noCentralAddress(String project) {
+        return new HostRefusal(
+                65, project + ": a repository has no valid central address to push to");
     }
 
     private static HostRefusal invalidRepositories(String project) {

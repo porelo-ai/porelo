@@ -536,6 +536,30 @@ final class FollowFixture {
                 HostJson.write(Map.of("alpha", Map.of("state", "carried", "migrated", true))));
     }
 
+    /**
+     * Writes project alpha's read-key entry of a repository, in place of one of that name, with its
+     * key files; a {@code keyId} of 0 is a key central has not confirmed.
+     */
+    void centralEntry(String repository, String address, long keyId) throws IOException {
+        final String folder = ORG + "read/projects/alpha/";
+        final List<Object> entries =
+                new ArrayList<>((List<?>) HostJson.parse(read(folder + "repositories.json")));
+        entries.removeIf(entry -> repository.equals(((Map<?, ?>) entry).get("name")));
+        entries.add(
+                fields(
+                        "name",
+                        repository,
+                        "address",
+                        address,
+                        "key_id",
+                        keyId,
+                        "title",
+                        "porelo host build-host project alpha"));
+        write(folder + "repositories.json", HostJson.write(entries));
+        write(folder + repository, "fixture private material");
+        write(folder + repository + ".pub", ProjectFixture.KEY + "\n");
+    }
+
     FollowContext context() {
         return new FollowContext(
                         host,

@@ -139,7 +139,9 @@ class ProjectMigrationKeysTest {
             throws Exception {
         host.readKeys();
         host.centralKeys.clear();
-        final String manifest = Files.readString(host.manifest());
+        final var entries = (java.util.List<?>) HostJson.parse(Files.readString(host.manifest()));
+        final var kept = ProjectFixture.copy((java.util.Map<?, ?>) entries.getFirst());
+        kept.put("taken_off", true);
         final var answer = host.off(withToken ? ProjectFixture.CENTRAL_TOKEN : null);
         assertThat(answer.out())
                 .as("an unlisted id cannot be reported as plain success")
@@ -150,9 +152,9 @@ class ProjectMigrationKeysTest {
         assertThat(Files.readString(Path.of(host.keyPath() + ".pub")))
                 .as("the public recovery key is kept")
                 .isEqualTo(ProjectFixture.KEY + "\n");
-        assertThat(Files.readString(host.manifest()))
-                .as("the key remains identifiable for recovery")
-                .isEqualTo(manifest);
+        assertThat(HostJson.parse(Files.readString(host.manifest())))
+                .as("the key remains identifiable for recovery, its repository said to be gone")
+                .isEqualTo(java.util.List.of(kept));
         assertThat(host.centralCalls)
                 .as("an unlisted id sends no write")
                 .containsExactlyElementsOf(

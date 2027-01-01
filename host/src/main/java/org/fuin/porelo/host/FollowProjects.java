@@ -1276,10 +1276,24 @@ final class FollowProjects {
             final var file =
                     optionalObject(optionalObject(progress.get().get(project)).get("file"));
             final var declared = optionalObject(file.get("repositories"));
+            final var readKeys = new ProjectReadKeys(c.files, c.runtime);
+            final ProjectReadKeys.Manifest manifest;
+            try {
+                manifest = readKeys.manifest(project);
+            } catch (HostRefusal ex) {
+                // 69 says who may write the files, which no address could answer.
+                throw ex.exitCode() == 65 ? LocalForge.noCentralAddress(project) : ex;
+            }
             try (var session = c.runtime.session(admin, "read:organization,read:repository")) {
-                for (var row : session.forge().pushRepositories(project)) {
-                    final String name = row.name();
-                    final String address = row.originalUrl();
+                for (String name : session.forge().pushRepositories(project)) {
+                    final String address;
+                    try {
+                        address = ProjectReadKeys.central(manifest, name);
+                    } catch (HostRefusal ex) {
+                        throw LocalForge.noCentralAddress(project);
+                    }
+                    readKeys.organizationOrigin(
+                            ProjectAddress.parse(address).origin(), project + "/" + name);
                     final var keys =
                             declared.entrySet().stream()
                                     .filter(
@@ -1297,9 +1311,7 @@ final class FollowProjects {
                     if (keys.isEmpty()) lines.add("repository " + name + " " + address + "\n");
                     for (String key : keys) {
                         final String expected = string(object(declared.get(key)).get("central"));
-                        if (!ProjectAddress.parse(expected)
-                                .https()
-                                .equals(ProjectAddress.parse(address).https()))
+                        if (!ProjectAddress.parse(expected).https().equals(address))
                             throw new HostRefusal(
                                     65,
                                     project

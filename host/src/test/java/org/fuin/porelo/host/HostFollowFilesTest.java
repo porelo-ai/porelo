@@ -706,13 +706,8 @@ class HostFollowFilesTest {
     @Test
     void aFailedProtectionNamesItsRepositoryAndDoesNotSpareTheNext() throws Exception {
         f.project.repositories.put(
-                "alpha/extra",
-                new LinkedHashMap<>(
-                        Map.of(
-                                "name",
-                                "extra",
-                                "original_url",
-                                "https://forge.example.org/acme/extra.git")));
+                "alpha/extra", new LinkedHashMap<>(Map.of("name", "extra", "original_url", "")));
+        f.centralEntry("extra", "https://forge.example.org/acme/extra.git", 2);
         f.forgeBefore =
                 call -> {
                     if (call.path().contains("/repos/alpha/code/branch_protections")) {
@@ -734,13 +729,8 @@ class HostFollowFilesTest {
     @ValueSource(strings = {"", "optional", "required"})
     void aRepositoryTheFileDoesNotListTakesTheProjectsReview(String review) throws Exception {
         f.project.repositories.put(
-                "alpha/extra",
-                new LinkedHashMap<>(
-                        Map.of(
-                                "name",
-                                "extra",
-                                "original_url",
-                                "https://forge.example.org/acme/extra.git")));
+                "alpha/extra", new LinkedHashMap<>(Map.of("name", "extra", "original_url", "")));
+        f.centralEntry("extra", "https://forge.example.org/acme/extra.git", 2);
         f.verified.remove("project_review");
         if (!review.isEmpty()) {
             f.verified.put("project_review", review);
@@ -770,13 +760,8 @@ class HostFollowFilesTest {
     @Test
     void anOptionalAliasOpensOnlyItsCentralRepository() throws Exception {
         f.project.repositories.put(
-                "alpha/extra",
-                new LinkedHashMap<>(
-                        Map.of(
-                                "name",
-                                "extra",
-                                "original_url",
-                                "https://forge.example.org/acme/extra.git")));
+                "alpha/extra", new LinkedHashMap<>(Map.of("name", "extra", "original_url", "")));
+        f.centralEntry("extra", "https://forge.example.org/acme/extra.git", 2);
         f.verified.put("project_review", "required");
         repositories(
                 new LinkedHashMap<>(

@@ -362,8 +362,13 @@ final class HostIdentity {
             if (entry == null) {
                 manifest.entries().add(repository.entry());
                 grown.add(repository.project());
-            } else if (!entry.equals(repository.entry())) {
-                throw differs();
+            } else {
+                final Map<String, @Nullable Object> carried = new LinkedHashMap<>(entry);
+                // Said of this host's repository alone, never of the identity.
+                carried.remove(ProjectReadKeys.TAKEN_OFF);
+                if (!carried.equals(repository.entry())) {
+                    throw differs();
+                }
             }
         }
         // Most often a follow registered the repository, with the organization key at central.

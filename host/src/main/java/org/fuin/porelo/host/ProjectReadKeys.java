@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import org.fuin.porelo.wire.SystemProgram;
 import org.jspecify.annotations.Nullable;
 
@@ -39,6 +40,12 @@ final class ProjectReadKeys {
 
     /** The bundle of a follow. */
     private static final Duration BUNDLE = Duration.ofSeconds(60);
+
+    /**
+     * True in an entry whose repository was taken off this host while its key stayed at central;
+     * absent in every other.
+     */
+    static final String TAKEN_OFF = "taken_off";
 
     private final ProjectRuntime runtime;
 
@@ -92,7 +99,8 @@ final class ProjectReadKeys {
                     || !(value.get("address") instanceof String address)
                     || !(value.get("key_id") instanceof Long id)
                     || id < 0
-                    || value.containsKey("title") && !(value.get("title") instanceof String)) {
+                    || value.containsKey("title") && !(value.get("title") instanceof String)
+                    || value.containsKey(TAKEN_OFF) && !Boolean.TRUE.equals(value.get(TAKEN_OFF))) {
                 throw malformed();
             }
             ProjectAddress.parse(address);
@@ -101,6 +109,50 @@ final class ProjectReadKeys {
             entries.add(copy);
         }
         return new Manifest(directory, entries);
+    }
+
+    /** The entry of a repository with a confirmed read key, whose address names that repository. */
+    private static Map<String, @Nullable Object> confirmed(Manifest manifest, String name) {
+        final Map<String, @Nullable Object> item = ProjectCopies.requireKey(manifest, name);
+        if (item.containsKey(TAKEN_OFF)) {
+            throw new HostRefusal(69, "the project's " + name + " was taken off this host");
+        }
+        if (!ProjectAddress.parse(address(item)).repository().equals(name)) {
+            throw new HostRefusal(65, "the project's read key for " + name + " names another one");
+        }
+        return item;
+    }
+
+    /**
+     * Returns the https address of a repository at the central forge, which its confirmed entry
+     * alone names; the local forge may spell the repository in another letter case.
+     */
+    static String central(Manifest manifest, String name) {
+        final Map<String, @Nullable Object> spelled = manifest.find(name, true);
+        return ProjectAddress.parse(
+                        address(confirmed(manifest, spelled == null ? name : name(spelled))))
+                .https();
+    }
+
+    /** Refuses an origin other than the organization's forge, before a credential goes there. */
+    void organizationOrigin(String origin, String what) throws IOException {
+        final String text = files.text(files.etc.resolve("organization/organization.yml"), true);
+        final var matcher =
+                Pattern.compile(
+                                "^\\s+repository:\\s*(['\"]?)([^\\s'\"]+)\\1\\s*$",
+                                Pattern.MULTILINE)
+                        .matcher(text);
+        final List<String> repositories = new ArrayList<>();
+        while (matcher.find()) {
+            repositories.add(matcher.group(2));
+        }
+        if (repositories.size() != 1
+                || !ProjectAddress.parse(repositories.getFirst()).origin().equals(origin)) {
+            throw new HostRefusal(
+                    65,
+                    what
+                            + "'s central forge differs from the organization's forge or its settings do not read");
+        }
     }
 
     void writeManifest(Manifest manifest) throws IOException {
@@ -164,12 +216,10 @@ final class ProjectReadKeys {
         final Map<String, @Nullable Object> missing = new LinkedHashMap<>();
         for (Map<?, ?> repository : repositories) {
             final String name = name(repository);
-            final Map<String, @Nullable Object> item = manifest.find(name, false);
-            if (item == null
-                    || id(item) <= 0
-                    || !ProjectAddress.parse(address(item))
-                            .https()
-                            .equals(LocalForge.originalUrl(repository))) {
+            final Map<String, @Nullable Object> item;
+            try {
+                item = confirmed(manifest, name);
+            } catch (HostRefusal ex) {
                 throw new HostRefusal(
                         69,
                         project

@@ -8,7 +8,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.DeployKey;
 import org.fuin.porelo.build.api.DeployKeyAdded;
@@ -54,7 +53,7 @@ final class ProjectMigration {
         final char[] token = secret.toCharArray();
         try {
             final ProjectAddress address = ProjectAddress.parse(source);
-            organizationOrigin(address.origin(), "migration");
+            keys.organizationOrigin(address.origin(), "migration");
             final ProjectReadKeys.Manifest manifest = keys.manifest(project);
             files.directory(files.etc.resolve("organization/read"), true, false);
             for (Path path :
@@ -62,6 +61,18 @@ final class ProjectMigration {
                 files.mkdir(path, 0700);
             }
             Map<String, @Nullable Object> item = manifest.find(address.repository(), false);
+            final String route = "/repos/" + project + "/" + address.repository();
+            final boolean held = forge.request("GET", route, null, 200, 404) != null;
+            // Only an entry confirmed by an earlier migration says that a repository held here
+            // came from central; the one this call writes would say it of any, and one taken off
+            // speaks of a repository that is gone.
+            if (held
+                    && (item == null
+                            || ProjectReadKeys.id(item) <= 0
+                            || item.containsKey(ProjectReadKeys.TAKEN_OFF))) {
+                throw new HostRefusal(
+                        69, "the local forge has no migration from the project's central address");
+            }
             if (item == null) {
                 item =
                         ProjectRecords.object(
@@ -90,9 +101,7 @@ final class ProjectMigration {
             } catch (ForgeAdminRefused | BuildReaderException | FunctionNotSupported ex) {
                 throw CentralForge.refusal(ex);
             }
-            final String route = "/repos/" + project + "/" + address.repository();
-            Object local = forge.request("GET", route, null, 200, 404);
-            if (local == null) {
+            if (!held) {
                 forge.request(
                         "POST",
                         "/repos/migrate",
@@ -114,11 +123,9 @@ final class ProjectMigration {
                                 "auth_password",
                                 secret),
                         201);
-                local = forge.request("GET", route, null, 200);
-            }
-            if (!address.https().equals(LocalForge.originalUrl(local))) {
-                throw new HostRefusal(
-                        69, "the local forge has no migration from the project's central address");
+                if (item.remove(ProjectReadKeys.TAKEN_OFF) != null) {
+                    keys.writeManifest(manifest);
+                }
             }
             forge.request(
                     "PATCH",
@@ -364,26 +371,6 @@ final class ProjectMigration {
         }
     }
 
-    void organizationOrigin(String origin, String what) throws IOException {
-        final String text = files.text(files.etc.resolve("organization/organization.yml"), true);
-        final var matcher =
-                Pattern.compile(
-                                "^\\s+repository:\\s*(['\"]?)([^\\s'\"]+)\\1\\s*$",
-                                Pattern.MULTILINE)
-                        .matcher(text);
-        final List<String> repositories = new ArrayList<>();
-        while (matcher.find()) {
-            repositories.add(matcher.group(2));
-        }
-        if (repositories.size() != 1
-                || !ProjectAddress.parse(repositories.getFirst()).origin().equals(origin)) {
-            throw new HostRefusal(
-                    65,
-                    what
-                            + "'s central forge differs from the organization's forge or its settings do not read");
-        }
-    }
-
     Map<String, @Nullable Object> takeOff(
             LocalForge forge, String account, String project, String supplied) throws IOException {
         final Object parsed =
@@ -438,7 +425,7 @@ final class ProjectMigration {
                     (String) item.getOrDefault("title", "porelo-host-" + project);
             if (request.get("token") != null) {
                 final ProjectAddress address = ProjectAddress.parse(ProjectReadKeys.address(item));
-                organizationOrigin(address.origin(), "taking off");
+                keys.organizationOrigin(address.origin(), "taking off");
                 final char[] token = ((String) request.get("token")).toCharArray();
                 try (CentralForge api = central.open(address.origin(), token)) {
                     final String id = Long.toString(ProjectReadKeys.id(item));
@@ -469,6 +456,10 @@ final class ProjectMigration {
                         69,
                         "the forge still holds " + project + "/" + name + "; keeping its read key");
             }
+        }
+        // Marked only now that the repository is gone: a take-off that failed before is run again.
+        if (item != null && !left.isEmpty() && item.put(ProjectReadKeys.TAKEN_OFF, true) == null) {
+            keys.writeManifest(manifest);
         }
         new ProjectArrivals(files, runtime).remove(project, ProjectReadKeys.lower(name));
         if (files.exists(arrivals)) {

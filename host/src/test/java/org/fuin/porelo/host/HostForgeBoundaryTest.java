@@ -50,6 +50,7 @@ class HostForgeBoundaryTest {
                         "HttpURLConnection",
                         "java.net.URI",
                         "central(",
+                        "original_url",
                         "StandardProtocolFamily.INET",
                         "SocketChannel.open()",
                         "new Socket(");

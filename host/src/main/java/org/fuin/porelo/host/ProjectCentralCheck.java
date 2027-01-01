@@ -172,27 +172,33 @@ final class ProjectCentralCheck {
             if (centralToken.length == 0) {
                 throw new HostRefusal(75, "no token was given");
             }
-            final Map<String, String> urls = new HashMap<>();
+            final List<String> held;
             try (var forge = runtime.open(files.at("/run/porelo-forge/git.sock"), localToken)) {
-                for (LocalForge.Repository repository : forge.repositories(project)) {
-                    urls.put(repository.name(), repository.originalUrl());
-                }
+                held = forge.repositories(project);
             } catch (LocalForge.Refusal ex) {
                 throw new HostRefusal(
                         69,
                         java.util.Objects.requireNonNull(
                                 ex.getMessage(), "Forge refusals have a safe diagnostic"));
             }
+            final var keys = new ProjectReadKeys(files, runtime);
+            final ProjectReadKeys.Manifest manifest = keys.manifest(project);
+            final Map<String, String> urls = new HashMap<>();
             for (String name : targets) {
-                if (!urls.containsKey(name)) {
+                if (!held.contains(name)) {
                     throw new HostRefusal(
                             69, name + ": the forge holds no such repository in " + project);
                 }
-                if (!urls.get(name).matches("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[^\\s?#@]+")) {
+                try {
+                    urls.put(name, ProjectReadKeys.central(manifest, name));
+                } catch (HostRefusal ex) {
+                    if (ex.exitCode() != 69) {
+                        throw ex;
+                    }
                     throw new HostRefusal(
                             69,
-                            name
-                                    + ": the forge holds no central https:// original_url from migration");
+                            "the project's read keys hold no confirmed central address for "
+                                    + name);
                 }
             }
             // Asked before the forge is held for a clone and before git gets a token.
@@ -200,7 +206,8 @@ final class ProjectCentralCheck {
             for (String name : targets) {
                 final String url =
                         java.util.Objects.requireNonNull(urls.get(name), "checked for each above");
-                final String origin = url.substring(0, url.indexOf('/', "https://".length()));
+                final String origin = ProjectAddress.parse(url).origin();
+                keys.organizationOrigin(origin, project + "/" + name);
                 toCentral.put(name, new Lent(centralUser.apply(origin), centralToken));
             }
             final Path scratch =
