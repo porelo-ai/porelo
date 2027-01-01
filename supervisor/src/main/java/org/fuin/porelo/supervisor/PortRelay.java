@@ -6,6 +6,8 @@ import java.net.SocketAddress;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.nio.ByteBuffer;
+import java.nio.channels.ByteChannel;
+import java.nio.channels.Channel;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Files;
@@ -17,11 +19,14 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Carries connections one way: from a listener it was handed to a fixed address, and nowhere else.
+ * Carries connections one way: from a listener it was handed to a fixed far side, and nowhere else.
  *
- * <p>Both halves of a task's forwarded port are one of these. On the host the listener is a port on
- * loopback and the address is a socket file in an owner-only directory; in the task's network
- * namespace the listener is that socket file and the address is the task's own port on its
+ * <p>The far side is an address, or a program started for each admitted connection ({@link
+ * FarSide}), where the task's loopback cannot be reached from its network namespace.
+ *
+ * <p>Both halves of a task's forwarded port are one of these where it can. On the host the listener
+ * is a port on loopback and the address is a socket file in an owner-only directory; in the task's
+ * network namespace the listener is that socket file and the address is the task's own port on its
  * loopback. Nothing listens in the task's namespace, so nothing in the task can open a connection
  * that this carries: every connection starts at the host's loopback and ends at the task's port.
  *
@@ -56,7 +61,7 @@ public final class PortRelay implements Runnable, AutoCloseable {
 
     private final ServerSocketChannel server;
 
-    private final List<SocketAddress> upstream;
+    private final FarSide upstream;
 
     private final java.util.concurrent.Semaphore slots;
 
@@ -65,7 +70,7 @@ public final class PortRelay implements Runnable, AutoCloseable {
     private final Threads threads;
 
     /** Every connection open now, both ends, so that a close ends them too. */
-    private final Set<SocketChannel> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Set<Channel> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private volatile boolean running = true;
 
@@ -81,6 +86,69 @@ public final class PortRelay implements Runnable, AutoCloseable {
          * @throws OutOfMemoryError If the system starts no further thread.
          */
         void start(String name, Runnable work);
+    }
+
+    /** Where a relay carries its connections: opens the far end of each one it admitted. */
+    @FunctionalInterface
+    public interface FarSide {
+
+        /**
+         * Opens the far end of one connection. Called only once the connection was admitted.
+         *
+         * @return The far end, which the relay closes.
+         * @throws IOException If there is none; the connection is closed.
+         */
+        FarEnd open() throws IOException;
+    }
+
+    /** One end of a carried connection. A close from another thread ends a read or write of it. */
+    public interface FarEnd extends ByteChannel {
+
+        /**
+         * Passes on that nothing more is sent to this end; what it still sends is read.
+         *
+         * @throws IOException If it is gone already.
+         */
+        void shutdownOutput() throws IOException;
+
+        /**
+         * Tells whether this end is gone once it sends no more, as a program that ended is, and so
+         * takes nothing more either.
+         *
+         * @return {@code false} for a socket, each of whose directions ends on its own.
+         */
+        default boolean goneOnceSilent() {
+            return false;
+        }
+    }
+
+    /** An end that is a socket. */
+    private record SocketEnd(SocketChannel socket) implements FarEnd {
+
+        @Override
+        public int read(final ByteBuffer into) throws IOException {
+            return socket.read(into);
+        }
+
+        @Override
+        public int write(final ByteBuffer from) throws IOException {
+            return socket.write(from);
+        }
+
+        @Override
+        public void shutdownOutput() throws IOException {
+            socket.shutdownOutput();
+        }
+
+        @Override
+        public boolean isOpen() {
+            return socket.isOpen();
+        }
+
+        @Override
+        public void close() throws IOException {
+            socket.close();
+        }
     }
 
     /** Decides, before anything is carried, whether a connection that arrived is carried at all. */
@@ -186,17 +254,69 @@ public final class PortRelay implements Runnable, AutoCloseable {
             int connections,
             Admission admission,
             Threads threads) {
-        if (upstream.isEmpty()) {
-            throw new IllegalArgumentException("A relay needs somewhere to carry connections");
-        }
+        this(server, firstOf(upstream), slots(connections), admission, threads);
+    }
+
+    private PortRelay(
+            ServerSocketChannel server,
+            FarSide upstream,
+            java.util.concurrent.Semaphore slots,
+            Admission admission,
+            Threads threads) {
+        this.server = server;
+        this.upstream = upstream;
+        this.slots = slots;
+        this.admission = admission;
+        this.threads = threads;
+    }
+
+    /**
+     * Returns a relay for each listener of one forward, which together carry no more connections at
+     * once than one relay does: each of them costs what the far side opens for it.
+     *
+     * @param listeners The bound listeners, each closed by its relay.
+     * @param upstream Opens the far end of each admitted connection.
+     * @param admission Which connections are carried; every other is closed as it arrives.
+     * @return The relays, in the order of the listeners.
+     */
+    public static List<PortRelay> sharing(
+            List<ServerSocketChannel> listeners, FarSide upstream, Admission admission) {
+        return sharing(listeners, upstream, MAX_CONNECTIONS, admission);
+    }
+
+    /**
+     * As {@link #sharing(List, FarSide, Admission)}, with another bound.
+     *
+     * @param listeners The bound listeners, each closed by its relay.
+     * @param upstream Opens the far end of each admitted connection.
+     * @param connections How many connections they carry at once, together.
+     * @param admission Which connections are carried; every other is closed as it arrives.
+     * @return The relays, in the order of the listeners.
+     */
+    static List<PortRelay> sharing(
+            List<ServerSocketChannel> listeners,
+            FarSide upstream,
+            int connections,
+            Admission admission) {
+        final java.util.concurrent.Semaphore slots = slots(connections);
+        return listeners.stream()
+                .map(each -> new PortRelay(each, upstream, slots, admission, PortRelay::ordinary))
+                .toList();
+    }
+
+    private static java.util.concurrent.Semaphore slots(int connections) {
         if (connections < 1) {
             throw new IllegalArgumentException("A relay carries at least one connection");
         }
-        this.server = server;
-        this.upstream = List.copyOf(upstream);
-        this.slots = new java.util.concurrent.Semaphore(connections);
-        this.admission = admission;
-        this.threads = threads;
+        return new java.util.concurrent.Semaphore(connections);
+    }
+
+    private static FarSide firstOf(List<? extends SocketAddress> upstream) {
+        if (upstream.isEmpty()) {
+            throw new IllegalArgumentException("A relay needs somewhere to carry connections");
+        }
+        final List<SocketAddress> addresses = List.copyOf(upstream);
+        return () -> new SocketEnd(connected(addresses));
     }
 
     /**
@@ -349,7 +469,8 @@ public final class PortRelay implements Runnable, AutoCloseable {
                 // Closed below, before anything is connected or read.
                 return;
             }
-            try (SocketChannel to = connected()) {
+            final FarEnd from = new SocketEnd(client);
+            try (FarEnd to = upstream.open()) {
                 open.add(to);
                 try {
                     if (!running) {
@@ -361,12 +482,16 @@ public final class PortRelay implements Runnable, AutoCloseable {
                             "porelo-port-back",
                             () -> {
                                 try {
-                                    pump(to, client);
+                                    pump(to, from);
                                 } finally {
+                                    if (to.goneOnceSilent()) {
+                                        // Nothing takes what the client still sends.
+                                        quietly(client);
+                                    }
                                     back.countDown();
                                 }
                             });
-                    pump(client, to);
+                    pump(from, to);
                     back.await();
                 } finally {
                     open.remove(to);
@@ -390,7 +515,7 @@ public final class PortRelay implements Runnable, AutoCloseable {
      * @param from Where the bytes come from.
      * @param to Where they go.
      */
-    static void pump(SocketChannel from, SocketChannel to) {
+    private static void pump(FarEnd from, FarEnd to) {
         final ByteBuffer buffer = ByteBuffer.allocate(16 * 1024);
         try {
             while (from.read(buffer) >= 0) {
@@ -419,7 +544,7 @@ public final class PortRelay implements Runnable, AutoCloseable {
         }
     }
 
-    private static void quietly(SocketChannel channel) {
+    private static void quietly(Channel channel) {
         try {
             channel.close();
         } catch (IOException ex) {
@@ -430,10 +555,11 @@ public final class PortRelay implements Runnable, AutoCloseable {
     /**
      * Connects to the first address that answers.
      *
+     * @param upstream The addresses, in the order they are tried.
      * @return The connection.
      * @throws IOException If none answers.
      */
-    private SocketChannel connected() throws IOException {
+    private static SocketChannel connected(List<SocketAddress> upstream) throws IOException {
         @Nullable IOException last = null;
         for (final SocketAddress address : upstream) {
             final SocketChannel channel =

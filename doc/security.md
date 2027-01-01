@@ -411,7 +411,7 @@ in its throwaway task with the ones it prepared before it probes.
 
 - **Each frame is judged by where it goes.** The rules keep no state of connections, so an answer to a
   connection from outside is dropped like anything else. Nothing connects to a task that way:
-  `porelo task port` enters the task's own loopback.
+  `porelo task port` enters the task's own loopback, or under gVisor starts a program in the task that connects there.
 
 - **Beside IPv4 and IPv6, only ARP passes**, and of IPv6's own messages those that find a neighbor's
   address. A frame of any other kind is dropped.
@@ -633,8 +633,12 @@ What such a task gives up or does differently:
 - **The memory limit ends the whole task.** Under the host's kernel one program is ended when a task reaches its limit;
   under gVisor all of the task's memory belongs to one program, the kernel, and with it the task ends. Its processor
   and process limits hold as for any other task.
-- **`porelo task port` does not reach it**, and refuses: gVisor keeps the task's loopback to itself.
-- **`porelo task view` refuses it too**: gVisor keeps the socket of the task's [screen](#the-screen-of-a-task) to itself.
+- **`porelo task port` starts a program in it for each connection**, since gVisor keeps the task's loopback to itself:
+  a short-lived one of the agent's user, which listens nowhere and ends with its connection. A page of many files
+  loads more slowly than from a standard task. When the server ends its side, the whole connection ends, so what the
+  client still sends after that is lost. A program whose server ignores the client's end and sends nothing more goes on
+  for ten minutes; the end of the forward ends it at once, and after a killed command the next forward of the port does.
+- **`porelo task view` refuses it**: gVisor keeps the socket of the task's [screen](#the-screen-of-a-task) to itself.
 - **It has no [directory of the host](#a-directory-of-the-host-in-a-task)**: gVisor ignores access lists, by which Porelo
   opens one, so a start with `--host-directory` is refused.
 - **`podman cp` reaches no file of it while it runs**: podman looks for them where only the host's kernel would have
@@ -1122,8 +1126,8 @@ never opens the socket's path, where the agent could put a link to something els
 person's network and past the task's egress policy.** `porelo task port` makes a server in a task
 answer on this machine's `127.0.0.1` and `::1`, and on no other address, so nothing of the task is
 reachable from another machine. The forward goes one way: its half in the task listens on no port,
-on a socket file in an owner-only directory the task cannot see, so nothing in the task opens a
-connection through it. Only the person's command opens it, the command says what a page can do
+on a socket file in an owner-only directory the task cannot see, and under gVisor it listens on
+nothing at all, so nothing in the task opens a connection through it. Only the person's command opens it, the command says what a page can do
 before it prints the address, and each forward opened and closed is journaled in `ports.log`.
 
 What the forward cannot bound is the page. Once a browser loads it, its scripts run as any page does:

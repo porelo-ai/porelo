@@ -481,4 +481,173 @@ class PortRelayTest {
             return StandardCharsets.US_ASCII.decode(answer).toString();
         }
     }
+
+    /** A far side that counts what it opens: each end says nothing until it is closed. */
+    private static final class Silent implements PortRelay.FarSide {
+
+        private final java.util.concurrent.atomic.AtomicInteger opened =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        private final java.util.concurrent.Semaphore arrived =
+                new java.util.concurrent.Semaphore(0);
+
+        @Override
+        public PortRelay.FarEnd open() {
+            opened.incrementAndGet();
+            arrived.release();
+            final java.util.concurrent.CountDownLatch over =
+                    new java.util.concurrent.CountDownLatch(1);
+            return new PortRelay.FarEnd() {
+
+                @Override
+                public int read(ByteBuffer into) throws IOException {
+                    try {
+                        over.await();
+                    } catch (InterruptedException ex) {
+                        throw new IOException(ex);
+                    }
+                    return -1;
+                }
+
+                @Override
+                public int write(ByteBuffer from) {
+                    final int all = from.remaining();
+                    from.position(from.limit());
+                    return all;
+                }
+
+                @Override
+                public void shutdownOutput() {
+                    over.countDown();
+                }
+
+                @Override
+                public boolean isOpen() {
+                    return over.getCount() > 0;
+                }
+
+                @Override
+                public void close() {
+                    over.countDown();
+                }
+            };
+        }
+    }
+
+    // Harm: another account of the machine starts programs in the task by connecting.
+    @Test
+    void opensNoFarEndForARefusedConnection() throws Exception {
+        final Silent far = new Silent();
+        try (PortRelay relay =
+                        PortRelay.sharing(List.of(hostListener()), far, client -> false)
+                                .getFirst();
+                java.net.Socket client = new java.net.Socket()) {
+            Thread.ofPlatform().daemon(true).start(relay);
+            client.connect(relay.address(), 5_000);
+            client.setSoTimeout(5_000);
+
+            assertThat(client.getInputStream().read()).isEqualTo(-1);
+            assertThat(far.opened).hasValue(0);
+        }
+    }
+
+    // Harm: a page opened on both loopback addresses starts twice the programs a task may have.
+    @Test
+    void twoListenersShareOneBoundAndASlotComesBack() throws Exception {
+        final Silent far = new Silent();
+        final List<PortRelay> relays =
+                PortRelay.sharing(List.of(hostListener(), hostListener()), far, 1, everyone());
+        try (PortRelay one = relays.getFirst();
+                PortRelay other = relays.getLast()) {
+            Thread.ofPlatform().daemon(true).start(one);
+            Thread.ofPlatform().daemon(true).start(other);
+            try (java.net.Socket first = new java.net.Socket();
+                    java.net.Socket second = new java.net.Socket()) {
+                first.connect(one.address(), 5_000);
+                assertThat(far.arrived.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS))
+                        .isTrue();
+
+                second.connect(other.address(), 5_000);
+                second.setSoTimeout(5_000);
+                assertThat(second.getInputStream().read())
+                        .as("one past the shared bound is closed as it arrives")
+                        .isEqualTo(-1);
+                assertThat(far.opened).hasValue(1);
+            }
+
+            boolean carried = false;
+            final long until = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
+            while (!carried && System.nanoTime() < until) {
+                // The slot is given back a moment after the first connection's end.
+                try (java.net.Socket next = new java.net.Socket()) {
+                    next.connect(other.address(), 5_000);
+                    carried =
+                            far.arrived.tryAcquire(200, java.util.concurrent.TimeUnit.MILLISECONDS);
+                }
+            }
+            assertThat(carried).as("the other listener has the slot now").isTrue();
+        }
+    }
+
+    // Harm: clients that keep their side open hold every slot for programs that ended long ago.
+    @Test
+    void aFarEndThatIsGoneOnceSilentGivesItsSlotBackThoughTheClientStaysOpen() throws Exception {
+        final java.util.concurrent.Semaphore opened = new java.util.concurrent.Semaphore(0);
+        final PortRelay.FarSide gone =
+                () -> {
+                    opened.release();
+                    return new GoneAtOnce();
+                };
+        try (PortRelay relay =
+                        PortRelay.sharing(List.of(hostListener()), gone, 1, everyone()).getFirst();
+                java.net.Socket idle = new java.net.Socket()) {
+            Thread.ofPlatform().daemon(true).start(relay);
+            idle.connect(relay.address(), 5_000);
+            assertThat(opened.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            boolean carried = false;
+            final long until = System.nanoTime() + java.time.Duration.ofSeconds(5).toNanos();
+            while (!carried && System.nanoTime() < until) {
+                try (java.net.Socket next = new java.net.Socket()) {
+                    next.connect(relay.address(), 5_000);
+                    carried = opened.tryAcquire(200, java.util.concurrent.TimeUnit.MILLISECONDS);
+                }
+            }
+            assertThat(carried).isTrue();
+        }
+    }
+
+    /** A program that ended at once. */
+    private static final class GoneAtOnce implements PortRelay.FarEnd {
+
+        @Override
+        public int read(ByteBuffer into) {
+            return -1;
+        }
+
+        @Override
+        public int write(ByteBuffer from) throws IOException {
+            throw new IOException("gone");
+        }
+
+        @Override
+        public void shutdownOutput() {
+            // Gone already.
+        }
+
+        @Override
+        public boolean goneOnceSilent() {
+            return true;
+        }
+
+        @Override
+        public boolean isOpen() {
+            return false;
+        }
+
+        @Override
+        public void close() {
+            // Gone already.
+        }
+    }
 }

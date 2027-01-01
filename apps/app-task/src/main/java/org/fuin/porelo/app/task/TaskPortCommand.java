@@ -35,6 +35,12 @@ import picocli.CommandLine.Spec;
  * namespace, listens on that socket file and carries the connection on to the task's port. Nothing
  * listens in the task, so nothing in the task can open a connection through the forward.
  *
+ * <p><strong>Under gVisor the task's half is a program for each connection.</strong> Such a task
+ * keeps its loopback to itself, so its network namespace leads to no server of it. Each connection
+ * the host's half admits starts one program in the task as the agent's user ({@link PortPrograms}),
+ * by the container's recorded id, so a task made anew under the name is never reached. The command
+ * watches the run itself and ends with it.
+ *
  * <p><strong>The opening account's alone.</strong> Every account of the machine reaches a port on
  * loopback, so the host's half carries only connections that its own account opened, as the
  * kernel's socket tables name their owner ({@link org.fuin.porelo.supervisor.SameAccount}). Any
@@ -154,6 +160,15 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
     /** How long a forward waits for the relay in the task to join it and to record itself. */
     static final java.time.Duration RELAY_PATIENCE = java.time.Duration.ofSeconds(20);
 
+    /** How often a forward held by nothing in the task looks whether the run goes on. */
+    private static final java.time.Duration LOOK = java.time.Duration.ofMillis(250);
+
+    /** How long one command in the task may take to clear what a forward left there. */
+    private static final java.time.Duration CLEARING = java.time.Duration.ofSeconds(20);
+
+    /** How much of what the task's side said is repeated. */
+    private static final int SAID_MAX = 300;
+
     /** The most bytes a Unix socket's path holds. */
     static final int SOCKET_PATH_MAX = 107;
 
@@ -199,9 +214,15 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             err.flush();
             return 69;
         }
-        final Integer sandboxed = refusedUnderGvisor(err);
-        if (sandboxed != null) {
-            return sandboxed;
+        final org.fuin.porelo.runtime.ContainerSummary sandboxed;
+        try {
+            sandboxed = underGvisor();
+        } catch (final org.fuin.porelo.core.process.CommandException ex) {
+            err.println(
+                    "porelo: no forward was opened, since the container runtime could not be asked: "
+                            + ex.getMessage());
+            err.flush();
+            return 69;
         }
         final Path socket = state.resolve("port-" + port).resolve("relay.sock");
         final int length =
@@ -209,7 +230,7 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
                         .toString()
                         .getBytes(java.nio.charset.StandardCharsets.UTF_8)
                         .length;
-        if (length > SOCKET_PATH_MAX) {
+        if (sandboxed == null && length > SOCKET_PATH_MAX) {
             err.println(
                     "porelo: the forward's socket "
                             + socket
@@ -240,7 +261,7 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             if (!locked(lock)) {
                 return alreadyForwarded(state, err);
             }
-            return held(state, socket, processes, out, err);
+            return held(state, socket, processes, sandboxed, out, err);
         } catch (IOException ex) {
             err.println(
                     "porelo: could not take the lock "
@@ -253,37 +274,22 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
     }
 
     /**
-     * Refuses a gVisor task before anything of the forward is made: the forward would listen in the
-     * network namespace the machine gave the task, where none of its servers can be reached.
+     * Returns the task if it runs under gVisor, where the network namespace the machine gave it
+     * leads to none of its servers.
+     *
+     * @return It, or {@code null} for a task of the standard runtime, or none of this name.
+     * @throws org.fuin.porelo.core.process.CommandException If the runtime cannot be asked.
      */
-    private @Nullable Integer refusedUnderGvisor(final PrintWriter err) {
-        final String runtime;
-        try {
-            runtime =
-                    context.containers().poreloTasks().stream()
-                            .filter(task -> task.name().equals(container))
-                            .findFirst()
-                            .map(org.fuin.porelo.runtime.ContainerSummary::runtime)
-                            .orElse(null);
-        } catch (final org.fuin.porelo.core.process.CommandException ex) {
-            err.println(
-                    "porelo: no forward was opened, since the container runtime could not be asked: "
-                            + ex.getMessage());
-            err.flush();
-            return 69;
-        }
-        if (!org.fuin.porelo.core.project.TaskRuntime.GVISOR.word().equals(runtime)) {
-            return null;
-        }
-        err.println(
-                "porelo: no forward of port "
-                        + port
-                        + " was opened: "
-                        + container
-                        + " runs under gVisor, which keeps the task's loopback to itself, so nothing"
-                        + " on this machine reaches a server in it");
-        err.flush();
-        return 69;
+    private org.fuin.porelo.runtime.@Nullable ContainerSummary underGvisor() {
+        return context.containers().poreloTasks().stream()
+                .filter(task -> task.name().equals(container))
+                .filter(
+                        task ->
+                                org.fuin.porelo.core.project.TaskRuntime.GVISOR
+                                        .word()
+                                        .equals(task.runtime()))
+                .findFirst()
+                .orElse(null);
     }
 
     /** Takes the lock, or says that another forward holds it. */
@@ -334,6 +340,7 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             final Path state,
             final Path socket,
             final org.fuin.porelo.runtime.container.TaskProcesses processes,
+            final org.fuin.porelo.runtime.@Nullable ContainerSummary sandboxed,
             final PrintWriter out,
             final PrintWriter err) {
         if (HelperPid.verified(hostRecord(state, port)).isPresent()) {
@@ -399,6 +406,22 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
         if (process.isEmpty()) {
             return notRunning(err);
         }
+        final Sandbox sandbox;
+        if (sandboxed == null) {
+            sandbox = null;
+        } else {
+            final String id = sandboxed.id();
+            if (id == null) {
+                return notRunning(err);
+            }
+            sandbox = new Sandbox(id, process.get(), processes);
+            final String lacking = cleared(id);
+            if (lacking != null) {
+                err.println("porelo: no forward of port " + port + " was opened: " + lacking);
+                err.flush();
+                return 69;
+            }
+        }
         final PortForward.Listeners listeners;
         try {
             listeners = PortForward.listen(localPort(local, port));
@@ -407,7 +430,75 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             err.flush();
             return 69;
         }
-        return forward(listeners, state, process.get(), out, err);
+        return forward(listeners, state, process.get(), sandbox, out, err);
+    }
+
+    /**
+     * One run of a gVisor task, as a forward reaches it.
+     *
+     * @param id The container's id: another container of the task's name has another.
+     * @param entry The run.
+     * @param processes This machine's process table, which tells that the run goes on at no cost.
+     */
+    private record Sandbox(
+            String id,
+            org.fuin.porelo.shield.TaskEntry entry,
+            org.fuin.porelo.runtime.container.TaskProcesses processes) {
+
+        /** Whether the run's first process still runs, asked of this machine alone. */
+        private boolean goesOn() {
+            return entry.mark()
+                    .map(mark -> !processes.goingOn(List.of(mark)).isEmpty())
+                    .orElse(false);
+        }
+
+        /** Whether the run is over by the runtime's own word, never for want of an answer. */
+        private boolean ended() {
+            return !goesOn() && entry.ask() == org.fuin.porelo.runtime.container.RunAnswer.ENDED;
+        }
+    }
+
+    /**
+     * Ends what a forward of the port left in the task, as the agent's user.
+     *
+     * @param id The container's id.
+     * @return Why it could not, or why no connection could be carried; {@code null} when all is
+     *     well.
+     */
+    private @Nullable String cleared(final String id) {
+        try {
+            final org.fuin.porelo.core.process.CommandResult result =
+                    context.commands()
+                            .askAsRun(
+                                    id,
+                                    PortPrograms.clearing(port),
+                                    context.limits().machines(CLEARING));
+            return switch (result.exitCode()) {
+                case 0 -> null;
+                case 1 ->
+                        container
+                                + " has no "
+                                + org.fuin.porelo.runtime.Containerfile.SOCAT
+                                + ", which carries each connection in it";
+                default ->
+                        "the runtime started no command in "
+                                + container
+                                + " (exit "
+                                + result.exitCode()
+                                + "): "
+                                + printable(result.standardError());
+            };
+        } catch (final org.fuin.porelo.runtime.ContainerException
+                | org.fuin.porelo.core.process.CommandException ex) {
+            return printable(String.valueOf(ex.getMessage()));
+        }
+    }
+
+    /** The start of a text a program of the task may have written, safe for a terminal. */
+    private static String printable(final String said) {
+        final String line = said.strip().replaceAll("\\R", " ");
+        return org.fuin.porelo.vault.RegistryText.printable(
+                line.substring(0, Math.min(line.length(), SAID_MAX)));
     }
 
     /**
@@ -419,6 +510,7 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             final PortForward.Listeners listeners,
             final Path state,
             final org.fuin.porelo.shield.TaskEntry process,
+            final @Nullable Sandbox sandbox,
             final PrintWriter out,
             final PrintWriter err) {
         final Path directory = state.resolve("port-" + port);
@@ -430,7 +522,15 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
         // --stop, a stop of the task) ends the process: the journal's close is written either way.
         try (Teardown closing =
                 Teardown.arm(
-                        () -> close(listeners, held, state, directory, socket, ends, journal))) {
+                        () -> {
+                            if (sandbox != null) {
+                                endPrograms(listeners, held, sandbox, err);
+                            }
+                            close(listeners, held, state, directory, socket, ends, journal);
+                            if (sandbox != null && sandbox.goesOn()) {
+                                clearLeft(sandbox.id(), err);
+                            }
+                        })) {
             // Every account of the machine reaches a port on loopback: only connections this
             // process's own account opened are carried, and each other one is journaled.
             final PortForward.Refusals refusals =
@@ -461,51 +561,11 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
                 err.flush();
                 return 70;
             }
-            try {
-                Files.createDirectory(
-                        directory,
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rwx------")));
-            } catch (IOException ex) {
-                err.println("porelo: could not make " + directory + ": " + ex.getMessage());
-                err.flush();
-                return 73;
-            }
-            final List<String> relay = new java.util.ArrayList<>();
-            relay.addAll(
-                    List.of(
-                            PoreloBinary.path(),
-                            "task",
-                            "port-relay",
-                            "--socket",
-                            socket.toString(),
-                            "--port",
-                            String.valueOf(port),
-                            "--pid-file",
-                            taskRecord(state, port).toString()));
-            // It waits once it joined, until the run it entered is confirmed.
-            relay.addAll(process.option(org.fuin.porelo.shield.TaskEntry.PID));
-            relay.addAll(process.option(org.fuin.porelo.shield.TaskEntry.PID_STARTED));
-            final Path log = state.resolve("port-" + port + ".log");
-            final Process started;
-            try {
-                // Its standard input carries its release, then stays open and unused: when this
-                // process ends, however it ends, the half in the task reads its end and goes too.
-                started = startRelay(process, relay, log);
-                held.inside = started;
-            } catch (IOException ex) {
-                err.println("porelo: could not start the relay in the task: " + ex.getMessage());
-                err.flush();
-                return 70;
-            }
-            if (HelperPid.await(
-                            taskRecord(state, port),
-                            HelperPid.deadline(context.limits().machines(RELAY_PATIENCE)),
-                            context.limits())
-                    .isEmpty()) {
-                err.println("porelo: the relay in the task did not come up; see " + log);
-                err.flush();
-                return 70;
+            if (sandbox == null) {
+                final Integer failed = joinTask(process, state, directory, socket, held, err);
+                if (failed != null) {
+                    return failed;
+                }
             }
             try {
                 HelperPid.record(hostRecord(state, port));
@@ -523,33 +583,179 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
                 err.flush();
                 return 73;
             }
-            for (final java.nio.channels.ServerSocketChannel channel : listeners.channels()) {
-                final PortRelay each =
-                        new PortRelay(
-                                channel,
-                                List.of(java.net.UnixDomainSocketAddress.of(socket)),
-                                admission);
-                held.relays.add(each);
+            if (sandbox == null) {
+                for (final java.nio.channels.ServerSocketChannel channel : listeners.channels()) {
+                    held.relays.add(
+                            new PortRelay(
+                                    channel,
+                                    List.of(java.net.UnixDomainSocketAddress.of(socket)),
+                                    admission));
+                }
+            } else {
+                final PortPrograms programs = programs(sandbox);
+                held.programs = programs;
+                held.relays.addAll(PortRelay.sharing(listeners.channels(), programs, admission));
+            }
+            for (final PortRelay each : held.relays) {
                 Thread.ofPlatform().name("porelo-port").daemon(true).start(each);
             }
             PortForward.announce(out, container, port, ends, journal);
-            final int ended;
-            try {
-                ended = started.waitFor();
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                held.via = "interrupt";
-                return 130;
+            return sandbox == null
+                    ? awaitRelay(held, state.resolve("port-" + port + ".log"), err)
+                    : awaitEnd(sandbox, held, err);
+        }
+    }
+
+    /** Waits for the half in the task, whose end is the forward's. */
+    private int awaitRelay(final Held held, final Path log, final PrintWriter err) {
+        final Process inside =
+                java.util.Objects.requireNonNull(
+                        held.inside, "the half in the task was started before");
+        final int ended;
+        try {
+            ended = inside.waitFor();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            held.via = "interrupt";
+            return 130;
+        }
+        held.via = "relay-ended";
+        err.println(
+                "porelo: the relay in the task ended (exit "
+                        + ended
+                        + "), and with it the forward; see "
+                        + log);
+        err.flush();
+        return 70;
+    }
+
+    /** Waits for the end of the run: between two connections nothing of the forward is in it. */
+    private int awaitEnd(final Sandbox sandbox, final Held held, final PrintWriter err) {
+        try {
+            while (!sandbox.ended()) {
+                Thread.sleep(context.limits().polling(LOOK));
             }
-            held.via = "relay-ended";
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            held.via = "interrupt";
+            return 130;
+        }
+        taskEnded(held, err);
+        return 70;
+    }
+
+    private void taskEnded(final Held held, final PrintWriter err) {
+        held.via = "task-ended";
+        err.println(
+                "porelo: "
+                        + container
+                        + " was stopped or runs anew, and the forward of port "
+                        + port
+                        + " ended with it");
+        err.flush();
+    }
+
+    /** Starts one program in the task for each connection, its error output the task's own word. */
+    private PortPrograms programs(final Sandbox sandbox) {
+        final org.fuin.porelo.wire.LimitFactors limits = context.limits();
+        final List<String> carrying = PortPrograms.carrying(port, limits);
+        return new PortPrograms(
+                () ->
+                        context.commands()
+                                .relay(sandbox.id(), carrying, ProcessBuilder.Redirect.DISCARD),
+                sandbox::goesOn,
+                limits);
+    }
+
+    /** Ends the programs of a gVisor task's forward, and says so where the task ended first. */
+    private void endPrograms(
+            final PortForward.Listeners listeners,
+            final Held held,
+            final Sandbox sandbox,
+            final PrintWriter err) {
+        listeners.close();
+        final PortPrograms programs = held.programs;
+        if (programs != null) {
+            programs.close();
+        }
+        // The task's own stop signals this command, maybe before it looked.
+        if (held.opened && "signal".equals(held.via) && !sandbox.goesOn()) {
+            taskEnded(held, err);
+        }
+    }
+
+    /** Ends what the forward left in the task, and says where that could not be done. */
+    private void clearLeft(final String id, final PrintWriter err) {
+        final String why = cleared(id);
+        if (why != null) {
             err.println(
-                    "porelo: the relay in the task ended (exit "
-                            + ended
-                            + "), and with it the forward; see "
-                            + log);
+                    "porelo: what the forward of port "
+                            + port
+                            + " left in the task was not looked for: "
+                            + why);
+            err.flush();
+        }
+    }
+
+    /**
+     * Starts the half in the task's network namespace and waits until it is up.
+     *
+     * @return The exit code where it did not come up, or {@code null}.
+     */
+    private @Nullable Integer joinTask(
+            final org.fuin.porelo.shield.TaskEntry process,
+            final Path state,
+            final Path directory,
+            final Path socket,
+            final Held held,
+            final PrintWriter err) {
+        try {
+            Files.createDirectory(
+                    directory,
+                    PosixFilePermissions.asFileAttribute(
+                            PosixFilePermissions.fromString("rwx------")));
+        } catch (IOException ex) {
+            err.println("porelo: could not make " + directory + ": " + ex.getMessage());
+            err.flush();
+            return 73;
+        }
+        final List<String> relay = new java.util.ArrayList<>();
+        relay.addAll(
+                List.of(
+                        PoreloBinary.path(),
+                        "task",
+                        "port-relay",
+                        "--socket",
+                        socket.toString(),
+                        "--port",
+                        String.valueOf(port),
+                        "--pid-file",
+                        taskRecord(state, port).toString()));
+        // It waits once it joined, until the run it entered is confirmed.
+        relay.addAll(process.option(org.fuin.porelo.shield.TaskEntry.PID));
+        relay.addAll(process.option(org.fuin.porelo.shield.TaskEntry.PID_STARTED));
+        final Path log = state.resolve("port-" + port + ".log");
+        final Process started;
+        try {
+            // Its standard input carries its release, then stays open and unused: when this
+            // process ends, however it ends, the half in the task reads its end and goes too.
+            started = startRelay(process, relay, log);
+            held.inside = started;
+        } catch (IOException ex) {
+            err.println("porelo: could not start the relay in the task: " + ex.getMessage());
             err.flush();
             return 70;
         }
+        if (HelperPid.await(
+                        taskRecord(state, port),
+                        HelperPid.deadline(context.limits().machines(RELAY_PATIENCE)),
+                        context.limits())
+                .isEmpty()) {
+            err.println("porelo: the relay in the task did not come up; see " + log);
+            err.flush();
+            return 70;
+        }
+        return null;
     }
 
     /**
@@ -611,6 +817,9 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
         /** The half in the task, once started. */
         private volatile @Nullable Process inside;
 
+        /** The programs in a gVisor task, once the forward is open. */
+        private volatile @Nullable PortPrograms programs;
+
         /** Whether the open was journaled, so the close is too. */
         private volatile boolean opened;
 
@@ -669,13 +878,21 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
     private int stop(final Path state, final PrintWriter out) {
         final List<ProcessHandle> found = new ArrayList<>();
         HelperPid.verified(hostRecord(state, port)).ifPresent(found::add);
-        HelperPid.verified(taskRecord(state, port)).ifPresent(found::add);
+        final java.util.Optional<ProcessHandle> inside =
+                HelperPid.verified(taskRecord(state, port));
+        inside.ifPresent(found::add);
         if (found.isEmpty()) {
             out.println("No forward of port " + port + " of " + container + "; nothing to stop.");
             out.flush();
             return 0;
         }
         // The host's half journals its own close as it goes.
+        if (inside.isEmpty()) {
+            // A gVisor task's: it ends its programs in the task itself, through one more, which a
+            // signal to all it started would end as well.
+            found.forEach(ProcessHandle::destroy);
+            awaitGone(found.getFirst());
+        }
         final boolean ended =
                 HelperPid.endAll(
                         found,
@@ -684,5 +901,19 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
         out.println("stopped   the forward of port " + port + " of " + container);
         out.flush();
         return ended ? 0 : 70;
+    }
+
+    /** Waits until a forward that was asked to end is gone, no longer than it may take. */
+    private void awaitGone(final ProcessHandle forward) {
+        final java.time.Duration patience =
+                context.limits().machines(GateWiring.HELPER_GRACE.plus(CLEARING));
+        try {
+            forward.onExit().get(patience.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException
+                | java.util.concurrent.TimeoutException ex) {
+            // Killed by the caller.
+        }
     }
 }

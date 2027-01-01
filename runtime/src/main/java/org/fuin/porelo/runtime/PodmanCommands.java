@@ -86,10 +86,12 @@ final class PodmanCommands implements TaskCommands {
     }
 
     @Override
-    public Process relay(final String container, final List<String> command) throws IOException {
-        return new ProcessBuilder(relayArguments(container, command))
-                .redirectError(ProcessBuilder.Redirect.INHERIT)
-                .start();
+    public Process relay(
+            final String container,
+            final List<String> command,
+            final ProcessBuilder.Redirect errors)
+            throws IOException {
+        return new ProcessBuilder(relayArguments(container, command)).redirectError(errors).start();
     }
 
     @Override

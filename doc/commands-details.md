@@ -874,8 +874,10 @@ says how many came up and exits 70; when it cannot stop it, it names what may st
 helpers carried its process's start resumes only after a fresh start.
 
 The 120 seconds hold for a start and a resume alone. A change of a running task's clearance and `porelo task port` wait
-up to 20 seconds, times `limits.machines`. The task's forwarder has 10 seconds to listen once it was started, and each
-call into the container for it has 20 seconds of its own, both times `limits.machines`.
+up to 20 seconds, times `limits.machines`; for a task under gVisor the port waits that long for the one command that
+shows the task can carry connections, and looks four times a second whether the task still runs. The task's forwarder
+has 10 seconds to listen once it was started, and each call into the container for it has 20 seconds of its own, both
+times `limits.machines`.
 
 | State | What it says |
 |---|---|

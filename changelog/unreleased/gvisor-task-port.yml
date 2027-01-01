@@ -1,0 +1,2 @@
+title: "`porelo task port` opens a port of a task under gVisor too: each connection is carried by a program of its own in the task, run as the agent's user, and the forward ends with the task's run"
+type: added

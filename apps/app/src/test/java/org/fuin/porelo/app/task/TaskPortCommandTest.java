@@ -344,26 +344,167 @@ class TaskPortCommandTest {
                 .containsExactly("taskCandidates");
     }
 
-    // Harm: a person is told a port is open that reaches nothing, for as long as they look.
-    @Test
-    void aGvisorTaskIsRefusedTheForwardBeforeItsLockOrRecordsAreTouched() throws IOException {
-        final var runtime = new org.fuin.porelo.runtime.recording.RecordingRuntime();
-        final var task =
-                new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(
-                        CONTAINER, "a".repeat(64));
+    private static final String ID = "a".repeat(64);
+
+    private static org.fuin.porelo.runtime.recording.RecordingRuntime.Task gvisorTask(
+            final org.fuin.porelo.runtime.recording.RecordingRuntime runtime) {
+        final var task = new org.fuin.porelo.runtime.recording.RecordingRuntime.Task(CONTAINER, ID);
         task.running = true;
         task.labels.put("org.fuin.porelo.runtime", "gvisor");
         runtime.state().tasks.put(CONTAINER, task);
-        leftOverSocket();
-        final Map<String, String> before = files(state);
+        return task;
+    }
 
-        final Ran ran =
-                run(context.withRuntimes(settings -> runtime), "task", "port", CONTAINER, "8080");
+    /** A forward that runs on a thread of its own, on any free port. */
+    private final class Forward {
 
-        assertThat(ran.code()).as("said: %s", ran.err()).isEqualTo(69);
-        assertThat(ran.err()).contains("gVisor, which keeps the task's loopback to itself");
-        assertThat(files(state)).as("no lock, record or socket made or cleared").isEqualTo(before);
+        private final StringWriter out = new StringWriter();
+
+        private final StringWriter err = new StringWriter();
+
+        private final java.util.concurrent.CompletableFuture<Integer> code =
+                new java.util.concurrent.CompletableFuture<>();
+
+        private Forward(final org.fuin.porelo.runtime.recording.RecordingRuntime runtime) {
+            final CommandLine line =
+                    PoreloCli.commandLine(context.withRuntimes(settings -> runtime))
+                            .setOut(new PrintWriter(out, true))
+                            .setErr(new PrintWriter(err, true));
+            Thread.ofPlatform()
+                    .daemon(true)
+                    .start(
+                            () ->
+                                    code.complete(
+                                            line.execute(
+                                                    "task", "port", CONTAINER, "8080", "--local",
+                                                    "0")));
+        }
+
+        private InetSocketAddress address() throws Exception {
+            final var shown = java.util.regex.Pattern.compile("http://127\\.0\\.0\\.1:(\\d+)");
+            final long until = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
+            while (System.nanoTime() < until && !code.isDone()) {
+                final var found = shown.matcher(out.toString());
+                if (found.find()) {
+                    return new InetSocketAddress(
+                            InetAddress.ofLiteral("127.0.0.1"), Integer.parseInt(found.group(1)));
+                }
+                Thread.sleep(20);
+            }
+            throw new AssertionError("no address was shown; said: " + err);
+        }
+
+        private int ended() throws Exception {
+            return code.get(20, java.util.concurrent.TimeUnit.SECONDS);
+        }
+    }
+
+    // Harm: a forward of a gVisor task enters a namespace that leads nowhere, or reaches the task
+    // by a name another container can have.
+    @Test
+    void aGvisorTasksPortIsCarriedByAProgramInTheContainerOfItsIdForEachConnection()
+            throws Exception {
+        final var runtime = new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        final var task = gvisorTask(runtime);
+        final Forward forward = new Forward(runtime);
+
+        for (final String word : List.of("one", "two")) {
+            try (java.net.Socket client = new java.net.Socket()) {
+                client.connect(forward.address(), 5_000);
+                client.setSoTimeout(10_000);
+                client.getOutputStream().write(word.getBytes(StandardCharsets.US_ASCII));
+                client.shutdownOutput();
+                assertThat(client.getInputStream().readAllBytes()).asString().isEqualTo(word);
+            }
+        }
+
+        assertThat(state.resolve("port-8080")).as("no half in the task's network").doesNotExist();
+        assertThat(TaskPortCommand.taskRecord(state, 8080)).doesNotExist();
+        assertThat(List.copyOf(runtime.state().asked))
+                .filteredOn(asked -> asked.startsWith("relay "))
+                .containsExactly("relay " + ID, "relay " + ID);
+        final List<String> carrying =
+                PortPrograms.carrying(8080, org.fuin.porelo.wire.LimitFactors.DEFAULT);
+        assertThat(List.copyOf(task.runs))
+                .filteredOn(ran -> ran.command().equals(carrying))
+                .hasSize(2)
+                .allSatisfy(ran -> assertThat(ran.user()).isEqualTo("agent"));
+
+        task.running = false;
+        assertThat(forward.ended()).isEqualTo(70);
+    }
+
+    // Harm: a person looks at an address that answers nothing, and nothing says why.
+    @Test
+    void aGvisorTasksForwardEndsWithItsRunWhileNoConnectionIsOpen() throws Exception {
+        final var runtime = new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        final var task = gvisorTask(runtime);
+        final Forward forward = new Forward(runtime);
+        forward.address();
+
+        // Started anew: the same container, and another run.
+        task.started++;
+
+        assertThat(forward.ended()).isEqualTo(70);
+        assertThat(forward.err.toString())
+                .contains(CONTAINER + " was stopped or runs anew, and the forward of port 8080");
+        assertThat(Files.readAllLines(context.paths().portJournal()))
+                .hasSize(2)
+                .last()
+                .asString()
+                .contains(" closed ")
+                .endsWith(" via=task-ended");
+        assertThat(TaskPortCommand.hostRecord(state, 8080)).doesNotExist();
+    }
+
+    @Test
+    void aRuntimeThatDoesNotAnswerIsNotTakenForAStoppedGvisorTask() throws Exception {
+        final var runtime = new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        final var task = gvisorTask(runtime);
+        final Forward forward = new Forward(runtime);
+        forward.address();
+
+        runtime.state().refusing.put("ask", "runtime is offline");
+        task.running = false;
+
+        assertThatThrownBy(() -> forward.code.get(1, java.util.concurrent.TimeUnit.SECONDS))
+                .as("the forward is held until the runtime says the run is over")
+                .isInstanceOf(java.util.concurrent.TimeoutException.class);
+        runtime.state().refusing.remove("ask");
+        assertThat(forward.ended()).isEqualTo(70);
+    }
+
+    @Test
+    void aRuntimeThatStartsNoCommandInAGvisorTaskIsNamedAsTheReasonForTheRefusal()
+            throws Exception {
+        final var runtime = new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        gvisorTask(runtime);
+        runtime.state().refusing.put("askAsRun", "the runtime starts no command\u001b[2J in it");
+
+        // On a thread of its own: one that is not refused would be held for good.
+        final Forward forward = new Forward(runtime);
+
+        assertThat(forward.ended()).isEqualTo(69);
+        assertThat(forward.err.toString())
+                .contains(
+                        "no forward of port 8080 was opened: the runtime starts no command?[2J in it");
         assertThat(context.paths().portJournal()).as("nothing journaled").doesNotExist();
+    }
+
+    @Test
+    void aGvisorTaskWithoutTheProgramThatCarriesIsRefusedByItsName() throws Exception {
+        final var runtime = new org.fuin.porelo.runtime.recording.RecordingRuntime();
+        gvisorTask(runtime)
+                .answers
+                .put(
+                        "/bin/sh",
+                        new org.fuin.porelo.runtime.recording.RecordingRuntime.Reply(1, ""));
+
+        // On a thread of its own: one that is not refused would be held for good.
+        final Forward forward = new Forward(runtime);
+
+        assertThat(forward.ended()).isEqualTo(69);
+        assertThat(forward.err.toString()).contains(CONTAINER + " has no /usr/bin/socat");
     }
 
     @Test

@@ -42,8 +42,11 @@ public final class RecordingRuntime implements ContainerRuntime {
         /** The images by name. */
         public final Map<String, Image> images = new LinkedHashMap<>();
 
-        /** What was asked, one line per call: the role's method and its container or image. */
-        public final List<String> asked = new ArrayList<>();
+        /**
+         * What was asked, one line per call: the role's method and its container or image. A
+         * command that asks from several threads adds to it from each.
+         */
+        public final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
 
         /** The login containers by name, held apart from the tasks as Porelo keeps them apart. */
         public final Map<String, Task> logins = new LinkedHashMap<>();
@@ -159,7 +162,7 @@ public final class RecordingRuntime implements ContainerRuntime {
         public final String id;
 
         /** Whether it runs. */
-        public boolean running;
+        public volatile boolean running;
 
         /** Its labels. */
         public final Map<String, String> labels = new LinkedHashMap<>();
@@ -225,7 +228,7 @@ public final class RecordingRuntime implements ContainerRuntime {
         public @Nullable Runnable meanwhile;
 
         /** The commands that reached it, in order. */
-        public final List<Run> runs = new ArrayList<>();
+        public final List<Run> runs = java.util.Collections.synchronizedList(new ArrayList<>());
 
         /** What the check of a pinned program answers, by its name; one not here is unchecked. */
         public final Map<String, PinnedBinary.Answer> pinned = new LinkedHashMap<>();

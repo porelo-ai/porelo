@@ -220,9 +220,12 @@ public final class TestRuntimes {
         }
 
         @Override
-        public Process relay(final String container, final List<String> command)
+        public Process relay(
+                final String container,
+                final List<String> command,
+                final ProcessBuilder.Redirect errors)
                 throws java.io.IOException {
-            return commands.relay(container, command);
+            return commands.relay(container, command, errors);
         }
 
         @Override

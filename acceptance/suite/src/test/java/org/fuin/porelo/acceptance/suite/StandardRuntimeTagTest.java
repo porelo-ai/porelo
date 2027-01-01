@@ -48,7 +48,7 @@ class StandardRuntimeTagTest {
             }
         }
 
-        assertThat(tagged).as("the scan finds the task's port").anyMatch(at -> at.contains("port"));
+        assertThat(tagged).as("the scan finds the task's view").anyMatch(at -> at.contains("view"));
         assertThat(silent)
                 .as("%s without '# Standard runtime only: <reason>.' above", TAG)
                 .isEmpty();

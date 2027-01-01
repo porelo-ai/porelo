@@ -49,7 +49,23 @@ public interface TaskCommands {
      * @return The running client of the command, its error output the caller's own.
      * @throws java.io.IOException If the runtime cannot be started.
      */
-    Process relay(String container, List<String> command) throws java.io.IOException;
+    default Process relay(final String container, final List<String> command)
+            throws java.io.IOException {
+        return relay(container, command, ProcessBuilder.Redirect.INHERIT);
+    }
+
+    /**
+     * As {@link #relay(String, List)}, with its error output sent elsewhere: what the command
+     * writes there is the task's word, which a caller may not want at the person's terminal.
+     *
+     * @param container Container name or id.
+     * @param command Program and arguments.
+     * @param errors Where the error output goes.
+     * @return The running client of the command.
+     * @throws java.io.IOException If the runtime cannot be started.
+     */
+    Process relay(String container, List<String> command, ProcessBuilder.Redirect errors)
+            throws java.io.IOException;
 
     /**
      * Runs a command as the container's root and waits for it, its output discarded. A runtime

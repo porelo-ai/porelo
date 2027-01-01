@@ -58,6 +58,10 @@ public final class RecordingCommands implements TaskCommands {
     public CommandResult askAsRun(
             final String container, final List<String> command, final Duration limit) {
         state.ask("askAsRun " + container);
+        final String refused = state.refusing.get("askAsRun");
+        if (refused != null) {
+            throw new ContainerException(refused);
+        }
         final RecordingRuntime.Reply reply = run(container, AGENT, command, Map.of(), null, false);
         final CommandResult answer = result(command, reply);
         if (reply.duration().compareTo(limit) > 0) {
@@ -109,7 +113,11 @@ public final class RecordingCommands implements TaskCommands {
 
     /** Starts the program the task's screen answers with. */
     @Override
-    public Process relay(final String container, final List<String> command) throws IOException {
+    public Process relay(
+            final String container,
+            final List<String> command,
+            final ProcessBuilder.Redirect errors)
+            throws IOException {
         state.ask("relay " + container);
         run(container, AGENT, command, Map.of(), null, false);
         return new ProcessBuilder(HeldTasks.of(state, container).relayed).start();
