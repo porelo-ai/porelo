@@ -28,7 +28,7 @@ Feature: Work waiting at the gate, reviewed, backed up and restored
             """
         Then it exits zero
         When a script runs "porelo gate pending --project gated"
-        Then its output has a line matching "reviewed +\S+ +[0-9a-f]+ +acceptance: a change to review"
+        Then its output has a line matching "reviewed +\S+ +[0-9a-f]+ +acceptance: a change to review( +gvisor)?"
         # A one-line workflow beside an ordinary change: the workflow is what a reviewer must meet first,
         # however small, and the patch follows the same order.
         When a script runs "porelo gate review reviewed --project gated"

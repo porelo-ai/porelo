@@ -7,6 +7,8 @@ Feature: A bug is fixed in a checkout, guarded and online
     hears of it, and the next task builds on it from that branch. Online work goes to the feature branch at the origin
     as it is pushed, and never over a commit that is already there.
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: guarded work is rejected, done again and brought back, online work lands on the branch and replaces nothing
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"

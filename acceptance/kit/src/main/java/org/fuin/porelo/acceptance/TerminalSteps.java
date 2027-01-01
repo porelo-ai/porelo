@@ -708,10 +708,11 @@ public class TerminalSteps {
                         + " "
                         + "&& git config user.email t@example.com && git config user.name T "
                         + "&& echo 'the project' > README.md");
-        final boolean gvisor = TaskRuntime.gvisor() && TaskRuntime.givesGvisor(securityClass, more);
-        if (gvisor) {
-            world.underGvisor(name);
+        final boolean named = TaskRuntime.namedIn(more);
+        if (named) {
+            world.namesItsRuntime(name);
         }
+        final boolean gvisor = TaskRuntime.gvisor() && !named;
         world.run(projectFile(name, securityClass, gvisor, upstream, more));
         world.run("cd ~/" + name + " && git add -A && git commit -q -m initial");
         final Ssh.Output placed = world.run(placing(name));
@@ -933,7 +934,8 @@ public class TerminalSteps {
      */
     @When("a script runs:")
     public void aScriptRunsLines(String script) throws IOException {
-        world.output(world.run("bash -c " + Shell.quote(DaemonCalls.with(World.expand(script)))));
+        world.output(
+                world.run("bash -c " + Shell.quote(ScriptFunctions.with(World.expand(script)))));
     }
 
     /**
@@ -949,7 +951,7 @@ public class TerminalSteps {
                 world.run(
                         "bash -c "
                                 + Shell.quote(
-                                        DaemonCalls.with(
+                                        ScriptFunctions.with(
                                                 World.aboutTask(
                                                         World.expand(script), world.task())))));
     }

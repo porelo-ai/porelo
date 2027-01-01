@@ -61,10 +61,10 @@ public final class Leg {
             "not " + MACHINE_WIDE + " and not @upgrade and not " + PACKAGE_ONLY;
 
     /**
-     * The scenarios a run under gVisor takes: those with a task in an offline project, the one
-     * class that may ask for gVisor, without those that cannot work under it.
+     * The scenarios a run under gVisor takes: all but those that hold for the standard runtime
+     * alone.
      */
-    private static final String GVISOR_ONLY = "@offline-task and not @standard-runtime";
+    private static final String UNDER_GVISOR_TAGS = "not @standard-runtime";
 
     /**
      * How the product is built, named once and identical to what CI runs.
@@ -191,8 +191,8 @@ public final class Leg {
      *     order.
      * @param machines How many machines share the features, with one more for what restarts its
      *     machine; 0 runs everything on one.
-     * @param gvisor Whether the suite runs only the scenarios with a task in an offline project,
-     *     those tasks under gVisor.
+     * @param gvisor Whether the suite runs its tasks under gVisor, without the scenarios of the
+     *     standard runtime alone.
      */
     record Order(
             String os,
@@ -569,6 +569,15 @@ public final class Leg {
 
                 final Path suite = tree.get();
                 if (suite != null) {
+                    if (gvisor) {
+                        step("a container under gVisor in each account");
+                        for (final String user : users) {
+                            try (Ssh as =
+                                    Ssh.to(lease.address(), user, credential, lease.hostKey())) {
+                                run(as, UNDER_GVISOR_STARTS);
+                            }
+                        }
+                    }
                     step("what a person does at a terminal");
                     HostServices.around(
                             command -> {
@@ -681,7 +690,7 @@ public final class Leg {
      * @param hostKey The host key the machine was made with, which the suite's kit accepts alone.
      * @param credential The key the suite connects with.
      * @param users The prepared accounts.
-     * @param gvisor Whether only the scenarios under gVisor run.
+     * @param gvisor Whether the tasks run under gVisor.
      * @param environment Capabilities prepared for the ordinary features.
      * @throws IOException If the suite fails, or proves nothing.
      */
@@ -697,7 +706,7 @@ public final class Leg {
             Map<String, String> environment)
             throws IOException {
         if (share != null) {
-            step(share.name() + (gvisor ? ", only " + GVISOR_ONLY + ", under gVisor" : ""));
+            step(share.name() + (gvisor ? ", " + UNDER_GVISOR_TAGS + ", under gVisor" : ""));
             suite(
                     beside,
                     repository,
@@ -710,7 +719,7 @@ public final class Leg {
         }
         if (gvisor) {
             final List<List<String>> passes = gvisorPasses(users);
-            step("only " + GVISOR_ONLY + ", their tasks under gVisor");
+            step("those " + UNDER_GVISOR_TAGS + ", the tasks under gVisor");
             suite(beside, repository, address, hostKey, credential, environment, passes.getFirst());
             step("those that restart the machine, alone");
             suite(beside, repository, address, hostKey, credential, Map.of(), passes.getLast());
@@ -752,8 +761,8 @@ public final class Leg {
     }
 
     /**
-     * The passes under gVisor: the same two, with only the scenarios of a task in an offline
-     * project, and the kit's property that puts those under gVisor.
+     * The passes under gVisor: the same two, without the scenarios of the standard runtime alone,
+     * and with the kit's property that puts the tasks under gVisor.
      */
     static List<List<String>> gvisorPasses(List<String> users) {
         return List.of(
@@ -761,12 +770,15 @@ public final class Leg {
                         "-Dporelo.acceptance.users=" + String.join(",", users),
                         "-Dporelo.acceptance.parallel=true",
                         "-Dporelo.acceptance.parallelism=" + users.size(),
-                        "-Dcucumber.filter.tags=" + GVISOR_ONLY + " and " + MACHINE_WIDE_EXCLUDED,
+                        "-Dcucumber.filter.tags="
+                                + UNDER_GVISOR_TAGS
+                                + " and "
+                                + MACHINE_WIDE_EXCLUDED,
                         UNDER_GVISOR,
                         FAIL_FAST),
                 List.of(
                         "-Dcucumber.filter.tags="
-                                + GVISOR_ONLY
+                                + UNDER_GVISOR_TAGS
                                 + " and "
                                 + MACHINE_WIDE
                                 + " and not "
@@ -777,6 +789,16 @@ public final class Leg {
     }
 
     private static final String UNDER_GVISOR = "-Dporelo.acceptance.runtime=gvisor";
+
+    /**
+     * Starts a container as Porelo does under gVisor and reads from inside which kernel it has: an
+     * account that cannot would fail each of its scenarios, one after another.
+     */
+    static final String UNDER_GVISOR_STARTS =
+            "podman --runtime /usr/lib/porelo-gvisor/current/runsc --runtime-flag ignore-cgroups"
+                    + " --runtime-flag overlay2=none"
+                    + " run --rm --network none --security-opt label=disable ubuntu:24.04 dmesg"
+                    + " | grep -qi gvisor && echo \"$(id -un): a container under gVisor starts\"";
 
     /** Gives readiness only to the process that runs the prepared scenarios. */
     static ProcessBuilder suiteRunner(

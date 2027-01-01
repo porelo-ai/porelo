@@ -68,9 +68,11 @@ class JsonReadsGuardTest {
                             "agents/agent-discovery.feature",
                             "the agents list's FROM column and note"),
                     Map.entry("agents/agent-login.feature", "the start's refusal"),
+                    Map.entry("gate/gate-own-origin.feature", "the refusals of a start"),
                     Map.entry("gate/review-from-a-checkout.feature", "the start's refusal"),
                     Map.entry("project/bugfix-from-a-checkout.feature", "the start's refusals"),
                     Map.entry("project/project-default.feature", "the start's notices"),
+                    Map.entry("task/task-host-directory.feature", "the start's refusal"),
                     Map.entry("task/task-network-block.feature", "the start's notices"),
                     Map.entry(
                             "task/task-network-interface.feature",

@@ -182,9 +182,10 @@ Feature: A package repository's credential is a record at its address and path
             ps -eww -o args > "$seen/commands"
             grep -qF "$others/repository.token" "$seen/commands" && echo "its broker's command line was read"
             grep -cFf {state}/repository.token -f "$others/repository.token" "$seen/commands" | sed 's/^/token on a command line: /'
-            # In the task's network only its forwarder listens, for lookups and web connections.
-            pid=$(podman inspect --format '{{.State.Pid}}' {task})
-            podman unshare nsenter --target "$pid" --net ss -ltnH | awk '{ print $4 }' > "$seen/listeners"
+            # In the task's network only its forwarder listens, for lookups and web connections: read in the task,
+            # since gVisor keeps its sockets from the host; state 0A listens.
+            podman exec --user root {task} cat /proc/net/tcp /proc/net/tcp6 | awk '$4 == "0A" { sub(/.*:/, "", $2); print $2 }' \
+                | while read -r hex; do printf ':%d\n' "0x$hex"; done > "$seen/listeners"
             grep -q ':53$' "$seen/listeners" && echo "the task's forwarder listens"
             grep -vE ':(53|80|443)$' "$seen/listeners" | sed 's/^/listens in the task: /'
             podman exec --user root {task} find / '(' -path /proc -o -path /sys ')' -prune -o -path '*porelo*' \

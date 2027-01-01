@@ -292,7 +292,7 @@ Feature: A task reaches an MCP server outside of Porelo through the gateway alon
                 task="porelo-unserved_$name"
                 podman inspect "$task" --format '{{range .Config.Env}}{{println .}}{{end}}' \
                     | grep -c '^PORELO_\(URL\|TOKEN\)_DOCS=' | sed "s/^/$name variables: /"
-                podman cp "$task:/home/agent/.porelo-stub/mcp.json" - 2>/dev/null | grep -ac '"docs"' \
+                podman exec --user agent "$task" cat /home/agent/.porelo-stub/mcp.json 2>/dev/null | grep -c '"docs"' \
                     | sed "s/^/$name entries: /"
             done
             """

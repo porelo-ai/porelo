@@ -1,2 +1,2 @@
-title: The acceptance kit runs the tasks of offline projects under gVisor when `porelo.acceptance.runtime` is `gvisor`, and fails a scenario whose task does not run under it
+title: The acceptance kit runs the tasks of every project under gVisor when `porelo.acceptance.runtime` is `gvisor`, and fails a scenario whose task does not run under it
 type: added

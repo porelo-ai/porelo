@@ -13,7 +13,7 @@ public enum TaskRuntime {
     /** The machine's own kernel, under podman's own runtime; what a file that names none gets. */
     STANDARD("standard"),
 
-    /** gVisor's kernel, one for each task; only for a project of class offline. */
+    /** gVisor's kernel, one for each task. */
     GVISOR("gvisor");
 
     private final String word;

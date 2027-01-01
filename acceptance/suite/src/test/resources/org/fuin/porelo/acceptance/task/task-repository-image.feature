@@ -158,6 +158,8 @@ Feature: A repository says what its tasks are built in
         And its output contains "/Xvnc"
         And its output contains "the screen answers"
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: a task started from a checkout in 'default' takes the checkout's own files once allowed, the override adding to them
         When a script runs:
             """
@@ -205,6 +207,8 @@ Feature: A repository says what its tasks are built in
         And its output contains "env: the person's"
         And its output contains "from-the-checkout"
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: a first start in a shallow clone is refused with the command that completes it, and starts after it
         When a script runs:
             """

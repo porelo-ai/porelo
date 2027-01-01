@@ -15,10 +15,12 @@ import org.fuin.porelo.app.signing.SigningShim;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.ContainerName;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerDescription.Volume.Purpose;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.RunAnswer;
+import org.fuin.porelo.runtime.container.RuntimeFacts;
 import org.fuin.porelo.runtime.container.Terminal;
 import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.Sidecar;
@@ -523,9 +525,10 @@ public class TaskRunner {
                             + " it, and its mailbox and its screen are not there");
         }
         if (exchange != null) {
-            if (!shared) {
+            final String refused = exchangeRefusal(podman.facts(), project.runtime());
+            if (refused != null) {
                 // Refused by its launch before anything of the host was changed.
-                throw new IOException(EXCHANGE_UNSHARED);
+                throw new IOException(refused);
             }
             specification.volume(
                     exchange.directory().path(), HostDirectories.MOUNT, Purpose.EXCHANGE);
@@ -578,9 +581,34 @@ public class TaskRunner {
     }
 
     /** Why a task on a runtime that shares no folder has no directory of this host. */
-    public static final String EXCHANGE_UNSHARED =
+    private static final String EXCHANGE_UNSHARED =
             "--host-directory: the runtime this task is made for shares no folder with this"
                     + " machine, so no directory of it can be mounted";
+
+    /**
+     * Why a task under gVisor has none: its kernel judges by owner, group and mode alone, and only
+     * an entry in the access list opens the directory to the agent.
+     */
+    private static final String EXCHANGE_CLOSED =
+            "--host-directory: this project's tasks run under gVisor, which ignores access lists, so"
+                    + " the task could not open the directory. Give it files with 'porelo task give'"
+                    + " and fetch them with 'porelo task take-out', or start it in a project without"
+                    + " 'runtime: gvisor'";
+
+    /**
+     * Says why a task can have no directory of this host mounted.
+     *
+     * @param facts What the container runtime can do.
+     * @param runtime The runtime the task is made for.
+     * @return The reason, or {@code null} when it can.
+     */
+    public static @Nullable String exchangeRefusal(
+            final RuntimeFacts facts, final TaskRuntime runtime) {
+        if (runtime == TaskRuntime.GVISOR) {
+            return EXCHANGE_CLOSED;
+        }
+        return facts.sharesFolders(runtime) ? null : EXCHANGE_UNSHARED;
+    }
 
     /**
      * Puts what the task is given into its running container where that has no folder of this

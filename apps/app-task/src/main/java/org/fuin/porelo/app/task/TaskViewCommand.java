@@ -147,7 +147,10 @@ public class TaskViewCommand implements Callable<Integer>, PoreloFactory.Context
         }
         if (TaskRuntime.GVISOR.word().equals(task.runtime())) {
             return refused(
-                    err, "no view was opened: " + container + " runs under gVisor, which has none");
+                    err,
+                    "no view was opened: "
+                            + container
+                            + " runs under gVisor, which keeps the task's screen to itself");
         }
         final TaskProfile made = TaskProfile.readFrom(state);
         if (made == null || made.view() == null) {

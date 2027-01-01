@@ -51,9 +51,10 @@ class TaskRuntimeSettingTest {
                 .isEqualTo(TaskRuntime.STANDARD);
     }
 
-    @Test
-    void anOfflineProjectMayNameGvisorAndEveryCopyOfItKeepsIt() {
-        final Project project = read("offline", GVISOR);
+    @ParameterizedTest
+    @ValueSource(strings = {"offline", "guarded", "online"})
+    void everyClassMayNameGvisorAndEveryCopyOfItKeepsIt(final String securityClass) {
+        final Project project = read(securityClass, GVISOR);
 
         assertThat(project.runtime()).isEqualTo(TaskRuntime.GVISOR);
         assertThat(project.toBuilder().build()).isEqualTo(project);
@@ -72,27 +73,6 @@ class TaskRuntimeSettingTest {
                 .isEqualTo(file);
         assertThat(ProjectReader.read(new StringReader(written), "project.yml").runtime())
                 .isEqualTo(TaskRuntime.GVISOR);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"guarded", "online"})
-    void gvisorIsRefusedForEveryOtherClass(final String securityClass) {
-        assertThatThrownBy(() -> read(securityClass, GVISOR))
-                .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("Project 'p' is " + securityClass)
-                .hasMessageContaining("'project.runtime'")
-                .hasMessageContaining("gvisor")
-                .hasMessageContaining("offline");
-    }
-
-    @Test
-    void theProjectItselfRefusesGvisorForAnotherClass() {
-        final Project.Builder guarded = read("guarded", "").toBuilder().runtime(TaskRuntime.GVISOR);
-
-        assertThatThrownBy(guarded::build)
-                .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("Project 'p' is guarded")
-                .hasMessageContaining("'project.runtime'");
     }
 
     @ParameterizedTest

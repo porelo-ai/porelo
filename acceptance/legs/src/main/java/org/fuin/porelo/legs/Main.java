@@ -81,8 +81,8 @@ public final class Main {
                             home instead of building; with it
                             [--machines <n>] shares the features over n machines and runs what
                             restarts a machine on one more
-                            [--runtime gvisor] - with it the suite runs only the scenarios with
-                            a task in an offline project, and each such task under gVisor
+                            [--runtime gvisor] - with it the suite runs its tasks under gVisor,
+                            without the scenarios of the standard runtime alone
                    deploy   --vm <user@host> --key <file> [--repo <dir>] [--skip-build]
                             [--run <n>] [--account] - builds here and installs on a machine
                             somebody keeps, with lingering on and the daemon restarted. --vm

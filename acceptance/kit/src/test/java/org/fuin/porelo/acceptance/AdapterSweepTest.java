@@ -98,8 +98,8 @@ class AdapterSweepTest {
         assertThat(AdapterSweep.COMMAND)
                 .as("the sweep's selection")
                 .contains("ps -u \"$(id -u)\" -o pid=")
-                .contains("ps -o ppid= -p")
-                .contains("= 1 ] || return 1")
+                .contains("[ \"$parent\" = 1 ] && ids=\"$ids $i\"")
+                .contains("[ \"$(ps -o ppid= -p \"$1\" 2>/dev/null | tr -d ' ')\" = 1 ]")
                 .contains("readlink \"/proc/$1/exe\"");
     }
 

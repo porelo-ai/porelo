@@ -176,7 +176,7 @@ final class NetworkBlockProof {
     /**
      * Makes, probes and removes a throwaway task of one runtime.
      *
-     * @param under What it runs under; a gVisor one is of class offline, the only one there is.
+     * @param under What it runs under; the block probed is the same under each.
      * @return The finding, as {@link #probe()} says it.
      */
     Probe probe(final TaskRuntime under) {
@@ -351,8 +351,7 @@ final class NetworkBlockProof {
             final Throwaway throwaway,
             final StandIn gate)
             throws IOException {
-        final SecurityClass kind =
-                under == TaskRuntime.GVISOR ? SecurityClass.OFFLINE : SecurityClass.GUARDED;
+        final SecurityClass kind = SecurityClass.GUARDED;
         final List<String> upstreams = TaskRunner.hostResolvers();
         // By its pid file ended with the throwaway task's other helpers.
         final NetworkServices services = NetworkServices.unrecorded(context);

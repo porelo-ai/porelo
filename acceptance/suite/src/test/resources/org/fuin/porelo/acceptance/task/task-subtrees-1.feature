@@ -79,8 +79,11 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
                 named_project=(--project "$repo" --repository "$repo")
                 local folder="${XDG_CONFIG_HOME:-$HOME/.config}/porelo/projects/$repo"
                 (umask 077; mkdir -p "$folder")
-                printf '%s\n' 'project:' "  name: \"$repo\"" '  security_class: "guarded"' "  upstream: \"$app\"" \
-                    'image:' '  from: "ubuntu:24.04"' > "$folder/project.yml"
+                {
+                    printf '%s\n' 'project:' "  name: \"$repo\"" '  security_class: "guarded"' "  upstream: \"$app\""
+                    project_runtime
+                    printf '%s\n' 'image:' '  from: "ubuntu:24.04"'
+                } > "$folder/project.yml"
             }
             start() {
                 (cd "$app" && timeout 600 porelo task start probe "${named_project[@]}" --agent stub --detach --clearance deny > "$base/start.log" 2>&1)
@@ -144,11 +147,11 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             ' "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/task-identities/$task.json"
             }
             SH
-            declare -f ask_daemon >> ~/.porelo-acceptance-subtrees.sh
+            declare -f ask_daemon project_runtime >> ~/.porelo-acceptance-subtrees.sh
             """
         And it exits zero
 
-    Scenario: a start in a project names two squashed subtrees beside the gate, and the task's workspace holds their files
+    Scenario: a start in a project names two squashed subtrees beside the gate, and an approval gives a source its own directory
         When a script runs:
             """
             . ~/.porelo-acceptance-subtrees.sh
@@ -172,6 +175,14 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             podman exec --user agent "$task" cat /workspace/README.md /workspace/lib/LIBRARY.md /workspace/docs/MANUAL.md
             podman exec --user agent "$task" git -C /workspace log --format='%an %ae %B' > "$base/history" \
                 && echo "source history in the task: $(grep -c -i 'source-subject\|source.person' "$base/history")"
+            podman exec --user agent "$task" sh -c 'cd /workspace && echo more >> lib/LIBRARY.md && echo note > notes.txt && git add lib/LIBRARY.md notes.txt && git -c user.email=agent@localhost -c user.name=agent commit -qm "acceptance: work in one source" && timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF"'
+            echo "push exit $?"
+            reviewed=$(porelo gate review probe --project "$project" | sed -n 's/^reviewed  //p')
+            porelo gate approve probe --project "$project" --commit "$reviewed"
+            echo "approve exit $?"
+            git --git-dir="$base/one.git" show porelo/probe:LIBRARY.md | tail -1 | sed 's/^/released: /'
+            echo "files in the released branch: $(git --git-dir="$base/one.git" ls-tree -r --name-only porelo/probe | tr '\n' ' ')"
+            git --git-dir="$base/two.git" rev-parse -q --verify porelo/probe > /dev/null || echo "the unchanged source got no branch"
             true
             """
         Then it exits zero
@@ -189,6 +200,11 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
         And its output contains "a line of LIBRARY.md"
         And its output contains "a line of MANUAL.md"
         And its output contains "source history in the task: 0"
+        And its output contains "push exit 0"
+        And its output contains "approve exit 0"
+        And its output contains "released: more"
+        And its output contains "files in the released branch: LIBRARY.md"
+        And its output contains "the unchanged source got no branch"
 
     Scenario: a submodule beside a subtree refuses the start, and nothing is made
         When a script runs:

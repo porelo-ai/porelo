@@ -3263,10 +3263,11 @@ public final class TaskLaunch {
         if (asked == null) {
             return CARRY_ON;
         }
-        if (!context.facts().sharesFolders(underway.project().runtime())) {
+        final String refused =
+                TaskRunner.exchangeRefusal(context.facts(), underway.project().runtime());
+        if (refused != null) {
             return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.MACHINE_UNSUPPORTED, true, TaskRunner.EXCHANGE_UNSHARED));
+                    reporter.refuse(StartRefusal.MACHINE_UNSUPPORTED, true, refused));
         }
         try {
             asked.refuseUnaccepted();

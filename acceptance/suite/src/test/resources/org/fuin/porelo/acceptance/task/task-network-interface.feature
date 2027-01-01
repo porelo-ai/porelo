@@ -88,8 +88,13 @@ Feature: What leaves a task's network interface is stopped, whatever program run
 
         Examples:
             | program |
-            | crun    |
             | runsc   |
+
+        # Standard runtime only: the example names the machine's own program.
+        @standard-runtime
+        Examples:
+            | program |
+            | crun    |
 
     Scenario Outline: rules that let everything through start and resume nothing with <program>, and doctor names them
         Given a project called "netopen-<program>" of class "guarded" with a file in it
@@ -138,8 +143,13 @@ Feature: What leaves a task's network interface is stopped, whatever program run
 
         Examples:
             | program |
-            | crun    |
             | runsc   |
+
+        # Standard runtime only: the example names the machine's own program.
+        @standard-runtime
+        Examples:
+            | program |
+            | crun    |
 
     Scenario Outline: a resolver nothing answered from is not taken for closed with <program>, unless Porelo's own rules refused the query
         Given a project called "netcount-<program>" of class "guarded" with a file in it
@@ -200,5 +210,10 @@ Feature: What leaves a task's network interface is stopped, whatever program run
 
         Examples:
             | program |
-            | crun    |
             | runsc   |
+
+        # Standard runtime only: the example names the machine's own program.
+        @standard-runtime
+        Examples:
+            | program |
+            | crun    |

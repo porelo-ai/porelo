@@ -19,7 +19,7 @@ Feature: A task that ends by itself needs no open terminal
             """
             # The first start builds the image.
             for i in $(seq 300); do
-                podman top porelo-settling_<task> args 2>/dev/null | grep -q 'sleep 60' && { echo "its agent works"; break; }
+                programs_of porelo-settling_<task> | grep -q 'sleep 60' && { echo "its agent works"; break; }
                 sleep 2
             done
             """
@@ -29,7 +29,7 @@ Feature: A task that ends by itself needs no open terminal
             """
             c=porelo-settling_<task>
             for i in $(seq 15); do pgrep -f "[p]orelo task start <task>" >/dev/null || { echo "the start is gone"; break; }; sleep 1; done
-            podman top "$c" args 2>/dev/null | grep -q 'sleep 60' && echo "its agent goes on"
+            programs_of "$c" | grep -q 'sleep 60' && echo "its agent goes on"
             for i in $(seq 90); do
                 state=$(podman ps -a --filter "name=^$c\$" --format '{{.State}}')
                 [ "$state" = running ] || break

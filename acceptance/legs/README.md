@@ -13,7 +13,7 @@
   With `--built <directory>` it builds nothing and tests the binaries an earlier `--fetch <directory>` brought back;
   `--machines <n>` then shares the features out over that many machines, with one more for the scenarios that restart
   theirs.
-  With `--runtime gvisor` both passes run only the scenarios tagged `@offline-task`, their tasks under gVisor.
+  With `--runtime gvisor` both passes run their tasks under gVisor and leave out the scenarios tagged `@standard-runtime`.
 - **`deploy`** installs a handover - the packages, the stub agent, the build readers - on a machine somebody keeps,
   machine-wide or into one account (`--account`). An account's install lives in its `$XDG_BIN_HOME`, and the deploy
   writes one marked line at the very top of the account's bash startup file that puts that directory first on `PATH`,

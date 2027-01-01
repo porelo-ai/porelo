@@ -182,9 +182,9 @@ Feature: An unattended run, started at the terminal and through the daemon
             (ask_daemon 600 TaskControl/Start '{"task":"limited","project":"unattended","agent":"stub","repository":"unattended","prompt":"stub sleeps 600","minutes":1,"clearance":"deny","keep":true}' \
                 >/dev/null 2>&1 &)
             c=porelo-unattended_limited; state="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo/$c"
-            for i in $(seq 300); do grep -q '"until"' "$state/run-limit.json" 2>/dev/null && podman top "$c" args 2>/dev/null | grep -q 'sleep 600' && break; sleep 1; done
+            for i in $(seq 300); do grep -q '"until"' "$state/run-limit.json" 2>/dev/null && programs_of "$c" | grep -q 'sleep 600' && break; sleep 1; done
             grep -q '"until"' "$state/run-limit.json" && echo "the deadline is kept"
-            podman top "$c" args | grep -q 'sleep 600' && echo "the run is under way"
+            programs_of "$c" | grep -q 'sleep 600' && echo "the run is under way"
             """
         Then its output contains "the deadline is kept"
         And its output contains "the run is under way"
@@ -192,7 +192,7 @@ Feature: An unattended run, started at the terminal and through the daemon
         And a script runs:
             """
             c=porelo-unattended_limited; state="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo/$c"
-            podman top "$c" args 2>/dev/null | grep -q 'sleep 600' && echo "the agent outlived the daemon"
+            programs_of "$c" | grep -q 'sleep 600' && echo "the agent outlived the daemon"
             # The deadline is a minute after the start, and the daemon looks once a minute.
             for i in $(seq 240); do podman ps --filter "name=^$c\$" --format '{{.Status}}' | grep -q '^Up' || break; sleep 1; done
             podman ps -a --filter "name=^$c\$" --format '{{.Status}}' | sed 's/^/container: /'

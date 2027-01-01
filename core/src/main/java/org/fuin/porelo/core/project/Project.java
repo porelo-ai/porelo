@@ -369,15 +369,6 @@ public record Project(
                 }
             }
         }
-        if (runtime == TaskRuntime.GVISOR && securityClass != SecurityClass.OFFLINE) {
-            throw new ProjectException(
-                    "Project '"
-                            + name
-                            + "' is "
-                            + securityClass.name().toLowerCase(java.util.Locale.ROOT)
-                            + ", so its tasks cannot run under gvisor: that needs the class"
-                            + " offline. Remove 'project.runtime' or make the project offline.");
-        }
         if (securityClass == SecurityClass.ONLINE && (upstream == null || upstream.isBlank())) {
             // An online project puts the agent's remote at the upstream itself, so without one
             // there is nothing for it to clone from and the class means nothing. Refused here

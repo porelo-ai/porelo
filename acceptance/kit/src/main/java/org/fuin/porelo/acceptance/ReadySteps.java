@@ -305,11 +305,19 @@ public class ReadySteps {
      * @return The container's name.
      */
     static String container(String project, String task) {
+        return beginning(project) + TaskSteps.aName(task);
+    }
+
+    /**
+     * Names what every container of a project's tasks begins with.
+     *
+     * @param project The project.
+     * @return The beginning, its task's name follows.
+     */
+    static String beginning(String project) {
         final String checkedProject = TaskSteps.aName(project);
         // Project porelo's name and Porelo's are one word, said once.
-        final String beginning =
-                checkedProject.equals("porelo") ? "porelo_" : "porelo-" + checkedProject + "_";
-        return beginning + TaskSteps.aName(task);
+        return checkedProject.equals("porelo") ? "porelo_" : "porelo-" + checkedProject + "_";
     }
 
     /**

@@ -60,7 +60,6 @@ Feature: A declared name reaches a service on this host on TCP 443
             | class   |
             | guarded |
 
-        @offline-task
         Examples:
             | class   |
             | offline |

@@ -36,7 +36,7 @@
         <porelo.acceptance.part/>
         <!-- true ends the run at its first failed scenario; the legs set it, a run by hand wants every fault. -->
         <porelo.acceptance.failFast>false</porelo.acceptance.failFast>
-        <!-- gvisor runs the tasks of offline projects under gVisor; empty leaves every project file as it is. -->
+        <!-- gvisor runs the tasks of every project under gVisor; empty leaves every project file as it is. -->
         <porelo.acceptance.runtime/>
         <!-- Package replacement has its own disposable account and pinned inputs; select it explicitly. -->
         <cucumber.filter.tags>not @upgrade</cucumber.filter.tags>

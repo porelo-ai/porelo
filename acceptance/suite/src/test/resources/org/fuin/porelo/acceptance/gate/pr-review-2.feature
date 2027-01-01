@@ -41,6 +41,42 @@ Feature: A task's runs at a pull request on a forge, each answer released before
         And every write in the stub forge's log for "{forge}/shop/app/pull/47" went out under "porelo-reviewer"
         And a script runs "porelo task remove {task} --force" about the task
 
+    # What the task may write there could never be sent, so it is said at the start, not at the release.
+    Scenario: a start that may comment is refused before anything is made while the person's record at the forge only reads
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "stub-forge-git" for the instance "git@{forge}/" of kind "token"
+        And a daemon of this scenario's own
+        And the scenario's vault is open to its daemon
+        Given a guarded project called "readsalone" whose upstream is "{forge}/shop/app"
+        And the stub forge has the pull request "{forge}/shop/app/pull/48", opened by "octocat"
+        When a script runs:
+            """
+            forge=$(sed -n 's|^ *upstream: "*\(https://[^"]*\)/shop/app"*$|\1|p' ~/readsalone/project.yml)
+            printf 'reads-alone' | porelo credentials declare --id stub-forge-review --instance "stub-forge@$forge/" \
+                --holder PERSON --kind token --service review:read > /dev/null; echo "declare exit $?"
+            timeout 300 porelo task start onlyreads -p readsalone -r readsalone --place "$forge/shop/app/pull/48" --right openThreads \
+                --agent stub --attach shell --detach --clearance deny --no-input 2>&1; echo "a start that may comment exit $?"
+            { daemon_python; cat <<'PY'; } > ~/readsalone/.git/window.py
+            import sys
+            start = {"project": "readsalone", "repository": "readsalone", "place": {"pullRequest": sys.argv[1]}, "task": "onlyreads",
+                     "agent": "stub"}
+            can = daemon_ask("TaskControl/CanStart", {**start, "rights": ["reply"]})
+            print("the window's check:", can.get("outcome"), (can.get("missingForgeCredential") or {}).get("need"))
+            can = daemon_ask("TaskControl/CanStart", {**start, "rights": ["report"]})
+            print("a task that only reads is not held up by it:", can.get("outcome") != "FORGE_CREDENTIAL_MISSING")
+            PY
+            python3 -I ~/readsalone/.git/window.py "$forge/shop/app/pull/48"
+            podman container exists porelo-readsalone_onlyreads && echo "a container exists" || echo "nothing was started"
+            """
+        Then its output contains "declare exit 0"
+        And its output contains "a start that may comment exit 69"
+        And its output contains "the window's check: FORGE_CREDENTIAL_MISSING REVIEW"
+        And its output contains "a task that only reads is not held up by it: True"
+        And its output contains "nothing was started"
+
     # Comments wait only toward a pull request of a guarded project: in an online project the stub forge has the comment at once.
     Scenario: an author answers a forge account on its own pull request, under the account that opened it
         Given the suite runs as an unprivileged user

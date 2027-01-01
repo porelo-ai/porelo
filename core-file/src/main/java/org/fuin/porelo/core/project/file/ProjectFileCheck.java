@@ -740,36 +740,18 @@ public final class ProjectFileCheck {
                     "project.secrets",
                     "'project.secrets' is warn or refuse, not '" + shown(info.secrets()) + "'");
         }
-        runtime(info.runtime(), label, securityClass);
+        runtime(info.runtime());
         nickname(info.nickname(), "project.nickname");
         org.fuin.porelo.core.project.ShortName.refusal(info.shortName())
                 .ifPresent(reason -> fault("project.short", "project.short: " + reason));
         return securityClass;
     }
 
-    private void runtime(
-            final @Nullable String word,
-            final String label,
-            final @Nullable SecurityClass securityClass) {
-        if (word == null) {
-            return;
-        }
-        final TaskRuntime runtime = TaskRuntime.of(word).orElse(null);
-        if (runtime == null) {
+    private void runtime(final @Nullable String word) {
+        if (word != null && TaskRuntime.of(word).isEmpty()) {
             fault(
                     "project.runtime",
                     "'project.runtime' is standard or gvisor, not '" + shown(word) + "'");
-        } else if (runtime == TaskRuntime.GVISOR
-                && securityClass != null
-                && securityClass != SecurityClass.OFFLINE) {
-            fault(
-                    "project.runtime",
-                    "Project '"
-                            + label
-                            + "' is "
-                            + securityClass.name().toLowerCase(Locale.ROOT)
-                            + ", so its tasks cannot run under gvisor: that needs the class"
-                            + " offline. Remove 'project.runtime' or make the project offline.");
         }
     }
 

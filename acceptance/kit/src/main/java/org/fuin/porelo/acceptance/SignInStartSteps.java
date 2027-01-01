@@ -19,11 +19,11 @@ import org.jspecify.annotations.Nullable;
 
 /** A real detached stub login supplies the credential a daemon start is waiting for. */
 public final class SignInStartSteps {
+    private static final String TASK = "late";
+
     private final World world;
     private @Nullable String login;
     private @Nullable String provider;
-    private @Nullable String repository;
-    private @Nullable String directory;
     private @Nullable String container;
     private @Nullable Future<Ssh.Output> start;
     private final java.util.concurrent.ExecutorService calls =
@@ -87,31 +87,6 @@ public final class SignInStartSteps {
                 .as("start the scenario's controlled daemon: %s", daemon.all())
                 .isZero();
         provider = defaultProvider(AgentsAnswer.ask(world, AgentsAnswer.STUB));
-        final Ssh.Output made = world.run("mktemp -d");
-        assertThat(made.status()).as("make the scenario's repository: %s", made.all()).isZero();
-        final String base = made.out().strip();
-        directory = base;
-        final String repo =
-                "b534"
-                        + base.substring(base.lastIndexOf('/') + 1)
-                                .replaceAll("[^A-Za-z0-9]", "")
-                                .toLowerCase(java.util.Locale.ROOT);
-        final Ssh.Output added =
-                world.run(
-                        """
-                set -eu
-                base=%s
-                git init -q --bare --initial-branch=main "$base/repo.git"
-                git init -q --initial-branch=main "$base/seed"
-                git -C "$base/seed" -c user.name=Test -c user.email=test@example.org commit -q --allow-empty -m first
-                git -C "$base/seed" push -q "$base/repo.git" HEAD:main
-                porelo project default add "$base/repo.git" --name %s
-                """
-                                .formatted(Shell.quote(base), Shell.quote(repo)));
-        assertThat(added.status())
-                .as("register the scenario's repository: %s", added.all())
-                .isZero();
-        repository = repo;
         final Ssh.Output began =
                 world.run(call("Agents/AgentSignInStart", Map.of("agent", agent, "force", true)));
         assertThat(began.status()).as("start the stub's sign-in: %s", began.all()).isZero();
@@ -131,13 +106,11 @@ public final class SignInStartSteps {
     }
 
     /** Requests a task while the sign-in is still pending. */
-    @When("a daemon start of the {word} task waits for that sign-in")
-    public void aStartWaits(String agent) throws Exception {
-        final String repo =
-                java.util.Objects.requireNonNull(repository, "the scenario made its repository");
+    @When("a daemon start of a {word} task in {string} waits for that sign-in")
+    public void aStartWaits(String agent, String project) throws Exception {
         final String selected =
                 java.util.Objects.requireNonNull(provider, "the stub declared its provider");
-        final String task = "porelo-default_" + repo;
+        final String task = "porelo-" + project + "_" + TASK;
         final Ssh.Output before = world.run("podman container exists " + Shell.quote(task));
         assertThat(before.status())
                 .as("the scenario must not take a pre-existing task")
@@ -156,11 +129,9 @@ public final class SignInStartSteps {
                                                         "TaskControl/Start",
                                                         Map.of(
                                                                 "project",
-                                                                "default",
-                                                                "repository",
-                                                                repo,
+                                                                project,
                                                                 "task",
-                                                                repo,
+                                                                TASK,
                                                                 "agent",
                                                                 agent,
                                                                 "provider",
@@ -227,8 +198,6 @@ public final class SignInStartSteps {
     public void cleanUp() throws IOException {
         final String signIn = login;
         final String task = container;
-        final String repo = repository;
-        final String base = directory;
         if (signIn != null) world.run("podman rm --force " + Shell.quote(signIn));
         final Future<Ssh.Output> pending = start;
         if (pending != null) {
@@ -249,7 +218,5 @@ public final class SignInStartSteps {
         }
         if (task != null && pending != null)
             world.run("porelo task remove " + Shell.quote(task) + " --force");
-        if (repo != null) world.run("porelo project default remove " + Shell.quote(repo));
-        if (base != null) world.run("rm -rf " + Shell.quote(base));
     }
 }

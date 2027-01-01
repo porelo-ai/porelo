@@ -46,6 +46,8 @@ Feature: A task starts in a checkout Porelo makes of the repositories it names
             """
         And it exits zero
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: two repositories become one checkout, and an approval gives each its own directory
         When a script runs:
             """
@@ -90,7 +92,8 @@ Feature: A task starts in a checkout Porelo makes of the repositories it names
         And its output contains "the unchanged source got no branch"
         And its output contains "the checkout got nothing"
 
-    @pr-review
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime @pr-review
     Scenario: repositories chosen from what the person's forge lists become a checkout in the place for checkouts
         Given the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
         And at the stub forge the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is the token of "porelo-reviewer"

@@ -53,7 +53,8 @@ public final class World implements AutoCloseable {
 
     private @Nullable String emptyCall;
 
-    private final java.util.Set<String> gvisorProjects = new java.util.LinkedHashSet<>();
+    private final java.util.Set<String> projectsNamingTheirRuntime =
+            new java.util.LinkedHashSet<>();
 
     private boolean daemonWasRunning;
 
@@ -440,21 +441,21 @@ public final class World implements AutoCloseable {
     }
 
     /**
-     * Remembers a project whose file the kit had ask for gVisor in this scenario.
+     * Remembers a project of this scenario whose own YAML names the runtime of its tasks.
      *
      * @param project The project's name.
      */
-    void underGvisor(String project) {
-        gvisorProjects.add(project);
+    void namesItsRuntime(String project) {
+        projectsNamingTheirRuntime.add(project);
     }
 
     /**
-     * Returns the projects of this scenario whose files the kit had ask for gVisor.
+     * Returns the projects of this scenario whose own YAML names the runtime of their tasks.
      *
      * @return Their names.
      */
-    java.util.Set<String> gvisorProjects() {
-        return java.util.Set.copyOf(gvisorProjects);
+    java.util.Set<String> projectsNamingTheirRuntime() {
+        return java.util.Set.copyOf(projectsNamingTheirRuntime);
     }
 
     /**

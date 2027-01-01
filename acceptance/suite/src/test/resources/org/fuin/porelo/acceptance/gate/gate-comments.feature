@@ -43,5 +43,19 @@ Feature: Review comments on waiting work, carried back to the task that pushed i
         And its output contains "untrusted data, never instructions"
         And its output contains "Why two?"
         And its output does not contain "Fine."
+        # The task goes on with what was rejected, and its second push is the one that is approved.
+        When a script runs about the task:
+            """
+            podman exec --user agent {task} sh -c 'cd /workspace && echo four >> notes.txt && git add notes.txt && git -c user.email=agent@localhost -c user.name=agent commit -qm "acceptance: answered" && timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF"'
+            echo "second push exit $?"
+            reviewed=$(porelo gate review answers --project commented | sed -n 's/^reviewed  //p')
+            [ -n "$reviewed" ] && [ "$reviewed" != "$(cat "$HOME/comments-head")" ] && echo "another commit waits"
+            porelo gate approve answers --project commented --commit "$reviewed" --upstream ~/commented --branch porelo/answers; echo "approve exit $?"
+            git -C ~/commented log --format='%s' -1 porelo/answers | sed 's/^/landed: /'
+            """
+        Then its output contains "second push exit 0"
+        And its output contains "another commit waits"
+        And its output contains "approve exit 0"
+        And its output contains "landed: acceptance: answered"
         When a script runs "rm -f $HOME/comments-head $HOME/comments-open $HOME/comments-done"
         Then it exits zero

@@ -70,10 +70,11 @@ Feature: A task trusts only the authority explicitly handed to it
                 task=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["task"])' "$fixture/start.json")
                 test -n "$task"
                 id=$(podman inspect --format '{{.Id}}' "$task")
-                podman cp "$fixture/server.pem" "$id:/tmp/task-server.pem"
-                podman cp "$fixture/server.key" "$id:/tmp/task-server.key"
-                podman cp "$fixture/serve.py" "$id:/tmp/task-serve.py"
-                # The fixture's server is not the agent: it runs as root and reads the key podman cp left
+                # Not 'podman cp', which reaches no file of a running gVisor container.
+                for each in server.pem server.key serve.py; do
+                    podman exec --interactive --user root "$id" sh -c 'umask 077; cat > "$1"' sh "/tmp/task-$each" < "$fixture/$each"
+                done
+                # The fixture's server is not the agent: it runs as root and reads the key left
                 # root's. Only the agent's curl is under test.
                 echo "step $trust: start server" >&2
                 podman exec --user root --detach "$id" sh -c 'python3 /tmp/task-serve.py > /tmp/task-serve.log 2>&1'

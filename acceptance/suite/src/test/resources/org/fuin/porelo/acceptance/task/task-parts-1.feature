@@ -125,8 +125,8 @@ Feature: What a task holds is what its start names, through its own endpoint, at
         And the task "bystander" pushes a change to its gate
         # Both wait at the gate, as a person sees it.
         When a script runs "porelo gate pending --project parted"
-        Then its output has a line matching "author +\S+ +[0-9a-f]+ +acceptance: the change of author"
-        And its output has a line matching "bystander +\S+ +[0-9a-f]+ +acceptance: the change of bystander"
+        Then its output has a line matching "author +\S+ +[0-9a-f]+ +acceptance: the change of author( +gvisor)?"
+        And its output has a line matching "bystander +\S+ +[0-9a-f]+ +acceptance: the change of bystander( +gvisor)?"
         When the task "author" calls "Pending" on its own endpoint with:
             """
             {"project": "parted"}

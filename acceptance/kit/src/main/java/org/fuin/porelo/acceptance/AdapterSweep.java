@@ -62,7 +62,6 @@ final class AdapterSweep {
             MATCHING
                     + """
             orphan() {
-              [ "$(ps -o ppid= -p "$1" 2>/dev/null | tr -d ' ')" = 1 ] || return 1
               [ -r "/proc/$1/cmdline" ] || return 1
               e=$(readlink "/proc/$1/exe" 2>/dev/null); e=${e% (deleted)}
               m=0; s=0; n=0
@@ -72,9 +71,14 @@ final class AdapterSweep {
                 if [ $n -le 2 ]; then adapter "$w" && m=1; fi
                 if [ $n -ge 2 ] && [ "$w" = serve ]; then s=1; fi
               done 2>/dev/null < "/proc/$1/cmdline"
-              [ $m = 1 ] && [ $s = 1 ]
+              [ $m = 1 ] && [ $s = 1 ] || return 1
+              # Last, since ps is the slow part and few processes come this far.
+              [ "$(ps -o ppid= -p "$1" 2>/dev/null | tr -d ' ')" = 1 ]
             }
-            ids=$(ps -u "$(id -u)" -o pid=) || { echo 'adapter sweep: ps failed' >&2; exit 1; }
+            all=$(ps -u "$(id -u)" -o pid=,ppid=) || { echo 'adapter sweep: ps failed' >&2; exit 1; }
+            # One answer of ps names the candidates: asking it once for each process of an account
+            # with many tasks takes longer than the sweep may.
+            ids=; while read -r i parent; do [ "$parent" = 1 ] && ids="$ids $i"; done <<< "$all"
             p=; c=0
             for i in $ids; do if orphan "$i"; then p="$p $i"; c=$((c + 1)); fi; done
             if [ -n "$p" ]; then

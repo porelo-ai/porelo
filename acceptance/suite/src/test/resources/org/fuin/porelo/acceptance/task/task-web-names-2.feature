@@ -50,7 +50,6 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             | class   | proxy  |
             | guarded | open   |
 
-        @offline-task
         Examples:
             | class   | proxy  |
             | offline | closed |

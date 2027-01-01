@@ -4,7 +4,8 @@ Feature: The first start finds what a repository needs
     A task started at a terminal in a checkout with no porelo.yml asks the installed plugins, says what they found and
     what it opens, and takes it only at a yes. The stub plugin answers from answers.json beside it.
 
-    @first-start-answers
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime @first-start-answers
     Scenario: a yes writes porelo.yml, keeps the repository in default and allows what it asks, so the next start asks nothing
         Given a script runs:
             """
@@ -58,7 +59,8 @@ Feature: The first start finds what a repository needs
         And its output contains "in default again: yes"
         And its output contains "asked again: 0"
 
-    @first-start-answers
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime @first-start-answers
     Scenario: a plugin's fetched lines are shown whole before the question, and a dry run fetches nothing
         Given a script runs:
             """

@@ -58,34 +58,70 @@ Feature: A task whose agent the kernel ended for memory says so and names the li
         And its output contains "the next start ended with 0"
         And its output contains "next endedBy: None"
 
-    Scenario: a task a person stopped names no memory though a program in it was ended for it before
+    # The machine's own kernel ends one program and the run goes on. Under gVisor all memory of the task is one program's,
+    # so the whole task ends and says why.
+    Scenario: a program past the limit ends alone and a stop later names no memory, or the whole task ends with it under gVisor
         When a script runs:
             """
             porelo task start small --project hungry --repository hungry --agent stub --clearance deny \
                 -P 'stub sleeps 600' >/dev/null 2>&1 &
             c=porelo-hungry_small
-            for i in $(seq 300); do podman top "$c" args 2>/dev/null | grep -q 'sleep 600' && break; sleep 1; done
-            podman top "$c" args 2>/dev/null | grep -q 'sleep 600' && echo "the run is under way"
+            for i in $(seq 300); do programs_of "$c" | grep -q 'sleep 600' && break; sleep 1; done
+            programs_of "$c" | grep -q 'sleep 600' && echo "the run is under way"
             # The kernel can end a second program before the memory is free: it finds these first, not the agent.
-            podman exec "$c" sh -c 'echo 1000 > /proc/self/oom_score_adj; head -c 805306368 /dev/zero | tail -n 1 >/dev/null'; echo "the program ended with $?"
+            podman exec "$c" sh -c 'echo 1000 > /proc/self/oom_score_adj; head -c 805306368 /dev/zero | tail -n 1 >/dev/null'; echo "the program ended with $?" > ~/hungry-program
             porelo task status "$c" >/dev/null 2>&1
             sleep 15
-            podman top "$c" args 2>/dev/null | grep -q 'sleep 600' && echo "the run goes on"
-            porelo task stop "$c" >/dev/null 2>&1; echo "the stop ended with $?"
-            wait $!; echo "the run ended with $?"
-            porelo task status "$c" --json \
-                | python3 -c 'import json,sys; print("stopped endedBy:", json.load(sys.stdin).get("endedBy"))'
+            by() { porelo task status "$c" --json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("endedBy"))'; }
+            case "$(podman inspect --format '{{.OCIRuntime}}' "$c")" in
+                *runsc)
+                    podman inspect --format '{{.State.Running}}' "$c" | grep -qx false && [ "$(by)" = memory_limit ] \
+                        && echo "the limit ended what it ends under this runtime" ;;
+                *)
+                    grep -qx 'the program ended with 137' ~/hungry-program && programs_of "$c" | grep -q 'sleep 600' \
+                        && porelo task stop "$c" >/dev/null 2>&1 && [ "$(by)" = None ] \
+                        && echo "the limit ended what it ends under this runtime" ;;
+            esac
+            echo "$(cat ~/hungry-program), endedBy: $(by)"; rm -f ~/hungry-program
+            wait
             porelo task remove "$c" --force >/dev/null 2>&1
             true
             """
         Then its output contains "the run is under way"
-        And its output contains "the program ended with 137"
-        And its output contains "the run goes on"
-        And its output contains "the stop ended with 0"
-        And its output contains "stopped endedBy: None"
+        And its output contains "the limit ended what it ends under this runtime"
+
+    Scenario: a task's processes are held to its limit, and the task goes on
+        Given a project called "crowded" of class "guarded" whose project file also says:
+            """
+            limits:
+              pids: 300
+            """
+        When a task called "many" is started in "crowded" for the "stub" agent and left running
+        And a script runs about the task:
+            """
+            podman exec --interactive --user agent {task} python3 -I - <<'PYTHON'
+            import os, signal
+            children = []
+            try:
+                while len(children) < 600:
+                    child = os.fork()
+                    if child == 0:
+                        signal.pause()
+                        os._exit(0)
+                    children.append(child)
+                print("no limit was met")
+            except OSError as error:
+                print("refused below the limit" if len(children) < 300 else "refused too late", error.errno)
+            for child in children:
+                os.kill(child, signal.SIGTERM)
+                os.waitpid(child, 0)
+            PYTHON
+            podman exec --user agent {task} echo "the task goes on"
+            """
+        Then its output contains "refused below the limit 11"
+        And its output contains "the task goes on"
 
     # Under gVisor the limit ends the whole task and not the agent alone; what is said of it is the same.
-    @offline-task
     Scenario: an offline task that reached its limit says so, keeps its files and leaves the task beside it alone
         Given a project called "starved" of class "offline" whose project file also says:
             """

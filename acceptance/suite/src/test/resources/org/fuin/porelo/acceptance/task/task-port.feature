@@ -7,6 +7,8 @@ Feature: A port of a task, on this machine's loopback only
     egress policy, and every forward opened and closed is a line in ports.log naming who ran it, the task and both ends.
     Only the account that opened the forward is carried; a connection another account opens is closed and journaled.
 
+    # Standard runtime only: gVisor keeps a task's loopback to itself, so no port of it is opened.
+    @standard-runtime
     Scenario: a server in a task answers on the forwarded loopback port and nowhere else, and the journal names both ends
         Given the suite runs as an unprivileged user
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set

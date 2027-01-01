@@ -24,6 +24,8 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             # What the task sends leaves it from one of twenty ports, and other programs of this host have them all.
             pid=$(podman inspect --format '{{.State.Pid}}' {task})
             podman unshare nsenter --target "$pid" --net sh -c 'echo "45000 45019" > /proc/sys/net/ipv4/ip_local_port_range'
+            # gVisor takes them from a range of its own, set inside; elsewhere nothing in the task may write there.
+            podman exec --user root {task} sh -c 'echo "45000 45019" > /proc/sys/net/ipv4/ip_local_port_range' 2>/dev/null
             podman exec --user agent {task} cat /proc/sys/net/ipv4/ip_local_port_range | tr '\t' ' ' | sed 's/^/source ports: /'
             cat > "$HOME/hold.py" <<'EOF'
             import errno, socket, sys

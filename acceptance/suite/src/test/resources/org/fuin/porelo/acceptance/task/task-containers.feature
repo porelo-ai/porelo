@@ -36,7 +36,6 @@ Feature: A build in a task starts the containers its project names
         And its output contains "its build file is unedited"
         And its output contains "both databases answered at once"
 
-        @offline-task
         Examples:
             | class   |
             | offline |
@@ -137,7 +136,6 @@ Feature: A build in a task starts the containers its project names
         And its output contains "on this host with one planted: 1"
 
     # 401c3 are CHOWN, DAC_OVERRIDE, SETGID, SETUID, SETPCAP and SYS_CHROOT, and no other.
-    @offline-task
     Scenario: a container has the rights common images need, no other, and opens ports below 1024 in its own network
         Given a project called "boxed-offline" of class "offline" whose builds start containers
         When a task called "rights" is started in "boxed-offline" without an agent and left running
@@ -408,9 +406,10 @@ Feature: A build in a task starts the containers its project names
                     one=$(make runs "exec nc -lk -p 8000 -e true") && begin "$one" && echo "$one"
                     make waits "exec sleep 3600" "$(printf "NOTE=one\ntwo")"' > ~/boxed-ids
                 podman container inspect --format '{{.Id}}' "$task" > ~/boxed-task
-                podman container inspect --format '{{.HostConfig.CgroupParent}}' "$task" > ~/boxed-slice
+                basename "$(dirname "$(podman container inspect --format '{{.State.CgroupPath}}' "$task")")" > ~/boxed-slice
             }
-            containers() { podman ps --all --quiet --filter "label=org.fuin.porelo.beside=$(cat ~/boxed-task)" | wc -l; }
+            # Under gVisor each container of a build has one more beside it, a holder, which only holds its network.
+            beside() { podman ps --all --quiet --filter "label=org.fuin.porelo.beside=$(cat ~/boxed-task)" --filter "label=org.fuin.porelo.holder=$1" | wc -l; }
             secrets() {
                 for each in $(podman secret ls --quiet); do podman secret inspect --format '{{json .Spec.Labels}}' "$each"; done \
                     | grep -c -F -f ~/boxed-task
@@ -424,7 +423,7 @@ Feature: A build in a task starts the containers its project names
                 find "/sys/fs/cgroup$group" -name cgroup.procs -exec cat {} + 2>/dev/null | wc -l
             }
             some() { [ "$1" -gt 0 ] && echo some || echo none; }
-            left() { echo "$1: containers $(containers), secrets $(secrets), programs $(some "$(programs)")"; }
+            left() { echo "$1: containers $(beside no), secrets $(secrets), programs $(some "$(programs)"), holders $(some "$(beside yes)")"; }
             # What podman runs to tidy up after a container may end a moment later.
             settled() { for i in $(seq 20); do [ "$(programs)" = 0 ] && break; sleep 0.5; done; left "$1"; }
             other() { echo "$1: the other task's container runs: $(podman container inspect --format '{{.State.Running}}' "$(cat ~/boxed-other)")"; }
@@ -440,7 +439,7 @@ Feature: A build in a task starts the containers its project names
         Then its output contains "filled: containers 2, secrets 1, programs some"
         And its output contains "filled: in the slice: some"
         And its output contains "the stop ended with 0"
-        And its output contains "stopped: containers 0, secrets 0, programs none"
+        And its output contains "stopped: containers 0, secrets 0, programs none, holders none"
         And its output contains "stopped: the other task's container runs: true"
         And its output contains "stopped: in the slice: none"
         When a task called "ends" is started in "boxed" without an agent and left running
@@ -451,7 +450,7 @@ Feature: A build in a task starts the containers its project names
             podman exec --user agent {task} sh -c '. /opt/container-builds/calls.sh; echo "the build is told of: $(call GET "/containers/json?all=1")"'
             fill; left "filled again"
             """
-        Then its output contains "started again: containers 0, secrets 0, programs none"
+        Then its output contains "started again: containers 0, secrets 0, programs none, holders none"
         And its output contains "started again: the other task's container runs: true"
         And its output contains "the build is told of: []"
         And its output contains "filled again: containers 2, secrets 1, programs some"
@@ -466,7 +465,7 @@ Feature: A build in a task starts the containers its project names
             . ~/boxed-left.sh
             podman container inspect --format '{{.State.Running}}' {task}
             left killed
-            [ "$(left killed)" = "killed: containers 0, secrets 0, programs none" ]
+            [ "$(left killed)" = "killed: containers 0, secrets 0, programs none, holders none" ]
             """
         When a script runs about the task:
             """
@@ -479,6 +478,6 @@ Feature: A build in a task starts the containers its project names
             """
         Then its output contains "killed: the other task's container runs: true"
         And its output contains "the removal ended with 0"
-        And its output contains "removed: containers 0, secrets 0, programs none"
+        And its output contains "removed: containers 0, secrets 0, programs none, holders none"
         And its output contains "removed: the other task's container runs: true"
         And its output contains "removed: the slice is inactive"

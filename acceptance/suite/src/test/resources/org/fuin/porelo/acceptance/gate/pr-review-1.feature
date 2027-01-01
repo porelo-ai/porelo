@@ -29,8 +29,33 @@ Feature: A task's runs at a pull request on a forge, each answer released before
         Then it exits zero
         And the task "reviewer" holds 1 outgoing item
         And the stub forge's write log for "{forge}/shop/app/pull/42" is empty
+        # The person's own words go out, and only by the digest of the changed text.
+        When a script runs about the task:
+            """
+            item() { porelo gate held {task} --json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)[0][sys.argv[1]])' "$1"; }
+            id=$(item id) before=$(item digest)
+            printf 'The remark as the person put it.' | porelo gate edit {task} "$id" --digest="$before" > /dev/null; echo "edit exit $?"
+            porelo gate decide {task} "$id" release --digest="$before" > /dev/null 2>&1; echo "release by the digest before the change: exit $?"
+            # One the forge does not take stays held, until it is released again.
+            posts="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-forge/review-posts.jsonl"
+            touch "$posts"; chmod 400 "$posts"
+            porelo gate decide {task} "$id" release --digest="$(item digest)" > /dev/null 2>&1; echo "release while the forge refuses: exit $?"
+            chmod 600 "$posts"
+            [ "$(item id)" = "$id" ] && echo "still held: $(item undelivered | grep -o refused | head -1)"
+            """
+        Then its output contains "edit exit 0"
+        And its output contains "release by the digest before the change: exit 70"
+        And its output contains "release while the forge refuses: exit 70"
+        And its output contains "still held: refused"
+        And the stub forge's write log for "{forge}/shop/app/pull/42" is empty
         When the owner account releases what the task "reviewer" holds
         Then the stub forge's write log for "{forge}/shop/app/pull/42" shows "comment"
+        When a script runs:
+            """
+            posts="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-forge/review-posts.jsonl"
+            echo "sent as the person put it: $(grep -c 'The remark as the person put it' "$posts")"
+            """
+        Then its output contains "sent as the person put it: 1"
         # A second run at the same place is handed everything said there, and answers by the thread's own id.
         When the forge account "hubot" answers the task's thread on "{forge}/shop/app/pull/42": "Why refuse it there and not in the form?"
         And in its next run the stub agent replies to every open thread it is given

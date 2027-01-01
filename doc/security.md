@@ -617,7 +617,7 @@ file, never the agent's.
 
 ### A task under gVisor
 
-A project of class `offline` can have its tasks run under [gVisor](https://gvisor.dev) instead of on the host's kernel
+A project of any class can have its tasks run under [gVisor](https://gvisor.dev) instead of on the host's kernel
 ([`project.runtime`](project-file.md)). gVisor is a kernel of its own, one for each task and running as a program of
 the account: what the agent runs asks that kernel, and only gVisor itself asks the host's. A fault in the host's kernel
 that a program in a container could use is then out of the agent's direct reach. The firewall, the gate, the names, the
@@ -634,13 +634,37 @@ What such a task gives up or does differently:
   under gVisor all of the task's memory belongs to one program, the kernel, and with it the task ends. Its processor
   and process limits hold as for any other task.
 - **`porelo task port` does not reach it**, and refuses: gVisor keeps the task's loopback to itself.
-- **`porelo task view` refuses it too**: such a task has no [screen](#the-screen-of-a-task) to look at.
+- **`porelo task view` refuses it too**: gVisor keeps the socket of the task's [screen](#the-screen-of-a-task) to itself.
+- **It has no [directory of the host](#a-directory-of-the-host-in-a-task)**: gVisor ignores access lists, by which Porelo
+  opens one, so a start with `--host-directory` is refused.
 - **`podman cp` reaches no file of it while it runs**: podman looks for them where only the host's kernel would have
   them. `podman exec -i` with a file on its standard input or output does, and a stopped task's files are copied as any
   other's. So `porelo task take-out` gives out of such a task, while it runs, only a file its agent can read, by a path
   without a link; for any other it says to stop the task first.
-- **Many small files are slower to write**: 2,000 of them took about 2.5 times as long as in a standard task, measured
-  once.
+- **Its `/tmp` is held in memory and takes half of the task's memory limit**, where a standard task's lies on the disk. A
+  write beyond that fails as on a full disk, and the task goes on. A build that writes more is pointed at a folder below
+  `/home/agent` with `TMPDIR`.
+- **Many small files and many short programs are slower, a plain loop is not.** Measured on one machine, all but the build
+  right after a start:
+
+  | What | Under gVisor | Standard runtime |
+  |---|---|---|
+  | Read 5,000 files of 6 KB | 1.8 to 2.5 s | about 0.2 s |
+  | Start 200 programs one after another | 1.5 to 2.2 s | about 0.3 s |
+  | Read one file of 100 MB | about 0.05 s | about 0.02 s |
+  | Count to one million in `bash` | 1.3 to 1.6 s | 1.4 to 1.5 s |
+  | Build commons-lang 3.17 with Maven, without its tests | 29 to 41 s | 17 to 20 s |
+  | 31 of Porelo's own acceptance scenarios, one after another | 472 s | 385 s |
+  | `porelo task start` of a stopped task | 5.4 to 8.1 s | 6.3 to 7.7 s |
+
+  The 31 scenarios ran once under each, both at the same time. Porelo's whole acceptance suite, one scenario after
+  another, takes about three hours: 186 minutes under gVisor on Fedora for 420 scenarios, 203 under the standard runtime on
+  Ubuntu for 447.
+
+  Writing 2,000 small files took about 2.5 times as long, measured once. An agent or a build tool that loads thousands
+  of files as it starts therefore answers later under gVisor, after Porelo's own part of the start is done.
+- **A build in it starts no container engine of its own**, as in any other task: gVisor would need far more rights for
+  that than Porelo gives.
 - **The project's image is still built on the host's kernel**; only the task and
   [the containers its builds start](#the-containers-a-build-starts) run under gVisor.
 

@@ -45,9 +45,10 @@ features. Files are sorted by path, with `@long` files first, then dealt to the 
 both groups. Every file belongs to exactly one part, and its scenarios stay together. The largest features are
 split into files of two to four scenarios so several accounts can run their parts beside each other.
 
-**A scenario that starts a task in an offline project carries `@offline-task`**, and a run under gVisor
-(`leg --runtime gvisor`) takes those alone. One that cannot work under gVisor by design carries `@standard-runtime`
-instead, with a comment that says why. `OfflineTaskTagTest` names a scenario with neither.
+**A run under gVisor (`leg --runtime gvisor`) takes every scenario but those tagged `@standard-runtime`**, which can hold
+for the machine's own runtime alone. The line above the tag says why, as `# Standard runtime only: <reason>`, and
+`StandardRuntimeTagTest` refuses a tag without it. A script that writes a project's file itself puts the line
+`project_runtime` prints into its project block; the same test names one that does not.
 
 **A run on a kept machine has one account, a leg has eight.** `Leg.prepare` gives the accounts beside the build user a copy of
 what the build user has installed, and only what it names. A scenario relying on something new in an account's install passes on one

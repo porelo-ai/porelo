@@ -43,7 +43,7 @@ so an ordinary build is unaffected:
 | `porelo.acceptance.key` | Private key file. Or `PORELO_ACCEPTANCE_KEY` in the environment, holding the key itself - which is how CI does it, so that no key is ever written to a filesystem. |
 | `porelo.acceptance.as` | Whose Porelo to drive, when it is not the connecting user. |
 | `porelo.acceptance.features` | Where feature files live, repository-relative, so an annotation lands on the right line. Default `src/test/resources/`. |
-| `porelo.acceptance.runtime` | `gvisor` runs the tasks of offline projects under gVisor: each project file the kit writes for class `offline` says `runtime: gvisor`, unless the scenario's own YAML names a runtime, and a scenario fails, naming the task, when a task of such a project does not run under it. The machine needs gVisor installed. Unset or empty changes nothing; any other value is refused. |
+| `porelo.acceptance.runtime` | `gvisor` runs the tasks of every project under gVisor: each project file the kit writes says `runtime: gvisor`, unless the scenario's own YAML names a runtime, a script that writes such a file itself puts `project_runtime` into its project block, and a scenario fails, naming the task, when podman recorded another runtime for it. The machine needs gVisor installed. Unset or empty changes nothing; any other value is refused. |
 
 ## The message filter in every account
 

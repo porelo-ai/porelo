@@ -35,6 +35,7 @@ import org.fuin.porelo.core.hardening.DirectoryAccess;
 import org.fuin.porelo.core.hardening.DirectoryAccess.Kind;
 import org.fuin.porelo.core.hardening.LinuxReadDescriptor;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.runtime.ContainerDescription;
 import org.fuin.porelo.runtime.ContainerDescription.Volume.Purpose;
@@ -153,6 +154,19 @@ class TaskRunnerVolumesTest {
                                 ScreenFile.directory(state()),
                                 "/run/porelo/screen",
                                 Purpose.LIVE_CHANNEL));
+    }
+
+    // Harm: a task under gVisor starts with a directory of the person's that it cannot open.
+    @Test
+    void aTaskUnderGvisorGetsNoDirectoryOfThisHost() {
+        final RecordingRuntime runtime = new RecordingRuntime();
+
+        assertThat(TaskRunner.exchangeRefusal(runtime.facts(), TaskRuntime.GVISOR))
+                .contains("gVisor", "porelo task give", "porelo task take-out");
+        assertThat(TaskRunner.exchangeRefusal(runtime.facts(), TaskRuntime.STANDARD)).isNull();
+        runtime.state().sharesFolders = false;
+        assertThat(TaskRunner.exchangeRefusal(runtime.facts(), TaskRuntime.STANDARD))
+                .contains("shares no folder");
     }
 
     // Harm: on a runtime without shared folders a task has none of what it was given, in silence.

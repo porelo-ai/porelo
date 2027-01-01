@@ -707,8 +707,10 @@ is why Porelo asks first.
 - **A stop, a start and a restart of the machine keep the directory.** Where it is gone, or another one stands at its path,
   the start is refused, names it, and the task stays stopped with its work. Put the directory back to go on.
 - **Several tasks may use the same directory.**
-- **Under gVisor it works with `runtime: gvisor`.** Where podman itself is set to run every container with `runsc`, the
-  start is refused.
+- **A task under gVisor has none: the start is refused.** gVisor judges by owner, group and mode alone, and Porelo opens
+  the directory by its access list. Give such a task files with `porelo task give` and fetch them with
+  `porelo task take-out`, or start it in a project without `runtime: gvisor`. Where podman itself is set to run every
+  container with `runsc`, the start is refused too.
 - **Removing the task leaves the directory and every file in it**, and takes Porelo's entries from the directory's access
   list, unless another task still uses it. Files the task made keep belonging to the agent's user of the container, and
   the entries of the files themselves stay.

@@ -5,6 +5,8 @@ Feature: Work starts without a project, in the project every machine has
     A task started in a checked-out repository with no project named goes into 'default', whose settings are
     Porelo's; nothing about it can be widened, and the name is reserved for the built-in project.
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: a task starts in a checkout with no project named, and 'default' cannot be given more
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
@@ -38,6 +40,8 @@ Feature: Work starts without a project, in the project every machine has
         And its output contains "is always there and is never removed"
         And its output contains "still listed: 0"
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: a checkout whose origin a project names, and which holds a project.yml, starts in 'default' and gets its work back
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
@@ -89,7 +93,8 @@ Feature: Work starts without a project, in the project every machine has
         And its output contains "it starts at the commit checked out"
         And its output contains "the next task holds: done by the agent"
 
-    @first-start-answers
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime @first-start-answers
     Scenario: a repository removed from 'default' leaves no allowance behind for one added later under its name
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
@@ -136,6 +141,8 @@ Feature: Work starts without a project, in the project every machine has
             """
         Then it exits zero
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: approved work in 'default' reaches an ssh origin with the developer's own key, which the task never holds
         # The developer's key is a throwaway one in an ssh agent, allowed into this account only while the scenario
         # runs; the origin is this machine itself over ssh. Its host key is vouched for from the machine's own key
@@ -319,6 +326,8 @@ Feature: Work starts without a project, in the project every machine has
         # A machine may have that one key alone.
         And its output contains "others not said to be unpublished: 0"
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: an upstream that refuses the key is said before anything is made, and reads once the key is stored
         # An sshd of this scenario's own, run as this account on a high port, admits only a key made here and serves a
         # bare repository. The account's own keys are not admitted, so what a start offers by default is refused.

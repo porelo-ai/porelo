@@ -1,3 +1,4 @@
+# Reads porelo's printed form: the refusal of a start; everything else is asked of podman and of the files.
 @slow
 Feature: A directory of the host in a task
 
@@ -5,6 +6,8 @@ Feature: A directory of the host in a task
     each other's files there, whoever made them, and still do once the task was stopped and started again. The
     task's removal takes back what Porelo changed for it and leaves every file.
 
+    # Standard runtime only: gVisor ignores access lists, by which the directory is opened, so such a start is refused.
+    @standard-runtime
     Scenario: both sides change each other's files, also after a stop, and the removal leaves them
         Given the suite runs as an unprivileged user
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
@@ -86,3 +89,24 @@ Feature: A directory of the host in a task
             rmdir porelo-acceptance-exchange; echo "cleared: $?"
             """
         Then its output contains "cleared: 0"
+
+    Scenario: a start that names a directory for a task under gVisor is refused, and nothing is made or changed
+        Given a project called "exchangeless" of class "guarded" with a file in it
+        When a script runs:
+            """
+            base=/var/tmp/porelo-acceptance-exchangeless && mkdir -p "$base" && chmod 700 "$base" || exit 1
+            file=~/exchangeless/project.yml
+            grep -q '^  runtime: gvisor' "$file" || sed -i '/^  security_class:/a\  runtime: gvisor' "$file"
+            porelo task start closed --project exchangeless --repository exchangeless --agent stub --detach \
+                --host-directory "$base" --accept-reminder > "$base.log" 2>&1
+            code=$?
+            cat "$base.log"
+            [ "$code" -ne 0 ] && echo "the start is refused"
+            podman container exists porelo-exchangeless_closed && echo "a container exists" || echo "no container"
+            python3 -I -c 'import os, sys; print("lists:", [a for a in os.listxattr(sys.argv[1]) if "posix_acl" in a])' "$base"
+            rmdir "$base"; rm -f "$base.log"
+            """
+        Then its output contains "the start is refused"
+        And its output contains "porelo task give"
+        And its output contains "no container"
+        And its output contains "lists: []"

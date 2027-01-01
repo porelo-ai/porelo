@@ -79,8 +79,11 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
                 named_project=(--project "$repo" --repository "$repo")
                 local folder="${XDG_CONFIG_HOME:-$HOME/.config}/porelo/projects/$repo"
                 (umask 077; mkdir -p "$folder")
-                printf '%s\n' 'project:' "  name: \"$repo\"" '  security_class: "guarded"' "  upstream: \"$app\"" \
-                    'image:' '  from: "ubuntu:24.04"' > "$folder/project.yml"
+                {
+                    printf '%s\n' 'project:' "  name: \"$repo\"" '  security_class: "guarded"' "  upstream: \"$app\""
+                    project_runtime
+                    printf '%s\n' 'image:' '  from: "ubuntu:24.04"'
+                } > "$folder/project.yml"
             }
             start() {
                 (cd "$app" && timeout 600 porelo task start probe "${named_project[@]}" --agent stub --detach --clearance deny > "$base/start.log" 2>&1)
@@ -144,10 +147,12 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
             ' "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/task-identities/$task.json"
             }
             SH
-            declare -f ask_daemon >> ~/.porelo-acceptance-subtrees.sh
+            declare -f ask_daemon project_runtime >> ~/.porelo-acceptance-subtrees.sh
             """
         And it exits zero
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: a start in a checkout asks nothing of its two subtrees, though one has no address
         # The start in a project is refused over the same two directories, which shows that the checkout alone lets it.
         When a script runs:
@@ -189,6 +194,8 @@ Feature: A task works on the repositories its checkout holds as squashed subtree
         And its output contains "in a project: sources checked: 2"
         And its output contains "in a project: source docs: ADDRESS_UNKNOWN"
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: a start says which source moved, and pulls it first only for a person who says yes
         When a script runs:
             """

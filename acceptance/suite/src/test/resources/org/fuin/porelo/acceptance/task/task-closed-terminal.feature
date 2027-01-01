@@ -15,10 +15,12 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
             base=$(mktemp -d)
             repo="closed$(basename "$base" | tr 'A-Z' 'a-z' | tr -dc 'a-z0-9')"
             app="$base/$repo"
+            task="porelo-${repo}_probe"
+            folder="${XDG_CONFIG_HOME:-$HOME/.config}/porelo/projects/$repo"
             finished() {
-                porelo task remove porelo-default_probe --force > /dev/null 2>&1
-                porelo project default remove "$repo" > /dev/null 2>&1
-                rm -rf -- "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/mirrors/default/$repo.git" "$base"
+                porelo task remove "$task" --force > /dev/null 2>&1
+                porelo project remove "$repo" --force > /dev/null 2>&1
+                rm -rf -- "$base"
             }
             trap finished EXIT
             git init -q --initial-branch=main "$app"
@@ -27,12 +29,19 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
             echo one > "$app/README.md"
             git -C "$app" add README.md
             git -C "$app" commit -q -m first
+            (umask 077; mkdir -p "$folder")
+            {
+                printf '%s\n' 'project:' "  name: \"$repo\"" '  security_class: "guarded"' "  upstream: \"$app\""
+                project_runtime
+                printf '%s\n' 'image:' '  from: "ubuntu:24.04"'
+            } > "$folder/project.yml"
             porelo --version
             # at_terminal <how>: runs a command at a terminal as a person does, then ends it that way
             at_terminal() {
-                (cd "$app" && python3 -I - "$1" <<'EOF'
+                (cd "$app" && python3 -I - "$1" "$repo" "$task" <<'EOF'
             import os, pty, re, select, subprocess, sys, time
-            how = sys.argv[1]
+            how, project, task = sys.argv[1:]
+            start = ["start", "probe", "--project", project, "--repository", project, "--agent", "stub"]
             def helpers():
                 # This account's alone: another account of the machine may run a task of the same name.
                 rows = subprocess.run(["ps", "-u", str(os.getuid()), "-o", "pid,args", "--no-headers", "-ww"], capture_output=True, text=True).stdout.splitlines()
@@ -40,21 +49,21 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
                 for row in rows:
                     pid, args = row.split(None, 1)
                     said = re.search(r"/porelo\S* (vault serve|gate serve|shield watch)\b", args)
-                    if said and "default_probe" in args and "systemd-run" not in args:
+                    if said and project + "_probe" in args and "systemd-run" not in args:
                         found[said.group(1)] = pid
                 return found
             def starting():
-                return subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "porelo task start probe --agent stub$"], capture_output=True).returncode == 0
+                return subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "porelo task " + " ".join(start) + "$"], capture_output=True).returncode == 0
             def shell_ended():
                 return os.waitid(os.P_PID, child, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
             def porelo(*arguments):
                 return subprocess.run(["porelo", "task", *arguments], capture_output=True, text=True, stdin=subprocess.DEVNULL)
             # A task brought back starts its helpers again, from the command that brings it back.
             if how in ("attach", "resume"):
-                porelo("start", "probe", "--agent", "stub", "--detach", "--no-input")
-                porelo("stop", "porelo-default_probe")
+                porelo(*start, "--detach", "--no-input")
+                porelo("stop", task)
                 print(how, "helpers of the stopped task:", len(helpers()))
-            typed = "porelo task attach porelo-default_probe" if how == "attach" else "porelo task start probe --agent stub"
+            typed = "porelo task " + ("attach " + task if how == "attach" else " ".join(start))
             child, terminal = pty.fork()
             if child == 0:
                 # As 'ssh -t HOST COMMAND' runs it: the shell has no job control and ends with the command.
@@ -63,9 +72,8 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
                 os.execvp("bash", ["bash", "--norc", "-i"])
             seen = b""
             gone = False
-            answered = False
             def read_for(seconds, until):
-                global seen, gone, answered
+                global seen, gone
                 end = time.monotonic() + seconds
                 while time.monotonic() < end and not gone and not until():
                     if select.select([terminal], [], [], 0.2)[0]:
@@ -73,10 +81,6 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
                             seen += os.read(terminal, 65536)
                         except OSError:
                             gone = True
-                    # Where an ecosystem adapter knows the repository, the start offers a porelo.yml first.
-                    if not answered and b"and start in 'default'? [Y/n]" in seen:
-                        answered = True
-                        os.write(terminal, b"n\n")
             if how not in ("remote", "resume"):
                 os.write(terminal, typed.encode() + b"\n")
             if how == "attach":
@@ -94,8 +98,8 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
             before = helpers()
             if how in ("detach", "remote", "resume"):
                 os.write(terminal, b"\x02d")
-                read_for(20, lambda: b"detached  porelo-default_probe" in seen)
-                print(how, "said detached:", b"detached  porelo-default_probe" in seen)
+                read_for(20, lambda: b"detached  " + task.encode() in seen)
+                print(how, "said detached:", b"detached  " + task.encode() in seen)
             if how in ("remote", "resume"):
                 read_for(20, shell_ended)
             os.close(terminal)
@@ -109,11 +113,12 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
             if len(before) < 3 or lost:
                 print(seen.decode(errors="replace")[-1500:])
             # What ends a task finds its helpers by the process ids they recorded.
-            porelo("stop", "porelo-default_probe")
+            porelo("stop", task)
             print(how, "after the stop:", ", ".join(sorted(helpers())) or "none")
             EOF
                 )
-                porelo task remove porelo-default_probe --force > /dev/null 2>&1
+                podman container exists "$task" && echo "$1 $(runtime_held "$task")"
+                porelo task remove "$task" --force > /dev/null 2>&1
             }
             for how in close detach remote attach resume interrupt; do
                 at_terminal "$how"
@@ -133,3 +138,8 @@ Feature: A task keeps its helpers when the terminal it was started at is closed
         And its output contains "resume after the stop: none"
         And its output contains "attach after the stop: none"
         And its output contains "interrupt helpers before: True left: none"
+        And its output contains "close runs under the run's runtime"
+        And its output contains "detach runs under the run's runtime"
+        And its output contains "remote runs under the run's runtime"
+        And its output contains "attach runs under the run's runtime"
+        And its output contains "resume runs under the run's runtime"

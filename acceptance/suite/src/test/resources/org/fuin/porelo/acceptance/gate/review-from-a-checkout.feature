@@ -8,6 +8,8 @@ Feature: A person has an agent review the pull request of the branch they stand 
     next review. That one runs the same task again, reads what was answered since and answers it. A change of code
     comes back into the checkout and never into the pull request. An online review sends at once.
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: a review is edited, released, answered and run again, its change lands in the checkout, an online one sends at once
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
@@ -222,6 +224,8 @@ Feature: A person has an agent review the pull request of the branch they stand 
         And its output contains "a task that only reads is not held up by it: True"
         And its output contains "nothing was started"
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: a released comment the forge does not take is said so, stays held and goes out once released again
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
@@ -272,6 +276,8 @@ Feature: A person has an agent review the pull request of the branch they stand 
             """
         Then its output contains "written at the forge: 1"
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: of two pull requests open from the branch the person chooses one, and none is guessed
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
@@ -303,6 +309,8 @@ Feature: A person has an agent review the pull request of the branch they stand 
         And its output contains "review-60"
         And its output does not contain "review-61"
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: a window lists the branch's pull requests page by page, starts the review of one and is told while it works
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"

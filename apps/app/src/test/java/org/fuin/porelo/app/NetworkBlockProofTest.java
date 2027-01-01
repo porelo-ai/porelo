@@ -684,12 +684,12 @@ class NetworkBlockProofTest {
                 () -> {
                     assertThat(state(CONTAINER).resolve("sidecar.json"))
                             .content()
-                            .contains("\"offline\"");
+                            .contains("\"guarded\"");
                     return new ProbeResult.Holds();
                 };
         assertThat(proof().probe(TaskRuntime.GVISOR).state()).isEqualTo(Probe.State.OK);
 
-        assertThat(runtime.state().probed.proxied()).as("an offline task has no proxy").isFalse();
+        assertThat(runtime.state().probed.proxied()).as("a guarded task has its proxy").isTrue();
 
         assertThat(runtime.state().described)
                 .extracting(described -> described.runtime())

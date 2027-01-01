@@ -320,7 +320,7 @@ final class ProjectSchema {
                             "runtime",
                             "Whose kernel the project's tasks run on: standard is the machine's"
                                     + " own, gvisor is gVisor's, one for each task. gvisor needs"
-                                    + " the class offline and gVisor installed on the machine.",
+                                    + " gVisor installed on the machine.",
                             "string",
                             List.of(TaskRuntime.STANDARD.word(), TaskRuntime.GVISOR.word()),
                             TaskRuntime.STANDARD.word(),

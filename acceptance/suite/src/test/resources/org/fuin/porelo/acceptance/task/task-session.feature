@@ -1,5 +1,5 @@
 # Every scenario has the tag, since the later ones return to the task the first one starts.
-@slow @offline-task
+@slow
 Feature: Leaving a task and coming back to it
     # --agent is named because this machine may have more than one installed. CI builds and installs
     # only the stub, so the scenarios passed there without it and could never pass on a machine that

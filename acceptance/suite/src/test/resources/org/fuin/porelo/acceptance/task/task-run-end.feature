@@ -20,10 +20,10 @@ Feature: How an unattended run ended is told apart from a lost connection and fr
                     -P 'stub sleeps 600' >"$HOME/ending-$1.log" 2>&1 &
                 start=$!
                 while kill -0 "$start" 2>/dev/null; do
-                    podman top "$c" args 2>/dev/null | grep -q 'sleep 600' && break
+                    programs_of "$c" | grep -q 'sleep 600' && break
                     sleep 1
                 done
-                podman top "$c" args 2>/dev/null | grep -q 'sleep 600' || { echo "$1 never ran:"; tail -5 "$HOME/ending-$1.log"; }
+                programs_of "$c" | grep -q 'sleep 600' || { echo "$1 never ran:"; tail -5 "$HOME/ending-$1.log"; }
             }
             end() {
                 porelo task records --project ending --since 2026-01-01 --json | python3 -c '
@@ -51,7 +51,7 @@ Feature: How an unattended run ended is told apart from a lost connection and fr
             kill -9 $(pgrep -P "$(pgrep -f "[p]orelo-ending_client/run-exit-" | head -1)")
             wait "$start"; echo "client killed: the start answered $?"
             grep -o "how the agent's run ended is not known" "$HOME/ending-client.log"
-            podman top "$c" args | grep -q 'sleep 600' && echo "client killed: the agent goes on"
+            programs_of "$c" | grep -q 'sleep 600' && echo "client killed: the agent goes on"
             end 'client killed:'
             porelo task stop "$c" >/dev/null 2>&1
             end 'then stopped:'

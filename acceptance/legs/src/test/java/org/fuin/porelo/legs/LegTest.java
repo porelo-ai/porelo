@@ -215,20 +215,20 @@ class LegTest {
     }
 
     @Test
-    void underGvisorBothPassesRunOnlyTheTaggedScenariosWithTheKitsProperty() {
+    void underGvisorBothPassesLeaveOutTheStandardRuntimesScenariosAndHaveTheKitsProperty() {
         assertThat(Leg.gvisorPasses(List.of("build", "accept2")))
                 .containsExactly(
                         List.of(
                                 "-Dporelo.acceptance.users=build,accept2",
                                 "-Dporelo.acceptance.parallel=true",
                                 "-Dporelo.acceptance.parallelism=2",
-                                "-Dcucumber.filter.tags=@offline-task and not @standard-runtime"
+                                "-Dcucumber.filter.tags=not @standard-runtime"
                                         + " and not @restart and not @upgrade and not"
                                         + " @machine-package",
                                 "-Dporelo.acceptance.runtime=gvisor",
                                 Leg.FAIL_FAST),
                         List.of(
-                                "-Dcucumber.filter.tags=@offline-task and not @standard-runtime"
+                                "-Dcucumber.filter.tags=not @standard-runtime"
                                         + " and @restart and not @machine-package",
                                 "-Dporelo.acceptance.report=" + Leg.RESTART_REPORT,
                                 "-Dporelo.acceptance.runtime=gvisor",

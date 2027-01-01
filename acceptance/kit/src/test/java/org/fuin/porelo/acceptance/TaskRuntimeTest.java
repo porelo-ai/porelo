@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,18 +62,28 @@ class TaskRuntimeTest {
     }
 
     @Test
-    void onlyAnOfflineProjectThatNamesNoRuntimeItselfIsGivenGvisor() {
-        assertThat(TaskRuntime.givesGvisor("offline", "")).as("offline").isTrue();
-        assertThat(TaskRuntime.givesGvisor("guarded", "")).as("guarded").isFalse();
-        assertThat(TaskRuntime.givesGvisor("online", "")).as("online").isFalse();
-        assertThat(TaskRuntime.givesGvisor("offline", "  runtime: \"standard\"\n" + OWN_IMAGE))
+    void onlyAProjectWhoseOwnYamlNamesARuntimeIsLeftAsItIs() {
+        assertThat(TaskRuntime.namedIn("")).as("no YAML").isFalse();
+        assertThat(TaskRuntime.namedIn("  runtime: \"standard\"\n" + OWN_IMAGE))
                 .as("the scenario's own runtime")
-                .isFalse();
-        assertThat(
-                        TaskRuntime.givesGvisor(
-                                "offline", OWN_IMAGE + "  run: |\n    runtime: a snippet's text\n"))
-                .as("the word inside an image's snippet")
                 .isTrue();
+        assertThat(TaskRuntime.namedIn(OWN_IMAGE + "  run: |\n    runtime: a snippet's text\n"))
+                .as("the word inside an image's snippet")
+                .isFalse();
+    }
+
+    @Test
+    void aScriptThatWritesAProjectsFileItselfGetsTheRunsRuntime() throws Exception {
+        final String script = "echo 'project:'; project_runtime; echo 'image:'";
+        assertThat(new LocalScript(home).run(ScriptFunctions.with(script)).out())
+                .as("a run that asks for none")
+                .isEqualTo("project:\nimage:\n");
+
+        System.setProperty(TaskRuntime.PROPERTY, "gvisor");
+
+        assertThat(new LocalScript(home).run(ScriptFunctions.with(script)).out())
+                .isEqualTo("project:\n  runtime: gvisor\nimage:\n");
+        assertThat(ScriptFunctions.with("echo marker")).isEqualTo("echo marker");
     }
 
     @Test
@@ -93,44 +104,31 @@ class TaskRuntimeTest {
 
     @Test
     void aTaskUnderAnotherRuntimeFailsWithItsName() {
-        final TaskRuntime runtime = new TaskRuntime(new World());
+        final Map<String, String> found =
+                TaskRuntime.read("a1 porelo-shop_fix runsc\nb2 porelo-own_probe /usr/bin/crun\n");
 
-        assertThatThrownBy(
-                        () ->
-                                runtime.read(
-                                        list(row("porelo-shop_fix", "shop", "standard")),
-                                        Set.of("shop")))
+        assertThatThrownBy(() -> TaskRuntime.requireGvisor(found, Set.of("shop")))
                 .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("porelo-shop_fix")
-                .hasMessageContaining("standard");
+                .hasMessageContaining("porelo-own_probe")
+                .hasMessageContaining("crun");
     }
 
     @Test
-    void aTaskThatNeverSaidItsRuntimeFailsWithItsName() {
-        final TaskRuntime runtime = new TaskRuntime(new World());
-        runtime.read(list(row("porelo-shop_fix", "shop", null)), Set.of("shop"));
+    void aTaskWhoseRuntimePodmanDoesNotNameFails() {
+        final Map<String, String> found = TaskRuntime.read("a1 porelo-shop_fix \n");
 
-        assertThatThrownBy(runtime::requireGvisor)
+        assertThatThrownBy(() -> TaskRuntime.requireGvisor(found, Set.of()))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("porelo-shop_fix");
     }
 
     @Test
-    void aTaskSeenUnderGvisorPassesAlsoOnceItIsRemoved() {
-        final TaskRuntime runtime = new TaskRuntime(new World());
-        runtime.read(list(row("porelo-shop_fix", "shop", null)), Set.of("shop"));
-        runtime.read(list(row("porelo-shop_fix", "shop", "gvisor")), Set.of("shop"));
-        runtime.read(list(""), Set.of("shop"));
+    void tasksUnderGvisorAndThoseOfAProjectThatNamesItsRuntimePass() {
+        final Map<String, String> found =
+                TaskRuntime.read("a1 porelo-shop_fix runsc\nb2 porelo-own_probe crun\n");
 
-        assertThatCode(runtime::requireGvisor).doesNotThrowAnyException();
-    }
-
-    @Test
-    void noTaskAndAnotherProjectsTaskFailNothing() {
-        final TaskRuntime runtime = new TaskRuntime(new World());
-        runtime.read(list(row("porelo-other_fix", "other", "standard")), Set.of("shop"));
-
-        assertThatCode(runtime::requireGvisor).doesNotThrowAnyException();
+        assertThatCode(() -> TaskRuntime.requireGvisor(found, Set.of("own")))
+                .doesNotThrowAnyException();
     }
 
     /** The project file the step's own command writes, in a home of the test's own. */
@@ -141,19 +139,5 @@ class TaskRuntimeTest {
                         .run(TerminalSteps.projectFile("shop", "offline", gvisor, null, ""));
         assertThat(output.status()).as(output.all()).isZero();
         return Files.readString(project.resolve("project.yml"));
-    }
-
-    private static JsonAnswer list(String rows) {
-        return Recorded.parsed("{\"tasks\":[" + rows + "]}");
-    }
-
-    private static String row(String name, String project, String runtime) {
-        return "{\"name\":\""
-                + name
-                + "\",\"project\":\""
-                + project
-                + "\""
-                + (runtime == null ? "" : ",\"runtime\":\"" + runtime + "\",\"lacks\":[]")
-                + "}";
     }
 }

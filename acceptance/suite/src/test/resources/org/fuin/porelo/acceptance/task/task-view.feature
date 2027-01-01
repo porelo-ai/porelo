@@ -12,6 +12,7 @@ Feature: A task's virtual screen, seen and driven through a command and no port
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
 
+    # Standard runtime only: a view is refused under gVisor, whose screen this machine cannot reach.
     @standard-runtime
     Scenario: a person's click and umlaut and the agent's own reach a window on the task's screen, and no port listens
         Given a project called "viewed" of class "offline" whose project file also says:
@@ -151,7 +152,6 @@ Feature: A task's virtual screen, seen and driven through a command and no port
             """
         Then its output contains "the view ended with 0"
 
-    @offline-task
     Scenario: a task whose project asks for no view has neither a screen nor its programs, and a view is refused
         Given a project called "unviewed" of class "offline" with a file in it
         When a task is started in "unviewed" for the "stub" agent and left running
@@ -168,6 +168,7 @@ Feature: A task's virtual screen, seen and driven through a command and no port
         Then its output contains "no view was opened"
         And its output contains "view-exit-69"
 
+    # Standard runtime only: a view is refused under gVisor, whose screen this machine cannot reach.
     @standard-runtime
     Scenario: a task on Alpine starts with a screen and its browser
         Given a project called "viewalpine" of class "offline" whose project file also says:

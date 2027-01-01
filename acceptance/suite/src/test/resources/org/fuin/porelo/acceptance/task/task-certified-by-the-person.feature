@@ -224,6 +224,8 @@ Feature: A start through the daemon has the person's own computer certify its ta
         And its output contains "ahead- certified by the card's key: True"
         And its output contains "pushed: 0"
 
+    # Standard runtime only: its tasks are in the built-in project, whose file names no runtime.
+    @standard-runtime
     Scenario: a start in default through the daemon, as a window asks it, needs no certificate and asks for none
         When a script runs:
             """
