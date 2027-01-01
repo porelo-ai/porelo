@@ -3,6 +3,7 @@ package org.fuin.porelo.app.task;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
@@ -26,7 +27,9 @@ import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.SigningKey;
+import org.fuin.porelo.vault.SshCertificate;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
@@ -35,7 +38,7 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 
 /**
- * Certifies a running task's key anew, before its certificate ends.
+ * Certifies a task's key anew, before its certificate ends or after.
  *
  * <p>The key stays: only its certificate is new, signed by the person's own agent, here or - with
  * {@code --host} - on their machine, over the same SSH connection a start uses. The task's gate
@@ -44,7 +47,7 @@ import picocli.CommandLine.Spec;
 @CommandLine.Command(
         name = "certify",
         mixinStandardHelpOptions = true,
-        description = "Certifies a running task's key anew, for another week.")
+        description = "Certifies a task's key anew, for another week or until an end you name.")
 public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
     @Parameters(
@@ -80,8 +83,10 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
             names = "--until",
             paramLabel = "TIME",
             description =
-                    "The end of the new keys' certificates, UTC like 2030-01-01T00:00:00Z, at most"
-                            + " task.certificate_days away.")
+                    "The end of the new certificates, UTC like 2030-01-01T00:00:00Z, at most"
+                            + " task.certificate_days away. For a task, the new certificate keeps"
+                            + " the release of the old one; without it, it ends in"
+                            + " task.certificate_days. Not for a task with --host.")
     private @Nullable String until;
 
     @Option(names = "--end", description = "Drops the keys the stock still holds.")
@@ -139,22 +144,40 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
             err.flush();
             return 64;
         }
-        if (purpose != null
-                || count != null
-                || until != null
-                || end
-                || repositories != null
-                || wholeProject) {
+        if (purpose != null || count != null || end || repositories != null || wholeProject) {
             err.println(
-                    "porelo: --for, --count, --until, --end, --repository and --whole-project go"
-                            + " with --stock");
+                    "porelo: --for, --count, --end, --repository and --whole-project go with"
+                            + " --stock");
             err.flush();
             return 64;
         }
         return certifyTask(named, out, err);
     }
 
+    /** Says why a task cannot be certified until the end given, or {@code null}. */
+    private @Nullable String untilRefusal(final Instant now) {
+        if (until == null) {
+            return null;
+        }
+        if (host != null || certifyStdin) {
+            return "--until does not go with --host for a task";
+        }
+        try {
+            KeyStock.checkUntil(KeyStock.until(until), now, TaskCertification.validity(context));
+            return null;
+        } catch (KeyStock.BadParameter ex) {
+            return "--" + ex.getMessage();
+        }
+    }
+
     private Integer certifyTask(String task, PrintWriter out, PrintWriter err) {
+        final Instant now = Instant.now();
+        final @Nullable String refusedEnd = untilRefusal(now);
+        if (refusedEnd != null) {
+            err.println("porelo: " + refusedEnd);
+            err.flush();
+            return 64;
+        }
         if (host != null) {
             return HostCertifying.run(context, host, projectOption, task, out, err);
         }
@@ -191,6 +214,22 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
                             + " or the vault is locked");
             err.flush();
             return 66;
+        }
+        final @Nullable KeyRelease release;
+        try {
+            release =
+                    until == null
+                            ? null
+                            : KeyRelease.of(SshCertificate.read(held.get().certificate()))
+                                    .orElse(null);
+        } catch (CardException | IllegalArgumentException ex) {
+            err.println(
+                    "porelo: what "
+                            + container
+                            + "'s key was released for does not read, so it is not certified anew: "
+                            + ex.getMessage());
+            err.flush();
+            return 65;
         }
         final Project project = GateSupport.byName(context, projectName);
         final TaskIdentity owner =
@@ -244,7 +283,10 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
             }
             certifier =
                     new AgentCertifier(
-                            key, java.util.Objects.requireNonNull(agent), context.limits());
+                            key,
+                            java.util.Objects.requireNonNull(agent),
+                            context.limits(),
+                            release);
         }
         final String login = System.getProperty("user.name", "");
         try {
@@ -258,10 +300,14 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
                                     "porelo task " + name),
                             certifier,
                             certifiers,
-                            TaskCertification.validity(context),
-                            Clock.systemUTC());
-            // Before the new one is stored, so none but the drawn one is ever said to be meant to
-            // end.
+                            until == null
+                                    ? TaskCertification.validity(context)
+                                    : Duration.between(now, KeyStock.until(until)),
+                            until == null
+                                    ? Clock.systemUTC()
+                                    : Clock.fixed(now, java.time.ZoneOffset.UTC));
+            final TaskState state = new TaskState(context);
+            // Before one of the usual time is stored, so that one is never said to be meant to end.
             try {
                 new TaskReservations(context)
                         .locked(
@@ -269,7 +315,9 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
                                     if (!new TaskIdentities(context).matches(owner))
                                         throw new java.io.IOException(
                                                 "the task's identity changed");
-                                    new TaskState(context).notMeantToEnd(owner.container());
+                                    if (until == null) {
+                                        state.notMeantToEnd(owner.container());
+                                    }
                                     return Boolean.TRUE;
                                 });
             } catch (java.io.IOException ex) {
@@ -295,10 +343,17 @@ public class TaskCertifyCommand implements Callable<Integer>, PoreloFactory.Cont
                                     if (!new TaskIdentities(context).matches(owner))
                                         throw new java.io.IOException(
                                                 "the task's identity changed");
-                                    new TaskState(context)
-                                            .certified(
-                                                    owner.container(),
-                                                    issued.certificate().validBefore());
+                                    // Kept for an end the person named, never for the usual
+                                    // one; read only now, so a failure before loses nothing.
+                                    final boolean meantToEnd =
+                                            until != null && state.meantToEnd(owner.container());
+                                    state.certified(
+                                            owner.container(), issued.certificate().validBefore());
+                                    if (meantToEnd) {
+                                        state.meantToEnd(
+                                                owner.container(),
+                                                issued.certificate().validBefore());
+                                    }
                                     return Boolean.TRUE;
                                 });
             } catch (java.io.IOException ex) {

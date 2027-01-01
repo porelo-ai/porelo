@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.TaskSecrets;
+import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.task.KeyStock;
 import org.fuin.porelo.app.testsupport.TestSshAgent;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -25,7 +27,8 @@ import picocli.CommandLine;
 
 /**
  * Tests for {@code porelo task certify --stock}: the person's own agent certifies keys ahead for
- * one purpose of a project, from the console, and {@code --end} drops what is left.
+ * one purpose of a project, from the console, and {@code --end} drops what is left. And for a task
+ * drawn from one, certified anew until an end the person names.
  */
 class TaskCertifyStockCommandTest {
 
@@ -297,6 +300,131 @@ class TaskCertifyStockCommandTest {
             assertThat(err.toString()).as(String.join(" ", given)).startsWith("porelo: ");
         }
         assertThat(KeyStock.of(context).left("demo", PURPOSE)).isEmpty();
+    }
+
+    // Harm: a task gets more time than the person gave it, or loses what its key was released for.
+    @Test
+    void aTaskIsCertifiedAnewUntilTheEndNamedAndKeepsItsReleaseAndThatItIsMeantToEnd()
+            throws Exception {
+        final org.fuin.porelo.app.certify.KeyRelease release =
+                new org.fuin.porelo.app.certify.KeyRelease(
+                        PURPOSE, "the rework", List.of("app"), false);
+        final Path state = releasedTask(release);
+        final Instant end =
+                Instant.now()
+                        .plus(Duration.ofHours(8))
+                        .truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+
+        assertThat(run("fix", "--project", "demo", "--until", end.toString()))
+                .as(err.toString())
+                .isZero();
+
+        assertThat(out.toString()).startsWith("certified fix until " + end + ", by ssh-ed25519 ");
+        final org.fuin.porelo.vault.SshCertificate renewed = certificate();
+        assertThat(renewed.validBefore()).isEqualTo(end);
+        assertThat(org.fuin.porelo.app.certify.KeyRelease.of(renewed)).contains(release);
+        assertThat(TaskState.certifiedUntil(state)).isEqualTo(end.toString());
+        assertThat(TaskState.meantToEnd(state)).as("meant to end").isTrue();
+
+        assertThat(run("fix", "--project", "demo")).as(err.toString()).isZero();
+        assertThat(certificate().validBefore()).isAfter(Instant.now().plus(Duration.ofDays(6)));
+        assertThat(org.fuin.porelo.app.certify.KeyRelease.of(certificate()))
+                .as("an ordinary one")
+                .isEmpty();
+        assertThat(TaskState.meantToEnd(state)).as("an ordinary one").isFalse();
+    }
+
+    // Harm: a certificate longer than the account allows, or one signed on a host's word.
+    @Test
+    void anEndPastOrTooLateOrNoTimeCertifiesNoTask() throws Exception {
+        releasedTask(
+                new org.fuin.porelo.app.certify.KeyRelease(PURPOSE, "", List.of("app"), false));
+        final String before = certificate().line();
+        final String fine = Instant.now().plus(Duration.ofHours(8)).toString();
+        for (final List<String> given :
+                List.of(
+                        List.of("--until", "soon"),
+                        List.of("--until", Instant.now().minusSeconds(60).toString()),
+                        List.of("--until", Instant.now().plus(Duration.ofDays(8)).toString()),
+                        List.of("--until", fine, "--host", "a@h"),
+                        List.of("--until", fine, "--certify-stdin"))) {
+            err.getBuffer().setLength(0);
+            final List<String> args = new java.util.ArrayList<>(List.of("fix", "-p", "demo"));
+            args.addAll(given);
+            assertThat(run(args.toArray(String[]::new))).as(String.join(" ", given)).isEqualTo(64);
+            assertThat(err.toString())
+                    .as(String.join(" ", given))
+                    .startsWith("porelo: --until ")
+                    .hasLineCount(1);
+        }
+        assertThat(certificate().line()).isEqualTo(before);
+    }
+
+    // Harm: the window offers a week more to a task that was meant to end.
+    @Test
+    void aCertificateThatCouldNotBeKeptLeavesTheTaskMeantToEnd() throws Exception {
+        final Path state =
+                releasedTask(
+                        new org.fuin.porelo.app.certify.KeyRelease(
+                                PURPOSE, "", List.of("app"), false));
+        final String before = certificate().line();
+        final Path vault = context.paths().vault().vaultFile().getParent();
+        final var open = Files.getPosixFilePermissions(vault);
+        Files.setPosixFilePermissions(
+                vault, java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+        try {
+            assertThat(
+                            run(
+                                    "fix",
+                                    "--project",
+                                    "demo",
+                                    "--until",
+                                    Instant.now().plus(Duration.ofHours(8)).toString()))
+                    .as(err.toString())
+                    .isEqualTo(70);
+        } finally {
+            Files.setPosixFilePermissions(vault, open);
+        }
+
+        assertThat(certificate().line()).isEqualTo(before);
+        assertThat(TaskState.meantToEnd(state)).isTrue();
+    }
+
+    private org.fuin.porelo.vault.SshCertificate certificate() {
+        return org.fuin.porelo.vault.SshCertificate.read(
+                new TaskSecrets(context).signing("porelo-demo_fix").orElseThrow().certificate());
+    }
+
+    /** A task whose key was certified for an hour with a release, meant to end with it. */
+    private Path releasedTask(final org.fuin.porelo.app.certify.KeyRelease release)
+            throws Exception {
+        final String container = "porelo-demo_fix";
+        final String id = "a".repeat(64);
+        TaskIdentityFixture.running(context.paths(), container, "demo", "fix", id);
+        final org.fuin.porelo.vault.SigningKey key =
+                org.fuin.porelo.vault.SigningKey.generate("porelo task fix");
+        final String[] fields = key.authorizedKeysLine().split(" ");
+        final Instant end =
+                Instant.now()
+                        .plus(Duration.ofHours(1))
+                        .truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        final String line =
+                new org.fuin.porelo.app.certify.AgentCertifier(
+                                personKey(), dir.resolve("agent.sock"), context.limits(), release)
+                        .certify(
+                                fields[0] + " " + fields[1],
+                                "task:demo:fix",
+                                "porelo task fix by alice",
+                                end);
+        assertThat(
+                        new TaskSecrets(context)
+                                .keepSigning(
+                                        container, new TaskSecrets.Signing(key.seedBase64(), line)))
+                .isEmpty();
+        final Path state = context.paths().tasks().containerState(container);
+        TaskState.certifiedUntil(state, end);
+        TaskState.meantToEnd(state, end);
+        return state;
     }
 
     // Harm: keys signed without the person reading what they may start would release work the

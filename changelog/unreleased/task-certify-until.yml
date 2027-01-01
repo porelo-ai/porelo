@@ -1,0 +1,2 @@
+title: "`porelo task certify TASK --until TIME` certifies a running or stopped task anew until an end you name, and the new certificate keeps the release of the old one; an end later than `task.certificate_days` is refused"
+type: added

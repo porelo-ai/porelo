@@ -167,6 +167,38 @@ public final class TaskState {
     }
 
     /**
+     * Says whether a task's current certificate is meant to end when it does, wherever the task's
+     * state is.
+     *
+     * @param container The task's container.
+     * @return As {@link #meantToEnd(Path)}, in its running state or its saved copy.
+     */
+    public boolean meantToEnd(final String container) {
+        return meantToEnd(paths.get().tasks().containerState(container))
+                || meantToEnd(paths.get().tasks().taskRecord(container));
+    }
+
+    /**
+     * Notes that a renewed certificate is meant to end, as the one before it was, wherever the
+     * task's state is.
+     *
+     * @param container The task's container.
+     * @param until When the renewed certificate ends.
+     * @throws IOException If it cannot be written.
+     */
+    public void meantToEnd(final String container, final java.time.Instant until)
+            throws IOException {
+        for (final Path state :
+                List.of(
+                        paths.get().tasks().containerState(container),
+                        paths.get().tasks().taskRecord(container))) {
+            if (Files.isDirectory(state)) {
+                meantToEnd(state, until);
+            }
+        }
+    }
+
+    /**
      * Takes back that a task's certificate is meant to end, wherever the task's state is, before
      * another certificate takes its place.
      *

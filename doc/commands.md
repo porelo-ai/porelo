@@ -176,7 +176,7 @@ The `watch-builds` and `check-certificate` commands in the table are helpers run
 | `porelo task prepare -p PROJECT [-r REPOSITORY]` | Builds a task image without starting a task. |
 | `porelo task clearance TASK MODE` | Chooses how blocked connections are handled. |
 | `porelo task start TASK --host LOGIN@HOST --project PROJECT ...` | Starts a task on a host over SSH. |
-| `porelo task certify TASK [--host LOGIN@HOST --project PROJECT]` | Renews the certificate for a task’s signing key. |
+| `porelo task certify TASK [--until TIME] [--host LOGIN@HOST --project PROJECT]` | Renews the certificate for a task’s signing key, for the usual time or until an end you name. |
 | `porelo task certify --stock PROJECT --for PURPOSE --count N --until TIME (--repository REPOSITORY... \| --whole-project) [--host LOGIN@HOST]` | Certifies task keys ahead for one purpose, released for the repositories named; `--end` alone drops what is left. |
 | `porelo task certificate FINGERPRINT [--json]` | Shows which task a certificate belongs to, and what a stock's key was released for. |
 | `porelo task check-certificate --task TASK --login LOGIN --keys FILE [--krl FILE] [--most-days DAYS] [--json]` | Host helper: checks a task certificate. |

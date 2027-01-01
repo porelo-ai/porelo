@@ -59,13 +59,14 @@ public final class AgentCertifier implements TaskCertification.Certifier {
      * @param personKey The person's public key, {@code ssh-ed25519 AAAA...}, which the agent holds.
      * @param agent The agent's socket.
      * @param limits The account's time factors.
-     * @param release What the keys are released for, signed into each certificate.
+     * @param release What the keys are released for, signed into each certificate, or {@code null}
+     *     for none.
      */
     public AgentCertifier(
             String personKey,
             Path agent,
             org.fuin.porelo.wire.LimitFactors limits,
-            KeyRelease release) {
+            @org.jspecify.annotations.Nullable KeyRelease release) {
         this(personKey, agent, "ssh-keygen", limits, release);
     }
 

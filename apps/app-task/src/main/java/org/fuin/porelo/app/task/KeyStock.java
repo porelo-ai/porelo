@@ -1208,7 +1208,18 @@ public final class KeyStock {
     }
 
     private void checkUntil(Instant until, Instant now) {
-        final Duration validity = TaskCertification.validity(context);
+        checkUntil(until, now, TaskCertification.validity(context));
+    }
+
+    /**
+     * Checks an end a person named for a certificate.
+     *
+     * @param until The end.
+     * @param now The time.
+     * @param validity The longest a certificate may hold.
+     * @throws BadParameter If it is past, or later than the validity allows.
+     */
+    static void checkUntil(final Instant until, final Instant now, final Duration validity) {
         if (!until.isAfter(now)) {
             throw new BadParameter("until", "until is already past");
         }
