@@ -632,9 +632,15 @@ public final class ProjectFile implements ProjectFiles {
         try (TreeRepository clone = TreeRepository.fetch(address, runner, access)) {
             final String tip = clone.tip();
             final Read read = judged(clone, keys, address);
-            return new Look(read, tip, shown(clone, tip), blocked(clone, tip, project));
+            final String text = shown(clone, tip);
+            return new Look(
+                    read,
+                    tip,
+                    text,
+                    blocked(clone, tip, project),
+                    text == null ? null : compared(clone, tip, keys, PATH, Set.of(ADMIN)));
         } catch (OrganizationUnreachable | CommandException ex) {
-            return new Look(new Read(CANNOT_SAY, null, null, null), null, null, null);
+            return Look.cannotSay();
         }
     }
 
@@ -671,7 +677,8 @@ public final class ProjectFile implements ProjectFiles {
      * @param keys The project's signing keys taken from the organization.
      * @return What it made, or made before under this id.
      * @throws IOException When the repository cannot be read or the change cannot be made.
-     * @throws Refused When the key may not sign, the tip moved, or the file is absent.
+     * @throws Refused When the key may not sign, the tip moved, or no file is there that can be
+     *     shown.
      */
     @Override
     public OrganizationWrites.Written signRepositoryFile(
@@ -729,8 +736,7 @@ public final class ProjectFile implements ProjectFiles {
                 TreeRepository.borrowing(TreeRepository.checkoutDirectory(checkout), runner)) {
             return looked(clone, keys);
         } catch (CommandException ex) {
-            return new RepositoryLook(
-                    new Look(new Read(CANNOT_SAY, null, null, null), null, null, null), null);
+            return new RepositoryLook(Look.cannotSay(), null);
         }
     }
 
@@ -740,15 +746,15 @@ public final class ProjectFile implements ProjectFiles {
      * only then put into the checkout. Nothing else of the checkout is read by its own settings or
      * changed.
      *
-     * @param change Who acts, under which id; its base is not asked, since the main read is signed.
+     * @param change Who acts, against the checkout's main they read, under which id.
      * @param checkout The checkout's top directory.
      * @param upstream The repository's address, as the judged project file names it.
      * @param keys The project's signing keys.
      * @return What it made, or made before under this id.
      * @throws Refused {@code usage} when it is no checkout of this account or its origin names
      *     another address, {@code not-allowed} when the key may not sign, {@code moved-on} when the
-     *     forge's main is not what was read, {@code refused-state} when the checkout holds commits
-     *     the forge does not or no file.
+     *     checkout's or the forge's main is not what was read, {@code refused-state} when the
+     *     checkout holds commits the forge does not, or no file that can be shown.
      * @throws IOException When something unexpected happened; the change may have been made.
      */
     @Override
@@ -794,6 +800,13 @@ public final class ProjectFile implements ProjectFiles {
                             Refused.USAGE, "this --id named another change", made.orElseThrow());
                 }
                 return new OrganizationWrites.Written(made.orElseThrow(), change.id(), true);
+            }
+            if (change.base() != null && !change.base().equals(read)) {
+                throw new Refused(
+                        Refused.MOVED_ON,
+                        "the checkout's main moved on from the revision you read: read again and"
+                                + " sign again",
+                        read);
             }
             signable(clone, read, REPOSITORY_PATH, REPOSITORY_PATH);
             if (forge.isEmpty()) {
@@ -945,15 +958,20 @@ public final class ProjectFile implements ProjectFiles {
         try (TreeRepository clone = fetch(address, REPOSITORY_PATH)) {
             return looked(clone, keys);
         } catch (OrganizationUnreachable | CommandException ex) {
-            return new RepositoryLook(
-                    new Look(new Read(CANNOT_SAY, null, null, null), null, null, null), null);
+            return new RepositoryLook(Look.cannotSay(), null);
         }
     }
 
     private static RepositoryLook looked(final TreeRepository clone, final List<SigningKey> keys)
             throws IOException {
         final String tip = clone.tip();
-        final String text = clone.object(tip, REPOSITORY_PATH).map(clone::text).orElse(null);
+        @Nullable String text = null;
+        @Nullable String blocked = null;
+        try {
+            text = signableText(clone, tip, REPOSITORY_PATH);
+        } catch (Refused refused) {
+            blocked = refused.getMessage();
+        }
         final String change = newestChange(clone, REPOSITORY_PATH).orElse(null);
         Read read;
         try {
@@ -969,8 +987,88 @@ public final class ProjectFile implements ProjectFiles {
         } catch (CardException ex) {
             read = refused(String.valueOf(ex.getMessage()));
         }
-        final String blocked = text == null ? "the repository holds no porelo.yml" : null;
-        return new RepositoryLook(new Look(read, tip, text, blocked), change);
+        return new RepositoryLook(
+                new Look(
+                        read,
+                        tip,
+                        text,
+                        blocked,
+                        text == null
+                                ? null
+                                : compared(clone, tip, keys, REPOSITORY_PATH, REPOSITORY_ROLES)),
+                change);
+    }
+
+    /** How a file differs from its last version somebody who may sign it took on. */
+    private static Comparison compared(
+            final TreeRepository clone,
+            final String tip,
+            final List<SigningKey> keys,
+            final String path,
+            final Set<String> roles)
+            throws IOException {
+        @Nullable String signed = null;
+        try {
+            signed = lastSigned(clone, keys, path, roles).orElse(null);
+            if (signed == null) {
+                return new Comparison.NotFound();
+            }
+            final List<Block> blocks = clone.differences(signed, tip, path);
+            return blocks.isEmpty()
+                    ? new Comparison.Unchanged(signed)
+                    : new Comparison.Changed(signed, blocks);
+        } catch (CardException | CommandException | Refused ex) {
+            // The whole file is shown then, which is never less than what changed.
+            return new Comparison.Unreadable(signed, String.valueOf(ex.getMessage()));
+        }
+    }
+
+    /**
+     * The newest commit on the first-parent line that changed the file, or signed it anew, whose
+     * signature counts by the rule the newest change is judged by. Where that commit took the file
+     * out, there is none: a version before it is no longer what somebody signed for.
+     */
+    private static Optional<String> lastSigned(
+            final TreeRepository clone,
+            final List<SigningKey> keys,
+            final String path,
+            final Set<String> roles)
+            throws IOException {
+        final List<Map.Entry<String, String>> line = clone.line(null);
+        final Set<String> signedAnew = clone.signingAnew(path);
+        final Map<String, List<String>> changed = clone.changed(line, path::equals);
+        for (final Map.Entry<String, String> step : line.reversed()) {
+            final String commit = step.getKey();
+            if ((signedAnew.contains(commit) || !changed.getOrDefault(commit, List.of()).isEmpty())
+                    && signedByOneOf(clone, commit, keys, roles)) {
+                return holds(clone, commit, path) ? Optional.of(commit) : Optional.empty();
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static boolean signedByOneOf(
+            final TreeRepository clone,
+            final String commit,
+            final List<SigningKey> keys,
+            final Set<String> roles)
+            throws IOException {
+        try {
+            return aKeyOf(clone.signer(commit), keys, clone.dated(commit), roles);
+        } catch (CardException | java.time.DateTimeException ex) {
+            // No signature that counts, or a date no day can be read from: never believed.
+            return false;
+        }
+    }
+
+    /** Whether a commit holds anything at the path, a link too. */
+    private static boolean holds(
+            final TreeRepository clone, final String commit, final String path) {
+        try {
+            return clone.object(commit, path).isPresent();
+        } catch (CardException ex) {
+            return true;
+        }
     }
 
     private TreeRepository fetch(final String address, final String path) throws IOException {
@@ -983,9 +1081,28 @@ public final class ProjectFile implements ProjectFiles {
             final TreeRepository clone, final String tip, final String project, final String path) {
         if (PATH.equals(path)) {
             signable(clone, tip, project);
-        } else if (clone.object(tip, path).isEmpty()) {
-            throw new Refused(Refused.REFUSED_STATE, "the repository holds no " + path, tip);
+        } else {
+            signableText(clone, tip, path);
         }
+    }
+
+    /** A repository file's text, refused where nobody can be shown what they would sign. */
+    private static String signableText(
+            final TreeRepository clone, final String tip, final String path) {
+        final Optional<String> text;
+        try {
+            text = clone.object(tip, path).map(clone::text);
+        } catch (CardException ex) {
+            throw new Refused(
+                    Refused.REFUSED_STATE,
+                    "the repository's "
+                            + path
+                            + " cannot be shown, so nobody may sign it: "
+                            + ex.getMessage(),
+                    tip);
+        }
+        return text.orElseThrow(
+                () -> new Refused(Refused.REFUSED_STATE, "the repository holds no " + path, tip));
     }
 
     /** The file's text, or {@code null} when there is none that can be shown. */
@@ -1025,22 +1142,20 @@ public final class ProjectFile implements ProjectFiles {
         final @Nullable String named;
         try {
             text = clone.object(tip, PATH).map(clone::text);
+        } catch (CardException ex) {
+            // A link, a folder, a file too large or no text: its kind, and nothing it holds.
+            throw unread(": " + ex.getMessage(), tip);
+        } catch (RuntimeException ex) {
+            throw unread("", tip);
+        }
+        try {
             named = text.isEmpty() ? null : parsed(text.orElseThrow(), inClone(clone, tip)).name();
         } catch (ProjectException ex) {
             // Made printable: it quotes the file, which anyone with write access wrote.
-            throw new Refused(
-                    Refused.REFUSED_STATE,
-                    "the project repository's project.yml does not read, and a signature would not"
-                            + " change that: "
-                            + RegistryText.printable(String.valueOf(ex.getMessage())),
-                    tip);
+            throw unread(": " + RegistryText.printable(String.valueOf(ex.getMessage())), tip);
         } catch (RuntimeException ex) {
             // What the reader says quotes the file, which anyone with write access wrote.
-            throw new Refused(
-                    Refused.REFUSED_STATE,
-                    "the project repository's project.yml does not read, and a signature would not"
-                            + " change that",
-                    tip);
+            throw unread("", tip);
         }
         if (text.isEmpty()) {
             throw new Refused(
@@ -1052,6 +1167,15 @@ public final class ProjectFile implements ProjectFiles {
                     "the project repository's project.yml names another project",
                     tip);
         }
+    }
+
+    private static Refused unread(final String why, final String tip) {
+        return new Refused(
+                Refused.REFUSED_STATE,
+                "the project repository's project.yml does not read, and a signature would not"
+                        + " change that"
+                        + why,
+                tip);
     }
 
     /**

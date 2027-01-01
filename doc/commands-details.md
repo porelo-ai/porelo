@@ -2885,37 +2885,55 @@ Porelo changes no project file that exists: each is refused with `by-hand`, exit
 
 ### project sign
 
-`porelo project sign PROJECT [--yes --base REVISION] [--id ID] [--json]`
+`porelo project sign PROJECT [--full] [--yes --base REVISION] [--id ID] [--json]`
 
-A Project Admin signs the project's file anew; the Organization Admin role grants no right here. Used when the project's `project.yml` stands refused: signed by someone who is no admin now, changed by an unsigned commit, or older than this machine accepted. Without `--yes` it changes nothing and answers `project`, `revision`, `of`, `state`, `why`, `signer`, `file`, the file's text, and `blocked`, what a signature would not change: read it first, since anyone with write access may have written it and your signature takes on the whole of it.
+A Project Admin signs the project's file anew; the Organization Admin role grants no right here. Used when the project's `project.yml` stands refused: signed by someone who is no admin now, changed by an unsigned commit, or older than this machine accepted. Without `--yes` it changes nothing and answers `project`, `revision`, `of`, `state`, `why`, `signer`, `file`, the file's text, `compared_with`, `changes`, `not_compared`, and `blocked`, what a signature would not change: read [what is shown](#what-is-shown-before-signing) first, since anyone with write access may have written it and your signature takes on the whole of it.
 
 With `--yes`, `--base` must name the revision you read, or `moved-on`; it signs an empty commit whose trailer `Porelo-Signs-Anew: project.yml` makes it the file's newest change, so the file stays byte for byte. The machine it was signed on [takes the file at once](project-file-details.md#between-starts); where it cannot, a line on standard error says why, and the signature stands. A file that reads on this machine is signed too, since another may refuse it as older than it accepted. `refused-state` when the file does not read, names another project or is gone, which a signature would not change: an admin mends those and signs that commit. `not-allowed` for anyone but an admin; `usage` for `--yes` without `--base`, or `--base` or `--id` without `--yes`.
 
+#### What is shown before signing
+
+`project sign` and both forms of `project sign-repository-file` show what changed in the file since its last signed version, and the whole file only with `--full` or where there is no such version to compare with. The line to sign with follows.
+
+| What is found | What is shown | `compared_with` | `changes` | `not_compared` |
+|---|---|---|---|---|
+| An earlier version, another text | the changed lines with three unchanged ones around each change | its revision | the lines | `null` |
+| The same text | that the text is unchanged | its revision | empty | `null` |
+| No version with a valid signature | that none was found, and the whole file | `null` | `null` | that none was found |
+| A version or a history that cannot be read, such as a link in the file's place | that, why, and the whole file | its revision, or `null` | `null` | why |
+| A file that cannot be shown | why | `null` | `null` | why |
+
+- **The version compared with** is the newest on the branch's first-parent line whose signature counts today: a project admin's for `project.yml`, a project admin's or developer's for `porelo.yml`. A version signed by someone who lost the right, or with a withdrawn key, is passed over for an older one. Where the newest such change took the file out, there is none, and the whole file is shown. Every change since is shown as one sum, unsigned commits and merges among them; what came and was taken back again is not in it.
+- **Lines:** `@@ line N @@` names where a block starts in the file as it stands, `-` marks a removed line and `+` an added one, red and green in a terminal and never colored in a pipe or a file. White space and line ends count as changes; git's `\ No newline at end of file` stands under a line that has no line end.
+- **Characters that cannot be seen** or told from a space, a tab among them, are printed by their number, such as `<U+200B>`; where the file itself holds `<U+`, its `<` is printed as `<U+003C>`. The whole file prints a control or format character as `?`. Letters that only look alike are shown as they are.
+- **A line that hangs on unchanged ones far above it** is not explained by the three around it; `--full` shows them.
+- **A file that cannot be shown**, being no regular file, larger than 1 MiB or no UTF-8 text, is named as such and not signed.
+
 ### project sign-repository-file
 
-`porelo project sign-repository-file PROJECT REPOSITORY [--yes --base REVISION] [--id ID] [--json]`
+`porelo project sign-repository-file PROJECT REPOSITORY [--full] [--yes --base REVISION] [--id ID] [--json]`
 
-A Project Admin or Developer signs the repository's `porelo.yml` anew with their card key, valid today. The project must have been taken from the organization on this machine; its judged project file names the repository's `upstream`, and its recorded project keys decide who may sign. Without `--yes`, shows the file at the upstream's default branch and its newest change;
+A Project Admin or Developer signs the repository's `porelo.yml` anew with their card key, valid today. The project must have been taken from the organization on this machine; its judged project file names the repository's `upstream`, and its recorded project keys decide who may sign. Without `--yes`, shows [what changed in the file](#what-is-shown-before-signing) at the upstream's default branch, and its newest change.
 
-JSON answers `project`, `repository`, `revision`, `of` (`repository`), `change`, `state`, `why`, `signer`, `file` and `blocked`. Read it before signing: the signature takes responsibility for the whole file.
+JSON answers `project`, `repository`, `revision`, `of` (`repository`), `change`, `state`, `why`, `signer`, `file`, `compared_with`, `changes`, `not_compared` and `blocked`. Read it before signing: the signature takes responsibility for the whole file.
 
 #### Signing the reviewed revision
 
-With `--yes --base REVISION`, makes an empty signed commit carrying `Porelo-Signs-Anew: porelo.yml` and pushes with the credential declared for that upstream. Answers `revision`, `id`, `again`, `of`, `project` and `repository`; retrying the same `--id` finds the original signed commit, even with the original base. `not-allowed` for any other key, including an expired or revoked one; `moved-on` when the tip differs from `--base`; `refused-state` for a missing file; `usage` for the same invalid option combinations as `project sign`.
+With `--yes --base REVISION`, makes an empty signed commit carrying `Porelo-Signs-Anew: porelo.yml` and pushes with the credential declared for that upstream. Answers `revision`, `id`, `again`, `of`, `project` and `repository`; retrying the same `--id` finds the original signed commit, even with the original base. `not-allowed` for any other key, including an expired or revoked one; `moved-on` when the tip differs from `--base`; `refused-state` for a missing file or one that cannot be shown; `usage` for the same invalid option combinations as `project sign`.
 
 The signature takes on the file as it stands, so a machine that refused an unsigned change since it last took the file takes it again; it repairs no rewritten history and no invalid settings.
 
 ### project sign-repository-file
 
-`porelo project sign-repository-file [-C PATH] [--yes] [--id ID] [--json]`
+`porelo project sign-repository-file [-C PATH] [--full] [--yes --base REVISION] [--id ID] [--json]`
 
-The same signing from the checkouts you keep, with no project taken and no `--base`. `porelo setup` names the organization's checkout and the projects' checkouts once. The organization's checkout is walked where it stands, as a machine reads its organization, against the record it last trusted; it still asks the forge whose keys are whose.
+The same signing from the checkouts you keep, with no project taken. `porelo setup` names the organization's checkout and the projects' checkouts once. The organization's checkout is walked where it stands, as a machine reads its organization, against the record it last trusted; it still asks the forge whose keys are whose.
 
-Each project's `project.yml` is judged in its checkout, and the repository is the one whose `upstream` is the address the checkout's `origin` names; none, or more than one, is refused naming them. Without `--yes`, shows the file at the checkout's `main`.
+Each project's `project.yml` is judged in its checkout, and the repository is the one whose `upstream` is the address the checkout's `origin` names; none, or more than one, is refused naming them. Without `--yes`, shows [what changed in the file](#what-is-shown-before-signing) at the checkout's `main`.
 
-With `--yes`, signs that `main`: one empty signed commit carrying `Porelo-Signs-Anew: porelo.yml`, pushed to that upstream as a plain step forward, and only then put into the checkout, whose `main` moves by that one commit; nothing else of the checkout changes, and its hooks, settings and address rewrites have no say.
+With `--yes --base REVISION`, signs that `main` while it stands at the revision read: one empty signed commit carrying `Porelo-Signs-Anew: porelo.yml`, pushed to that upstream as a plain step forward, and only then put into the checkout, whose `main` moves by that one commit; nothing else of the checkout changes, and its hooks, settings and address rewrites have no say.
 
-`moved-on` when the forge's `main` is not the checkout's; `refused-state`, naming them, when the checkout holds commits the forge does not; `usage` for a shallow checkout, another account's, or `--base`.
+`moved-on` when the checkout's `main` is no longer `--base`, or the forge's `main` is not the checkout's; retrying the same `--id` with the original base finds the signed commit. `refused-state`, naming them, when the checkout holds commits the forge does not, and for a file that is missing or cannot be shown; `usage` for a shallow checkout, another account's, or `--yes` without `--base`.
 
 Answers as the first form, with `checkout`, and `checkout_moved` when the checkout's `main` moved meanwhile: the forge holds the signature and a fetch brings it.
 

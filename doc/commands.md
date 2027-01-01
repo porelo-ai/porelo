@@ -578,9 +578,9 @@ and `--json` prints its result for a program.
 | `porelo project member add PROJECT LOGIN --role admin\|developer`, `porelo project member remove PROJECT LOGIN`, `porelo project member role PROJECT LOGIN admin\|developer`, `porelo project member lock PROJECT LOGIN`, `porelo project member unlock PROJECT LOGIN` | Adds, removes, changes, locks or unlocks members. |
 | `porelo project init CHECKOUT [--name NAME] [--json] [--project PROJECT [--yes]] [--central ADDRESS] [--upstream ADDRESS] [--review required\|optional]` | Prints a draft project file for a checkout. |
 | `porelo project repository add PROJECT NAME --upstream ADDRESS [--central ADDRESS] [--review required\|optional]`, `porelo project repository change PROJECT NAME [--upstream ADDRESS] [--central ADDRESS] [--review required\|optional]`, `porelo project repository remove PROJECT NAME` | Shows repository entries to write into the project file. |
-| `porelo project sign PROJECT [--yes --base REVISION] [--id ID] [--json]` | Shows a project file, then signs it with your approval. |
-| `porelo project sign-repository-file PROJECT REPOSITORY [--yes --base REVISION] [--id ID] [--json]` | Shows a repository’s settings, then signs them with your approval. |
-| `porelo project sign-repository-file [-C PATH] [--yes] [--id ID] [--json]` | Signs repository settings through your registered checkouts. |
+| `porelo project sign PROJECT [--full] [--yes --base REVISION] [--id ID] [--json]` | Shows what changed in a project file since it was last signed, then signs it with your approval. |
+| `porelo project sign-repository-file PROJECT REPOSITORY [--full] [--yes --base REVISION] [--id ID] [--json]` | Shows what changed in a repository’s settings since they were last signed, then signs them with your approval. |
+| `porelo project sign-repository-file [-C PATH] [--full] [--yes --base REVISION] [--id ID] [--json]` | Shows and signs repository settings through your registered checkouts. |
 | `porelo project review PROJECT [NAME] required\|optional` | Shows the review setting to write into the project file. |
 | `porelo project verify --repository GIT-DIR --signers FILE [--json]` | Host helper: checks a project file and its signature. |
 | `porelo project create-repository PROJECT [--review required\|optional]` | Creates a private project repository and its first file. |

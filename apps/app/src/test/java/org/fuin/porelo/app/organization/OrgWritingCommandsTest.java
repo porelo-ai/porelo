@@ -26,6 +26,7 @@ import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
+import org.fuin.porelo.organization.access.ProjectFiles;
 import org.fuin.porelo.organization.gittree.ProjectFile;
 import org.fuin.porelo.vault.HostCard;
 import org.fuin.porelo.vault.PersonCard;
@@ -1280,7 +1281,31 @@ class OrgWritingCommandsTest {
                             ProjectFile.REFUSED, null, null, "signed by someone gone", "their-key"),
                     "b".repeat(40),
                     "project:\n  name: \"demo\"\n# \u001b[2Jhidden\n",
-                    null);
+                    null,
+                    new ProjectFiles.Comparison.NotFound());
+
+    /** The same file, two lines of it changed since its signed version. */
+    private ProjectFile.Look changed() {
+        return new ProjectFile.Look(
+                look.read(),
+                look.revision(),
+                look.text(),
+                null,
+                new ProjectFiles.Comparison.Changed(
+                        "c".repeat(40),
+                        List.of(
+                                new ProjectFiles.Block(
+                                        12,
+                                        List.of(
+                                                new ProjectFiles.Line(
+                                                        ProjectFiles.Kind.KEPT, "egress:"),
+                                                new ProjectFiles.Line(
+                                                        ProjectFiles.Kind.REMOVED,
+                                                        "  - old.example.org"),
+                                                new ProjectFiles.Line(
+                                                        ProjectFiles.Kind.ADDED,
+                                                        "  - n\u200bew.example.org\u001b[2J"))))));
+    }
 
     private void readableCard() throws IOException {
         final Path card = dir.resolve("config/porelo/identity/card");
@@ -1334,6 +1359,114 @@ class OrgWritingCommandsTest {
                 .doesNotContain("\u001b");
     }
 
+    // Harm: a person signs a line they were not shown, or one that hid what it holds.
+    @Test
+    void aLookShowsTheChangesWithUnseenCharactersByNumberAndNoColorInAPipe() throws Exception {
+        readableCard();
+        look = changed();
+
+        assertThat(run("project", "sign", "demo")).as("what it said: %s", err).isZero();
+
+        assertThat(out.toString().lines().skip(4))
+                .containsExactly(
+                        "Compared with the last signed version, " + "c".repeat(40) + ":",
+                        "@@ line 12 @@",
+                        "   egress:",
+                        "-    - old.example.org",
+                        "+    - n<U+200B>ew.example.org<U+001B>[2J",
+                        "Having read it: porelo project sign demo --yes --base " + "b".repeat(40));
+        assertThat(out.toString()).doesNotContain("\u001b");
+    }
+
+    // Harm: a person who asks for the whole file, or has nothing to compare it with, gets a part.
+    @Test
+    void theWholeFileIsShownWhenAskedForAndWhereThereIsNothingToCompareWith() throws Exception {
+        readableCard();
+        final ProjectFile.Look first = look;
+        assertThat(run("project", "sign", "demo")).isZero();
+        assertThat(out.toString())
+                .contains("No earlier version with a valid signature was found")
+                .contains("# ?[2Jhidden");
+
+        out.getBuffer().setLength(0);
+        look = changed();
+        assertThat(run("project", "sign", "demo", "--full")).as("said: %s", err).isZero();
+        assertThat(out.toString())
+                .contains("The file, as signing would take it on:")
+                .contains("name: \"demo\"")
+                .contains("# ?[2Jhidden")
+                .doesNotContain("@@ line");
+
+        out.getBuffer().setLength(0);
+        look =
+                new ProjectFile.Look(
+                        first.read(),
+                        first.revision(),
+                        first.text(),
+                        null,
+                        new ProjectFiles.Comparison.Unreadable("c".repeat(40), "why \u001b[2J"));
+        assertThat(run("project", "sign", "demo")).isZero();
+        assertThat(out.toString())
+                .contains("c".repeat(40) + ", could not be read, so the whole file is shown")
+                .contains("name: \"demo\"")
+                .doesNotContain("\u001b");
+    }
+
+    // Harm: a program that reads the whole file loses it, or takes "not compared" for "no change".
+    @Test
+    void jsonKeepsTheWholeFileAndAddsTheRevisionAndTheChanges() throws Exception {
+        readableCard();
+        assertThat(run("project", "sign", "demo", "--json")).as("said: %s", err).isZero();
+        assertThat(answer().containsKey("changes")).isTrue();
+        assertThat(answer().get("changes")).as("nothing was compared").isNull();
+        assertThat(answer().get("compared_with")).isNull();
+
+        out.getBuffer().setLength(0);
+        look = changed();
+        assertThat(run("project", "sign", "demo", "--json")).isZero();
+        assertThat((String) answer().get("file")).contains("name: \"demo\"").contains("hidden");
+        assertThat(answer().get("compared_with")).isEqualTo("c".repeat(40));
+        assertThat(answer().get("changes"))
+                .isEqualTo(
+                        List.of(
+                                "@@ line 12 @@",
+                                "   egress:",
+                                "-    - old.example.org",
+                                "+    - n<U+200B>ew.example.org<U+001B>[2J"));
+        assertThat(answer().containsKey("not_compared")).isTrue();
+        assertThat(answer().get("not_compared")).isNull();
+    }
+
+    // Harm: a program takes a history that could not be read for a file nobody signed yet.
+    @Test
+    void jsonSaysWhyNothingWasCompared() throws Exception {
+        readableCard();
+        final ProjectFile.Look first = look;
+        final Map<ProjectFiles.Comparison, String> reasons =
+                Map.of(
+                        new ProjectFiles.Comparison.NotFound(),
+                        "no earlier version with a valid signature was found",
+                        new ProjectFiles.Comparison.Unreadable(null, "git \u001b[2Jfailed"),
+                        "git ?[2Jfailed");
+        for (final Map.Entry<ProjectFiles.Comparison, String> each : reasons.entrySet()) {
+            out.getBuffer().setLength(0);
+            look =
+                    new ProjectFile.Look(
+                            first.read(), first.revision(), first.text(), null, each.getKey());
+
+            assertThat(run("project", "sign", "demo", "--json")).isZero();
+
+            assertThat(answer().get("not_compared")).isEqualTo(each.getValue());
+            assertThat(answer().get("compared_with")).isNull();
+            assertThat(answer().get("changes")).isNull();
+        }
+
+        out.getBuffer().setLength(0);
+        look = new ProjectFile.Look(first.read(), first.revision(), null, "no text", null);
+        assertThat(run("project", "sign", "demo", "--json")).isZero();
+        assertThat(answer().get("not_compared")).as("nothing to show").isEqualTo("no text");
+    }
+
     @Test
     void aLookNamesWhatASignatureWouldNotChangeAndDoesNotOfferOne() throws Exception {
         readableCard();
@@ -1342,7 +1475,8 @@ class OrgWritingCommandsTest {
                         new ProjectFile.Read(ProjectFile.REFUSED, null, null, "why", null),
                         "b".repeat(40),
                         null,
-                        "it does not read");
+                        "it does not read",
+                        null);
 
         assertThat(run("project", "sign", "demo")).as("what it said: %s", err).isZero();
         assertThat(out.toString()).contains("it does not read").doesNotContain("--yes");
@@ -1360,10 +1494,12 @@ class OrgWritingCommandsTest {
                         new ProjectFile.Read(ProjectFile.READ, "b".repeat(40), null, null, "k"),
                         "b".repeat(40),
                         "text",
-                        null);
+                        null,
+                        new ProjectFiles.Comparison.Unchanged("c".repeat(40)));
 
         assertThat(run("project", "sign", "demo")).as("what it said: %s", err).isZero();
         assertThat(out.toString())
+                .contains("c".repeat(40) + ": the text is unchanged.")
                 .contains("another machine")
                 .contains("porelo project sign demo --yes --base " + "b".repeat(40));
     }
@@ -1381,12 +1517,7 @@ class OrgWritingCommandsTest {
     @Test
     void aLookAtWhatCannotBeReachedCannotSay() throws Exception {
         readableCard();
-        look =
-                new ProjectFile.Look(
-                        new ProjectFile.Read(ProjectFile.CANNOT_SAY, null, null, null),
-                        null,
-                        null,
-                        null);
+        look = ProjectFile.Look.cannotSay();
 
         assertThat(run("project", "sign", "demo", "--json")).isEqualTo(69);
     }

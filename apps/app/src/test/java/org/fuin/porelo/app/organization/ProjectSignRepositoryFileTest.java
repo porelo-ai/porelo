@@ -157,6 +157,33 @@ class ProjectSignRepositoryFileTest {
         assertThat(pushes).as("a retry does not push again").isEmpty();
     }
 
+    // Harm: a person signs settings without seeing what came in since somebody signed them.
+    @Test
+    void aLookShowsWhatChangedSinceTheSignatureAndTheWholeFileWhenAskedFor() throws Exception {
+        assertThat(run()).as("shown: %s", machine.err).isZero();
+        assertThat(machine.out.toString())
+                .as("nobody signed it yet")
+                .contains("No earlier version with a valid signature was found")
+                .contains("The file, as signing would take it on:");
+        assertThat(sign(tip(), "first")).as("signed: %s", machine.err).isZero();
+        final String signed = tip();
+        machine.git("pull", "-q", upstream.toString(), "trunk");
+        machine.write("porelo.yml", TEXT + "    - late.example.org\n");
+        machine.git("-c", "commit.gpgsign=false", "commit", "-q", "-a", "-m", "Late");
+        machine.git("push", "-q", upstream.toString(), "trunk");
+
+        assertThat(run()).as("shown: %s", machine.err).isZero();
+        assertThat(machine.out.toString())
+                .contains("Compared with the last signed version, " + signed + ":")
+                .contains("+      - late.example.org")
+                .contains("sign-repository-file demo web --yes --base " + tip())
+                .doesNotContain("The file, as signing would take it on:");
+
+        assertThat(run("--full")).as("shown: %s", machine.err).isZero();
+        assertThat(machine.out.toString())
+                .contains("The file, as signing would take it on:\n" + TEXT);
+    }
+
     private RepositoryOwnSettings.Found settings() {
         return RepositoryOwnSettings.ofOrganization(
                 machine.context(),
@@ -166,6 +193,10 @@ class ProjectSignRepositoryFileTest {
     }
 
     private int sign(final String base, final String id) {
+        return run("--yes", "--base", base, "--id", id, "--json");
+    }
+
+    private int run(final String... options) {
         machine.out.getBuffer().setLength(0);
         machine.err.getBuffer().setLength(0);
         final PoreloContext context =
@@ -203,17 +234,10 @@ class ProjectSignRepositoryFileTest {
                                                             machine.keyFiles.get(acting))),
                                             dir.resolve("memory")));
         }
-        return line.execute(
-                "project",
-                "sign-repository-file",
-                "demo",
-                "web",
-                "--yes",
-                "--base",
-                base,
-                "--id",
-                id,
-                "--json");
+        final List<String> all =
+                new ArrayList<>(List.of("project", "sign-repository-file", "demo", "web"));
+        all.addAll(List.of(options));
+        return line.execute(all.toArray(String[]::new));
     }
 
     private String tip() {

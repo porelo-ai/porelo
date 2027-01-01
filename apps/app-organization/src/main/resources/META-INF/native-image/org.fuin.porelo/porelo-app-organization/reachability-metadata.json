@@ -962,6 +962,9 @@
       "type": "org.fuin.porelo.app.organization.ProjectSignCommand",
       "fields": [
         {
+          "name": "full"
+        },
+        {
           "name": "project"
         },
         {
@@ -980,6 +983,9 @@
       "fields": [
         {
           "name": "checkout"
+        },
+        {
+          "name": "full"
         },
         {
           "name": "project"

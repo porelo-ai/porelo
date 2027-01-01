@@ -111,12 +111,96 @@ public interface ProjectFiles {
      *     could not be reached.
      * @param text The file as it stands, or {@code null} when there is none that can be shown.
      * @param blocked What a signature would not change, or {@code null} when one would do.
+     * @param comparison How the text differs from the last version under a valid signature, or
+     *     {@code null} when there is no text.
      */
     record Look(
             Read read,
             @Nullable String revision,
             @Nullable String text,
-            @Nullable String blocked) {}
+            @Nullable String blocked,
+            @Nullable Comparison comparison) {
+
+        /**
+         * A look that did not come about: the repository could not be reached.
+         *
+         * @return It.
+         */
+        public static Look cannotSay() {
+            return new Look(new Read(CANNOT_SAY, null, null, null), null, null, null, null);
+        }
+    }
+
+    /**
+     * How a file differs from its last version that carries a valid signature of someone who may
+     * sign it. Everything since that version is in it, whoever committed it.
+     */
+    sealed interface Comparison {
+
+        /**
+         * The text differs.
+         *
+         * @param revision The commit whose signature took on the earlier version.
+         * @param blocks The changed lines with a few unchanged ones around them, in their order.
+         */
+        record Changed(String revision, List<Block> blocks) implements Comparison {
+            /** Constructor. */
+            public Changed {
+                blocks = List.copyOf(blocks);
+            }
+        }
+
+        /**
+         * The text is the one signed.
+         *
+         * @param revision The commit whose signature took it on.
+         */
+        record Unchanged(String revision) implements Comparison {}
+
+        /** No earlier version carries a valid signature of someone who may sign the file now. */
+        record NotFound() implements Comparison {}
+
+        /**
+         * The earlier version or the history that holds it could not be read.
+         *
+         * @param revision The signed commit, or {@code null} when it was not found out.
+         * @param why Why.
+         */
+        record Unreadable(@Nullable String revision, String why) implements Comparison {}
+    }
+
+    /**
+     * Lines of a comparison that stand together.
+     *
+     * @param line The number of the first of them in the file as it stands.
+     * @param lines The lines, as the file holds them: whoever prints one makes it harmless.
+     */
+    record Block(int line, List<Line> lines) {
+        /** Constructor. */
+        public Block {
+            lines = List.copyOf(lines);
+        }
+    }
+
+    /**
+     * One line of a comparison.
+     *
+     * @param kind What became of it.
+     * @param text The line without its end.
+     */
+    record Line(Kind kind, String text) {}
+
+    /** What became of a line. */
+    enum Kind {
+        /** It stands in both versions. */
+        KEPT,
+        /** Only the signed version holds it. */
+        REMOVED,
+        /** Only the file as it stands holds it. */
+        ADDED,
+        /** Git's word on the line before it: that it has no line end. */
+        NOTE
+    }
 
     /** A repository file and the newest change whose signature takes responsibility for it. */
     record RepositoryLook(Look look, @Nullable String change) {}
@@ -234,7 +318,8 @@ public interface ProjectFiles {
      * @param keys The project's signing keys taken from the organization.
      * @return What it made, or made before under this id.
      * @throws IOException When the repository cannot be read or the change cannot be made.
-     * @throws Refused When the key may not sign, the tip moved, or the file is absent.
+     * @throws Refused When the key may not sign, the tip moved, or no file is there that can be
+     *     shown.
      */
     OrganizationWrites.Written signRepositoryFile(
             OrganizationWrites.Change change, String address, List<SigningKey> keys)
@@ -276,15 +361,15 @@ public interface ProjectFiles {
      * only then put into the checkout. Nothing else of the checkout is read by its own settings or
      * changed.
      *
-     * @param change Who acts, under which id; its base is not asked, since the main read is signed.
+     * @param change Who acts, against the checkout's main they read, under which id.
      * @param checkout The checkout's top directory.
      * @param upstream The repository's address, as the judged project file names it.
      * @param keys The project's signing keys.
      * @return What it made, or made before under this id.
      * @throws Refused {@code usage} when it is no checkout of this account or its origin names
      *     another address, {@code not-allowed} when the key may not sign, {@code moved-on} when the
-     *     forge's main is not what was read, {@code refused-state} when the checkout holds commits
-     *     the forge does not or no file.
+     *     checkout's or the forge's main is not what was read, {@code refused-state} when the
+     *     checkout holds commits the forge does not, or no file that can be shown.
      * @throws IOException When something unexpected happened; the change may have been made.
      */
     OrganizationWrites.Written signCheckout(

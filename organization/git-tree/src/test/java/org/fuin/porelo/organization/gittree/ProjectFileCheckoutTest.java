@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -13,6 +14,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.assertj.core.api.ThrowableAssert;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -22,8 +24,10 @@ import org.fuin.porelo.organization.OrganizationWrites.Change;
 import org.fuin.porelo.organization.OrganizationWrites.Written;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.ProjectFiles;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -160,8 +164,13 @@ class ProjectFileCheckoutTest {
     }
 
     private Written sign(final String holder, final String id) throws IOException {
+        return sign(holder, id, null);
+    }
+
+    private Written sign(final String holder, final String id, final @Nullable String base)
+            throws IOException {
         return file().signCheckout(
-                        new Change(new Acting(holder, key(holder)), null, id),
+                        new Change(new Acting(holder, key(holder)), base, id),
                         checkout,
                         forge.toString(),
                         rows());
@@ -331,6 +340,151 @@ class ProjectFileCheckoutTest {
         assertThat(second.again()).as("found, not made twice").isTrue();
         assertThat(second.revision()).isEqualTo(first.revision());
         assertThat(forgeMain()).isEqualTo(first.revision());
+    }
+
+    // Harm: a text pulled in after the person read the file is signed unseen.
+    @Test
+    void aMainThatMovedOnHereAndOnTheForgeSinceItWasReadIsNotSigned() throws Exception {
+        final String read = file().lookCheckout(checkout, rows()).look().revision();
+        Files.writeString(checkout.resolve("porelo.yml"), TEXT + "    - late.example.org\n");
+        git(checkout, "commit", "-q", "-a", "-m", "Came in after the reading");
+        git(checkout, "push", "-q", "origin", "main");
+        final String moved = checkoutMain();
+        assertThat(forgeMain()).as("both stand at the newer text").isEqualTo(moved);
+
+        assertThatThrownBy(() -> sign("carol", "late", read))
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        refused -> assertThat(refused.reason()).isEqualTo(Refused.MOVED_ON));
+
+        assertThat(forgeMain()).as("nothing is pushed").isEqualTo(moved);
+        assertThat(checkoutMain()).as("the checkout stays as it was").isEqualTo(moved);
+    }
+
+    // Harm: a person whose answer was lost is refused and signs a second time.
+    @Test
+    void aSigningAskedAgainWithTheRevisionReadAnswersWhatItMade() throws Exception {
+        final String read = checkoutMain();
+        final Written first = sign("carol", "again", read);
+
+        final Written second = sign("carol", "again", read);
+
+        assertThat(second.again()).as("found, though main moved on by the signature").isTrue();
+        assertThat(second.revision()).isEqualTo(first.revision());
+        assertThat(forgeMain()).isEqualTo(first.revision());
+    }
+
+    // Harm: one of the two forms compares with another version, and hides what the other shows.
+    @Test
+    void bothFormsShowEveryChangeSinceADevelopersSignature() throws Exception {
+        final String signed = sign("carol", "first").revision();
+        Files.writeString(checkout.resolve("porelo.yml"), TEXT + "    - one.example.org\n");
+        git(checkout, "commit", "-q", "-a", "-m", "One");
+        Files.writeString(
+                checkout.resolve("porelo.yml"),
+                TEXT + "    - one.example.org\n    - two.example.org\n");
+        git(checkout, "commit", "-q", "-a", "-m", "Two");
+        git(checkout, "push", "-q", "origin", "main");
+
+        for (final ProjectFile.RepositoryLook look :
+                List.of(
+                        file().lookCheckout(checkout, rows()),
+                        file().lookRepositoryFile(forge.toString(), rows()))) {
+            assertThat(look.look().comparison())
+                    .isInstanceOfSatisfying(
+                            ProjectFiles.Comparison.Changed.class,
+                            changed -> {
+                                assertThat(changed.revision()).isEqualTo(signed);
+                                assertThat(changed.blocks())
+                                        .flatExtracting(ProjectFiles.Block::lines)
+                                        .filteredOn(line -> line.kind() != ProjectFiles.Kind.KEPT)
+                                        .containsExactly(
+                                                new ProjectFiles.Line(
+                                                        ProjectFiles.Kind.ADDED,
+                                                        "    - one.example.org"),
+                                                new ProjectFiles.Line(
+                                                        ProjectFiles.Kind.ADDED,
+                                                        "    - two.example.org"));
+                            });
+        }
+    }
+
+    // Harm: the last signed decision was to take the file out, and the same text put back by
+    // anyone is called unchanged.
+    @Test
+    void aFilePutBackAfterASignedRemovalHasNoVersionToCompareWith() throws Exception {
+        sign("carol", "first");
+        git(checkout, "rm", "-q", "porelo.yml");
+        git(
+                checkout,
+                "-c",
+                "gpg.format=ssh",
+                "-c",
+                "user.signingkey=" + keyFiles.get("carol"),
+                "commit",
+                "-q",
+                "-S",
+                "-m",
+                "Take it out");
+        Files.writeString(checkout.resolve("porelo.yml"), TEXT);
+        git(checkout, "add", "-A");
+        git(checkout, "commit", "-q", "-m", "Put it back");
+        git(checkout, "push", "-q", "origin", "main");
+
+        for (final ProjectFile.RepositoryLook look :
+                List.of(
+                        file().lookCheckout(checkout, rows()),
+                        file().lookRepositoryFile(forge.toString(), rows()))) {
+            assertThat(look.look().comparison()).isEqualTo(new ProjectFiles.Comparison.NotFound());
+        }
+    }
+
+    // Harm: a file nobody can be shown is signed unseen, or the look ends without a word of it.
+    @Test
+    void aFileThatCannotBeShownIsNamedByItsKindAndNotSigned() throws Exception {
+        final Path file = checkout.resolve("porelo.yml");
+        final Map<String, byte[]> unshown =
+                Map.of(
+                        "exceeds 1 MiB",
+                        "#".repeat(1024 * 1024 + 1).getBytes(StandardCharsets.UTF_8),
+                        "not UTF-8 text",
+                        new byte[] {'#', (byte) 0xff, '\n'});
+        for (final Map.Entry<String, byte[]> each : unshown.entrySet()) {
+            Files.write(file, each.getValue());
+            isNamedAndNotSigned(each.getKey());
+        }
+        Files.delete(file);
+        Files.writeString(checkout.resolve("other.txt"), "text\n");
+        Files.createSymbolicLink(file, Path.of("other.txt"));
+        isNamedAndNotSigned("a symbolic link");
+    }
+
+    private void isNamedAndNotSigned(final String kind) throws IOException {
+        git(checkout, "add", "-A");
+        git(checkout, "commit", "-q", "-m", "No text");
+        git(checkout, "push", "-q", "origin", "main");
+        final String main = forgeMain();
+
+        for (final ProjectFile.RepositoryLook look :
+                List.of(
+                        file().lookCheckout(checkout, rows()),
+                        file().lookRepositoryFile(forge.toString(), rows()))) {
+            assertThat(look.look().text()).as(kind).isNull();
+            assertThat(look.look().blocked()).contains("cannot be shown").contains(kind);
+        }
+        final Change change = new Change(new Acting("carol", key("carol")), main, "unseen");
+        for (final ThrowableAssert.ThrowingCallable signing :
+                List.<ThrowableAssert.ThrowingCallable>of(
+                        () -> sign("carol", "unseen", main),
+                        () -> file().signRepositoryFile(change, forge.toString(), rows()))) {
+            assertThatThrownBy(signing)
+                    .as(kind)
+                    .isInstanceOfSatisfying(
+                            Refused.class,
+                            refused ->
+                                    assertThat(refused.reason()).isEqualTo(Refused.REFUSED_STATE));
+        }
+        assertThat(forgeMain()).as("nothing is signed").isEqualTo(main);
     }
 
     @Test

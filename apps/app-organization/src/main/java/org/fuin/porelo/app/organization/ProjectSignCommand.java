@@ -2,7 +2,6 @@ package org.fuin.porelo.app.organization;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.account.AccountContext;
 import org.fuin.porelo.app.account.OrganizationAccess;
@@ -17,15 +16,17 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
 /**
- * Signs a project's own file anew, for an admin who has read it. Without {@code --yes} it shows the
- * file and why it stands refused, and changes nothing: whoever signs takes on the whole of it, so
- * {@code --yes} needs the revision they read.
+ * Signs a project's own file anew, for an admin who has read it. Without {@code --yes} it shows
+ * what changed in it since it was last signed and why it stands refused, and changes nothing:
+ * whoever signs takes on the whole of it, so {@code --yes} needs the revision they read.
  */
 @Command(
         name = "sign",
         mixinStandardHelpOptions = true,
         exitCodeOnInvalidInput = 64,
-        description = "Shows a project's own file, and with --yes signs it anew.")
+        description =
+                "Shows what changed in a project's own file since it was last signed, and with --yes"
+                        + " signs it anew.")
 public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
 
     /** Reads the file; replaced by a test, which has no forge to read it from. */
@@ -58,6 +59,12 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
 
     @Option(names = "--yes", description = "Signs it, as it stands at --base.")
     private boolean yes;
+
+    @Option(names = "--full", description = "Shows the whole file, not only what changed in it.")
+    private boolean full;
+
+    /** What was read, for the lines a person gets. */
+    private ProjectFiles.@Nullable Look seen;
 
     Looks looks =
             (machine, address, place) ->
@@ -105,6 +112,7 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
                                                 null));
         final ProjectRepositoryCommand.Place place = places.of(machine, project, login);
         final ProjectFiles.Look look = looks.of(machine, place.address(), place);
+        seen = look;
         final ProjectFiles.Read read = look.read();
         if (ProjectFiles.CANNOT_SAY.equals(read.state())) {
             throw new Refused(Refused.CANNOT_SAY, "the project repository cannot be reached", null);
@@ -117,6 +125,7 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
         answer.put("why", read.why());
         answer.put("signer", read.signer());
         answer.put("file", look.text());
+        SigningText.answer(answer, look);
         answer.put("blocked", look.blocked());
         return answer;
     }
@@ -146,12 +155,9 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
         final Object why = answer.get("why");
         line("State: " + answer.get("state") + (why == null ? "" : ": " + why));
         line("Signed by: " + answer.get("signer"));
-        if (answer.get("file") instanceof String file) {
-            line("The file, as signing would take it on:");
-            for (final String each : List.of(file.split("\n", -1))) {
-                // Anyone with write access wrote it; a line says nothing that moves the terminal.
-                line(each);
-            }
+        final ProjectFiles.Look look = seen;
+        if (look != null) {
+            SigningText.print(spec(), look, full);
         }
         final String signing =
                 "porelo project sign "

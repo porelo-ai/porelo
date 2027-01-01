@@ -37,10 +37,11 @@ import picocli.CommandLine.Parameters;
         mixinStandardHelpOptions = true,
         exitCodeOnInvalidInput = 64,
         description = {
-            "Shows a repository's porelo.yml, and with --yes signs it anew.",
+            "Shows what changed in a repository's porelo.yml since it was last signed, and with"
+                    + " --yes signs it anew.",
             "Without PROJECT and REPOSITORY it signs the checkout it runs in, or the one -C names,"
                     + " at its main: from the checkouts 'porelo setup' named of the organization's"
-                    + " and the projects' repositories, with no project taken and no --base."
+                    + " and the projects' repositories, with no project taken."
         })
 public class ProjectSignRepositoryFileCommand extends OrgWriting {
 
@@ -58,10 +59,11 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
             description = "The repository in its project file.")
     private String repository = "";
 
-    @Option(
-            names = "--yes",
-            description = "Signs it, as it stands at --base or at the checkout's main.")
+    @Option(names = "--yes", description = "Signs it, as it stands at --base.")
     private boolean yes;
+
+    @Option(names = "--full", description = "Shows the whole file, not only what changed in it.")
+    private boolean full;
 
     @Option(
             names = "-C",
@@ -88,6 +90,9 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
 
     Organization organization = ProjectSignRepositoryFileCommand::fromCheckout;
 
+    /** What was read, for the lines a person gets. */
+    private ProjectFiles.@Nullable Look seen;
+
     /** Whether the checkout's main moved while it was signed, so it lacks the signature yet. */
     private boolean checkoutMoved;
 
@@ -106,19 +111,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
             throw new Refused(Refused.USAGE, "name both PROJECT and REPOSITORY, or neither", null);
         }
         fromCheckout = project.isEmpty();
-        if (kept()) {
-            if (base() != null) {
-                throw new Refused(
-                        Refused.USAGE,
-                        "--base goes with PROJECT REPOSITORY: a checkout's main is signed as read",
-                        null);
-            }
-            if (!yes && id() != null) {
-                throw new Refused(Refused.USAGE, "--id goes with --yes", null);
-            }
-            return yes ? super.answer(machine) : lookKept(machine);
-        }
-        if (checkout != null) {
+        if (!kept() && checkout != null) {
             throw new Refused(Refused.USAGE, "-C goes without PROJECT and REPOSITORY", null);
         }
         if (yes && base() == null) {
@@ -127,7 +120,10 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
         if (!yes && (base() != null || id() != null)) {
             throw new Refused(Refused.USAGE, "--base and --id go with --yes", null);
         }
-        return yes ? super.answer(machine) : look(machine);
+        if (yes) {
+            return super.answer(machine);
+        }
+        return kept() ? lookKept(machine) : look(machine);
     }
 
     @Override
@@ -292,9 +288,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
     private Map<String, @Nullable Object> lookKept(final AccountContext machine)
             throws IOException {
         final Target target = kept(machine);
-        final ProjectFiles.RepositoryLook shown =
-                reading(machine).lookCheckout(here(), target.keys());
-        return looked(shown);
+        return looked(reading(machine).lookCheckout(here(), target.keys()));
     }
 
     private Target target(final AccountContext machine) throws IOException {
@@ -337,13 +331,12 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
 
     private Map<String, @Nullable Object> look(final AccountContext machine) throws IOException {
         final Target target = target(machine);
-        final ProjectFiles.RepositoryLook shown =
-                reading(machine).lookRepositoryFile(target.address(), target.keys());
-        return looked(shown);
+        return looked(reading(machine).lookRepositoryFile(target.address(), target.keys()));
     }
 
-    private Map<String, @Nullable Object> looked(final ProjectFiles.RepositoryLook shown) {
-        final ProjectFiles.Look look = shown.look();
+    private Map<String, @Nullable Object> looked(final ProjectFiles.RepositoryLook found) {
+        final ProjectFiles.Look look = found.look();
+        seen = look;
         final ProjectFiles.Read read = look.read();
         if (ProjectFiles.CANNOT_SAY.equals(read.state())) {
             throw new Refused(Refused.CANNOT_SAY, "the repository cannot be reached", null);
@@ -352,11 +345,12 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
         more(answer);
         answer.put("revision", look.revision());
         answer.put("of", of());
-        answer.put("change", shown.change());
+        answer.put("change", found.change());
         answer.put("state", read.state());
         answer.put("why", read.why());
         answer.put("signer", read.signer());
         answer.put("file", look.text());
+        SigningText.answer(answer, look);
         answer.put("blocked", look.blocked());
         return answer;
     }
@@ -391,12 +385,9 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
         final Object why = answer.get("why");
         line("State: " + answer.get("state") + (why == null ? "" : ": " + why));
         line("Signed by: " + answer.get("signer"));
-        if (answer.get("file") instanceof String file) {
-            line("The file, as signing would take it on:");
-            for (final String each : List.of(file.split("\n", -1))) {
-                // Anybody with write access may have put terminal controls in the file.
-                line(each);
-            }
+        final ProjectFiles.Look look = seen;
+        if (look != null) {
+            SigningText.print(spec(), look, full);
         }
         if (answer.get("blocked") != null) {
             line("A signature would not do: " + answer.get("blocked"));
@@ -405,7 +396,8 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
                     answer.containsKey("checkout")
                             ? "Having read it: porelo project sign-repository-file -C "
                                     + answer.get("checkout")
-                                    + " --yes"
+                                    + " --yes --base "
+                                    + answer.get("revision")
                             : "Having read it: porelo project sign-repository-file "
                                     + project
                                     + " "

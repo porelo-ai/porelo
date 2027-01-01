@@ -354,12 +354,13 @@ class TreeObjectsTest {
                     List.of("nowhere", "file/x", "link/x", "module/x", "twice/z")) {
                 assertThat(repository.object(commit, none)).as(none).isEmpty();
             }
-            for (final String other : List.of("link", "module", "twice")) {
-                assertThatThrownBy(() -> repository.object(commit, other))
-                        .as(other)
-                        .isInstanceOf(CardException.class)
-                        .hasMessage("expected a regular file");
-            }
+            Map.of("link", "a symbolic link", "module", "a submodule", "twice", "a folder")
+                    .forEach(
+                            (other, kind) ->
+                                    assertThatThrownBy(() -> repository.object(commit, other))
+                                            .as(other)
+                                            .isInstanceOf(CardException.class)
+                                            .hasMessage("expected a regular file, not " + kind));
         }
     }
 

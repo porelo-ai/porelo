@@ -93,7 +93,7 @@ In detail: [`identity revoke`](commands-details.md#identity-revoke).
 
 You want to sign a project's `project.yml` again after another edit left it refused. Only a current, unlocked project admin can sign `project.yml`.
 
-1. Inspect the file and read its current revision:
+1. Read what changed in the file since it was last signed:
 
 ```text
 $ porelo project sign demo
@@ -101,17 +101,28 @@ Project: demo
 Revision: <revision>
 State: refused: ...
 Signed by: ...
-The file, as signing would take it on:
-...
+Compared with the last signed version, <signed revision>:
+@@ line 12 @@
+   egress:
+     domains:
+       - registry.example.org
+-      - old.example.org
++      - new.example.org
 Having read it: porelo project sign demo --yes --base <revision>
 ```
 
-2. After reading the file, run the printed command with `--yes --base REVISION` to sign it.
+- A line with `-` was taken out, a line with `+` was added. A terminal shows them in red and green.
+- A character you could not see is shown by its number, such as `<U+200B>`.
+- To read the whole file, add `--full`. Where no signed version is there to compare with, you get the whole file at once.
+
+2. After reading it, run the printed command with `--yes --base REVISION` to sign it. You sign the whole file.
 
 You want to sign a repository's `porelo.yml` as a project admin or developer.
 
-- **From a project taken on this machine:** run `porelo project sign-repository-file PROJECT REPOSITORY` to read the file, then add `--yes --base REVISION` to sign it.
-- **From your own checkouts:** run `porelo project sign-repository-file -C PATH` to read the file, then `porelo project sign-repository-file -C PATH --yes` to sign the checkout's `main`.
+- **From a project taken on this machine:** run `porelo project sign-repository-file PROJECT REPOSITORY` to read what changed, then add `--yes --base REVISION` to sign it.
+- **From your own checkouts:** run `porelo project sign-repository-file -C PATH` to read what changed, then add `--yes --base REVISION` to sign the checkout's `main`.
+
+In detail: [`project sign`](commands-details.md#project-sign).
 
 ## Leaving an organization
 

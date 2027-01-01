@@ -97,7 +97,7 @@ class ProjectSignRepositoryFileCheckoutTest {
     void aDeveloperSignsTheCheckoutTheyRunInWithNoProjectTaken() throws Exception {
         final String read = main(web);
 
-        assertThat(run("-C", web.toString(), "--yes", "--id", "sign-web", "--json"))
+        assertThat(run("-C", web.toString(), "--yes", "--base", read, "--id", "sign-web", "--json"))
                 .as("signed: %s", machine.err)
                 .isZero();
 
@@ -122,7 +122,10 @@ class ProjectSignRepositoryFileCheckoutTest {
                 .contains("Repository: web")
                 .contains("repo.example.org")
                 .contains(
-                        "Having read it: porelo project sign-repository-file -C " + web + " --yes");
+                        "Having read it: porelo project sign-repository-file -C "
+                                + web
+                                + " --yes --base "
+                                + main(web));
         assertThat(main(web)).as("a look signs nothing").isEqualTo(main(forge));
     }
 
@@ -133,7 +136,7 @@ class ProjectSignRepositoryFileCheckoutTest {
         git(web, "remote", "set-url", "origin", elsewhere.toString());
         final String read = main(forge);
 
-        assertThat(run("-C", web.toString(), "--yes", "--json")).isEqualTo(66);
+        assertThat(run("-C", web.toString(), "--yes", "--base", read, "--json")).isEqualTo(66);
 
         assertThat(machine.answer().get("reason")).isEqualTo("not-found");
         assertThat(String.valueOf(machine.answer().get("words")))
@@ -152,17 +155,55 @@ class ProjectSignRepositoryFileCheckoutTest {
             final String origin, final int code, final String said) throws Exception {
         git(web, "remote", "set-url", "origin", origin);
 
-        assertThat(run("-C", web.toString(), "--yes", "--json")).isEqualTo(code);
+        assertThat(run("-C", web.toString(), "--yes", "--base", main(web), "--json"))
+                .isEqualTo(code);
 
         assertThat(String.valueOf(machine.answer().get("words"))).contains(said);
         assertThat(machine.out.toString() + machine.err).doesNotContain("marker-secret");
     }
 
+    // Harm: what came into the checkout since the person read it is signed unseen.
     @Test
-    void aBaseHasNoPlaceInTheCheckoutsForm() {
-        assertThat(run("-C", web.toString(), "--yes", "--base", "a".repeat(40), "--json"))
-                .as("the checkout's main is signed as read")
+    void aSigningWithoutTheRevisionReadOrWithAnOlderOneSignsNothing() throws Exception {
+        final String read = main(web);
+        Files.writeString(web.resolve("porelo.yml"), TEXT + "    - late.example.org\n");
+        git(web, "commit", "-q", "-a", "-m", "Came in after the reading");
+        git(web, "push", "-q", "origin", "main");
+        final String moved = main(forge);
+
+        assertThat(run("-C", web.toString(), "--yes", "--json")).as("no revision").isEqualTo(64);
+        assertThat(String.valueOf(machine.answer().get("words"))).contains("--base");
+        assertThat(run("-C", web.toString(), "--base", read, "--json"))
+                .as("a look takes none")
                 .isEqualTo(64);
+        assertThat(run("-C", web.toString(), "--yes", "--base", read, "--json"))
+                .as("main moved on")
+                .isEqualTo(65);
+        assertThat(machine.answer().get("reason")).isEqualTo("moved-on");
+
+        assertThat(main(forge)).as("nothing is signed").isEqualTo(moved);
+        assertThat(main(web)).isEqualTo(moved);
+    }
+
+    // Harm: a person signs a repository's file without seeing what came in since it was signed.
+    @Test
+    void aLookShowsWhatChangedSinceTheSignatureAndTheWholeFileWhenAskedFor() throws Exception {
+        assertThat(run("-C", web.toString(), "--yes", "--base", main(web), "--json")).isZero();
+        final String signed = main(web);
+        Files.writeString(web.resolve("porelo.yml"), TEXT + "    - late.example.org\n");
+        git(web, "commit", "-q", "-a", "-m", "One more");
+        git(web, "push", "-q", "origin", "main");
+
+        assertThat(run("-C", web.toString())).as("shown: %s", machine.err).isZero();
+        assertThat(machine.out.toString())
+                .contains("Compared with the last signed version, " + signed + ":")
+                .contains("+      - late.example.org")
+                .doesNotContain("The file, as signing would take it on:");
+
+        assertThat(run("-C", web.toString(), "--full")).as("shown: %s", machine.err).isZero();
+        assertThat(machine.out.toString())
+                .contains("The file, as signing would take it on:\n" + TEXT)
+                .contains("    - late.example.org");
     }
 
     @Test
@@ -170,7 +211,7 @@ class ProjectSignRepositoryFileCheckoutTest {
         acting = "bob";
         final String read = main(forge);
 
-        assertThat(run("-C", web.toString(), "--yes", "--json")).isEqualTo(65);
+        assertThat(run("-C", web.toString(), "--yes", "--base", read, "--json")).isEqualTo(65);
 
         assertThat(machine.answer().get("reason")).isEqualTo("not-allowed");
         assertThat(main(forge)).isEqualTo(read);

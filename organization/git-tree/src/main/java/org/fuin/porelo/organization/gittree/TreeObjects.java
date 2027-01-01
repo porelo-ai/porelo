@@ -52,6 +52,10 @@ final class TreeObjects implements AutoCloseable {
 
     private static final int TREE = 0040000;
 
+    private static final int LINK = 0120000;
+
+    private static final int MODULE = 0160000;
+
     private final CommandRunner runner;
 
     private final Supplier<Command> batch;
@@ -128,9 +132,18 @@ final class TreeObjects implements AutoCloseable {
             return Optional.empty();
         }
         if ((entry.mode() & KIND) != FILE) {
-            throw new CardException("expected a regular file");
+            throw new CardException("expected a regular file, not " + kind(entry.mode()));
         }
         return Optional.of(entry.id());
+    }
+
+    private static String kind(final int mode) {
+        return switch (mode & KIND) {
+            case TREE -> "a folder";
+            case LINK -> "a symbolic link";
+            case MODULE -> "a submodule";
+            default -> "an entry of another kind";
+        };
     }
 
     /**

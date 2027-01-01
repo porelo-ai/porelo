@@ -27,6 +27,7 @@ import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.ProjectFiles;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.RegistryText;
@@ -839,6 +840,51 @@ final class TreeRepository implements AutoCloseable {
      */
     String text(final String object) {
         return ReadTimings.measure(ReadTimings.Phase.READ, () -> readText(object));
+    }
+
+    /**
+     * Compares a file's text at two commits, whole text against whole text: the two blobs are all
+     * git is given, and nothing of a repository can have a line left out.
+     *
+     * @param before The earlier commit.
+     * @param after The later commit.
+     * @param path The file, which both hold.
+     * @return The changed lines with three unchanged ones around each change; none when the text is
+     *     the same.
+     * @throws CardException When either text cannot be read, or git's answer does not hold the
+     *     difference.
+     */
+    List<ProjectFiles.Block> differences(
+            final String before, final String after, final String path) {
+        final String earlier = blob(before, path);
+        final String later = blob(after, path);
+        // Read for their bounds: what is no text, or too long, is refused and not compared.
+        final String earlierText = text(earlier);
+        final String laterText = text(later);
+        if (earlier.equals(later)) {
+            return List.of();
+        }
+        final List<ProjectFiles.Block> blocks =
+                TextDifferences.read(
+                        require(
+                                "diff",
+                                "--text",
+                                "--no-ext-diff",
+                                "--no-textconv",
+                                "--no-renames",
+                                "--no-color",
+                                "--unified=3",
+                                "--inter-hunk-context=0",
+                                "--end-of-options",
+                                earlier,
+                                later));
+        TextDifferences.check(earlierText, laterText, blocks);
+        return blocks;
+    }
+
+    private String blob(final String commit, final String path) {
+        return object(commit, path)
+                .orElseThrow(() -> new CardException(commit + " holds no " + path));
     }
 
     private String readText(final String object) {

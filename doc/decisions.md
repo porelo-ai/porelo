@@ -1651,7 +1651,7 @@ signs the whole file. Signing anew is an empty commit with the trailer `Porelo-S
 file's newest change, so the file stays byte for byte; a trailer anyone can write only says which signature to judge, and one
 whose signer is no admin is refused like that person's change. So does a file whose signer is no admin now: a removed, locked or demoted admin's signature counts for
 nothing from that moment, since the signer writes a commit's date, and every new start of the project stops until another admin runs
-`porelo project sign`, which shows them the file and signs only the revision they name. A machine keeps the date of the newest change it accepted, and refuses an older one, since anyone
+`porelo project sign`, which shows them what changed since the last signed version and signs only the revision they name. A machine keeps the date of the newest change it accepted, and refuses an older one, since anyone
 with write access could otherwise bring back an older signed file, with no force push. A machine new to the project has
 no such date. This is simpler than judging every commit that ever changed the file, and it is the operator's choice.
 The date is kept per repository under one form of its address, whatever spelling it is read by: https, http or ssh, or

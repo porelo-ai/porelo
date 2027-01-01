@@ -1,0 +1,2 @@
+title: "`porelo project sign` and `porelo project sign-repository-file` show what changed in the file since its last signed version, and the whole file with `--full`; signing from a checkout takes `--yes --base REVISION`, so a text that came in after the reading is never signed"
+type: changed

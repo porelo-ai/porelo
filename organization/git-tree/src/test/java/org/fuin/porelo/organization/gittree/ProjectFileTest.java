@@ -25,6 +25,7 @@ import org.fuin.porelo.organization.OrganizationWrites.Change;
 import org.fuin.porelo.organization.OrganizationWrites.Written;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.ProjectFiles;
 import org.fuin.porelo.testing.OpeningRunner;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
@@ -1032,7 +1033,8 @@ class ProjectFileTest {
 
         assertThat(look.read().state()).isEqualTo(ProjectFile.REFUSED);
         assertThat(look.text()).isNull();
-        assertThat(look.blocked()).contains("does not read");
+        assertThat(look.comparison()).as("nothing to compare, and never 'unchanged'").isNull();
+        assertThat(look.blocked()).contains("does not read").contains("a symbolic link");
         refusedAs(
                 Refused.REFUSED_STATE,
                 () ->
@@ -1153,6 +1155,331 @@ class ProjectFileTest {
         assertThat(look.revision()).isEqualTo(tip);
         assertThat(look.text()).isEqualTo(TEXT);
         assertThat(git("rev-parse", "HEAD")).isEqualTo(tip);
+    }
+
+    /** A commit by nobody: what anyone with write access can push. */
+    private String unsigned(final String path, final String text) throws IOException {
+        Files.writeString(repo.resolve(path), text);
+        git("add", "-A");
+        git("commit", "-q", "-m", "unsigned");
+        return git("rev-parse", "HEAD");
+    }
+
+    private ProjectFiles.Comparison comparison(final List<SigningKey> keys) throws IOException {
+        return java.util.Objects.requireNonNull(
+                file().look(repo.toString(), keys, "demo").comparison());
+    }
+
+    /** The changed lines with their mark, and git's notes, without the unchanged ones. */
+    private static List<String> changes(final ProjectFiles.Comparison comparison) {
+        assertThat(comparison).isInstanceOf(ProjectFiles.Comparison.Changed.class);
+        return ((ProjectFiles.Comparison.Changed) comparison)
+                .blocks().stream()
+                        .flatMap(block -> block.lines().stream())
+                        .filter(line -> line.kind() != ProjectFiles.Kind.KEPT)
+                        .map(
+                                line ->
+                                        switch (line.kind()) {
+                                                    case REMOVED -> "-";
+                                                    case ADDED -> "+";
+                                                    default -> "";
+                                                }
+                                                + line.text())
+                        .toList();
+    }
+
+    private static String comparedWith(final ProjectFiles.Comparison comparison) {
+        assertThat(comparison).isInstanceOf(ProjectFiles.Comparison.Changed.class);
+        return ((ProjectFiles.Comparison.Changed) comparison).revision();
+    }
+
+    // Harm: an admin signs a change of the first unsigned commit having been shown the second's.
+    @Test
+    void aLookShowsEveryChangeSinceTheLastSignedVersion() throws Exception {
+        final String signed = git("rev-parse", "HEAD");
+        final String first = TEXT.replace("security_class: \"online\"", "security_class: \"open\"");
+        unsigned("project.yml", first);
+        unsigned("other.txt", "another file\n");
+        unsigned("project.yml", first + "  second:\n");
+
+        final ProjectFiles.Comparison comparison = comparison(rows());
+
+        assertThat(comparedWith(comparison)).as("the last signed version").isEqualTo(signed);
+        assertThat(changes(comparison))
+                .containsExactly(
+                        "-  security_class: \"online\"",
+                        "+  security_class: \"open\"",
+                        "+  second:");
+        final List<ProjectFiles.Block> blocks =
+                ((ProjectFiles.Comparison.Changed) comparison).blocks();
+        assertThat(blocks).extracting(ProjectFiles.Block::line).containsExactly(1, 10);
+        assertThat(blocks.getFirst().lines().getFirst())
+                .as("three unchanged lines stand around a change")
+                .isEqualTo(new ProjectFiles.Line(ProjectFiles.Kind.KEPT, "project:"));
+    }
+
+    // Harm: what a person who lost the right put in counts as read and is never shown.
+    @Test
+    void aVersionSignedByAWithdrawnKeyOrAnOutsiderIsNotTheOneComparedWith() throws Exception {
+        final String signed = git("rev-parse", "HEAD");
+        commit("project.yml", TEXT + "# withdrawn\n", "gone");
+        commit("project.yml", TEXT + "# withdrawn\n# developer\n", "carol");
+        commit("project.yml", TEXT + "# withdrawn\n# developer\n# outsider\n", "mallory");
+        final List<SigningKey> keys =
+                List.of(
+                        row("alice", "admin"),
+                        row("carol", "developer"),
+                        new SigningKey(
+                                "gone",
+                                "admin",
+                                key("gone"),
+                                LocalDate.of(2000, 1, 1),
+                                LocalDate.of(2999, 1, 1),
+                                "2026-01-01"));
+
+        final ProjectFiles.Comparison comparison = comparison(keys);
+
+        assertThat(comparedWith(comparison)).isEqualTo(signed);
+        assertThat(changes(comparison))
+                .containsExactly("+# withdrawn", "+# developer", "+# outsider");
+    }
+
+    // Harm: an admin reads again what one of them took on already, and overlooks what is new.
+    @Test
+    void aSignatureAnewIsTheVersionComparedWith() throws Exception {
+        unsigned("project.yml", TEXT + "# taken on\n");
+        final String anew = emptyCommit("alice", SIGNS_ANEW);
+        emptyCommit("mallory", SIGNS_ANEW);
+        unsigned("project.yml", TEXT + "# taken on\n# new\n");
+
+        final ProjectFiles.Comparison comparison = comparison(rows());
+
+        assertThat(comparedWith(comparison)).isEqualTo(anew);
+        assertThat(changes(comparison)).containsExactly("+# new");
+    }
+
+    // Harm: a change is called none, or a file nobody changed is read as changed.
+    @Test
+    void aTextThatIsTheSignedOneAgainIsUnchanged() throws Exception {
+        final String signed = git("rev-parse", "HEAD");
+        assertThat(comparison(rows())).isEqualTo(new ProjectFiles.Comparison.Unchanged(signed));
+
+        unsigned("project.yml", TEXT + "# came\n");
+        unsigned("project.yml", TEXT);
+
+        assertThat(comparison(rows())).isEqualTo(new ProjectFiles.Comparison.Unchanged(signed));
+    }
+
+    // Harm: a file nobody allowed ever signed is offered as if only a part of it were new.
+    @Test
+    void aFileNobodyWhoMaySignSignedHasNoVersionToCompareWith() throws Exception {
+        unsigned("project.yml", TEXT + "# more\n");
+
+        assertThat(comparison(aliceGone())).isEqualTo(new ProjectFiles.Comparison.NotFound());
+    }
+
+    // Harm: git's "Binary files differ" stands in for a line that grants something.
+    @Test
+    void noByteAndNoAttributeOfTheRepositoryHidesAChangedLine() throws Exception {
+        unsigned(".gitattributes", "* -diff\n* binary\n");
+        unsigned("project.yml", TEXT + "# a\u0000b\n# granted\n");
+
+        assertThat(changes(comparison(rows()))).containsExactly("+# a\u0000b", "+# granted");
+    }
+
+    // Harm: an answer of git that names no change is read as "nothing changed".
+    @Test
+    void twoTextsGitNamesNoDifferenceOfAreUnreadableAndNotUnchanged() throws Exception {
+        final String signed = git("rev-parse", "HEAD");
+        unsigned("project.yml", TEXT + "# more\n");
+        for (final String said :
+                List.of("", "Binary files a/x and b/x differ\n", "@@ -1 +1 @@\n")) {
+            final ProjectFile silent =
+                    new ProjectFile(
+                            new OpeningRunner(
+                                    runner,
+                                    command ->
+                                            command.arguments().contains("diff")
+                                                    ? new CommandResult(command, 0, said, "")
+                                                    : runner.run(command)),
+                            FetchAccess.NONE,
+                            CommitSigning.agent(""),
+                            dir.resolve("memory"));
+
+            final ProjectFile.Look look = silent.look(repo.toString(), rows(), "demo");
+
+            assertThat(look.comparison())
+                    .as("git said: %s", said)
+                    .isInstanceOfSatisfying(
+                            ProjectFiles.Comparison.Unreadable.class,
+                            unreadable -> assertThat(unreadable.revision()).isEqualTo(signed));
+            assertThat(look.text()).as("the whole file is there to show").endsWith("# more\n");
+        }
+    }
+
+    // Harm: a git that fails in the search ends the look, or reads as "never signed".
+    @Test
+    void aHistoryThatCannotBeReadLeavesTheWholeFile() throws Exception {
+        final String signed = git("rev-parse", "HEAD");
+        unsigned("project.yml", TEXT + "# more\n");
+
+        final ProjectFile.Look search = lookWithout("--diff-merges=first-parent");
+        assertThat(search.comparison())
+                .isInstanceOfSatisfying(
+                        ProjectFiles.Comparison.Unreadable.class,
+                        unreadable -> assertThat(unreadable.revision()).isNull());
+        assertThat(search.text()).endsWith("# more\n");
+
+        final ProjectFile.Look comparing = lookWithout("diff");
+        assertThat(comparing.comparison())
+                .isInstanceOfSatisfying(
+                        ProjectFiles.Comparison.Unreadable.class,
+                        unreadable -> assertThat(unreadable.revision()).isEqualTo(signed));
+        assertThat(comparing.text()).endsWith("# more\n");
+    }
+
+    /** A look for which git times out on every command with this argument. */
+    private ProjectFile.Look lookWithout(final String argument) throws IOException {
+        final List<String> failed = new ArrayList<>();
+        final java.util.function.Consumer<Command> failing =
+                command -> {
+                    if (command.arguments().contains(argument)) {
+                        failed.add(argument);
+                        throw CommandException.timedOut(
+                                command, java.time.Duration.ofSeconds(1), "");
+                    }
+                };
+        final ProjectFile.Look look =
+                new ProjectFile(
+                                new OpeningRunner(
+                                        runner,
+                                        command -> {
+                                            failing.accept(command);
+                                            return runner.run(command);
+                                        },
+                                        failing),
+                                FetchAccess.NONE,
+                                CommitSigning.agent(""),
+                                dir.resolve("memory"))
+                        .look(repo.toString(), rows(), "demo");
+        assertThat(failed).as("git was asked with %s", argument).isNotEmpty();
+        return look;
+    }
+
+    // Harm: the last signed decision was to take the file out, and the same text put back by
+    // anyone is called unchanged.
+    @Test
+    void aFilePutBackAfterASignedRemovalHasNoVersionToCompareWith() throws Exception {
+        Files.delete(repo.resolve("project.yml"));
+        git("add", "-A");
+        emptyCommit("alice", "take it out");
+        unsigned("project.yml", TEXT);
+
+        assertThat(comparison(rows())).isEqualTo(new ProjectFiles.Comparison.NotFound());
+    }
+
+    // Harm: git's answer arrives in part, and what is missing is signed unseen.
+    @Test
+    void anAnswerOfGitThatDoesNotMakeTheLaterTextIsUnreadable() throws Exception {
+        final String signed = git("rev-parse", "HEAD");
+        unsigned("project.yml", "# first\n" + TEXT + "# a\n# last");
+        final Map<String, java.util.function.UnaryOperator<String>> broken =
+                Map.of(
+                        "a block is missing",
+                        said -> said.substring(0, said.lastIndexOf("\n@@ ") + 1),
+                        "a block stands elsewhere",
+                        said ->
+                                said.replaceFirst(
+                                        "(?s)(.*\n@@ -)[0-9]+(,[0-9]+ \\+)[0-9]+", "$15$25"),
+                        "an added line is another",
+                        said -> said.replace("+# a\n", "+# b\n"),
+                        "an unchanged line is another",
+                        said -> said.replace("\n project:\n", "\n projects:\n"),
+                        "the missing last line end is not named",
+                        said -> said.replace("\\ No newline at end of file\n", ""));
+        final List<String> believed = new ArrayList<>();
+        for (final Map.Entry<String, java.util.function.UnaryOperator<String>> each :
+                broken.entrySet()) {
+            final ProjectFile partly =
+                    new ProjectFile(
+                            new OpeningRunner(
+                                    runner,
+                                    command -> {
+                                        final CommandResult result = runner.run(command);
+                                        if (!command.arguments().contains("diff")) {
+                                            return result;
+                                        }
+                                        final String said = result.standardOutput();
+                                        final String changed = each.getValue().apply(said);
+                                        assertThat(changed).as(each.getKey()).isNotEqualTo(said);
+                                        return new CommandResult(command, 0, changed, "");
+                                    }),
+                            FetchAccess.NONE,
+                            CommitSigning.agent(""),
+                            dir.resolve("memory"));
+
+            if (!(partly.look(repo.toString(), rows(), "demo").comparison()
+                            instanceof ProjectFiles.Comparison.Unreadable unreadable)
+                    || !signed.equals(unreadable.revision())) {
+                believed.add(each.getKey());
+            }
+        }
+        assertThat(believed).as("broken answers taken for whole").isEmpty();
+        assertThat(changes(comparison(rows())))
+                .as("git's own answer")
+                .containsExactly("+# first", "+# a", "+# last", "\\ No newline at end of file");
+    }
+
+    // Harm: what came in by a merge stands in no commit of its own on the line and is not shown.
+    @Test
+    void whatAMergeBroughtInIsShown() throws Exception {
+        final String signed = git("rev-parse", "HEAD");
+        git("checkout", "-q", "-b", "side");
+        unsigned("project.yml", TEXT + "# from the side\n");
+        git("checkout", "-q", "main");
+        git("merge", "-q", "--no-ff", "-m", "a merge", "side");
+
+        final ProjectFiles.Comparison comparison = comparison(rows());
+
+        assertThat(comparedWith(comparison)).isEqualTo(signed);
+        assertThat(changes(comparison)).containsExactly("+# from the side");
+    }
+
+    // Harm: a change of white space or line ends, which can change what YAML means, is left out.
+    @Test
+    void whiteSpaceAndLineEndsAreCompared() throws Exception {
+        commit("project.yml", TEXT + "# a\n# b\n# c\n", "alice");
+        unsigned("project.yml", TEXT + "# a\r\n#  b\n# c");
+
+        assertThat(changes(comparison(rows())))
+                .containsExactly(
+                        "-# a",
+                        "-# b",
+                        "-# c",
+                        "+# a\r",
+                        "+#  b",
+                        "+# c",
+                        "\\ No newline at end of file");
+    }
+
+    // Harm: a file put where a signed link stood is called unchanged, or the link's target
+    // compared.
+    @Test
+    void aSignedLinkIsNamedAsWhatCannotBeComparedWith() throws Exception {
+        Files.delete(repo.resolve("project.yml"));
+        Files.createSymbolicLink(repo.resolve("project.yml"), Path.of("elsewhere"));
+        git("add", "-A");
+        final String link = emptyCommit("alice", "a link");
+        Files.delete(repo.resolve("project.yml"));
+        unsigned("project.yml", TEXT);
+
+        assertThat(comparison(rows()))
+                .isInstanceOfSatisfying(
+                        ProjectFiles.Comparison.Unreadable.class,
+                        unreadable -> {
+                            assertThat(unreadable.revision()).isEqualTo(link);
+                            assertThat(unreadable.why()).contains("a symbolic link");
+                        });
     }
 
     @Test

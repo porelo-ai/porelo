@@ -5,11 +5,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.fuin.porelo.app.account.Offer;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.access.Refusals;
 import org.fuin.porelo.vault.RegistryText;
 import org.jspecify.annotations.Nullable;
+import picocli.CommandLine.Help.Ansi;
+import picocli.CommandLine.Help.Ansi.Style;
 import picocli.CommandLine.Model.CommandSpec;
 
 /** How the organization's commands answer: one object, or a refusal by its reason. */
@@ -168,6 +171,21 @@ final class OrgOutput {
     /** Prints a line for a person, whatever a file put into it. */
     static void line(final CommandSpec spec, final String line) {
         spec.commandLine().getOut().println(RegistryText.printable(line));
+        spec.commandLine().getOut().flush();
+    }
+
+    /**
+     * Prints a line for a person in a color, where standard output is a terminal that shows one.
+     * The color goes around a line already made harmless, so nothing a file held can choose it.
+     */
+    static void line(final CommandSpec spec, final Style color, final String line) {
+        final Ansi ansi = spec.commandLine().getColorScheme().ansi();
+        final String harmless = RegistryText.printable(line);
+        // A variable of the environment can turn picocli's colors on for a pipe too.
+        final boolean colored = ansi == Ansi.ON || ansi.enabled() && Offer.atTerminal();
+        spec.commandLine()
+                .getOut()
+                .println(colored ? color.on() + harmless + color.off() : harmless);
         spec.commandLine().getOut().flush();
     }
 

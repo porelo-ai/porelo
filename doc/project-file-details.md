@@ -567,12 +567,14 @@ Rewriting history beneath the accepted change also refuses it. Local allowance c
 
 A project admin or developer can sign the current file:
 
-1. Read it with `porelo project sign-repository-file PROJECT REPOSITORY`.
+1. Read [what changed since it was last signed](commands-details.md#what-is-shown-before-signing) with
+   `porelo project sign-repository-file PROJECT REPOSITORY`, or the whole file with `--full`.
 2. Sign that revision with `--yes --base REVISION`; `--id ID` makes retries safe.
 
 This pushes an empty signed commit with `Porelo-Signs-Anew: porelo.yml` to `central` from the judged project file,
 on the default branch. With organization, project and repository checkouts, use
-`porelo project sign-repository-file -C PATH --yes` to sign the checkout's read `main` instead.
+`porelo project sign-repository-file -C PATH --yes --base REVISION` to sign the checkout's `main` instead, while it
+stands at the revision read.
 The signature accepts the current file, including preceding unsigned changes. Another signer has no effect,
 and signing does not repair rewritten history.
 
