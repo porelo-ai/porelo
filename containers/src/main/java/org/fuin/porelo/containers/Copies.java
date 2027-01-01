@@ -17,6 +17,9 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.core.archive.ArchiveRefused;
+import org.fuin.porelo.core.archive.TarEntry;
+import org.fuin.porelo.core.archive.TarReader;
 import org.fuin.porelo.supervisor.Deadlines;
 import org.jspecify.annotations.Nullable;
 
@@ -213,6 +216,8 @@ final class Copies implements AutoCloseable {
             } finally {
                 open.remove(program);
             }
+        } catch (ArchiveRefused ex) {
+            throw new Refused(400, String.valueOf(ex.getMessage()));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new Refused(503, "the task's containers are being taken down");
@@ -354,6 +359,8 @@ final class Copies implements AutoCloseable {
             } finally {
                 open.remove(program);
             }
+        } catch (ArchiveRefused ex) {
+            throw new Refused(400, String.valueOf(ex.getMessage()));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new Refused(503, "the task's containers are being taken down");

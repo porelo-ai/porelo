@@ -10,6 +10,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.process.Command;
@@ -47,6 +51,29 @@ final class PodmanFiles implements TaskFiles {
                     + " [ \"$r\" = \"$p\" ] || exit 4; [ -f \"$p\" ] || exit 5;"
                     + " exec 3< \"$p\" || exit 1; [ -f /proc/self/fd/3 ] || exit 5;"
                     + " exec head -c \"$n\" <&3";
+
+    /** The image holds no {@code tar}. */
+    static final int COPY_NO_TAR = 3;
+
+    /** Nothing at the path that the user can read. */
+    static final int COPY_MISSING = 4;
+
+    /**
+     * The script that sends a file or a folder of a running container as an archive: the path, the
+     * folder it lies in and its name there are its arguments, never its text.
+     */
+    static final String COPY_SCRIPT =
+            "p=$1; d=$2; n=$3; command -v tar >/dev/null 2>&1 || exit 3;"
+                    + " [ -e \"$p\" ] || [ -L \"$p\" ] || exit 4;"
+                    + " [ ! -d \"$p\" ] || exec tar -cf - -C \"$p\" .;"
+                    + " exec tar -cf - -C \"$d\" \"./$n\"";
+
+    /** What starts a step of root's, which looks for programs only where the agent writes none. */
+    private static final List<String> OF_ROOT =
+            List.of("/usr/bin/env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "/bin/sh");
+
+    /** How long what reads a program's output may take to see that the program is gone. */
+    private static final Duration GONE = Duration.ofSeconds(5);
 
     /** What podman puts into every container itself and names in no answer. */
     private static final List<String> ALWAYS_COVERED =
@@ -241,7 +268,7 @@ final class PodmanFiles implements TaskFiles {
     }
 
     /**
-     * Copies a path out of a container onto this machine.
+     * Copies a path out of a running container onto this machine, by the way this container allows.
      *
      * <p>Used to collect what a login left behind, so the credential is read by the same extractor
      * that reads one from a directory on the node - rather than by a second implementation that
@@ -253,12 +280,150 @@ final class PodmanFiles implements TaskFiles {
      */
     @Override
     public void copyOut(final String container, final String source, final Path target) {
+        copyOut(Podman.AGENT_USER, container, source, target);
+    }
+
+    @Override
+    public void copyOutAsRoot(final String container, final String source, final Path target) {
+        copyOut(Podman.ROOT_USER, container, source, target);
+    }
+
+    private void copyOut(
+            final String user, final String container, final String source, final Path target) {
+        if (archivesWhileRunning(container)) {
+            copyFromOutside(container, source, target);
+        } else {
+            copyFromInside(user, container, source, target);
+        }
+    }
+
+    /**
+     * Copies out with {@code podman cp}, which reads the files of a container from this machine: of
+     * a stopped one always, and of a running one where {@link #archivesWhileRunning} says so.
+     *
+     * @param container Container to copy from.
+     * @param source Path inside it.
+     * @param target Path on this machine.
+     */
+    void copyFromOutside(final String container, final String source, final Path target) {
         settings.runner()
                 .runOrFail(
                         settings.podman(
                                 "cp",
                                 settings.target(container) + ":" + source,
                                 target.toString()));
+    }
+
+    /**
+     * Copies out what the image's own {@code tar} sends, started in the container. Podman's own
+     * start rather than the runner's: one limit holds for the whole copy, and what the task says
+     * beside the archive is never read, so that no message can hold it.
+     */
+    void copyFromInside(
+            final String user, final String container, final String source, final Path target) {
+        final String what = "'" + source + "' of " + container;
+        if (!source.startsWith("/") || UnpackedCopy.lastName(source).equals("..")) {
+            throw new ContainerException(what + " was not copied out: the path is not absolute");
+        }
+        final List<String> recorded = new ArrayList<>(List.of(settings.executable()));
+        recorded.addAll(copyArguments(user, container, source));
+        final Duration limit = settings.limits().get().machines(UnpackedCopy.LIMIT);
+        try (UnpackedCopy copy = new UnpackedCopy(source, target, what)) {
+            final int exit =
+                    ProgramSpan.around(
+                            recorded,
+                            container,
+                            span -> received(span, recorded, limit, copy, what));
+            switch (exit) {
+                case 0 -> copy.place();
+                case COPY_NO_TAR ->
+                        throw new CopyRefused(
+                                what
+                                        + " was not copied out: the files of this container are read"
+                                        + " inside it, and its image holds no tar");
+                case COPY_MISSING ->
+                        throw new ContainerException(
+                                what + " was not copied out: " + user + " finds nothing there");
+                default ->
+                        throw new ContainerException(
+                                what
+                                        + " was not copied out: reading it in the container ended"
+                                        + " with exit code "
+                                        + exit);
+            }
+        } catch (IOException ex) {
+            throw new ContainerException(what + " was not copied out", ex);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ContainerException("Interrupted while copying out " + what, ex);
+        }
+    }
+
+    /** Starts podman and unpacks what it sends, all within the limit. */
+    private static int received(
+            final ProgramSpan span,
+            final List<String> recorded,
+            final Duration limit,
+            final UnpackedCopy copy,
+            final String what)
+            throws IOException, InterruptedException {
+        final List<String> arguments = new ArrayList<>(recorded);
+        final String named = System.getProperty(Podman.NAMED);
+        if (named != null && !named.isBlank()) {
+            arguments.set(0, named);
+        }
+        final long until = System.nanoTime() + limit.toNanos();
+        final Process process =
+                new ProcessBuilder(arguments)
+                        .redirectError(ProcessBuilder.Redirect.DISCARD)
+                        .redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")))
+                        .start();
+        final FutureTask<Boolean> reading =
+                new FutureTask<>(() -> copy.read(process.getInputStream()), true);
+        final Thread unpacking = Thread.ofPlatform().daemon().name("task-copy-out").start(reading);
+        try {
+            reading.get(until - System.nanoTime(), TimeUnit.NANOSECONDS);
+            if (process.waitFor(until - System.nanoTime(), TimeUnit.NANOSECONDS)) {
+                return process.exitValue();
+            }
+            throw new TimeoutException();
+        } catch (TimeoutException ex) {
+            span.failed("TimedOut");
+            throw new ContainerException(
+                    what + " was not copied out within " + limit.toSeconds() + " seconds");
+        } catch (ExecutionException ex) {
+            span.failed("OutputRefused");
+            if (ex.getCause() instanceof ContainerException refused) {
+                throw refused;
+            }
+            throw new IllegalStateException("the copy out of a container failed", ex.getCause());
+        } finally {
+            copy.stop();
+            process.destroyForcibly();
+            unpacking.join(GONE);
+        }
+    }
+
+    /**
+     * Returns the arguments a copy out is read in the container with, without the executable.
+     *
+     * @param user {@link Podman#AGENT_USER} or {@link Podman#ROOT_USER}.
+     * @param container The task's container.
+     * @param source The path in it.
+     * @return Arguments.
+     */
+    List<String> copyArguments(final String user, final String container, final String source) {
+        final List<String> command =
+                new ArrayList<>(Podman.ROOT_USER.equals(user) ? OF_ROOT : List.of("sh"));
+        command.addAll(
+                List.of(
+                        "-c",
+                        COPY_SCRIPT,
+                        "sh",
+                        source,
+                        UnpackedCopy.parent(source),
+                        UnpackedCopy.lastName(source)));
+        return settings.exec(user, List.of(), settings.target(container), command);
     }
 
     @Override

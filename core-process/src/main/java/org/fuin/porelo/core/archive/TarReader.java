@@ -1,4 +1,4 @@
-package org.fuin.porelo.containers;
+package org.fuin.porelo.core.archive;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,12 +15,13 @@ import org.jspecify.annotations.Nullable;
  * it does not know, or what says the same thing twice, is refused. It opens nothing and keeps no
  * more than the head of one entry.
  */
-final class TarReader {
+public final class TarReader {
 
-    static final int BLOCK = 512;
+    /** How many bytes an archive is made of at a time. */
+    public static final int BLOCK = 512;
 
     /** The most bytes the long names and extensions of one entry may take together. */
-    static final int LARGEST_HEAD = 1 << 20;
+    private static final int LARGEST_HEAD = 1 << 20;
 
     /** The most bytes that may follow the archive's end, which fill up its last record. */
     private static final int LONGEST_FILLING = 1 << 20;
@@ -74,10 +75,18 @@ final class TarReader {
     /** Whether what a file has beside its content is passed over, as nothing is made of it. */
     private final boolean contentAlone;
 
+    /** The most bytes one long name or one block of extensions may take. */
+    private final int largestExtension;
+
     /** The kind of the last entry, as the archive says it. */
     private char type;
 
-    TarReader(final InputStream in) {
+    /**
+     * Constructor for an archive whose every entry is taken with all that is said of it.
+     *
+     * @param in The archive.
+     */
+    public TarReader(final InputStream in) {
         this(in, false);
     }
 
@@ -88,28 +97,48 @@ final class TarReader {
      * @param contentAlone Whether the attributes a file system keeps beside a file are passed over
      *     rather than refused: only for who takes the content and nothing else.
      */
-    TarReader(final InputStream in, final boolean contentAlone) {
-        this.in = in;
-        this.contentAlone = contentAlone;
+    public TarReader(final InputStream in, final boolean contentAlone) {
+        this(in, contentAlone, LARGEST_HEAD);
     }
 
-    /** Tells whether the last entry is a pipe. */
-    boolean pipe() {
+    /**
+     * Constructor with a smaller bound of what may stand before an entry.
+     *
+     * @param in The archive.
+     * @param largestExtension The most bytes one long name or one block of extensions may take.
+     */
+    public TarReader(final InputStream in, final int largestExtension) {
+        this(in, false, largestExtension);
+    }
+
+    private TarReader(
+            final InputStream in, final boolean contentAlone, final int largestExtension) {
+        this.in = in;
+        this.contentAlone = contentAlone;
+        this.largestExtension = largestExtension;
+    }
+
+    /**
+     * Tells whether the last entry is a pipe.
+     *
+     * @return Whether it is.
+     */
+    public boolean pipe() {
         return type == '6';
     }
 
-    private static Refused refused(final String why) {
-        return new Refused(400, "the archive is refused: " + why);
+    private static ArchiveRefused refused(final String why) {
+        return ArchiveRefused.of(why);
     }
 
     /**
      * Goes on to the next entry, past what is unread of the last one.
      *
      * @return It, or {@code null} after the last one.
-     * @throws Refused When the archive is not one this reads.
+     * @throws ArchiveRefused When the archive is not one this reads.
      * @throws IOException When it does not arrive.
      */
-    @Nullable TarEntry next() throws IOException {
+    public @Nullable TarEntry next() throws IOException {
         pass(left + filling);
         left = 0;
         filling = 0;
@@ -151,8 +180,9 @@ final class TarReader {
                     case '1' -> TarEntry.Kind.HARD_LINK;
                     case '3', '4', '6' -> TarEntry.Kind.OTHER;
                     default ->
-                            throw refused(
-                                    TarEntry.shown(name) + " is of a kind that is not read here");
+                            throw ArchiveRefused.naming(
+                                    TarEntry.shown(name) + " is of a kind that is not read here",
+                                    "an entry is of a kind that is not read here");
                 };
         while (name.length() > 1 && name.endsWith("/")) {
             name = name.substring(0, name.length() - 1);
@@ -161,7 +191,9 @@ final class TarReader {
         // A link's size is its file's, and nothing follows it.
         final long content = link ? 0 : before.size == null ? size : before.size;
         if (content < 0 || kind != TarEntry.Kind.FILE && content != 0) {
-            throw refused(TarEntry.shown(name) + " has a size it cannot have");
+            throw ArchiveRefused.naming(
+                    TarEntry.shown(name) + " has a size it cannot have",
+                    "an entry has a size it cannot have");
         }
         left = content;
         filling = filling(content);
@@ -183,9 +215,12 @@ final class TarReader {
     /**
      * Reads of the content of the entry.
      *
+     * @param buffer Takes them.
      * @return How many bytes, or -1 at its end.
+     * @throws ArchiveRefused When the archive ends within it.
+     * @throws IOException When it does not arrive.
      */
-    int read(final byte[] buffer) throws IOException {
+    public int read(final byte[] buffer) throws IOException {
         if (left == 0) {
             return -1;
         }
@@ -197,8 +232,8 @@ final class TarReader {
         return read;
     }
 
-    private static Refused early() {
-        return refused("it ends early");
+    private static ArchiveRefused early() {
+        return ArchiveRefused.early();
     }
 
     private void block() throws IOException {
@@ -278,6 +313,9 @@ final class TarReader {
         if (size < 0 || size > LARGEST_HEAD || all > LARGEST_HEAD - before.read) {
             throw refused("the head of an entry is larger than " + LARGEST_HEAD + " bytes");
         }
+        if (size > largestExtension) {
+            throw refused("the head of an entry is larger than " + largestExtension + " bytes");
+        }
         before.read += (int) all;
         final byte[] content = in.readNBytes((int) size);
         if (content.length < size) {
@@ -324,7 +362,9 @@ final class TarReader {
             }
             final String key = text.substring(space + 1, equals);
             if (found.put(key, text.substring(equals + 1, (int) end - 1)) != null) {
-                throw refused("the extension " + TarEntry.shown(key) + " is given twice");
+                throw ArchiveRefused.naming(
+                        "the extension " + TarEntry.shown(key) + " is given twice",
+                        "an extension is given twice");
             }
             at = (int) end;
         }
@@ -365,7 +405,9 @@ final class TarReader {
                 }
             }
         }
-        throw refused("the extension " + TarEntry.shown(key) + " is not taken");
+        throw ArchiveRefused.naming(
+                "the extension " + TarEntry.shown(key) + " is not taken",
+                "an entry has an extension that is not taken");
     }
 
     private String named() {

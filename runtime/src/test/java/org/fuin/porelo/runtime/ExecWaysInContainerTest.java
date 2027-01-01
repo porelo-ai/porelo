@@ -128,6 +128,53 @@ class ExecWaysInContainerTest {
                 .containsExactlyElementsOf(named.standardOutput().lines().toList());
     }
 
+    // Harm: a sign-in's folder comes out otherwise, or not at all, where podman cannot reach it.
+    @Test
+    void aFolderOfTheAgentAloneComesOutTheSameFromOutsideAndFromInside(@TempDir final Path dir)
+            throws Exception {
+        assertThat(
+                        ask(
+                                        ExecWay.NAMES_USERS,
+                                        Map.of(),
+                                        "sh",
+                                        "-c",
+                                        "mkdir -p ~/.example/keys && cd ~/.example"
+                                                + " && printf one > 'keys/a b' && printf two > file"
+                                                + " && chmod 0700 . keys && chmod 0600 'keys/a b'"
+                                                + " && chmod 0640 file")
+                                .exitCode())
+                .isZero();
+        final PodmanFiles files = (PodmanFiles) runtime(ExecWay.NAMES_USERS).files();
+
+        files.copyFromOutside(NAME, "/home/agent/.example", dir.resolve("outside"));
+        files.copyFromInside(
+                Podman.AGENT_USER, NAME, "/home/agent/.example", dir.resolve("inside"));
+
+        assertThat(listed(dir.resolve("outside")))
+                .containsExactly(
+                        " rwx------",
+                        "file rw-r----- two",
+                        "keys rwx------",
+                        "keys/a b rw------- one");
+        assertThat(listed(dir.resolve("inside"))).isEqualTo(listed(dir.resolve("outside")));
+    }
+
+    /** Every file and folder below one, itself first, with its mode and a file's content. */
+    private static List<String> listed(final Path folder) throws java.io.IOException {
+        final List<String> found = new java.util.ArrayList<>();
+        try (var all = Files.walk(folder)) {
+            for (final Path each : all.sorted().toList()) {
+                found.add(
+                        folder.relativize(each)
+                                + " "
+                                + java.nio.file.attribute.PosixFilePermissions.toString(
+                                        Files.getPosixFilePermissions(each))
+                                + (Files.isDirectory(each) ? "" : " " + Files.readString(each)));
+            }
+        }
+        return found;
+    }
+
     @Test
     void aCommandEndsWithTheSameCodeBothWays() {
         for (final String[] command :

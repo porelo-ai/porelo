@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import org.fuin.porelo.core.archive.TarEntry;
+import org.fuin.porelo.core.archive.TarReader;
 
 /**
  * Writes an archive anew from what was read of another, in the one form that GNU's tar, busybox and

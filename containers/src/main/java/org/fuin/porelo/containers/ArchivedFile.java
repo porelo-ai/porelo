@@ -11,6 +11,9 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import org.fuin.porelo.core.archive.ArchiveRefused;
+import org.fuin.porelo.core.archive.TarEntry;
+import org.fuin.porelo.core.archive.TarReader;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -116,7 +119,7 @@ public record ArchivedFile(long bytes, String sha256) {
         in.unread(first);
         try {
             return read(new TarReader(in, true), name, most, content);
-        } catch (final Refused ex) {
+        } catch (final ArchiveRefused ex) {
             throw new IOException(ex.getMessage(), ex);
         }
     }

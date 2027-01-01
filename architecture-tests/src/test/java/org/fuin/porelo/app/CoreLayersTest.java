@@ -171,6 +171,7 @@ class CoreLayersTest {
         return noClasses()
                 .that()
                 .resideInAnyPackage(
+                        CORE + ".archive..",
                         CORE + ".process..",
                         CORE + ".hardening..",
                         CORE + ".net..",

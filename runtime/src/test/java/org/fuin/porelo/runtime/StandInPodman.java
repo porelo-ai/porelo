@@ -43,6 +43,23 @@ final class StandInPodman {
      *     marker;;}.
      */
     StandInPodman(final Path directory, final String target, final List<String> answers) {
+        this(directory, target, "crun", answers);
+    }
+
+    /**
+     * Writes the stand-in for a container of another runtime: under gVisor it copies nothing from
+     * outside, as podman does not while the container runs.
+     *
+     * @param directory Where it and the calls it keeps go.
+     * @param target The id a task's commands name.
+     * @param runtime The program podman recorded for the container.
+     * @param answers Shell case arms, as for the other.
+     */
+    StandInPodman(
+            final Path directory,
+            final String target,
+            final String runtime,
+            final List<String> answers) {
         this.calls = directory.resolve("stand-in-calls");
         this.program = directory.resolve("stand-in-podman");
         this.files = directory.resolve("stand-in-files");
@@ -51,7 +68,7 @@ final class StandInPodman {
                         "\n",
                         "#!/bin/sh",
                         // Which runtime a container was made for: a question, no act on it.
-                        "if [ \"$1\" = container ]; then echo crun; exit 0; fi",
+                        "if [ \"$1\" = container ]; then echo '" + runtime + "'; exit 0; fi",
                         "d='" + calls + "'",
                         "mkdir -p \"$d\"",
                         "n=$(ls \"$d\" | grep -c '\\.args$')",
@@ -61,6 +78,7 @@ final class StandInPodman {
                         "done",
                         "if [ \"$1\" = cp ]; then",
                         "  [ \"$#\" -eq 3 ] || exit 125",
+                        "  [ '" + runtime + "' = crun ] || exit 125",
                         "  case \"$2\" in",
                         "    " + quoted(target + ":") + "/*) source=${2#*:};;",
                         "    *) exit 125;;",

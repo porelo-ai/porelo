@@ -41,6 +41,6 @@ final class PodmanRestarts implements TaskRestarts {
      */
     @Override
     public void copyOut(final String container, final String source, final Path target) {
-        new PodmanFiles(settings).copyOut(container, source, target);
+        new PodmanFiles(settings).copyFromOutside(container, source, target);
     }
 }

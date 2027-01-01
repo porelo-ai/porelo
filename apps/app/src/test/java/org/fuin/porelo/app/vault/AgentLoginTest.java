@@ -860,7 +860,10 @@ class AgentLoginTest {
                                                     definition(dir, "paste-code"),
                                                     // Seen by the last look alone, not the watch.
                                                     directory ->
-                                                            directory.endsWith("collected")
+                                                            directory
+                                                                            .getParent()
+                                                                            .getParent()
+                                                                            .endsWith("collected")
                                                                     ? written
                                                                     : java.util.Optional.empty()),
                                             List.of("example-cli", "auth", "login"),

@@ -39,6 +39,15 @@
             <artifactId>porelo-supervisor</artifactId>
         </dependency>
 
+        <!-- test: the archive a test writes block by block, so that it can be a wrong one. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-core-process</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
 </project>

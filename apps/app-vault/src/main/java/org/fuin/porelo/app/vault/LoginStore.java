@@ -20,6 +20,7 @@ import org.fuin.porelo.app.vault.AgentLogin.Detached;
 import org.fuin.porelo.app.vault.AgentLogin.Outcome;
 import org.fuin.porelo.app.vault.AgentLogin.Result;
 import org.fuin.porelo.app.vault.AgentLogin.Signing;
+import org.fuin.porelo.runtime.CopyRefused;
 import org.fuin.porelo.vault.oauth.TokenPurchase;
 import org.jspecify.annotations.Nullable;
 
@@ -523,9 +524,9 @@ final class LoginStore {
      * @param agent Whose credential this is.
      * @param container The login container.
      * @param configDirectory What the agent declares.
-     * @param into A directory to copy into.
+     * @param into A directory each look has a folder of its own in, while it lasts.
      * @param found Where to put what was found.
-     * @param stored Where to put what storing it answered.
+     * @param stored Where to put what storing it answered, or why it can never be collected.
      * @param ended Set when the login has ended.
      * @param ending Refuses what is found once the person detached.
      * @param opener What opens the vault.
@@ -557,10 +558,11 @@ final class LoginStore {
             }
             // Asked BEFORE the look: a login that has exited wrote everything it will write, so a
             // look after the mark is the last one, and it is taken while the tmpfs still exists.
-            final @Nullable Integer exit = exitOf(podman, container, marker);
+            @Nullable Integer exit = null;
             try {
-                podman.files().copyOut(container, contentsOf(configDirectory), into);
-                final java.util.Optional<Credential> credential = agent.extractor().apply(into);
+                exit = exitOf(podman, container, marker);
+                final java.util.Optional<Credential> credential =
+                        look(podman, agent, container, configDirectory, into);
                 if (credential.isEmpty()) {
                     if (exit != null) {
                         lastLook(podman, container, exit, exited);
@@ -593,6 +595,14 @@ final class LoginStore {
                             podman.containers().stop(container);
                         });
                 return;
+            } catch (final CopyRefused ex) {
+                // No later look changes it. Said by the path after the run, unless the person left.
+                ending.take(
+                        () -> {
+                            stored.set(notCollected(ex));
+                            podman.containers().stop(container);
+                        });
+                return;
             } catch (final RuntimeException ex) {
                 // The container may not be up yet, or the directory may not exist until the login
                 // writes it. Neither is worth reporting: this is a watch, not a check.
@@ -603,6 +613,43 @@ final class LoginStore {
                 continue;
             }
         }
+    }
+
+    /**
+     * Looks once for the credential, in a new and empty folder that is removed again: what one look
+     * brings neither adds to the next one's nor stands in its way.
+     */
+    private static java.util.Optional<Credential> look(
+            final org.fuin.porelo.runtime.container.ContainerRuntime podman,
+            final Signing agent,
+            final String container,
+            final String configDirectory,
+            final Path base) {
+        final Path folder = base.resolve("look");
+        try {
+            // There only where an earlier removal failed: then nothing more is copied beside it.
+            LoginSweeps.removeCopy(folder);
+            Files.createDirectory(folder);
+            final Path copied = Files.createDirectory(folder.resolve("copied"));
+            podman.files().copyOut(container, contentsOf(configDirectory), copied);
+            return agent.extractor().apply(copied);
+        } catch (final java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        } finally {
+            try {
+                LoginSweeps.removeCopy(folder);
+            } catch (final java.io.IOException ex) {
+                // A credential that was found is not lost over it: the next look begins with the
+                // same removal and copies nothing until it succeeds.
+            }
+        }
+    }
+
+    /** What is said of a sign-in that can never be copied out of its container. */
+    private static Result notCollected(final CopyRefused why) {
+        return failed(
+                Outcome.FAILED,
+                "the sign-in could not be collected, and nothing was stored: " + why.getMessage());
     }
 
     /**
@@ -622,6 +669,7 @@ final class LoginStore {
      * Returns how the login exited, once its holding process recorded it.
      *
      * @return The exit code, or {@code null} while the login runs.
+     * @throws CopyRefused When it can never be read.
      */
     static @Nullable Integer exitOf(
             final org.fuin.porelo.runtime.container.ContainerRuntime podman,
@@ -631,6 +679,8 @@ final class LoginStore {
             Files.deleteIfExists(marker);
             podman.files().copyOut(container, EXIT_MARKER, marker);
             return Integer.valueOf(Files.readString(marker).strip());
+        } catch (final CopyRefused ex) {
+            throw ex;
         } catch (final RuntimeException | java.io.IOException ex) {
             // Not written yet: the login runs.
             return null;
@@ -681,6 +731,15 @@ final class LoginStore {
         // a login that had already happened: measured on 2026-09-19 with a real subscription,
         // where the credential sat in the container and Porelo discarded it over an exit code
         // that says nothing about whether the login worked.
+        final Result refused = storedEarly.get();
+        if (early.get() == null && refused != null) {
+            // The watch found that nothing can ever be copied out, and stopped the login.
+            if (detached == null) {
+                out.print(TERMINAL_RESET);
+                out.flush();
+            }
+            return refused;
+        }
         // Copied out rather than read in place: the extractor runs on this machine and knows
         // each agent's own file layout, so the credential is read by the same code 'vault
         // import' uses rather than by something written twice.
@@ -699,8 +758,9 @@ final class LoginStore {
             // took its tmpfs with it, and a copy now finds what is still there, or nothing.
             java.util.Optional<Credential> left;
             try {
-                podman.files().copyOut(container, contentsOf(configDirectory), collected);
-                left = agent.extractor().apply(collected);
+                left = look(podman, agent, container, configDirectory, collected);
+            } catch (final CopyRefused ex) {
+                return notCollected(ex);
             } catch (final RuntimeException ex) {
                 left = java.util.Optional.empty();
             }

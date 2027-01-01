@@ -219,6 +219,30 @@ final class LoginSweeps {
         }
     }
 
+    /**
+     * Removes a copy of an agent's files with all that is in it, and nothing a link in it names. A
+     * folder is opened to its owner first, since the agent may have made it read-only.
+     *
+     * @param copy The copy, which may be missing.
+     * @throws java.io.IOException When something of it stays.
+     */
+    static void removeCopy(final Path copy) throws java.io.IOException {
+        if (Files.isDirectory(copy, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            Files.setPosixFilePermissions(
+                    copy, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+            final List<Path> inside;
+            try (java.util.stream.Stream<Path> entries = Files.list(copy)) {
+                inside = entries.toList();
+            } catch (final java.io.UncheckedIOException ex) {
+                throw ex.getCause();
+            }
+            for (final Path each : inside) {
+                removeCopy(each);
+            }
+        }
+        Files.deleteIfExists(copy);
+    }
+
     static void deleteTree(Path directory) {
         try (var walk = Files.walk(directory)) {
             walk.sorted(java.util.Comparator.reverseOrder())

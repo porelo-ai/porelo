@@ -715,6 +715,7 @@ class ModuleRelationsTest {
                                     "porelo-core-file",
                                     "porelo-contracts-base",
                                     "porelo-core")),
+                    Map.entry("org.fuin.porelo.core.archive..", CORE_PROCESS_MODULE),
                     Map.entry("org.fuin.porelo.core.process..", CORE_PROCESS_MODULE),
                     Map.entry("org.fuin.porelo.core.hardening..", CORE_PROCESS_MODULE),
                     Map.entry("org.fuin.porelo.core.net..", CORE_PROCESS_MODULE),

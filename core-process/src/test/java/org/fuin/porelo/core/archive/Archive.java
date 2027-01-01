@@ -1,26 +1,26 @@
-package org.fuin.porelo.containers;
+package org.fuin.porelo.core.archive;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 
 /** An archive a test writes block by block, so that it can be a wrong one. */
-final class Archive {
+public final class Archive {
 
     private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 
-    static byte[] latin(final String text) {
+    public static byte[] latin(final String text) {
         return text.getBytes(StandardCharsets.ISO_8859_1);
     }
 
-    Archive file(final String name, final String content) {
+    public Archive file(final String name, final String content) {
         return entry('0', name, "", 0644, latin(content));
     }
 
-    Archive folder(final String name) {
+    public Archive folder(final String name) {
         return entry('5', name, "", 0755, new byte[0]);
     }
 
-    Archive entry(
+    public Archive entry(
             final char type,
             final String name,
             final String target,
@@ -31,7 +31,7 @@ final class Archive {
     }
 
     /** A head alone, whose size may be a lie. */
-    Archive head(
+    public Archive head(
             final char type,
             final String name,
             final String target,
@@ -62,11 +62,11 @@ final class Archive {
     }
 
     /** An extension of the entry that follows. */
-    Archive extension(final String key, final String value) {
+    public Archive extension(final String key, final String value) {
         return entry('x', "pax", "", 0644, latin(record(key, value)));
     }
 
-    static String record(final String key, final String value) {
+    public static String record(final String key, final String value) {
         final String rest = " " + key + "=" + value + "\n";
         int length = rest.length() + 1;
         while (String.valueOf(length).length() + rest.length() != length) {
@@ -75,16 +75,16 @@ final class Archive {
         return length + rest;
     }
 
-    Archive raw(final byte[] some) {
+    public Archive raw(final byte[] some) {
         bytes.writeBytes(some);
         return this;
     }
 
-    byte[] open() {
+    public byte[] open() {
         return bytes.toByteArray();
     }
 
-    byte[] ended() {
+    public byte[] ended() {
         return raw(new byte[1024]).open();
     }
 }

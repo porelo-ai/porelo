@@ -50,6 +50,24 @@
 
     </dependencies>
 
+    <build>
+        <plugins>
+            <!-- The archive the tests write block by block, for the tests of who reads one. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>tests-jar</id>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
     <profiles>
 
         <!-- Runs the tests under the native-image tracing agent, which records every FFM downcall

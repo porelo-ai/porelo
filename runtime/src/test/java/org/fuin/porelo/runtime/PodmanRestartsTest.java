@@ -69,6 +69,22 @@ class PodmanRestartsTest extends TaskRestartsContract {
                                 directory.resolve("notes.txt").toString()));
     }
 
+    // Harm: the work of a stopped task is not recovered, since nothing runs in its container.
+    @Test
+    void copiesOutOfAStoppedGvisorTaskWithPodmansCopyAndStartsNothingInIt() {
+        final ContainerRuntime runtime = given();
+        agentWrites("/workspace/notes.txt", "marker\n");
+        podman.running = false;
+        podman.runtime = GvisorContainer.PROGRAM;
+
+        runtime.restarts()
+                .orElseThrow()
+                .copyOut(TASK, "/workspace/notes.txt", directory.resolve("notes.txt"));
+
+        assertThat(directory.resolve("notes.txt")).hasContent("marker");
+        assertThat(podman.calls).noneMatch(call -> call.contains("exec"));
+    }
+
     /**
      * A stand-in for podman that holds the one container {@link #ID}: it answers its id and its
      * process, stops and starts it, and copies a file out of it, running or not, as podman does.
@@ -78,6 +94,9 @@ class PodmanRestartsTest extends TaskRestartsContract {
 
         /** Whether the container runs. */
         boolean running;
+
+        /** The program podman recorded for it. */
+        String runtime = "crun";
 
         /** Its files by path, as text; a stop keeps them. */
         final Map<String, String> files = new LinkedHashMap<>();
@@ -100,6 +119,9 @@ class PodmanRestartsTest extends TaskRestartsContract {
             if (asked.size() == 4 && asked.get(0).equals("stop") && asked.get(3).equals(ID)) {
                 running = false;
                 return answered(command, ID);
+            }
+            if (asked.size() == 5 && asked.get(3).equals("{{.OCIRuntime}}")) {
+                return answered(command, runtime);
             }
             if (asked.size() == 5 && asked.get(3).startsWith("{{.OCIRuntime}}")) {
                 // A container of the machine's own runtime.

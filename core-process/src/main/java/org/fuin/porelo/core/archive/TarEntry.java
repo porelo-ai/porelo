@@ -1,4 +1,4 @@
-package org.fuin.porelo.containers;
+package org.fuin.porelo.core.archive;
 
 import java.nio.charset.StandardCharsets;
 
@@ -15,7 +15,7 @@ import java.nio.charset.StandardCharsets;
  * @param modified When it was changed, in seconds since 1970.
  * @param target Where a link leads, empty for all but a link.
  */
-record TarEntry(
+public record TarEntry(
         String name,
         Kind kind,
         int mode,
@@ -26,7 +26,7 @@ record TarEntry(
         String target) {
 
     /** What an entry is. */
-    enum Kind {
+    public enum Kind {
         /** A plain file. */
         FILE,
         /** A folder. */
@@ -39,14 +39,26 @@ record TarEntry(
         OTHER
     }
 
-    /** The same entry as root's, under another name. */
-    TarEntry ofRoot(final String other) {
+    /**
+     * Returns the same entry as root's, under another name.
+     *
+     * @param other The name.
+     * @return The entry.
+     */
+    public TarEntry ofRoot(final String other) {
         return new TarEntry(other, kind, mode, 0, 0, size, modified, target);
     }
 
-    /** A name for a message. */
-    static String shown(final String name) {
-        return StrictObject.shown(
-                new String(name.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8));
+    /**
+     * Returns a name for a message, cut and without control characters.
+     *
+     * @param name The name, one character for each byte.
+     * @return What is shown of it.
+     */
+    public static String shown(final String name) {
+        final String plain =
+                new String(name.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8)
+                        .replaceAll("\\p{Cntrl}", "?");
+        return plain.length() > 200 ? plain.substring(0, 200) + "..." : plain;
     }
 }

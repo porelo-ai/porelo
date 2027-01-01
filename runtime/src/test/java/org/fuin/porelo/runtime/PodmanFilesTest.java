@@ -36,9 +36,19 @@ class PodmanFilesTest extends TaskFilesContract {
         return ExecWay.NAMES_USERS;
     }
 
+    /** The program podman recorded for the task's container. */
+    protected String runtime() {
+        return "crun";
+    }
+
     @Override
     protected TaskFiles given(final Map<String, There> paths) {
         final List<String> read = new ArrayList<>();
+        // 'sh -c SCRIPT sh PATH FOLDER NAME' is a copy out, which really runs, over the files here.
+        read.add("if [ $# -eq 7 ]; then");
+        read.add("  f=" + StandInPodman.quoted(directory.resolve("stand-in-files").toString()));
+        read.add("  exec sh -c \"$3\" sh \"$f$5\" \"$f$6\" \"$7\"");
+        read.add("fi");
         read.add("p=$5; n=$6");
         read.add("case \"$p\" in");
         paths.forEach(
@@ -59,7 +69,8 @@ class PodmanFilesTest extends TaskFilesContract {
         read.add("esac");
         // 'sh -c SCRIPT sh PATH MOST': the path is the fifth word of the command.
         standIn =
-                new StandInPodman(directory, ID, List.of("sh) " + String.join("\n", read) + ";;"));
+                new StandInPodman(
+                        directory, ID, runtime(), List.of("sh) " + String.join("\n", read) + ";;"));
         try {
             for (final Map.Entry<String, There> entry : paths.entrySet()) {
                 final Path file = standIn.files().resolve(entry.getKey().substring(1));

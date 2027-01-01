@@ -75,6 +75,12 @@ public final class RecordingFiles implements TaskFiles {
         copy(state, container, source, target);
     }
 
+    @Override
+    public void copyOutAsRoot(final String container, final String source, final Path target) {
+        state.ask("copyOutAsRoot " + container);
+        copy(state, container, source, target);
+    }
+
     /**
      * Copies out as {@link #copyOut} does, without recording a call: for each role that copies.
      *

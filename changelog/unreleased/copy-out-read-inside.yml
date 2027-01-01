@@ -1,0 +1,2 @@
+title: "A sign-in whose container podman cannot copy from is collected by the image's own `tar`, run in that container, and one that can never be collected ends at once and says why"
+type: changed

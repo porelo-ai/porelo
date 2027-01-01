@@ -2,6 +2,7 @@ package org.fuin.porelo.containers;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.core.archive.TarEntry;
 
 /**
  * A path in a container or a name in an archive, as its parts. It is never opened on this host.

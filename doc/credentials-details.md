@@ -426,6 +426,11 @@ warning, since no task finds it there.
   and the copy lies under `$XDG_RUNTIME_DIR/porelo/login`. Swap can still reach both, so only an encrypted
   swap, or none, keeps it off every disk, an accepted risk ([the
   decision](decisions.md#a-sign-in-passes-through-plaintext-on-its-way-to-the-vault)).
+- Where podman cannot copy out of the running container, as under gVisor, the image's own `tar` reads the files inside
+  it as the agent, and Porelo unpacks what it sends. It takes files and folders alone: a link, a device, a path that
+  leads out, or more than 64 MiB, 10,000 entries, 32 levels or 60 seconds is not taken. An
+  archive that is refused, or an image without `tar`, ends the sign-in, which says so; what is only not there yet is
+  looked for again. Each look has an empty folder of its own, which is removed after it.
 - Ctrl-], Porelo's own detach key, ends the login from its terminal whatever the agent's login screen does
   with Ctrl-C: its container is removed, nothing it wrote is stored, and `vault login` says `cancelled` and
   exits 130. Press it once: two presses that the connection hands over together reach the login instead, and

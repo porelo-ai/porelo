@@ -29,11 +29,32 @@ public interface TaskFiles {
      * through {@link TaskRestarts}, which a runtime may lack. A runtime that refuses or cannot be
      * run throws {@link org.fuin.porelo.core.process.CommandException}.
      *
+     * <p>Where the runtime does not reach a running container's files, which {@link
+     * #archivesWhileRunning} tells, they are read in the container as the agent, by the image's own
+     * {@code tar}. What comes is unpacked beside the target and put in place once it is whole and
+     * holds files and folders alone; until then the target stays as it was. Only where this machine
+     * fails while it is put in place may part of it be there.
+     *
      * @param container Container name.
-     * @param source Path in the container.
+     * @param source An absolute path in the container. One that ends in {@code /.} names what is in
+     *     a folder; any other is copied into the target where that is a folder, and else as it.
      * @param target Path on the host.
+     * @throws org.fuin.porelo.runtime.CopyRefused When it can only be read in the container and the
+     *     image holds no {@code tar}, or what comes is not taken: asking again changes nothing.
+     * @throws org.fuin.porelo.runtime.ContainerException When it is not there, or could not be read
+     *     this time.
      */
     void copyOut(String container, String source, Path target);
+
+    /**
+     * As {@link #copyOut}, for a path that belongs to root: where it is read in the container, root
+     * reads it, and no program of the agent's is started for it.
+     *
+     * @param container Container name.
+     * @param source An absolute path in the container.
+     * @param target Path on the host.
+     */
+    void copyOutAsRoot(String container, String source, Path target);
 
     /**
      * Writes a file in the container, its directory made first, and sets its mode. A runtime
