@@ -30,6 +30,7 @@ import org.fuin.porelo.core.hardening.AccessList.Tag;
 import org.fuin.porelo.core.hardening.ClosedDirectories;
 import org.fuin.porelo.core.hardening.DirectoryAccess;
 import org.fuin.porelo.core.hardening.LinuxReadDescriptor;
+import org.fuin.porelo.wire.ProcessStart;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -198,12 +199,13 @@ class HostDirectoriesTest {
                 restore(uses);
             }
         }
-        // The first process of the machine started at another moment than these files say.
+        // Asked and not assumed: on some machines the first process starts at the first tick.
+        final String ended = "1 " + (ProcessStart.ticks(1).orElse(0L) + 1);
         Files.createDirectories(tasks().hostDirectories().resolve("starting"));
         for (final Path process : files("starting")) {
-            Files.writeString(process, "1 1");
+            Files.writeString(process, ended);
         }
-        Files.writeString(tasks().hostDirectories().resolve("starting/start-stray.pid"), "1 1");
+        Files.writeString(tasks().hostDirectories().resolve("starting/start-stray.pid"), ended);
     }
 
     private void startEndsBefore(final int change) throws IOException {

@@ -326,6 +326,11 @@ abstract class TaskRunCommandSupport {
         runner.answering("ps", rows);
     }
 
+    /** Answers the question which container a task's name stands for with this id. */
+    void found(final String id) {
+        runner.answering("{{.Id}}", id);
+    }
+
     PoreloContext context(Path dir, boolean hooksInstalled) throws IOException {
         return context(dir, hooksInstalled, name -> null);
     }
