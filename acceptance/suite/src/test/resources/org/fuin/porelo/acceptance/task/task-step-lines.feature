@@ -37,7 +37,7 @@ Feature: The steps of a start stand in the account's journal
             porelo task stop porelo-steplines_window >/dev/null 2>&1
             again=$(date +%s); sleep 1
             ask_daemon 600 TaskControl/Start '{"task":"window","project":"steplines","agent":"stub","repository":"steplines","clearance":"deny","keep":true}' >/dev/null 2>&1
-            for i in $(seq 20); do back=$(journalctl --user -t porelo-steps --since "@$again" -o cat --no-pager | grep -F " task=porelo-steplines_window start-"); [ -n "$back" ] && break; sleep 0.5; done
+            for i in $(seq 20); do back=$(journalctl --user -t porelo-steps --since "@$again" -o cat --no-pager | grep -F " task=porelo-steplines_window start-"); printf '%s\n' "$back" | grep -q "start-task end" && break; sleep 0.5; done
             printf '%s\n' "$back" | sed 's/^/brought back: /'
             journalctl --user -t porelo-steps --since "@$since" -o cat --no-pager | grep -E "marker-prompt|$HOME|\.git" && echo "a line says too much"
             porelo task remove porelo-steplines_cli --force >/dev/null 2>&1
