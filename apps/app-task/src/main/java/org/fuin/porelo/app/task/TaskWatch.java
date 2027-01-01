@@ -508,6 +508,7 @@ final class TaskWatch implements AutoCloseable {
             change(said, "project", old.row().project(), task.row().project());
             change(said, "class", old.row().securityClass(), task.row().securityClass());
             change(said, "state", old.row().state(), task.row().state());
+            change(said, "activity", old.row().activity(), task.row().activity());
             change(
                     said,
                     "helpers",

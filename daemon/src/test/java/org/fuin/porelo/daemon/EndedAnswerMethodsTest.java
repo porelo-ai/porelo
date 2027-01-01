@@ -117,4 +117,101 @@ class EndedAnswerMethodsTest {
                 .as("members of a row the contract lacks")
                 .isEmpty();
     }
+
+    /** Harm: whoever waits on the watch for an attended agent waits for good. */
+    @Test
+    void theDaemonsWatchSaysThatAnAttendedAgentEndedWhileItsContainerStaysUp() throws Exception {
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    default -> null;
+                                },
+                        dir);
+        final PoreloContext context =
+                new PoreloContext(
+                                new FakeCommandRunner()
+                                        .answering("ps", TASK + "\tUp 4 minutes\t1788500000\t0\n")
+                                        .answering("git status", "0 0"),
+                                new PoreloPaths(xdg, dir.resolve("bin")),
+                                args -> 0)
+                        .withRuntimes(org.fuin.porelo.runtime.TestRuntimes.PODMAN);
+        new TaskProfile(
+                        TaskProfile.VERSION,
+                        "example",
+                        TaskMode.AGENT,
+                        null,
+                        null,
+                        "2026-11-10T11:50:00Z",
+                        "prompt")
+                .writeTo(Files.createDirectories(context.paths().tasks().containerState(TASK)));
+        final var now = new java.util.concurrent.atomic.AtomicReference<>(NOW);
+        final var session =
+                new java.util.concurrent.atomic.AtomicReference<>(
+                        new AgentEnding.Session(true, null));
+        final AgentEnding ending =
+                new AgentEnding(
+                        new AgentEnding.Parts(
+                                context::commands,
+                                new Clock() {
+                                    @Override
+                                    public java.time.ZoneId getZone() {
+                                        return ZoneOffset.UTC;
+                                    }
+
+                                    @Override
+                                    public Clock withZone(final java.time.ZoneId zone) {
+                                        return this;
+                                    }
+
+                                    @Override
+                                    public Instant instant() {
+                                        return now.get();
+                                    }
+                                },
+                                (agent, lines) -> null,
+                                agent -> null,
+                                container -> {},
+                                (container, agent) -> session.get()));
+        final long end = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
+        final ContractCalls.Sent<org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer>
+                watching =
+                        new ContractCalls.Sent<>(true) {
+                            @Override
+                            public boolean open() {
+                                return records().size() < 2 && System.nanoTime() < end;
+                            }
+
+                            @Override
+                            public void more(
+                                    final org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer
+                                            answer) {
+                                super.more(answer);
+                                session.set(
+                                        new AgentEnding.Session(
+                                                false,
+                                                new org.fuin.porelo.runtime.container.AgentExit(
+                                                        0, NOW)));
+                                now.set(NOW.plusSeconds(6));
+                            }
+                        };
+
+        TaskLifecycleMethods.watch(
+                context,
+                new TaskInventory(TaskInventory.Parts.of(context), null, ending),
+                watching);
+
+        assertThat(watching.documents())
+                .extracting(
+                        sent ->
+                                String.valueOf(
+                                        ((Map<?, ?>) ((List<?>) sent.get("tasks")).getFirst())
+                                                .get("activity")))
+                .as("what an open watch is sent, before and after the agent's end")
+                .containsExactly("UNKNOWN", "ENDED");
+    }
 }

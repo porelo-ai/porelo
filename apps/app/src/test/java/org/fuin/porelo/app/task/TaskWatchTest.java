@@ -280,4 +280,27 @@ class TaskWatchTest {
                         "2026-11-12T10:02:00Z build state Up -> Exited (1)",
                         "2026-11-12T10:02:01Z 1 clearance question waits for build - answer it where clearance is asked, not here");
     }
+
+    /** Harm: whoever follows the watch through a pipe waits for good, the agent having ended. */
+    @Test
+    void outputThatIsNoTerminalSaysThatAnAgentEndedWhileItsContainerStaysUp() {
+        final StringWriter log = new StringWriter();
+        final TaskWatch view = new TaskWatch(new TaskWatch.Log(new PrintWriter(log)), null);
+        view.listed(
+                List.of(task("build", "uc", "Up 1 minute", TaskInventory.Activity.WORKING)),
+                List.of(),
+                List.of(),
+                NOW);
+        final int listed = log.toString().length();
+
+        view.listed(
+                List.of(task("build", "uc", "Up 1 minute", TaskInventory.Activity.ENDED)),
+                List.of(),
+                List.of(),
+                Instant.parse("2026-11-12T10:02:00Z"));
+
+        assertThat(log.toString().substring(listed).lines().toList())
+                .as("the change the daemon sent")
+                .containsExactly("2026-11-12T10:02:00Z build activity working -> ended");
+    }
 }

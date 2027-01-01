@@ -1,0 +1,2 @@
+title: "`porelo task list --watch` writes a line when a task's activity changes, such as `activity working -> ended`, also when its output is not a terminal; it left that change out"
+type: fixed
