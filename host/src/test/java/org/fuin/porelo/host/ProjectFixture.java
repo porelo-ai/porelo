@@ -529,7 +529,7 @@ final class ProjectFixture implements AutoCloseable {
                 + locked
                 + "\nssh="
                 + KEY
-                + "\nexpires=2027-01-01\n"
+                + "\nexpires=2999-01-01\n"
                 + (pending ? "lock=pending\n" : "");
     }
 
