@@ -11,11 +11,13 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.account.HashChain;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.http.Caller;
 import org.jspecify.annotations.Nullable;
@@ -100,13 +102,27 @@ public final class MessageRecord {
 
     private final Path file;
 
+    private final @Nullable MessageSenders senders;
+
     /**
      * Constructor.
      *
      * @param mailbox The mailbox whose record this is.
      */
     public MessageRecord(final Mailbox mailbox) {
+        this(mailbox, null);
+    }
+
+    /**
+     * Constructor for a record whose lines keep how the sending task was held.
+     *
+     * @param mailbox The mailbox whose record this is.
+     * @param senders Says it; {@code null} where a line only takes over what an earlier one of its
+     *     message kept.
+     */
+    public MessageRecord(final Mailbox mailbox, final @Nullable MessageSenders senders) {
         this.mailbox = mailbox;
+        this.senders = senders;
         this.file = mailbox.record().resolve(FILE);
     }
 
@@ -291,6 +307,10 @@ public final class MessageRecord {
         if (cause != null) {
             line.put("cause", cause);
         }
+        final TaskProtection sender = sender(line);
+        if (sender != null) {
+            line.putAll(sender.members());
+        }
         line.put("schema", SCHEMA);
         line.put("previous", previous);
         line.put(
@@ -298,13 +318,89 @@ public final class MessageRecord {
                 named(
                         previous,
                         List.of(event, message, id, peer, detail, direction, mark, by),
-                        cause));
+                        cause,
+                        line));
         Files.writeString(
                 file,
                 Json.write(line) + System.lineSeparator(),
                 StandardCharsets.UTF_8,
                 StandardOpenOption.CREATE,
                 StandardOpenOption.APPEND);
+    }
+
+    /**
+     * How the task that sent the line's message was held when the first line of that message was
+     * written, which every later one takes over: the task may be gone and its name another's. Only
+     * a message whose lines do not say it is looked up now: the mailbox's own task on its way out,
+     * the named peer on its way in.
+     */
+    private @Nullable TaskProtection sender(final Map<String, Object> line) throws IOException {
+        final String way = MessageSenders.way(line);
+        Recorded message = null;
+        if (!"".equals(line.get("message"))) {
+            for (final Map<String, Object> each : lines()) {
+                final String before = MessageSenders.way(each);
+                if (Objects.equals(line.get("message"), each.get("message"))
+                        && (way.isEmpty() || before.isEmpty() || way.equals(before))) {
+                    message = Recorded.after(message, each);
+                }
+            }
+        }
+        message = Recorded.after(message, line);
+        if (message.kept() != null) {
+            return message.kept();
+        }
+        if (OUT.equals(message.way())) {
+            return senders == null ? TaskProtection.UNKNOWN : senders.own();
+        }
+        return senders == null || message.peer().isEmpty() ? null : senders.of(message.peer());
+    }
+
+    /**
+     * What the lines of one message say of it so far. The sender chooses the file's name, so a name
+     * used again is another message, which never takes over the earlier one's facts.
+     */
+    private record Recorded(
+            String event, String way, String peer, String id, @Nullable TaskProtection kept) {
+
+        static Recorded after(final @Nullable Recorded earlier, final Map<String, Object> line) {
+            final Recorded said = of(line);
+            return earlier == null || earlier.endsBefore(said)
+                    ? said
+                    : new Recorded(
+                            said.event,
+                            either(said.way, earlier.way),
+                            either(said.peer, earlier.peer),
+                            either(said.id, earlier.id),
+                            earlier.kept == null ? said.kept : earlier.kept);
+        }
+
+        private static Recorded of(final Map<String, Object> line) {
+            final String way = MessageSenders.way(line);
+            return new Recorded(
+                    String.valueOf(line.get("event")),
+                    way,
+                    // On its way out the peer is the receiver.
+                    IN.equals(way) ? String.valueOf(line.get("peer")) : "",
+                    String.valueOf(line.get("id")),
+                    line.containsKey(TaskProtection.WEAKER) ? TaskProtection.in(line) : null);
+        }
+
+        private boolean endsBefore(final Recorded next) {
+            return TAKEN.equals(next.event)
+                    || SENT.equals(event) && HELD.equals(next.event)
+                    || differ(way, next.way)
+                    || differ(peer, next.peer)
+                    || differ(id, next.id);
+        }
+
+        private static boolean differ(final String one, final String other) {
+            return !one.isEmpty() && !other.isEmpty() && !one.equals(other);
+        }
+
+        private static String either(final String one, final String other) {
+            return one.isEmpty() ? other : one;
+        }
     }
 
     /**
@@ -453,7 +549,8 @@ public final class MessageRecord {
                                         direction,
                                         mark,
                                         line.get("by") instanceof String by ? by : ""),
-                                line.get("cause") instanceof String cause ? cause : null);
+                                line.get("cause") instanceof String cause ? cause : null,
+                                line);
             } else {
                 return number;
             }
@@ -540,7 +637,10 @@ public final class MessageRecord {
      * not, so a value can never be read as another field's.
      */
     private static String named(
-            final String previous, final List<String> values, final @Nullable String cause) {
+            final String previous,
+            final List<String> values,
+            final @Nullable String cause,
+            final Map<String, Object> line) {
         final List<String> fields = new ArrayList<>(List.of("schema", String.valueOf(SCHEMA)));
         for (int i = 0; i < NAMES.size(); i++) {
             fields.add(NAMES.get(i));
@@ -549,6 +649,13 @@ public final class MessageRecord {
         if (cause != null) {
             fields.add("cause");
             fields.add(cause);
+        }
+        // How its sender was held, each only when the line has it, so none is lost or added unseen.
+        for (final String fact : List.of("runtime", "lacks", TaskProtection.WEAKER)) {
+            if (line.containsKey(fact)) {
+                fields.add(fact);
+                fields.add(Json.write(line.get(fact)));
+            }
         }
         return HashChain.link(previous, fields);
     }

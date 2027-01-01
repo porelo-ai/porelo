@@ -48,7 +48,15 @@ class RecordsAnsweredTest {
         final Map<String, Object> stored = new LinkedHashMap<>();
         ((Map<?, ?>) Json.parseExact(Files.readString(file, StandardCharsets.UTF_8)))
                 .forEach((name, value) -> stored.put(String.valueOf(name), value));
-        List.of("workspace", "rights", "readLanded", "projectServices", "noAgent")
+        List.of(
+                        "workspace",
+                        "rights",
+                        "readLanded",
+                        "projectServices",
+                        "noAgent",
+                        "runtime",
+                        "lacks",
+                        "weaker")
                 .forEach(stored::remove);
         stored.put(
                 "agentEnded",
@@ -58,6 +66,9 @@ class RecordsAnsweredTest {
 
         final TaskRecord record = answered(context).getFirst();
 
+        assertThat(record.runtime()).isNull();
+        assertThat(record.lacks()).isNull();
+        assertThat(record.weaker()).as("a record that says nothing of it").isTrue();
         assertThat(record.workspace()).isEmpty();
         assertThat(record.rights()).isEmpty();
         assertThat(record.readLanded()).isEmpty();
@@ -91,6 +102,9 @@ class RecordsAnsweredTest {
         assertThat(record.rights()).containsExactlyInAnyOrder("push", "report");
         assertThat(record.callerKey()).isEqualTo("key-1");
         assertThat(record.parameters()).containsOnlyKeys("p");
+        assertThat(record.runtime()).isEqualTo("standard");
+        assertThat(record.lacks()).containsExactly("gate");
+        assertThat(record.weaker()).as("a task without a gate").isTrue();
     }
 
     private static void started(final PoreloContext context) throws IOException {
@@ -111,7 +125,9 @@ class RecordsAnsweredTest {
                                 true,
                                 Set.of(Right.PUSH, Right.REPORT),
                                 false),
-                        null);
+                        null,
+                        org.fuin.porelo.app.taskstate.TaskProtection.of(
+                                "standard", List.of("gate")));
     }
 
     private static List<TaskRecord> answered(final PoreloContext context) {

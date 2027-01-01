@@ -126,7 +126,7 @@ class RunIntakeRejectTest {
                         threads,
                         new ReviewStandIns.Writer(),
                         push -> new ReviewCounts.Counts(0, 0, List.of()),
-                        new RecordedTaskWrites(rights, recorded::get, owners));
+                        new RecordedTaskWrites(rights, recorded::get, owners, container -> false));
         final ReviewPlace waiting =
                 new WaitingPushPlace(
                         "uc",

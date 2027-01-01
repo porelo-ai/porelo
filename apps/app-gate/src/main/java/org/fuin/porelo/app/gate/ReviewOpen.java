@@ -21,6 +21,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.TrustMark;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
@@ -522,10 +523,15 @@ public final class ReviewOpen {
         return new Point(thread.id(), path, line, lastBy(last.origin()), at.toString());
     }
 
-    /** Who wrote an item, in the producer's words, marked when no certified key signed it. */
+    /**
+     * Who wrote an item, in the producer's words, marked when no certified key signed it or its
+     * task was weaker.
+     */
     static String lastBy(final Origin origin) {
         final String words = origin.producer().words();
-        return origin.unsigned() ? words + ", " + TrustMark.UNSIGNED : words;
+        return words
+                + (origin.unsigned() ? ", " + TrustMark.UNSIGNED : "")
+                + (origin.weaker() ? ", " + TaskProtection.WEAKER : "");
     }
 
     /** Whether a producer is on the author's side: the push's own task. */
@@ -605,7 +611,8 @@ public final class ReviewOpen {
      * @param path The file it is on, or null for one on the whole push.
      * @param line Its first line on that file, or null with path.
      * @param lastBy Who wrote its last item, in the producer's words, followed by {@code ",
-     *     unsigned"} when no certified key signed the message it came in.
+     *     unsigned"} when no certified key signed the message it came in, and {@code ", weaker"}
+     *     when a task held weaker wrote it.
      * @param lastAt When, UTC, RFC 3339, whole seconds.
      */
     public record Point(

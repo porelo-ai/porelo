@@ -232,6 +232,22 @@ class ReviewCommentsTest {
                 .isEqualTo(UNSIGNED);
     }
 
+    // Harm: a comment kept before its task's protection was known reads as an ordinary task's.
+    @Test
+    void aTasksItemSaysWhetherItWasWeakerAndOneThatDoesNotSayIsWeaker() {
+        final Origin task = Origin.of(new Task("shop-2"));
+        assertThat(ReviewComments.origin(ReviewComments.producer(task.markedWeaker(true))))
+                .isEqualTo(task.markedWeaker(true));
+        assertThat(ReviewComments.origin(ReviewComments.producer(task))).isEqualTo(task);
+        assertThat(ReviewComments.origin(java.util.Map.of("channel", "task", "task", "shop-2")))
+                .as("an item without the word")
+                .isEqualTo(task.markedWeaker(true));
+        final Origin owner = Origin.of(new OwnerAccount());
+        assertThat(ReviewComments.origin(ReviewComments.producer(owner))).isEqualTo(owner);
+        assertThatThrownBy(() -> owner.markedWeaker(true))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test
     void anUnsignedMarkIsRefusedOnAnOwnerOrForgeAccountsOrigin() {
         assertThatThrownBy(() -> Origin.unsigned(new OwnerAccount()))

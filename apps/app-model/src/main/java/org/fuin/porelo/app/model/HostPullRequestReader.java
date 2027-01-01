@@ -560,10 +560,7 @@ public final class HostPullRequestReader {
         final String[] makers =
                 reviewMakers(project, repository, source, row.number(), row.head(), token, forge);
         final List<String> trailers =
-                java.util.Arrays.stream(makers)
-                        .skip(3)
-                        .filter(line -> line.matches("(?i)(Assisted-by|Co-Authored-By):.*"))
-                        .limit(50)
+                trailers(java.util.Arrays.stream(makers).skip(3).toList()).stream()
                         .map(line -> shown(line, token))
                         .toList();
         return new Pull(
@@ -575,6 +572,36 @@ public final class HostPullRequestReader {
                 shown(makers[2], token),
                 trailers,
                 row.state().wire());
+    }
+
+    /** The most trailers a row carries. */
+    private static final int MOST_TRAILERS = 50;
+
+    /**
+     * The trailers that name a helper or say how the work's gate stood, at most {@link
+     * #MOST_TRAILERS}, in their order. Those of the gate are never crowded out by the others.
+     */
+    static List<String> trailers(final List<String> lines) {
+        final List<String> named =
+                lines.stream()
+                        .filter(
+                                line ->
+                                        line.matches(
+                                                "(?i)(Assisted-by|Co-Authored-By|Porelo-Gate):.*"))
+                        .toList();
+        final long gate = named.stream().filter(HostPullRequestReader::ofGate).count();
+        long others = Math.max(0, MOST_TRAILERS - gate);
+        final List<String> kept = new java.util.ArrayList<>();
+        for (final String line : named) {
+            if (kept.size() < MOST_TRAILERS && (ofGate(line) || others-- > 0)) {
+                kept.add(line);
+            }
+        }
+        return List.copyOf(kept);
+    }
+
+    private static boolean ofGate(final String line) {
+        return line.regionMatches(true, 0, "Porelo-Gate:", 0, "Porelo-Gate:".length());
     }
 
     private String[] reviewMakers(

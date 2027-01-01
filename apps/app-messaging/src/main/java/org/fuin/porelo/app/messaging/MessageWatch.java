@@ -536,6 +536,7 @@ public final class MessageWatch implements AutoCloseable {
                         TransportDirectory.of(parts.paths().get().messaging()),
                         parts.limits().get());
         pass.marking(marks());
+        pass.holding(container -> new MessageSenders(parts.paths().get(), container));
         pass.replying(replies, this::taskOf);
         pass.commenting(comments);
         pass.reading(container -> parts.reading().test(container));

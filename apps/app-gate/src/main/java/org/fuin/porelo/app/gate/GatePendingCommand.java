@@ -145,7 +145,7 @@ public class GatePendingCommand implements Callable<Integer>, PoreloFactory.Cont
             out.printf("%-20s %-10s %-10s %s%n", "NAME", "WAITING", "COMMIT", "SUBJECT");
             for (final PendingPush push : pending) {
                 out.printf(
-                        "%-20s %-10s %-10s %s%s%s%n",
+                        "%-20s %-10s %-10s %s%s%s%s%n",
                         push.name(),
                         push.lagText(now),
                         push.commit(),
@@ -153,7 +153,8 @@ public class GatePendingCommand implements Callable<Integer>, PoreloFactory.Cont
                         push.isStale(now, stale)
                                 ? "   <- waiting over " + staleAfterHours + "h"
                                 : "",
-                        upstreamHas.contains(push.name()) ? ALREADY_UPSTREAM : "");
+                        upstreamHas.contains(push.name()) ? ALREADY_UPSTREAM : "",
+                        protection(project, push));
                 fetches.add(WaitingFetch.of(gate.mirror(), push.name()));
             }
             fetchesTo(out);
@@ -209,10 +210,19 @@ public class GatePendingCommand implements Callable<Integer>, PoreloFactory.Cont
                                         push.isStale(now, stale)
                                                 ? "   <- waiting over " + staleAfterHours + "h"
                                                 : "")
-                                + (upstreamHas.contains(push.name()) ? ALREADY_UPSTREAM : ""));
+                                + (upstreamHas.contains(push.name()) ? ALREADY_UPSTREAM : "")
+                                + protection(project, push));
             }
         }
         return rows;
+    }
+
+    /** How the task that pushed was held, at the line's end; "" for a standard task not weaker. */
+    private String protection(final Project project, final PendingPush push) {
+        final String mark =
+                ArrivalVerdicts.protection(context, project.name(), push.name(), push.commit())
+                        .mark();
+        return mark.isEmpty() ? "" : "   " + mark;
     }
 
     private int table(

@@ -50,6 +50,26 @@ class TaskLacksTest {
                 .isFalse();
     }
 
+    // Harm: a task without a gate, a network block or its credentials kept outside, or one nothing
+    // is known of, is taken for an ordinary one.
+    @Test
+    void aTaskIsWeakerWithoutADecisiveProtectionOrWithoutARecord() {
+        for (final String runtime : List.of("standard", "gvisor")) {
+            assertThat(TaskLacks.weaker(runtime, List.of())).as(runtime).isFalse();
+            assertThat(TaskLacks.weaker(runtime, List.of("security_label")))
+                    .as("%s without the label alone", runtime)
+                    .isFalse();
+            for (final String word : List.of("gate", "egress_enforced", "credentials_outside")) {
+                assertThat(TaskLacks.weaker(runtime, List.of("security_label", word)))
+                        .as("%s without %s", runtime, word)
+                        .isTrue();
+            }
+            assertThat(TaskLacks.weaker(runtime, null)).as("%s, no record", runtime).isTrue();
+        }
+        assertThat(TaskLacks.weaker(null, List.of())).as("no runtime recorded").isTrue();
+        assertThat(TaskLacks.weaker("another", List.of())).as("a runtime not known here").isTrue();
+    }
+
     @Test
     void aGvisorTaskLacksTheLabelAndOneNothingRecordedIsUnknownNotComplete() throws Exception {
         assertThat(TaskLacks.read(dir)).isEmpty();

@@ -79,7 +79,7 @@ class TalkHeldCommandTest {
 
         assertThat(execute(context)).isEqualTo(0);
 
-        assertThat(out.toString()).contains("m-1.json   held   unsigned   out");
+        assertThat(out.toString()).contains("m-1.json   held   unsigned   weaker   out");
     }
 
     @Test
@@ -133,7 +133,8 @@ class TalkHeldCommandTest {
                         "cause",
                         "explanations",
                         "direction",
-                        "mark")
+                        "mark",
+                        "weaker")
                 .containsEntry("message", "m-1.json")
                 .containsEntry("standing", "held")
                 .containsEntry("id", "m-1")

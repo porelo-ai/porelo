@@ -26,6 +26,7 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.CanStartRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.MissingForgeCredential;
 import org.fuin.porelo.contracts.daemon.taskcontrol.NoAgent;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RuntimeNotice;
 import org.fuin.porelo.contracts.daemon.taskcontrol.SettingToAllow;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
@@ -217,19 +218,62 @@ final class TaskStartMethods {
         final org.fuin.porelo.app.model.StartParts parts =
                 named == null ? null : canStartInClass(context, request, asks, named);
         final boolean readsAnothersWork = parts != null && parts.parts().readsAnothersWork();
-        return answer(
-                context,
-                readsAnothersWork && asks.fromLandedAsked() != null
-                        ? StartCheck.landedRefused(
-                                LaunchRequest.landedBeside("place at another task's work"))
-                        : readsAnothersWork && asks.goesOnInAsked() != null
-                                ? StartCheck.pullRequestRefused(
-                                        LaunchRequest.goesOnInBeside(
-                                                "place at another task's work"))
-                                : checked(context, request, asks, named),
-                target == null || parts == null || parts.changes() == null
-                        ? target
-                        : meant(target, parts.changes()));
+        final CanStartAnswer checked =
+                answer(
+                        context,
+                        readsAnothersWork && asks.fromLandedAsked() != null
+                                ? StartCheck.landedRefused(
+                                        LaunchRequest.landedBeside("place at another task's work"))
+                                : readsAnothersWork && asks.goesOnInAsked() != null
+                                        ? StartCheck.pullRequestRefused(
+                                                LaunchRequest.goesOnInBeside(
+                                                        "place at another task's work"))
+                                        : checked(context, request, asks, named),
+                        target == null || parts == null || parts.changes() == null
+                                ? target
+                                : meant(target, parts.changes()));
+        return named == null
+                ? checked
+                : checked.toBuilder().runtimeNotice(runtimeNotice(context, named)).build();
+    }
+
+    /** What the person is told once before a task of this project, or null when nothing is. */
+    private static @Nullable RuntimeNotice runtimeNotice(
+            final PoreloContext context, final Path projectFile) {
+        final org.fuin.porelo.core.project.TaskRuntime runtime;
+        try {
+            runtime = context.projectReader().read(projectFile).runtime();
+        } catch (final org.fuin.porelo.core.project.ProjectException ex) {
+            // The check answers that the file does not read.
+            return null;
+        }
+        return runtimeNotice(
+                context.paths(),
+                runtime.word(),
+                org.fuin.porelo.app.taskstate.TaskLacks.lacking(runtime, context.facts()));
+    }
+
+    /**
+     * Returns the notice a start owes the account, as the contract gives it.
+     *
+     * @param paths Where the account's state is.
+     * @param runtime The word of what the task would run under.
+     * @param lacks The protections it would not have.
+     * @return It, or {@code null} when none is owed.
+     */
+    static @Nullable RuntimeNotice runtimeNotice(
+            final org.fuin.porelo.app.kernel.PoreloPaths paths,
+            final String runtime,
+            final List<String> lacks) {
+        return org.fuin.porelo.app.task.RuntimeNotice.due(paths, runtime, lacks)
+                .map(
+                        due ->
+                                RuntimeNotice.builder()
+                                        .runtime(due.runtime())
+                                        .lacks(due.lacks())
+                                        .id(due.id())
+                                        .build())
+                .orElse(null);
     }
 
     /** What a start that changes a pull request's code hands on, and where: an online one there. */

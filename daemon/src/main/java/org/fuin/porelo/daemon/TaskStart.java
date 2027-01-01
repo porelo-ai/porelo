@@ -919,8 +919,32 @@ final class TaskStart {
         return reason.word();
     }
 
+    /** Keeps that the person was shown this start's runtime notice, now that it went ahead. */
+    private void noticeShown(final org.fuin.porelo.core.project.TaskRuntime runtime) {
+        final String shown = request.runtimeNoticeShown();
+        if (shown == null) {
+            return;
+        }
+        try {
+            org.fuin.porelo.app.task.RuntimeNotice.shown(
+                    context.paths(),
+                    caller,
+                    shown,
+                    runtime.word(),
+                    org.fuin.porelo.app.taskstate.TaskLacks.lacking(runtime, context.facts()));
+        } catch (final IOException ex) {
+            org.fuin.porelo.core.process.ProgramLog.failed(
+                    "porelo: could not keep that a runtime's notice was shown, so it is shown"
+                            + " again: "
+                            + ex.getMessage(),
+                    "a shown runtime notice could not be kept",
+                    ex);
+        }
+    }
+
     private int afterLaunch(final TaskLaunch launch, final TaskLaunch.Running running) {
         started.set(running.container());
+        noticeShown(running.project().runtime());
         // Attended, its prompt is its session's first turn: kept for that session, and nothing
         // runs now unless the session is asked for at once.
         if (launch.opening() != null) {

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.contracts.daemon.common.Failed;
 import org.fuin.porelo.contracts.daemon.common.NoSuchProject;
 import org.fuin.porelo.contracts.daemon.common.NoSuchTask;
@@ -338,6 +339,7 @@ final class MessagingMethods implements MessagingServer {
         for (final org.fuin.porelo.app.mailbox.Mailbox mailbox : mailboxes) {
             for (final org.fuin.porelo.app.messaging.MessageRead.Held held :
                     new org.fuin.porelo.app.messaging.MessageRead().list(mailbox)) {
+                final TaskProtection sender = held.sender();
                 messages.add(
                         new HeldMessage(
                                 mailbox.root().getFileName().toString(),
@@ -352,7 +354,10 @@ final class MessagingMethods implements MessagingServer {
                                 held.cause(),
                                 held.explanations(),
                                 held.direction(),
-                                held.mark()));
+                                held.mark(),
+                                sender == null ? null : sender.runtime(),
+                                sender == null ? null : sender.lacks(),
+                                sender == null ? null : sender.weaker()));
             }
         }
         return new HeldAnswer(messages);
@@ -522,6 +527,7 @@ final class MessagingMethods implements MessagingServer {
      * @return The event; its {@code mark} is the pass's own verdict, never the message's word.
      */
     static TalkAnswer talkEvent(final String task, final Map<String, Object> line) {
+        final TaskProtection sender = org.fuin.porelo.app.messaging.MessageSenders.said(line);
         return new TalkAnswer(
                 task,
                 said(line, "at"),
@@ -530,7 +536,10 @@ final class MessagingMethods implements MessagingServer {
                 said(line, "id"),
                 said(line, "peer"),
                 said(line, "detail"),
-                line.get("mark") instanceof String mark ? mark : "");
+                line.get("mark") instanceof String mark ? mark : "",
+                sender == null ? null : sender.runtime(),
+                sender == null ? null : sender.lacks(),
+                sender == null ? null : sender.weaker());
     }
 
     private static String said(final Map<String, Object> line, final String key) {

@@ -41,10 +41,12 @@ import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskGuide;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskLacks;
 import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
 import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -1324,6 +1326,27 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         return code == TaskLaunch.RETRY ? 69 : code;
     }
 
+    /** Says once what a task under a runtime with less protection does without, and goes on. */
+    private void tellOfRuntime(final TaskRuntime runtime, final PrintWriter err) {
+        RuntimeNotice.due(
+                        context.paths(),
+                        runtime.word(),
+                        TaskLacks.lacking(runtime, context.facts()))
+                .ifPresent(
+                        notice -> {
+                            err.println(notice.line());
+                            try {
+                                notice.said(context.paths(), notice.id());
+                            } catch (final java.io.IOException ex) {
+                                err.println(
+                                        "porelo: warning: could not keep that this was said, so it"
+                                                + " is said again: "
+                                                + ex.getMessage());
+                            }
+                            err.flush();
+                        });
+    }
+
     /**
      * Names an unnamed task after a repository and says, before the task line the caller prints
      * next, when the repository's own name was held and another was taken.
@@ -2583,6 +2606,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             }
         }
 
+        if (!dryRun) {
+            tellOfRuntime(read.runtime(), err);
+        }
         return retried(
                 launch,
                 launch.launch(

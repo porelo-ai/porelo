@@ -22,7 +22,6 @@ import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.core.process.HelperScope;
-import org.fuin.porelo.core.project.TaskRuntime;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Parameters;
@@ -154,11 +153,7 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         line(out, "agent", task.agent());
         line(out, "provider", task.provider());
         line(out, "mode", task.mode());
-        if (TaskRuntime.GVISOR.word().equals(task.runtime())) {
-            // Of the standard runtime nothing is said: that is what a reader expects.
-            line(out, "runtime", task.runtime());
-            line(out, "lacks", String.join(", ", task.lacks() == null ? List.of() : task.lacks()));
-        }
+        task.protection().lines().forEach((name, said) -> line(out, name, said));
         out.println();
         line(out, "state", task.state());
         // Beside the state: what it runs unsigned or of a project nothing verified, from its own

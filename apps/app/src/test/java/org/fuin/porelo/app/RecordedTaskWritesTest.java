@@ -67,7 +67,8 @@ class RecordedTaskWritesTest {
             new RecordedTaskWrites(
                     new Rights(parts),
                     places::get,
-                    container -> Optional.ofNullable(owners.get(container)));
+                    container -> Optional.ofNullable(owners.get(container)),
+                    container -> false);
 
     /** Records the task's parts and its place in the project's repository shop, not its own. */
     private void recorded(final TaskParts recorded, final String pushName) {

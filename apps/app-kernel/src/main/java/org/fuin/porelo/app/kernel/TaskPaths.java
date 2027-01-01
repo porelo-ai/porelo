@@ -157,6 +157,11 @@ public record TaskPaths(PoreloPaths paths) {
     }
 
     /**
+     * What stands between a removed task's container name and when it went, in its record's name.
+     */
+    public static final String REMOVED_RECORD = ".removed-";
+
+    /**
      * Returns the file holding the session a task's agent was running.
      *
      * <p>Under the state directory, like the mailbox and for the same reason: it is the task's, and

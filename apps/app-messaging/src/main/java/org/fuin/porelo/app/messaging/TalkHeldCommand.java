@@ -11,6 +11,7 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.model.TaskTarget;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
@@ -73,6 +74,7 @@ public class TalkHeldCommand implements Callable<Integer>, PoreloFactory.Context
             out.println("nothing held");
         }
         for (final MessageRead.Held held : listed) {
+            final TaskProtection sender = held.sender();
             // Everything shown is escaped: peer and reason come from files a task or a filter
             // wrote.
             out.println(
@@ -80,6 +82,9 @@ public class TalkHeldCommand implements Callable<Integer>, PoreloFactory.Context
                             + "   "
                             + held.standing()
                             + (held.mark().isEmpty() ? "" : "   " + TerminalText.line(held.mark()))
+                            + (sender != null && sender.weaker()
+                                    ? "   " + TaskProtection.WEAKER
+                                    : "")
                             + (held.direction().isEmpty() ? "" : "   " + held.direction())
                             + (held.peer().isEmpty() ? "" : "   " + TerminalText.line(held.peer()))
                             + (held.reason().isEmpty()
@@ -109,6 +114,10 @@ public class TalkHeldCommand implements Callable<Integer>, PoreloFactory.Context
                         .toList());
         entry.put("direction", held.direction());
         entry.put("mark", held.mark());
+        final TaskProtection sender = held.sender();
+        if (sender != null) {
+            sender.into(entry);
+        }
         return entry;
     }
 }

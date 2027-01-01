@@ -734,7 +734,7 @@ class TaskLifecycleCommandsTest {
 
     // Harm: a person takes a task for one confined as every other, which it is not.
     @Test
-    void saysThatATaskRunsUnderGvisorAndWhatItLacksAndNothingOfAStandardOne(@TempDir Path dir)
+    void namesTheRuntimeOfEveryTaskWhatItLacksAndWhyOneIsWeaker(@TempDir Path dir)
             throws IOException {
         final PoreloContext context = context(dir);
         final String row = "porelo-uc-shell-1\tUp 4 minutes\t1700000000\t0\tuc\toffline\t\t\t";
@@ -745,18 +745,30 @@ class TaskLifecycleCommandsTest {
         assertThat(execute(context, "task", "status", "porelo-uc-shell-1")).isZero();
         assertThat(out.toString())
                 .contains("runtime    gvisor")
-                .contains("lacks      security_label");
+                .contains("lacks      security_label")
+                .as("the security label alone makes no task weaker")
+                .doesNotContain("weaker");
 
         out.getBuffer().setLength(0);
         assertThat(execute(context, "task", "status", "porelo-uc-shell-1", "--json")).isZero();
         assertThat(out.toString())
                 .contains("\"runtime\":\"gvisor\"")
-                .contains("\"lacks\":[\"security_label\"]");
+                .contains("\"lacks\":[\"security_label\"]")
+                .contains("\"weaker\":false");
 
         out.getBuffer().setLength(0);
         runner.answering("ps", row + "c0ffeec0ffee\t\tstandard\n");
         assertThat(execute(context, "task", "status", "porelo-uc-shell-1")).isZero();
-        assertThat(out.toString()).doesNotContain("runtime    ").doesNotContain("lacks  ");
+        assertThat(out.toString())
+                .contains("runtime    standard")
+                .contains("lacks      security_label")
+                .doesNotContain("weaker");
+
+        out.getBuffer().setLength(0);
+        Files.writeString(stateOf("porelo-uc-shell-1").resolve("lacks"), "gate\n");
+        assertThat(execute(context, "task", "status", "porelo-uc-shell-1")).isZero();
+        assertThat(out.toString())
+                .contains("weaker     no gate: nobody reviews its work before it leaves");
     }
 
     @Test

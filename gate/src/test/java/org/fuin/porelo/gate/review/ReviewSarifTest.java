@@ -160,6 +160,32 @@ class ReviewSarifTest {
     }
 
     @Test
+    void aWeakerTasksItemSaysSoAsTrueAloneAndNoOtherDoes() throws ReviewRefused {
+        final Kept root = comment(Side.NEW, 3, 5, "why?", null);
+        final Kept weaker =
+                new Kept(
+                        UUID.randomUUID().toString(),
+                        root.thread(),
+                        Origin.of(new Task("shop-3")).markedWeaker(true),
+                        new ReviewReply(root.thread(), new Body("fixed")));
+        final List<Map<String, Object>> results =
+                results(
+                        parse(
+                                writer.page(
+                                                PUSH,
+                                                List.of(
+                                                        new ReviewThread(
+                                                                root.thread(),
+                                                                ThreadState.OPEN,
+                                                                List.of(root, weaker))),
+                                                null)
+                                        .sarif()));
+
+        assertThat(map(results.get(0).get("properties"))).doesNotContainKey("porelo/weaker");
+        assertThat(map(results.get(1).get("properties"))).containsEntry("porelo/weaker", true);
+    }
+
+    @Test
     void theSchemaAcceptsUnsignedOnATaskResultAsTrueAloneAndRefusesItElsewhere()
             throws ReviewRefused {
         final Kept root = comment(Side.NEW, 3, 5, "why?", null);
@@ -190,6 +216,17 @@ class ReviewSarifTest {
         final Map<String, Object> asFalse = parse(sarif);
         map(results(asFalse).get(1).get("properties")).put("porelo/unsigned", false);
         assertThat(violations(Json.write(asFalse))).as("false is never written").isNotEmpty();
+
+        final Map<String, Object> weaker = parse(sarif);
+        map(results(weaker).get(1).get("properties")).put("porelo/weaker", true);
+        assertThat(violations(Json.write(weaker))).as("weaker on a task's result").isEmpty();
+        map(results(weaker).get(1).get("properties")).put("porelo/weaker", false);
+        assertThat(violations(Json.write(weaker))).as("weaker as false").isNotEmpty();
+        final Map<String, Object> ownersWeaker = parse(sarif);
+        map(results(ownersWeaker).get(0).get("properties")).put("porelo/weaker", true);
+        assertThat(violations(Json.write(ownersWeaker)))
+                .as("an owner account's result is never weaker")
+                .isNotEmpty();
     }
 
     @Test

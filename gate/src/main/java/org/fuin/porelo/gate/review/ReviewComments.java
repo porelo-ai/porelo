@@ -609,10 +609,13 @@ public final class ReviewComments implements ReviewStore, ReviewCounts {
         return entry;
     }
 
-    private static Map<String, Object> producer(final Origin origin) {
+    static Map<String, Object> producer(final Origin origin) {
         final Map<String, Object> written = new LinkedHashMap<>(producer(origin.producer()));
         if (origin.unsigned()) {
             written.put("unsigned", true);
+        }
+        if (origin.producer() instanceof Task) {
+            written.put("weaker", origin.weaker());
         }
         return written;
     }
@@ -707,16 +710,19 @@ public final class ReviewComments implements ReviewStore, ReviewCounts {
         };
     }
 
-    private static Origin origin(final Map<?, ?> producer) {
+    static Origin origin(final Map<?, ?> producer) {
         final Producer who = producer(producer);
         final Object unsigned = producer.get("unsigned");
-        if (unsigned == null) {
-            return Origin.of(who);
-        }
-        if (!Boolean.TRUE.equals(unsigned)) {
+        if (unsigned != null && !Boolean.TRUE.equals(unsigned)) {
             throw new IllegalArgumentException("an unsigned mark is true or absent");
         }
-        return Origin.unsigned(who);
+        final Object weaker = producer.get("weaker");
+        if (weaker != null && !(weaker instanceof Boolean)) {
+            throw new IllegalArgumentException("a weaker mark is true or false");
+        }
+        // A task's item without it was kept before it was: nothing is known of its task.
+        return (unsigned == null ? Origin.of(who) : Origin.unsigned(who))
+                .markedWeaker(weaker == null ? who instanceof Task : Boolean.TRUE.equals(weaker));
     }
 
     private static Producer producer(final Map<?, ?> producer) {

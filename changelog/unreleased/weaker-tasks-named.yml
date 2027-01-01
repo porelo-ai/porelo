@@ -1,0 +1,2 @@
+title: "A task that runs without the git gate, without the network block or with real credentials inside, or of which nothing is known, is marked `weaker` in the task list, its status and its record, on its waiting pushes, review items and messages, and `porelo task run` says once what a runtime with less protection leaves out"
+type: added

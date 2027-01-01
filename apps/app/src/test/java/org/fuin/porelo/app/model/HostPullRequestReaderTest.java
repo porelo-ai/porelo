@@ -45,6 +45,22 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class HostPullRequestReaderTest {
+
+    // Harm: a pull request of work no gate held reads as any other, its one line crowded out.
+    @Test
+    void theGatesTrailerIsKeptBesideTheHelpersAndNeverCrowdedOut() {
+        final java.util.List<String> lines =
+                new java.util.ArrayList<>(
+                        java.util.Collections.nCopies(60, "Assisted-by: a tool, a model"));
+        lines.add("Reviewed-by: somebody");
+        lines.add("Porelo-Gate: none");
+
+        assertThat(HostPullRequestReader.trailers(lines))
+                .hasSize(50)
+                .contains("Porelo-Gate: none")
+                .doesNotContain("Reviewed-by: somebody");
+    }
+
     @TempDir Path dir;
     private PoreloContext context;
     private Project project;

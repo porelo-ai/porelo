@@ -626,9 +626,10 @@ mounts and the user inside stay as described on this page.
 What such a task gives up or does differently:
 
 - **No security label confines it.** gVisor's kernel has no AppArmor, and it refuses a container with an SELinux label,
-  so the task runs without one. `porelo task status` names this as `lacks security_label`, and the daemon's answer
-  carries it for every task: a standard one lacks it too on a machine where neither SELinux nor Porelo's AppArmor
-  profile is in force.
+  so the task runs without one. `porelo task status` names this as `lacks security_label`. A
+  standard task lacks it too on a machine where neither SELinux nor Porelo's AppArmor profile is in force, and its
+  status says so as well. That alone does not make a task count as
+  [weaker](commands-details.md#a-task-with-less-protection).
 - **The memory limit ends the whole task.** Under the host's kernel one program is ended when a task reaches its limit;
   under gVisor all of the task's memory belongs to one program, the kernel, and with it the task ends. Its processor
   and process limits hold as for any other task.

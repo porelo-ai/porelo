@@ -24,6 +24,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.UsageSums;
 import org.fuin.porelo.core.process.ProgramLog;
@@ -158,7 +159,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
     /** The task was removed before anything else ended it. */
     public static final String REMOVED = "removed";
 
-    private static final String RETAINED = ".removed-";
+    private static final String RETAINED = org.fuin.porelo.app.kernel.TaskPaths.REMOVED_RECORD;
 
     /**
      * One writer at a time, across processes: porelod and a command line both end a task's record.
@@ -227,7 +228,8 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                 effort,
                 null,
                 org.fuin.porelo.gate.review.TaskParts.ownWork(),
-                null);
+                null,
+                TaskProtection.UNKNOWN);
     }
 
     /**
@@ -246,6 +248,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
      *     record carries it only when there is one.
      * @param parts The parts its start recorded.
      * @param place Its run's place, or {@code null} for a task without a gate.
+     * @param protection How its start holds it.
      * @throws IOException If it cannot be written.
      */
     public void started(
@@ -259,7 +262,8 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
             final @Nullable String effort,
             final @Nullable String callerKey,
             final org.fuin.porelo.gate.review.TaskParts parts,
-            final @Nullable RunPlace place)
+            final @Nullable RunPlace place,
+            final TaskProtection protection)
             throws IOException {
         if (!TaskUsage.validTask(container)) {
             return;
@@ -290,6 +294,7 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
             // Who started it recognizes its own task by this, through the command line too.
             record.put("callerKey", callerKey);
         }
+        protection.into(record);
         record.put("startedAt", Instant.now().toString());
         record.put("endedAt", null);
         record.put("end", null);
@@ -313,6 +318,17 @@ public record TaskRunRecords(PoreloContext context, Reader reader) {
                     return Boolean.TRUE;
                 });
         life.tell(context);
+    }
+
+    /**
+     * Keeps how a resume holds a task, in place of what its last start kept.
+     *
+     * @param container Its container name.
+     * @param protection How it is held from now on.
+     * @throws IOException If it cannot be written.
+     */
+    void heldAnew(final String container, final TaskProtection protection) throws IOException {
+        update(container, protection::into);
     }
 
     /**

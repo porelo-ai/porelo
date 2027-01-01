@@ -111,6 +111,7 @@ class TaskInventoryTaskTest {
                 .readOnly(true)
                 .runtime("gvisor")
                 .lacks(List.of("security_label"))
+                .weaker(false)
                 .effort("high")
                 .conversation("plan-1")
                 .viewOpen(true)
@@ -226,6 +227,7 @@ class TaskInventoryTaskTest {
                                 false,
                                 null,
                                 null,
+                                true,
                                 null,
                                 null,
                                 null,
@@ -426,6 +428,7 @@ class TaskInventoryTaskTest {
         assertThat(full.readOnly()).as("readOnly").isEqualTo(true);
         assertThat(full.runtime()).as("runtime").isEqualTo("gvisor");
         assertThat(full.lacks()).as("lacks").isEqualTo(List.of("security_label"));
+        assertThat(full.weaker()).as("weaker").isEqualTo(false);
         assertThat(full.effort()).as("effort").isEqualTo("high");
         assertThat(full.helpersEnded()).as("helpersEnded").isEqualTo(HELPERS_ENDED);
     }
@@ -462,6 +465,7 @@ class TaskInventoryTaskTest {
         reversed.readable("Analysis · #728");
         reversed.helpersEnded(HELPERS_ENDED);
         reversed.effort("high");
+        reversed.weaker(false);
         reversed.lacks(List.of("security_label"));
         reversed.runtime("gvisor");
         reversed.readOnly(true);

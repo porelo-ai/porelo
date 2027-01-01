@@ -77,6 +77,7 @@ class StartInputsTest {
                     "minutes",
                     "now",
                     "rm",
+                    "runtimeNoticeShown",
                     "dryRun",
                     "steps",
                     "result",

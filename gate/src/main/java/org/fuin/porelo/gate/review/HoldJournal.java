@@ -114,6 +114,8 @@ public final class HoldJournal implements ReviewHolds {
 
     private final Clock clock;
 
+    private final SenderProtection.Source protections;
+
     /**
      * Constructor with the store's directory, each item's time read from the system's clock. It and
      * its missing parents are made on the first write.
@@ -131,8 +133,25 @@ public final class HoldJournal implements ReviewHolds {
      * @param clock What the time an item is held is read from.
      */
     public HoldJournal(final Path root, final Clock clock) {
+        this(root, clock, task -> SenderProtection.UNKNOWN);
+    }
+
+    private HoldJournal(
+            final Path root, final Clock clock, final SenderProtection.Source protections) {
         this.root = Objects.requireNonNull(root, "root").toAbsolutePath().normalize();
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.protections = Objects.requireNonNull(protections, "protections");
+    }
+
+    /**
+     * Returns this store keeping with each outgoing item how the task that wrote it is held. One
+     * without it keeps every task as unknown.
+     *
+     * @param source Tells how a task is held.
+     * @return The same store, asking it.
+     */
+    public HoldJournal asking(final SenderProtection.Source source) {
+        return new HoldJournal(root, clock, source);
     }
 
     /**
@@ -271,7 +290,9 @@ public final class HoldJournal implements ReviewHolds {
                                 rule,
                                 null,
                                 unsigned)
-                        .comparedWith(new Compared(run.push().base()));
+                        .comparedWith(new Compared(run.push().base()))
+                        .writtenUnder(
+                                direction == Direction.OUTGOING ? protections.of(task) : null);
         return locked(
                         task,
                         true,
@@ -322,6 +343,7 @@ public final class HoldJournal implements ReviewHolds {
                                 null,
                                 null)
                         .comparedWith(new Compared(run.push().base()))
+                        .writtenUnder(protections.of(task))
                         .releasedByRule(run.push().project());
         return locked(
                         task,
@@ -353,7 +375,8 @@ public final class HoldJournal implements ReviewHolds {
                                                 HeldState.LAPSED,
                                                 null,
                                                 null)
-                                        .comparedWith(held.compared());
+                                        .comparedWith(held.compared())
+                                        .writtenUnder(held.protection());
                             }
                             append(container, journal, holdEntry(held));
                             return held;
@@ -982,6 +1005,17 @@ public final class HoldJournal implements ReviewHolds {
         if (held.unsigned()) {
             entry.put("unsigned", true);
         }
+        // What is not known is left out; whether it counts as weaker is always said.
+        final SenderProtection protection = held.protection();
+        if (protection != null) {
+            if (protection.runtime() != null) {
+                entry.put("runtime", protection.runtime());
+            }
+            if (protection.lacks() != null) {
+                entry.put("lacks", protection.lacks());
+            }
+            entry.put("weaker", protection.weaker());
+        }
         // Only for an item released by the rule as it is held; any other is held undecided.
         final Releaser releasedBy = held.releasedBy();
         if (releasedBy != null) {
@@ -1124,7 +1158,28 @@ public final class HoldJournal implements ReviewHolds {
                         ReviewComments.optional(entry, "rule"),
                         null,
                         unsigned(entry))
-                .comparedWith(compared(entry));
+                .comparedWith(compared(entry))
+                .writtenUnder(protection(entry));
+    }
+
+    // Null without the word that is always written with it, which reads as weaker.
+    private static @Nullable SenderProtection protection(final Map<?, ?> entry) {
+        if (!entry.containsKey("weaker")) {
+            return null;
+        }
+        final Object lacks = entry.get("lacks");
+        if (!(entry.get("weaker") instanceof Boolean weaker)
+                || lacks != null
+                        && !(lacks instanceof List<?> words
+                                && words.stream().allMatch(String.class::isInstance))) {
+            throw new IllegalArgumentException("how a task was held is not one this class wrote");
+        }
+        return new SenderProtection(
+                absentOr(entry, "runtime"),
+                lacks instanceof List<?> words
+                        ? words.stream().map(String.class::cast).toList()
+                        : null,
+                weaker);
     }
 
     // Absent for an item held before the base was kept, null for a push that has none, or its full

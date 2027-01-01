@@ -33,13 +33,13 @@ import org.fuin.porelo.runtime.container.Guarantee;
 final class Offers {
 
     /** The programs and hooks the network block needs are there. */
-    static final String EGRESS_ENFORCED = "egress_enforced";
+    static final String EGRESS_ENFORCED = TaskLacks.EGRESS_ENFORCED;
 
     /** A task gets stand-ins, and the real credential stays outside its container. */
-    static final String CREDENTIALS_OUTSIDE = "credentials_outside";
+    static final String CREDENTIALS_OUTSIDE = TaskLacks.CREDENTIALS_OUTSIDE;
 
     /** What the git gate needs is there. */
-    static final String GATE = "gate";
+    static final String GATE = TaskLacks.GATE;
 
     /** Porelo's own words, after the runtime's, in the contract's order. */
     static final List<String> PORELO =

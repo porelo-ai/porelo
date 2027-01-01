@@ -124,6 +124,9 @@ public class GateReviewCommand implements Callable<Integer>, PoreloFactory.Conte
                             review.files()));
             out.println(shown(gate.log(waiting, base)));
             out.println(shown(review.patch()));
+            ArrivalVerdicts.protection(context, project.name(), name, waiting.commit())
+                    .lines()
+                    .forEach((fact, said) -> out.printf("%-9s %s%n", fact, said));
             out.println("reviewed  " + waiting.commit());
             out.println(
                     "approve   "

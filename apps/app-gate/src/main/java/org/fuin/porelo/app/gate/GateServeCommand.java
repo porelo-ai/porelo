@@ -722,6 +722,10 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                                     : signedOnTop(gate, principal, signers)),
                                     projectName,
                                     ref.substring(ref.lastIndexOf('/') + 1),
+                                    ArrivalRecords.held(
+                                            context,
+                                            projectName,
+                                            ref.substring(ref.lastIndexOf('/') + 1)),
                                     ArrivalRecords.inEventLog(context),
                                     java.time.Clock.systemUTC()));
                 } else if (ref != null && ref.startsWith(GitGate.INCOMING)) {
@@ -732,6 +736,10 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                     byTrailers,
                                     projectName,
                                     ref.substring(ref.lastIndexOf('/') + 1),
+                                    ArrivalRecords.held(
+                                            context,
+                                            projectName,
+                                            ref.substring(ref.lastIndexOf('/') + 1)),
                                     ArrivalRecords.inEventLog(context),
                                     java.time.Clock.systemUTC()));
                 }

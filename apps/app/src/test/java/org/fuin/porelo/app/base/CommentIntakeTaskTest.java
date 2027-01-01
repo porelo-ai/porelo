@@ -60,7 +60,7 @@ class CommentIntakeTaskTest {
                 .as("kept as the task")
                 .singleElement()
                 .extracting(Kept::origin)
-                .isEqualTo(Origin.of(new Task("shop-2")));
+                .isEqualTo(Origin.of(new Task("shop-2")).markedWeaker(true));
         assertThat(writes.asked)
                 .as("asked by the container, for the push")
                 .containsExactly(CONTAINER + " " + SHOP.name() + " comment");

@@ -18,6 +18,7 @@ import org.fuin.porelo.runtime.recording.RecordingRuntime;
 import org.fuin.porelo.testing.DaemonClient;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -945,5 +946,51 @@ class StartRequestsPinTest {
                     wrongUse(reply, "may hold a password", "git remote");
                     assertThat(reply.toString()).doesNotContain("marker-secret", "host.example");
                 });
+    }
+
+    // Harm: a person is told that a gVisor task is weaker, which has every protection that counts.
+    @Test
+    @Timeout(60)
+    void aGvisorTaskOwesNoNoticeWithAGateOrWithout() throws Exception {
+        serving(
+                client -> {
+                    Files.writeString(
+                            dir.resolve("project.yml"),
+                            """
+                            project:
+                              name: "uc"
+                              security_class: "offline"
+                              runtime: gvisor
+                            image:
+                              from: "ubuntu:24.04"
+                            """);
+                    assertThat(
+                                    List.of(
+                                            fields("project", PROJECT),
+                                            fields("project", PROJECT, "noGate", true),
+                                            fields("project", PROJECT, "readOnly", true),
+                                            fields("project", PROJECT, "allRepositories", true)))
+                            .allSatisfy(
+                                    asked ->
+                                            assertThat(answer(client, "CanStart", asked))
+                                                    .containsKey("outcome")
+                                                    .doesNotContainKeys("error", "runtimeNotice"));
+                });
+    }
+
+    // Harm: the person is never told what tasks of a weaker runtime do without.
+    @Test
+    void theNoticeOwedIsGivenWithItsIdUntilItWasSaid() throws Exception {
+        final org.fuin.porelo.app.kernel.PoreloPaths paths = hooked().paths();
+        final List<String> lacks = List.of("gate", "egress_enforced");
+
+        final var notice = TaskStartMethods.runtimeNotice(paths, "another", lacks);
+
+        assertThat(notice).isNotNull();
+        assertThat(notice.runtime()).isEqualTo("another");
+        assertThat(notice.lacks()).containsExactly("egress_enforced", "gate");
+        org.fuin.porelo.app.task.RuntimeNotice.shown(
+                paths, Callers.PERSON, notice.id(), "another", lacks);
+        assertThat(TaskStartMethods.runtimeNotice(paths, "another", lacks)).isNull();
     }
 }

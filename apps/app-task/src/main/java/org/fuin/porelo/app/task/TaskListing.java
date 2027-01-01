@@ -32,7 +32,8 @@ final class TaskListing {
      * @param activity What its work is doing, as a person reads it.
      * @param age How long it has been in that state, or {@code -}.
      * @param helpers How many of its helpers are alive.
-     * @param mark What it runs unsigned or of a project nothing verified, or empty.
+     * @param mark What it runs unsigned or of a project nothing verified, its runtime when it is
+     *     not the standard one, and why it counts as weaker, or empty.
      */
     record Row(
             String name,
@@ -126,7 +127,14 @@ final class TaskListing {
                 activity(task.activity()),
                 age.isEmpty() ? "-" : age,
                 task.helpers(),
-                task.mark());
+                joined(task.mark(), task.protection().mark()));
+    }
+
+    /** The marks of one column, each once it says something. */
+    private static String joined(final String checks, final String protection) {
+        return checks.isEmpty() || protection.isEmpty()
+                ? checks + protection
+                : checks + ", " + protection;
     }
 
     /**

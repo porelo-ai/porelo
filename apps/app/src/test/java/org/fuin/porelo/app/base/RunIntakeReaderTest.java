@@ -129,7 +129,8 @@ class RunIntakeReaderTest {
                                                         "uc",
                                                         "reader-1",
                                                         READER,
-                                                        "1".repeat(64)))));
+                                                        "1".repeat(64))),
+                                container -> false));
         final ReviewPlace waiting =
                 new WaitingPushPlace(
                         "uc",
@@ -247,7 +248,9 @@ class RunIntakeReaderTest {
                 .satisfies(
                         thread ->
                                 assertThat(thread.items().get(0).origin())
-                                        .isEqualTo(Origin.unsigned(new Task(READER))));
+                                        .isEqualTo(
+                                                Origin.unsigned(new Task(READER))
+                                                        .markedWeaker(true)));
         assertThat(holds.find(READER, one.id()))
                 .as("its answer marked")
                 .get()

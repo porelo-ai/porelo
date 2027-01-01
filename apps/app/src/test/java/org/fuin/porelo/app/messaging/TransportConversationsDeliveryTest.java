@@ -16,7 +16,9 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.mailbox.MailboxSeams;
 import org.fuin.porelo.app.mailbox.TransportDirectory;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.app.testsupport.TransportLogin;
+import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.junit.jupiter.api.Assumptions;
@@ -1147,6 +1149,14 @@ class TransportConversationsDeliveryTest extends TransportConversationsSupport {
         }
     }
 
+    private static void held(
+            final PoreloContext context, final String container, final TaskProtection protection)
+            throws IOException {
+        Files.createDirectories(context.paths().tasks().workRecords());
+        Files.writeString(
+                context.paths().tasks().workRecord(container), Json.write(protection.members()));
+    }
+
     @ParameterizedTest(name = "secrets on the input: {0}")
     @ValueSource(booleans = {false, true})
     void whatATaskSentIsAskedAboutByTheRecipientsAddressAndRecordedReadOnce(boolean onInput)
@@ -1194,6 +1204,11 @@ class TransportConversationsDeliveryTest extends TransportConversationsSupport {
                             TransportDirectory.of(context.paths().messaging()));
             final List<TransportConversations.Member> members =
                     List.of(member("porelo-p-write", write, "p", "room"));
+            final TaskProtection noGate = TaskProtection.of("standard", List.of("gate"));
+            held(context, "porelo-p-write", noGate);
+            new MessageRecord(write, new MessageSenders(context.paths(), "porelo-p-write"))
+                    .append(MessageRecord.SENT, "m-1.json", "m-1", "review", "");
+            held(context, "porelo-p-write", TaskProtection.of("standard", List.of()));
 
             conversations.pass(members);
             conversations.pass(members);
@@ -1204,6 +1219,12 @@ class TransportConversationsDeliveryTest extends TransportConversationsSupport {
             assertThat(Files.readString(write.record().resolve(MessageRecord.FILE)))
                     .contains("\"event\":\"read\"")
                     .contains("\"peer\":\"review\"");
+            // Harm: once read, a weaker task's message shows as its better protected successor's.
+            assertThat(new MessageRecord(write).entries())
+                    .filteredOn(line -> MessageRecord.READ.equals(line.get("event")))
+                    .singleElement()
+                    .extracting(MessageSenders::said)
+                    .isEqualTo(noGate);
         } finally {
             keyring.forget();
         }

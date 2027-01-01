@@ -1082,7 +1082,10 @@ without `--result` answers `NoResultNamed`, a name no task holds `NoSuchTask`.
 
 `runtime` is `standard` or `gvisor`, and `lacks` lists the protections the task does not have, in the words of
 [what the daemon offers](running.md#what-the-daemon-offers), as its last start recorded them. An empty list says it
-lacks none; a task started before both were recorded carries neither. The printed status names both for a gVisor task.
+lacks none; each is left out when nothing recorded it. `weaker` is always there: see
+[a task with less protection](#a-task-with-less-protection). The printed status names all three, `lacks nothing` for
+an empty list and `runtime unknown` where nothing recorded it; the `weaker` line says why, and stands only for a task
+that is weaker.
 
 `task status --json` adds, after `name`, `state`, `running`, `project`, `repository` and `parameters` in that
 order, `task` for the short name, `container` for the full container name, and `model`, `modelLabel` and
@@ -1156,6 +1159,7 @@ answer a project's records, oldest first:
 | `task`, `project`, `repository` | The task and the repository it works on. |
 | `work` | A list of `issue` and `phase`, in the order given; a record kept with one pair is answered as a list of one. |
 | `agent`, `model`, `modelFrom`, `effort` | Agent and model settings; effort is null until a start has an effort setting. |
+| `runtime`, `lacks`, `weaker` | How its last start or resume held it, as [its status](#json-task-status) says it; the first two are left out when not known. |
 | `startedAt`, `endedAt` | Start and end times. |
 | `end` | `done` or `failed` by a run's exit code, `stopped` where the whole task ended with its run or its agent went on after the connection was lost and never said that it finished, else `stopped` or `removed`, whichever came first since its last run. |
 | `totals` | As `Usage` answers them. |
@@ -1170,7 +1174,7 @@ answer a project's records, oldest first:
 ISO-8601, a time with its offset or a date in the machine's zone; a record whose task ended before it is left out.
 
 Without `--json` each record is one line, its work each pair as `ISSUE:"PHASE"`, the phase quoted as JSON quotes it,
-joined by commas.
+joined by commas, and ends with a runtime other than the standard one and with why the task is weaker.
 
 ### Record pagination
 
@@ -1307,6 +1311,23 @@ never a bare `accepted`, and the gate's `Pending` and `Review` carry that verdic
 `Talk`, `Held` and `ReadHeld` is this machine's own verdict on its sender: `unsigned` when no believed task key signed
 it, or its own task had none to sign it with; `unverified` when the key is believed and nothing here verified the
 sending project.
+
+#### A task with less protection
+
+`weaker` is true for a task that runs without the network block (`egress_enforced`), with real credentials in its
+container (`credentials_outside`) or without the git gate (`gate`), and for one whose runtime or missing protections
+nothing recorded, such as a task of an earlier Porelo until it is made anew. A task that only lacks the security label
+is not weaker, and neither is one under gVisor. `task list` shows it in the `MARK` column beside the marks above, as
+`weaker: no gate` or `weaker: runtime unknown`, and names there every runtime but the standard one.
+
+The task's record keeps the three, so they are answered after its removal too. What such a task hands over says it as
+well: its waiting push in `gate pending` and `gate review`, as the task was held when the push arrived, its review
+items in `gate held` and `gate comments`, and its messages in `talk held` and `talk log`, as the task was held when the
+message was first recorded. It is always this machine's own record of the task, never the task's word.
+
+Before the first task under a runtime that leaves one of them out, `task run` says once what is missing and goes on;
+it says so again only when something else is missing. The daemon's `CanStart` gives the same notice as `runtimeNotice`,
+and a `Start` that names its `id` in `runtimeNoticeShown` keeps that the person was shown it; a task's start never does.
 
 A transport that shows a person a line gets the sending task's mark in front of it, as
 `[unverified] ...`; the display name stays as it is, and a reader's Porelo judges the message again itself.
@@ -1666,8 +1687,8 @@ Nothing an agent pushes reaches a real upstream without passing here.
 
 | Command | What it does |
 |---|---|
-| `porelo gate pending` | Lists waiting pushes and how long each has waited. |
-| `porelo gate comments NAME [--json] [--cursor=CURSOR]` | Shows every comment thread of a pending push: each thread's id and state and who set it last, who wrote each item ("owner account" or "task NAME"), the file, side and lines, and the text, every line escaped and indented below its header. A line whose item or resolve came from a task no certified key signed for ends with `unsigned`. `--json` prints one page of the threads as SARIF instead and the next page's cursor on standard error; `--cursor` asks for that page. |
+| `porelo gate pending` | Lists waiting pushes and how long each has waited. The line of a push whose task ran [with less protection](#a-task-with-less-protection) ends with `weaker: ` and why, and every runtime but the standard one is named there. |
+| `porelo gate comments NAME [--json] [--cursor=CURSOR]` | Shows every comment thread of a pending push: each thread's id and state and who set it last, who wrote each item ("owner account" or "task NAME"), the file, side and lines, and the text, every line escaped and indented below its header. A line whose item or resolve came from a task no certified key signed for ends with `unsigned`, and one from a task [with less protection](#a-task-with-less-protection) with `weaker`. `--json` prints one page of the threads as SARIF instead and the next page's cursor on standard error; `--cursor` asks for that page. |
 | `porelo gate resolve NAME THREAD [--reopen]` | Marks a thread resolved, or open again with `--reopen`. It changes only the thread's state: it clears no finding, changes no approval and approves nothing. |
 | `porelo gate edit TASK ID --digest=DIGEST` | Changes the text of one held outgoing comment or reply before you release it. See [gate edit](#gate-edit). |
 | `porelo gate decide TASK ID release\|refuse\|pass\|dismiss --digest=DIGEST` | Decides one held item: `release` or `refuse` an outgoing one, `pass` or `dismiss` an incoming one, if its content is still the one `--digest` names, as `gate held` showed it. It prints nothing when decided. A `release` waits for the forge's answer: when the item did not go out, or no answer says whether it did, it says why, exit 70, and the item stands in [`gate held`](#gate-held) again. One that is not sent yet, since porelod does not run or has not come to it, is said so, exit 0, as is one the forge has not answered for within 90 seconds. A refusal is named as the daemon names it, `NoSuchItem`, `DigestChanged`, `AlreadyDecided` or `Lapsed`, with the item's id, exit 70; a decision that does not fit the item's direction, or none, exits 64. |
@@ -1683,7 +1704,7 @@ Nothing an agent pushes reaches a real upstream without passing here.
 
 `porelo gate review NAME [--against=REF] [--ignore-line-endings] [--commit=ID]`
 
-Shows what a pending push would change: the instruction, every file ranked, the log and the whole patch. Ends with the captured full commit ID and its approval command, or why none is offered: a project that forwards nothing, or a `--commit` the push has moved past. `--commit` shows that captured revision, including the full view of a cut review, even after a newer push; when it no longer waits, it offers no approval and exits 70.
+Shows what a pending push would change: the instruction, every file ranked, the log and the whole patch, then the `runtime` of the task that pushed it, what it `lacks` and, for one [with less protection](#a-task-with-less-protection), why it is `weaker`. Ends with the captured full commit ID and its approval command, or why none is offered: a project that forwards nothing, or a `--commit` the push has moved past. `--commit` shows that captured revision, including the full view of a cut review, even after a newer push; when it no longer waits, it offers no approval and exits 70.
 
 An `--against` that names nothing in the gate's mirror is refused, exit 70; without a base the patch and the log cover the whole history to the commit. A mistyped NAME is answered with the names that wait.
 
@@ -1703,9 +1724,9 @@ With `--reply-to=THREAD` instead of the path, side and lines, it answers that th
 
 Lists the review items held for your decision, oldest first, for one task (by its own name or its container's, as `gate edit` and `gate decide` take it) or every task of this machine: outgoing ones a task's run wrote for its place, incoming ones a forge's conversation wrote for the run.
 
-Each shows its id, task, direction and operation (`comment` or `reply`), run and time, the word `unsigned` when no certified key of its task signed it (a reviewer task off a host), the word `edited` when you changed its text, where it goes, the commit the run pinned, its digest, a comment's file, side and lines or a reply's thread, an incoming one's writer as "forge account NAME", and its text and suggestion, every line escaped and indented below its header.
+Each shows its id, task, direction and operation (`comment` or `reply`), run and time, the word `unsigned` when no certified key of its task signed it (a reviewer task off a host), the word `weaker` when that task ran [with less protection](#a-task-with-less-protection), the word `edited` when you changed its text, where it goes, the commit the run pinned, its digest, a comment's file, side and lines or a reply's thread, an incoming one's writer as "forge account NAME", and its text and suggestion, every line escaped and indented below its header.
 
-`--json` prints them as a JSON array of the daemon's `HeldItem`, the text exact, an unsigned one with `"mark": "unsigned"` and every other without `mark`, one whose text you changed with `"edited": true` and every other without `edited`. An incoming comment whose thread its forge calls outdated has `originalCommit`, the full id of the commit its lines are of; without it they are of `commit`.
+`--json` prints them as a JSON array of the daemon's `HeldItem`, the text exact, an unsigned one with `"mark": "unsigned"` and every other without `mark`, one whose text you changed with `"edited": true` and every other without `edited`. An outgoing one has `weaker`, and `runtime` and `lacks` when they are known, as its task stood when it wrote the item; an incoming one has none of the three. An incoming comment whose thread its forge calls outdated has `originalCommit`, the full id of the commit its lines are of; without it they are of `commit`.
 
 An item you released that did not arrive is listed again with the reason, and stays until you decide, over later runs of its task too:
 
@@ -2572,7 +2593,7 @@ A task's mailbox. Each command names the task by its container name.
 | Command | What it does |
 |---|---|
 | `porelo talk peers --project=NAME` | Lists the peers the project file names, whom every task of the project may address. `default` names none. |
-| `porelo talk held TASK [--json]` | Lists messages waiting for a person: held, refused by the filter, refused by Porelo's own review check, or unsendable, each with the `mark` it was held with (`unsigned`, `unverified`), never the message's own word. `--json` answers one array, an entry per message with `message` (the file, which `talk read` takes), `standing` (`held`, `refused-by-filter`, ...), `id`, `role`, `peer`, `kind`, `at`, `reason`, `direction` (`out`, `in` or "") and `mark`, all strings, "" where not known, never the text; nothing held is `[]`, exit 0; a task without a mailbox exits 1 with nothing on standard output. |
+| `porelo talk held TASK [--json]` | Lists messages waiting for a person: held, refused by the filter, refused by Porelo's own review check, or unsendable, each with the `mark` it was held with (`unsigned`, `unverified`), never the message's own word, and the word `weaker` when this machine's task that sent it ran [with less protection](#a-task-with-less-protection). `--json` answers one array, an entry per message with `message` (the file, which `talk read` takes), `standing` (`held`, `refused-by-filter`, ...), `id`, `role`, `peer`, `kind`, `at`, `reason`, `direction` (`out`, `in` or "") and `mark`, all strings, "" where not known, never the text, and `weaker`, with `runtime` and `lacks` when they are known, for a sender that is a task of this machine; nothing held is `[]`, exit 0; a task without a mailbox exits 1 with nothing on standard output. |
 | `porelo talk read TASK ID` | Shows one such message in full, with control and format characters written out. Its `mark` line, and the `from` line after the role the message claims, carry this host's verdict, so an unsigned message never reads as simply from a person. |
 | `porelo talk release TASK ID [--refuse] [--reason]` | Releases it for the next pass, or delivers it despite the filter’s refusal. `--refuse` refuses it for good and tells the sender. |
 | `porelo talk hold TASK PEER [--release] [-p PROJECT]` | Holds a peer's messages for every task of `TASK`'s conversation, or releases them. How closely a peer is watched is set in [`project.yml`](project-file.md) (`mail.rules`), not here. |
@@ -2595,11 +2616,11 @@ A task of `default` believes the person who certified its own key only when that
 
 `porelo talk log TASK [--json]`
 
-What happened to each message, never its text. `--json` writes one object per record line, in record order: `at`, `event`, `peer`, `message` (file name), `detail`, `id` (message id), `to` (list of recipient names), `via` (`room`, or `host` on a note Porelo wrote, null when absent), `all`, `woken` and `mark` (this host's verdict as the line keeps it, `""` where it has none).
+What happened to each message, never its text. `--json` writes one object per record line, in record order: `at`, `event`, `peer`, `message` (file name), `detail`, `id` (message id), `to` (list of recipient names), `via` (`room`, or `host` on a note Porelo wrote, null when absent), `all`, `woken` and `mark` (this host's verdict as the line keeps it, `""` where it has none), then `weaker`, with `runtime` and `lacks` when they are known, for a sender that is a task of this machine.
 
 The audience fields come from the retained message, matched by file name and the recorded id when present, with an absent `to` read as an empty list and an absent `all` as false; `woken` is true only when that file name is in this task's `wake-announced`. If no retained message matches, `messageMissing` is true and `to`, `via` and `all` are null; otherwise `messageMissing` is false.
 
-Malformed audience metadata refuses without printing its content. An empty record writes no JSON lines. The table stays unchanged.
+Malformed audience metadata refuses without printing its content. An empty record writes no JSON lines. In the table the line of a message from a task [with less protection](#a-task-with-less-protection) ends with `weaker`.
 
 Where the transport could not take the task into its chat for now, such as a chat server that allows no more sign-ins for a while, a first line says so with the server's words, and so does the detail of each message that waits. `porelod` takes the task in by itself, looking once a minute; the line is gone then, or once the task stops.
 

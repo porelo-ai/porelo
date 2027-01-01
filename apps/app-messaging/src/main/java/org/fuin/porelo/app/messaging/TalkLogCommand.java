@@ -18,6 +18,7 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.mailbox.Mailbox;
 import org.fuin.porelo.app.model.TaskTarget;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.contracts.base.Json;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -99,13 +100,15 @@ public class TalkLogCommand implements Callable<Integer>, PoreloFactory.ContextA
         }
         out.printf("%-24s %-12s %-20s %-36s %s%n", "AT", "EVENT", "PEER", "MESSAGE", "DETAIL");
         for (final Map<String, Object> entry : entries) {
+            final TaskProtection sender = MessageSenders.said(entry);
             out.printf(
-                    "%-24s %-12s %-20s %-36s %s%n",
+                    "%-24s %-12s %-20s %-36s %s%s%n",
                     text(entry, "at"),
                     text(entry, "event"),
                     text(entry, "peer"),
                     text(entry, "message"),
-                    text(entry, "detail"));
+                    text(entry, "detail"),
+                    sender != null && sender.weaker() ? "   " + TaskProtection.WEAKER : "");
         }
         out.flush();
         return 0;
@@ -141,6 +144,10 @@ public class TalkLogCommand implements Callable<Integer>, PoreloFactory.ContextA
         line.put("woken", announced.contains(name));
         // This host's verdict as the line keeps it, never the message's word; "" where it has none.
         line.put("mark", entry.get("mark") instanceof String mark ? mark : "");
+        final TaskProtection sender = MessageSenders.said(entry);
+        if (sender != null) {
+            line.putAll(sender.members());
+        }
         return line;
     }
 

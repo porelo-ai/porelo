@@ -8,8 +8,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.daemon.messaging.HeldExplanation;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Shows a person one held message before they decide about it.
@@ -59,6 +61,8 @@ public final class MessageRead {
      *     this task, or "" when the record is older than the directions it keeps.
      * @param mark This machine's own verdict on its sender as the record keeps it, {@code
      *     unsigned}, {@code unverified} or ""; never read from the message.
+     * @param sender How the task that sent it was held when this host first recorded it; {@code
+     *     null} for a sender that is no task of this machine.
      */
     public record Held(
             Outcome outcome,
@@ -74,7 +78,8 @@ public final class MessageRead {
             String cause,
             List<HeldExplanation> explanations,
             String direction,
-            String mark) {
+            String mark,
+            @Nullable TaskProtection sender) {
 
         /**
          * Constructor with a copy of the parts.
@@ -93,6 +98,7 @@ public final class MessageRead {
          * @param explanations The explanations.
          * @param direction Which way it was going.
          * @param mark The verdict on its sender.
+         * @param sender How its sender was held.
          */
         public Held {
             text = List.copyOf(text);
@@ -101,7 +107,8 @@ public final class MessageRead {
 
         static Held none(final Outcome outcome) {
             return new Held(
-                    outcome, "", "", "", "", "", "", "", List.of(), "", "", List.of(), "", "");
+                    outcome, "", "", "", "", "", "", "", List.of(), "", "", List.of(), "", "",
+                    null);
         }
     }
 
@@ -185,6 +192,7 @@ public final class MessageRead {
         boolean heldLine = false;
         String direction = "";
         String mark = "";
+        Map<String, Object> last = null;
         String cause = "";
         boolean causeRecorded = false;
         // A person who let this very message go knew what the filter found.
@@ -193,6 +201,7 @@ public final class MessageRead {
             if (!name.equals(line.get("message"))) {
                 continue;
             }
+            last = line;
             // When: the first line that names it, which is when this host took it in.
             if (at.isEmpty()) {
                 at = String.valueOf(line.getOrDefault("at", ""));
@@ -316,7 +325,18 @@ public final class MessageRead {
                 cause,
                 explanations,
                 direction,
-                mark);
+                mark,
+                sender(last, direction));
+    }
+
+    /**
+     * As every line of the message keeps it from its first one on: the last line of the file's name
+     * is this message's, an earlier one may be another's.
+     */
+    private static @Nullable TaskProtection sender(
+            final @Nullable Map<String, Object> last, final String direction) {
+        final TaskProtection kept = last == null ? null : MessageSenders.said(last);
+        return kept == null && MessageRecord.OUT.equals(direction) ? TaskProtection.UNKNOWN : kept;
     }
 
     static String legacyCause(final Map<String, Object> line) {

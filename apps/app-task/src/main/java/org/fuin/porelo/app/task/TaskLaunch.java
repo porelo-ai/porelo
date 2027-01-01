@@ -66,7 +66,9 @@ import org.fuin.porelo.app.taskstate.TaskGiven;
 import org.fuin.porelo.app.taskstate.TaskGuide;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
+import org.fuin.porelo.app.taskstate.TaskLacks;
 import org.fuin.porelo.app.taskstate.TaskLifecycle;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
@@ -4279,7 +4281,7 @@ public final class TaskLaunch {
             // Read here, after the image read past the fetch replaced it.
             final Project project = at.project();
             final InstalledAgent selected = at.selected();
-            recordStart(container, project.name(), selected, reporter.notices());
+            recordStart(container, project, selected, reporter.notices());
             steps.done(StartStep.Step.HELPERS);
             cleanup.handOver();
             // Handed over: from here the session's own ending takes the task down, not the
@@ -6769,13 +6771,13 @@ public final class TaskLaunch {
      * another task started, once it runs.
      *
      * @param container Container name.
-     * @param projectName Its project.
+     * @param project Its project.
      * @param selected The agent, or {@code null} when the task has none.
      * @param notices Where a failure to record is said.
      */
     private void recordStart(
             String container,
-            String projectName,
+            Project project,
             @Nullable InstalledAgent selected,
             StartNotices notices) {
         // As it stands once the run began there: with the state and the number it was pinned with.
@@ -6783,7 +6785,7 @@ public final class TaskLaunch {
                 recordedPlace == null ? null : RunPlace.recordedPlace(context, container);
         records.recordStart(
                 container,
-                projectName,
+                project.name(),
                 workedOn == null ? null : workedOn.name(),
                 values,
                 selected == null ? null : selected.definition().name(),
@@ -6793,6 +6795,10 @@ public final class TaskLaunch {
                 options.callerKey(),
                 options.startParts().parts(),
                 begun == null ? recordedPlace : begun,
+                TaskProtection.of(
+                        project.runtime().word(),
+                        TaskLacks.read(context.paths().tasks().containerState(container))
+                                .orElse(null)),
                 request.parent(),
                 notices);
     }

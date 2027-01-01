@@ -53,7 +53,9 @@ class TaskMarkTest {
                         + project
                         + "\tguarded\t\t"
                         + commit
-                        + "\n");
+                        + "\t"
+                        + "c0ffee".repeat(10)
+                        + "\t\tstandard\n");
         final Path state = root.resolve("run/porelo").resolve(container);
         Files.createDirectories(state);
         new Sidecar(
@@ -64,6 +66,7 @@ class TaskMarkTest {
                         "/usr/bin/porelo",
                         state.toString())
                 .writeTo(state.resolve("sidecar.json"));
+        Files.writeString(state.resolve("lacks"), "");
         return state;
     }
 
@@ -124,5 +127,46 @@ class TaskMarkTest {
         assertThat(only(context).asMap()).containsEntry("verified", true);
         assertThat(only(context).mark()).isEqualTo(TrustMark.UNSIGNED);
         assertThat(listed(context)).doesNotContain("unverified");
+    }
+
+    // Harm: a task nobody knows the protection of is taken for one confined as every other.
+    @Test
+    void aTaskWithoutItsRecordedFactsIsListedWeakerWithWhatIsKnown(@TempDir final Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir);
+        final Path state = task("porelo-uc-shell-1", "uc", "0123abcd");
+        certify(state);
+        assertThat(only(context).protection().weaker()).as("an ordinary task").isFalse();
+        assertThat(listed(context)).as("an ordinary task").doesNotContain("weaker");
+
+        Files.delete(state.resolve("lacks"));
+        assertThat(only(context).asMap())
+                .as("its missing protections are not recorded, its runtime is")
+                .containsEntry("runtime", "standard")
+                .containsEntry("weaker", true)
+                .doesNotContainKey("lacks");
+        assertThat(listed(context))
+                .containsPattern("(?m)^shell\\S* .* standard, weaker: protection unknown$");
+
+        Files.writeString(state.resolve("lacks"), "security_label\n");
+        runner.answering(
+                "ps", "porelo-uc-shell-1\tUp 4 minutes\t1788500000\t0\tuc\tguarded\t\t0123abcd\n");
+        assertThat(only(context).asMap())
+                .as("its runtime is not recorded, its missing protections are")
+                .containsEntry("lacks", java.util.List.of("security_label"))
+                .containsEntry("weaker", true)
+                .doesNotContainKey("runtime");
+        assertThat(listed(context)).containsPattern("(?m)^shell\\S* .* weaker: runtime unknown$");
+    }
+
+    // Harm: one mark hides the other.
+    @Test
+    void theMarksOfATaskStandInOneColumnJoinedByCommas(@TempDir final Path dir) throws IOException {
+        final PoreloContext context = context(dir);
+        final Path state = task("porelo-uc-shell-1", "uc", "");
+        Files.writeString(state.resolve("lacks"), "gate\n");
+
+        assertThat(listed(context))
+                .containsPattern("(?m)^shell\\S* .* unsigned, unverified, weaker: no gate$");
     }
 }

@@ -133,7 +133,7 @@ the push's open review threads: one SARIF document under `review` in its data pa
 against the work and the task you were given. Each result's `porelo/threadId` in its
 `properties` names the thread it belongs to. When the note says threads were left out,
 only the first ones are in the document. A result with `porelo/unsigned: true` came from a task whose message no
-certified key signed.
+certified key signed, and one with `porelo/weaker: true` from a task that ran with less protection than Porelo's own.
 
 To answer a thread, reply in it as "Replying in a review" below says.
 

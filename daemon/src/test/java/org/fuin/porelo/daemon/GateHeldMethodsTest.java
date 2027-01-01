@@ -18,6 +18,7 @@ import org.fuin.porelo.gate.review.Held;
 import org.fuin.porelo.gate.review.HeldState;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.gate.review.ReviewHolds;
+import org.fuin.porelo.gate.review.SenderProtection;
 import org.fuin.porelo.testing.DaemonClient;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -136,6 +137,36 @@ class GateHeldMethodsTest {
         assertThat(fields(items.get(0))).as("the unsigned item").containsEntry("mark", "unsigned");
         assertThat(fields(items.get(1))).as("the signed item").doesNotContainKey("mark");
         assertThat(fields(items.get(2))).as("the incoming item").doesNotContainKey("mark");
+    }
+
+    // Harm: an item of a task with less protection is released as any other.
+    @Test
+    @org.junit.jupiter.api.Timeout(60)
+    void heldItemsSaysHowTheWritingTaskWasHeldAndNothingOfThatOnAnIncomingOne() throws Exception {
+        holds.with(
+                outgoing("h1", "Keep the order.", 10),
+                outgoing("h2", "ok", 20)
+                        .writtenUnder(new SenderProtection("standard", List.of(), false)),
+                outgoing("h3", "ok", 25)
+                        .writtenUnder(new SenderProtection("standard", List.of("gate"), true)),
+                incoming("h4", 30));
+
+        final List<?> items = (List<?>) serving().call("HeldItems", Map.of()).get("items");
+
+        assertThat(fields(items.get(0)))
+                .as("nothing is recorded of its task")
+                .containsEntry("weaker", true)
+                .doesNotContainKeys("runtime", "lacks");
+        assertThat(fields(items.get(1)))
+                .containsEntry("runtime", "standard")
+                .containsEntry("lacks", List.of())
+                .containsEntry("weaker", false);
+        assertThat(fields(items.get(2)))
+                .containsEntry("lacks", List.of("gate"))
+                .containsEntry("weaker", true);
+        assertThat(fields(items.get(3)))
+                .as("a forge account's item")
+                .doesNotContainKeys("runtime", "lacks", "weaker");
     }
 
     // Harm: an editor marks an outdated comment at lines it was not written on.

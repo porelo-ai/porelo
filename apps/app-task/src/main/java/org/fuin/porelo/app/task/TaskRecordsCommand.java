@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.app.taskstate.TaskReports;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.contracts.base.Json;
@@ -114,6 +115,7 @@ public class TaskRecordsCommand implements Callable<Integer>, PoreloFactory.Cont
     private static String line(final Map<String, Object> record) {
         final int calls = record.get("toolCalls") instanceof List<?> list ? list.size() : 0;
         final int reported = record.get("reports") instanceof List<?> list ? list.size() : 0;
+        final String mark = TaskProtection.in(record).mark();
         return record.get("startedAt")
                 + "  "
                 + (record.get("endedAt") == null ? "running" : record.get("endedAt"))
@@ -125,6 +127,7 @@ public class TaskRecordsCommand implements Callable<Integer>, PoreloFactory.Cont
                 + calls
                 + " tool calls  "
                 + reported
-                + " reports";
+                + " reports"
+                + (mark.isEmpty() ? "" : "  " + mark);
     }
 }

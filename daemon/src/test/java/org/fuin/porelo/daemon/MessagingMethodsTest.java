@@ -336,4 +336,74 @@ class MessagingMethodsTest {
         }
         return context;
     }
+
+    // Harm: a client shows a weaker task's message as an ordinary one, or a stranger's as a task's.
+    @Test
+    void aTalkEventSaysHowTheSendingTaskWasHeldAndNothingOfAStranger() {
+        assertThat(
+                        MessagingMethods.talkEvent(
+                                        "porelo-p-t",
+                                        Map.of(
+                                                "event",
+                                                "delivered",
+                                                "runtime",
+                                                "standard",
+                                                "lacks",
+                                                java.util.List.of("gate"),
+                                                "weaker",
+                                                true))
+                                .toDocument())
+                .containsEntry("runtime", "standard")
+                .containsEntry("lacks", java.util.List.of("gate"))
+                .containsEntry("weaker", true);
+        assertThat(
+                        MessagingMethods.talkEvent("porelo-p-t", Map.of("event", "delivered"))
+                                .toDocument())
+                .as("a sender that is no task of this machine")
+                .doesNotContainKeys("runtime", "lacks", "weaker");
+        assertThat(MessagingMethods.talkEvent("porelo-p-t", Map.of("event", "taken")).toDocument())
+                .as("the task's own message whose line says nothing of it")
+                .containsEntry("weaker", true)
+                .doesNotContainKeys("runtime", "lacks");
+    }
+
+    @Test
+    @org.junit.jupiter.api.Timeout(60)
+    void heldSaysHowTheSendingTaskWasHeldAndNothingOfAStranger() throws Exception {
+        final PoreloContext context = context(false);
+        final var mailbox =
+                new org.fuin.porelo.app.mailbox.Mailbox(
+                        context.paths().messaging().mailbox("porelo-p-t"));
+        mailbox.create();
+        final var record = new org.fuin.porelo.app.messaging.MessageRecord(mailbox);
+        for (final String way :
+                java.util.List.of(
+                        org.fuin.porelo.app.messaging.MessageRecord.IN,
+                        org.fuin.porelo.app.messaging.MessageRecord.OUT)) {
+            Files.writeString(
+                    mailbox.hold().resolve(way + ".json"), "{\"messageId\":\"" + way + "\"}");
+            record.append(
+                    org.fuin.porelo.app.messaging.MessageRecord.HELD,
+                    way + ".json",
+                    way,
+                    "somebody",
+                    "asked",
+                    way);
+        }
+
+        final java.util.List<?> held =
+                (java.util.List<?>) daemon(context, "Held", Map.of()).get("messages");
+
+        assertThat(held)
+                .hasSize(2)
+                .allSatisfy(
+                        each -> {
+                            final Map<?, ?> row = (Map<?, ?>) each;
+                            assertThat(row.containsKey("weaker"))
+                                    .as("%s", row)
+                                    .isEqualTo(
+                                            org.fuin.porelo.app.messaging.MessageRecord.OUT.equals(
+                                                    row.get("direction")));
+                        });
+    }
 }

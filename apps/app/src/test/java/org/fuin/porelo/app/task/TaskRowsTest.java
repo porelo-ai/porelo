@@ -43,6 +43,7 @@ class TaskRowsTest {
                 .repository("api")
                 .runtime("gvisor")
                 .lacks(List.of("security_label"))
+                .weaker(false)
                 .commit("0123456789abcdef")
                 .derived(
                         new AgentWaiting.Derived(
@@ -136,13 +137,21 @@ class TaskRowsTest {
 
     // Harm: a client reads that a task lacks no protection where nobody recorded any.
     @Test
-    void aRowCarriesRuntimeAndLacksTogetherOrNeither() {
+    void aRowCarriesRuntimeAndLacksEachWhenKnownAndOneWithoutTheWordIsWeaker() {
         final Map<String, Object> row = everythingSet().asMap();
         assertThat(row)
                 .containsEntry("runtime", "gvisor")
-                .containsEntry("lacks", List.of("security_label"));
+                .containsEntry("lacks", List.of("security_label"))
+                .containsEntry("weaker", false);
 
         row.remove("lacks");
-        assertThat(TaskRows.read(row).asMap()).doesNotContainKeys("runtime", "lacks");
+        assertThat(TaskRows.read(row).asMap())
+                .containsEntry("runtime", "gvisor")
+                .doesNotContainKey("lacks");
+
+        row.remove("weaker");
+        assertThat(TaskRows.read(row).protection().weaker())
+                .as("a row that does not say it")
+                .isTrue();
     }
 }

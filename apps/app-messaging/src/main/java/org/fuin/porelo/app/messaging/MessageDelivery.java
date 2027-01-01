@@ -105,8 +105,33 @@ public final class MessageDelivery {
      * @param mark This machine's own verdict on its sender, {@code unsigned}, {@code unverified} or
      *     "": never what the message says of itself.
      * @param cause The decision that holds it, or an empty string.
+     * @param peer The peer whose key signed it, or "" when its key is not believed or it is this
+     *     task's own.
      */
-    public record Held(String message, String reason, String id, String mark, String cause) {
+    public record Held(
+            String message, String reason, String id, String mark, String cause, String peer) {
+
+        /**
+         * Constructor for a message that names no peer.
+         *
+         * @param message File name.
+         * @param reason Why.
+         * @param id Its id, or "".
+         * @param mark The verdict on its sender.
+         * @param cause The decision that holds it, or "".
+         */
+        public Held(
+                final String message,
+                final String reason,
+                final String id,
+                final String mark,
+                final String cause) {
+            this(message, reason, id, mark, cause, "");
+        }
+
+        Held from(final String sender) {
+            return new Held(message, reason, id, mark, cause, sender);
+        }
 
         public Held(final String message, final String reason, final String id, final String mark) {
             this(message, reason, id, mark, "");
@@ -340,12 +365,13 @@ public final class MessageDelivery {
                 hold(mailbox, message);
                 held.add(
                         new Held(
-                                name,
-                                WRONG_NAME.formatted(
-                                        from.replaceAll("\\p{Cntrl}", "?"), peer.peer()),
-                                "",
-                                peer.mark(),
-                                "outside"));
+                                        name,
+                                        WRONG_NAME.formatted(
+                                                from.replaceAll("\\p{Cntrl}", "?"), peer.peer()),
+                                        "",
+                                        peer.mark(),
+                                        "outside")
+                                .from(peer.peer()));
                 continue;
             }
 
@@ -356,7 +382,9 @@ public final class MessageDelivery {
                 // Held, not thrown: the pass ended here, the file stayed in inbound, and the task
                 // never received anything again.
                 hold(mailbox, message);
-                held.add(new Held(name, "it is not a message that can be read", "", peer.mark()));
+                held.add(
+                        new Held(name, "it is not a message that can be read", "", peer.mark())
+                                .from(peer.peer()));
                 continue;
             }
             if (!id.isBlank() && !already.add(id)) {
@@ -377,7 +405,7 @@ public final class MessageDelivery {
                     attested == null ? "" : attested.refuse(mailbox, message, peer.peer());
             if (!owner.isEmpty()) {
                 hold(mailbox, message);
-                held.add(new Held(name, owner, id, peer.mark(), "outside"));
+                held.add(new Held(name, owner, id, peer.mark(), "outside").from(peer.peer()));
                 continue;
             }
 
@@ -389,7 +417,7 @@ public final class MessageDelivery {
                 // Held rather than refused back: this machine is the one that is full, and the
                 // message itself is nobody's fault.
                 hold(mailbox, message);
-                held.add(new Held(name, full, id, peer.mark()));
+                held.add(new Held(name, full, id, peer.mark()).from(peer.peer()));
                 continue;
             }
 
@@ -403,12 +431,8 @@ public final class MessageDelivery {
             if (!refused.isEmpty()) {
                 hold(mailbox, message);
                 held.add(
-                        new Held(
-                                name,
-                                refused,
-                                id,
-                                peer.mark(),
-                                check == null ? "" : check.cause()));
+                        new Held(name, refused, id, peer.mark(), check == null ? "" : check.cause())
+                                .from(peer.peer()));
                 continue;
             }
 

@@ -28,6 +28,7 @@ import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskLacks;
 import org.fuin.porelo.app.taskstate.TaskLifecycle;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.app.taskstate.TaskResult;
 import org.fuin.porelo.app.taskstate.TaskRunner;
@@ -896,6 +897,7 @@ final class TaskResumer {
         }
         recorded = buildsWatched(recorded);
         recordLacks(
+                container,
                 state,
                 listed.map(org.fuin.porelo.runtime.ContainerSummary::runtime)
                         .flatMap(TaskRuntime::of),
@@ -1294,17 +1296,32 @@ final class TaskResumer {
     }
 
     /**
-     * Records what the task lacks from this start on; one no start recorded a runtime of has none.
+     * Records what the task lacks from this start on, beside its state and in its work record; one
+     * no start recorded a runtime of has none beside its state.
      */
     private void recordLacks(
-            final Path state, final Optional<TaskRuntime> runtime, final List<String> problems) {
-        if (runtime.isEmpty()) {
-            return;
-        }
+            final String container,
+            final Path state,
+            final Optional<TaskRuntime> runtime,
+            final List<String> problems) {
         try {
-            TaskLacks.record(state, runtime.get(), context.facts());
+            if (runtime.isPresent()) {
+                TaskLacks.record(state, runtime.get(), context.facts());
+            }
         } catch (final IOException ex) {
             problems.add("could not record which protections it lacks: " + ex.getMessage());
+        }
+        try {
+            new TaskRunRecords(context)
+                    .heldAnew(
+                            container,
+                            TaskProtection.of(
+                                    runtime.map(TaskRuntime::word).orElse(null),
+                                    TaskLacks.read(state).orElse(null)));
+        } catch (final IOException ex) {
+            problems.add(
+                    "could not record its runtime and what it lacks in its work record: "
+                            + ex.getMessage());
         }
     }
 

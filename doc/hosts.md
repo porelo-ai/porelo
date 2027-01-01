@@ -580,7 +580,7 @@ while `taking` is on disk. A non-root admin reading a saved `taking` row receive
 
 The daemon's `PullRequests(project)` reads the open pull requests this account's person token can
 see in the project's repositories carried by the host. Each row names the repository key, positive review number,
-title, exact head commit, author, committer, `Assisted-by` and `Co-Authored-By` trailers, and state. Makers come from
+title, exact head commit, author, committer, `Assisted-by`, `Co-Authored-By` and `Porelo-Gate` trailers, and state. Makers come from
 the local mirror or the head fetched from the host's forge into Porelo's own store, never the forge's account
 fields. They are claims in the commit, not a signature or approval judgment.
 Titles and makers are bounded plain text for display; clients must render them as text.

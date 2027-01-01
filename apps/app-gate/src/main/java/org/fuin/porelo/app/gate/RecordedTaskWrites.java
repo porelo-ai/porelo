@@ -2,9 +2,11 @@ package org.fuin.porelo.app.gate;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.TaskIdentity;
 import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.gate.review.ForgeReply;
 import org.fuin.porelo.gate.review.Push;
@@ -61,17 +63,25 @@ public final class RecordedTaskWrites implements TaskWrites {
 
     private final Owners owners;
 
+    private final Predicate<String> weaker;
+
     /**
      * Constructor.
      *
      * @param rights The task's recorded parts.
      * @param places The task's recorded place.
      * @param owners The task's recorded project and container id.
+     * @param weaker Whether what was recorded of a task, by its container name, counts as weaker.
      */
-    public RecordedTaskWrites(final TaskRights rights, final Places places, final Owners owners) {
+    public RecordedTaskWrites(
+            final TaskRights rights,
+            final Places places,
+            final Owners owners,
+            final Predicate<String> weaker) {
         this.rights = Objects.requireNonNull(rights, "rights");
         this.places = Objects.requireNonNull(places, "places");
         this.owners = Objects.requireNonNull(owners, "owners");
+        this.weaker = Objects.requireNonNull(weaker, "weaker");
     }
 
     /**
@@ -83,7 +93,11 @@ public final class RecordedTaskWrites implements TaskWrites {
      * @return The decision.
      */
     public static RecordedTaskWrites of(final PoreloContext context, final TaskRights rights) {
-        return new RecordedTaskWrites(rights, places(context), owners(context));
+        return new RecordedTaskWrites(
+                rights,
+                places(context),
+                owners(context),
+                container -> TaskProtection.recorded(context.paths(), container).weaker());
     }
 
     /**
@@ -118,6 +132,11 @@ public final class RecordedTaskWrites implements TaskWrites {
                 return Optional.empty();
             }
         };
+    }
+
+    @Override
+    public boolean weaker(final String container) {
+        return weaker.test(container);
     }
 
     @Override

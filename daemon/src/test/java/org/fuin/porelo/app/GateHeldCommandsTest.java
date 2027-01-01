@@ -54,7 +54,7 @@ class GateHeldCommandsTest {
         assertThat(text.out().lines().filter(line -> line.startsWith("h")).toList())
                 .as("each item's own line")
                 .satisfiesExactly(
-                        line -> assertThat(line).as("the unsigned item").endsWith("  unsigned"),
+                        line -> assertThat(line).as("the unsigned item").contains("  unsigned  "),
                         line -> assertThat(line).as("the signed item").doesNotContain("unsigned"));
         assertThat(json.code()).as(json.err()).isZero();
         final List<?> items = (List<?>) Json.parse(json.out());
@@ -107,7 +107,8 @@ class GateHeldCommandsTest {
                         "text",
                         "digest",
                         "at",
-                        "run");
+                        "run",
+                        "weaker");
         assertThat(fields(items.get(1)))
                 .as("an incoming one names its writer")
                 .containsEntry("from", "octocat");

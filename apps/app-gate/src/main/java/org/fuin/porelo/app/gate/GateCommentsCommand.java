@@ -8,6 +8,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.TrustMark;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.gate.review.ForgeReply;
 import org.fuin.porelo.gate.review.Kept;
 import org.fuin.porelo.gate.review.LineAnchor;
@@ -198,12 +199,16 @@ public class GateCommentsCommand implements Callable<Integer>, PoreloFactory.Con
     }
 
     /**
-     * Ends a header line with the word {@code unsigned} when no certified key signed what it shows;
-     * at its end, so neither a path nor a producer's name can stand in its place.
+     * Ends a header line with the word {@code unsigned} when no certified key signed what it shows,
+     * and {@code weaker} when a task held weaker wrote it; at its end, so neither a path nor a
+     * producer's name can stand in its place.
      */
     private static void marked(final StringBuilder text, final Origin origin) {
         if (origin.unsigned()) {
             text.append("  ").append(TrustMark.UNSIGNED);
+        }
+        if (origin.weaker()) {
+            text.append("  ").append(TaskProtection.WEAKER);
         }
     }
 

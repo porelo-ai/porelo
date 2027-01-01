@@ -240,7 +240,8 @@ class TaskRunPlaceTest {
                         null,
                         null,
                         TaskParts.ownWork(),
-                        RunPlace.ownPush("demo", "demo", "fix"));
+                        RunPlace.ownPush("demo", "demo", "fix"),
+                        org.fuin.porelo.app.taskstate.TaskProtection.UNKNOWN);
 
         final Map<?, ?> record = recordsAnswered().getFirst();
 
@@ -267,7 +268,8 @@ class TaskRunPlaceTest {
                         null,
                         null,
                         TaskParts.withoutGate(false, false),
-                        null);
+                        null,
+                        org.fuin.porelo.app.taskstate.TaskProtection.UNKNOWN);
 
         final Map<?, ?> record = recordsAnswered().getFirst();
 
@@ -335,7 +337,8 @@ class TaskRunPlaceTest {
                         null,
                         null,
                         TaskParts.ownWork(),
-                        RunPlace.ownPush("demo", "demo", "fix"));
+                        RunPlace.ownPush("demo", "demo", "fix"),
+                        org.fuin.porelo.app.taskstate.TaskProtection.UNKNOWN);
         final HoldJournal holds = new HoldJournal(context.paths().gate().reviewHolds());
         final Held held = holdOne(holds);
 
@@ -389,7 +392,8 @@ class TaskRunPlaceTest {
                         null,
                         null,
                         TaskParts.ownWork(),
-                        RunPlace.ownPush("demo", "demo", "fix"));
+                        RunPlace.ownPush("demo", "demo", "fix"),
+                        org.fuin.porelo.app.taskstate.TaskProtection.UNKNOWN);
         holdOne(new HoldJournal(context.paths().gate().reviewHolds()));
         Files.writeString(
                 context.paths().gate().reviewHolds().resolve(TASK).resolve("holds"), "not json\n");
@@ -466,7 +470,8 @@ class TaskRunPlaceTest {
                 null,
                 null,
                 TaskParts.ownWork(),
-                RunPlace.ownPush("demo", "demo", "fix"));
+                RunPlace.ownPush("demo", "demo", "fix"),
+                org.fuin.porelo.app.taskstate.TaskProtection.UNKNOWN);
         final String startedAt = String.valueOf(recordsAnswered().getFirst().get("startedAt"));
         holdOne(new HoldJournal(context.paths().gate().reviewHolds()));
 

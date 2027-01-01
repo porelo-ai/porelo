@@ -203,7 +203,12 @@ class ProfileTranslatorTest {
                 // A pull request run's page holds forge accounts' items alone.
                 "fixtures/forge-page.sarif.json | ADAPTER | \"porelo/sourceKind\": \"forge-account\" | \"porelo/sourceKind\": \"owner-account\" | schema: /runs/0/results/0/properties",
                 // A submission's producer is the channel's to stamp.
-                "fixtures/submitted-reply.sarif.json | TASK | \"porelo/replyTo\": \"1834527690\" | \"porelo/replyTo\": \"1834527690\", \"porelo/sourceKind\": \"task\", \"porelo/taskId\": \"shop-3\" | schema: /runs/0/results/0/properties"
+                "fixtures/submitted-reply.sarif.json | TASK | \"porelo/replyTo\": \"1834527690\" | \"porelo/replyTo\": \"1834527690\", \"porelo/sourceKind\": \"task\", \"porelo/taskId\": \"shop-3\" | schema: /runs/0/results/0/properties",
+                // How it was held is the host's word too, whichever value the task writes.
+                "fixtures/submitted-reply.sarif.json | TASK | \"porelo/replyTo\": \"1834527690\" | \"porelo/replyTo\": \"1834527690\", \"porelo/weaker\": true | schema: /runs/0/results/0/properties",
+                "fixtures/submitted-reply.sarif.json | TASK | \"porelo/replyTo\": \"1834527690\" | \"porelo/replyTo\": \"1834527690\", \"porelo/sourceKind\": \"task\", \"porelo/taskId\": \"shop-2\", \"porelo/weaker\": true | schema: /runs/0/results/0/properties",
+                "fixtures/submitted-reply.sarif.json | TASK | \"porelo/replyTo\": \"1834527690\" | \"porelo/replyTo\": \"1834527690\", \"porelo/weaker\": false | schema: /runs/0/results/0/properties",
+                "fixtures/submitted-reply.sarif.json | TASK | \"porelo/replyTo\": \"1834527690\" | \"porelo/replyTo\": \"1834527690\", \"porelo/sourceKind\": \"task\", \"porelo/taskId\": \"shop-2\", \"porelo/weaker\": false | schema: /runs/0/results/0/properties"
             })
     void aDocumentClaimingAProducerTheChannelDoesNotGrantIsRefused(
             final String fixture,

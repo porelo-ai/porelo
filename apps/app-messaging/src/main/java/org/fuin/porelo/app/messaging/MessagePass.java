@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.account.FileLocks;
 import org.fuin.porelo.app.mailbox.Mailbox;
@@ -66,6 +67,8 @@ public final class MessagePass {
     private TransportSend.Access acting = (transport, container) -> null;
 
     private TransportSend.Marks marks = container -> "";
+
+    private Function<String, @Nullable MessageSenders> senders = container -> null;
 
     // Until a pass is told which task a mailbox belongs to, a reply to a review is known to come
     // from no task and is refused before anything here is asked.
@@ -182,7 +185,8 @@ public final class MessagePass {
             final MessageDelivery.Signers signers,
             final Moderation moderation)
             throws IOException {
-        final MessageRecord record = new MessageRecord(mailbox);
+        final MessageRecord record =
+                new MessageRecord(mailbox, senders.apply(mailbox.root().getFileName().toString()));
         // Each hold recorded with its mark as it is held, so the interface shows it held as
         // unsigned and offers the release a person decides - and a later message that makes the
         // intake fail cannot leave one held without its verdict.
@@ -376,7 +380,7 @@ public final class MessagePass {
                     MessageRecord.HELD,
                     stuck.message(),
                     stuck.id(),
-                    "",
+                    stuck.peer(),
                     stuck.reason(),
                     MessageRecord.IN,
                     stuck.mark(),
@@ -448,6 +452,15 @@ public final class MessagePass {
      */
     public void marking(final TransportSend.Marks marking) {
         this.marks = marking;
+    }
+
+    /**
+     * Says how sending tasks are held, for the lines the passes that follow record.
+     *
+     * @param machine Gives, for a mailbox by its container's name, what knows its senders.
+     */
+    public void holding(final Function<String, @Nullable MessageSenders> machine) {
+        this.senders = machine;
     }
 
     /**

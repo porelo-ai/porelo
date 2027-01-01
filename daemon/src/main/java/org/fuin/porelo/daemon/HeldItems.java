@@ -7,6 +7,7 @@ import org.fuin.porelo.contracts.daemon.gate.HeldItem;
 import org.fuin.porelo.contracts.daemon.gate.HeldItemUndelivered;
 import org.fuin.porelo.contracts.daemon.gate.HeldItemUndeliveredOutcome;
 import org.fuin.porelo.gate.review.Body;
+import org.fuin.porelo.gate.review.Direction;
 import org.fuin.porelo.gate.review.ForgeReply;
 import org.fuin.porelo.gate.review.Held;
 import org.fuin.porelo.gate.review.HeldState;
@@ -14,6 +15,7 @@ import org.fuin.porelo.gate.review.LineAnchor;
 import org.fuin.porelo.gate.review.ReviewComment;
 import org.fuin.porelo.gate.review.ReviewItem;
 import org.fuin.porelo.gate.review.ReviewReply;
+import org.fuin.porelo.gate.review.SenderProtection;
 import org.fuin.porelo.gate.review.Suggestion;
 import org.fuin.porelo.gate.review.ThreadResolve;
 import org.jspecify.annotations.Nullable;
@@ -49,6 +51,12 @@ final class HeldItems {
                         .undelivered(undelivered(held))
                         .at(held.at().toString())
                         .run(held.run());
+        if (held.direction() == Direction.OUTGOING) {
+            final SenderProtection sender = held.protection();
+            item.runtime(sender == null ? null : sender.runtime())
+                    .lacks(sender == null ? null : sender.lacks())
+                    .weaker(held.weaker());
+        }
         switch (held.item()) {
             case ReviewComment comment -> {
                 item.operation("comment");

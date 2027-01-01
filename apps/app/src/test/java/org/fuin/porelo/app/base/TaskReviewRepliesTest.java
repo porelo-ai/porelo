@@ -96,7 +96,8 @@ class TaskReviewRepliesTest {
                 .last()
                 .satisfies(
                         kept -> {
-                            assertThat(kept.origin()).isEqualTo(Origin.of(new Task("shop-2")));
+                            assertThat(kept.origin())
+                                    .isEqualTo(Origin.of(new Task("shop-2")).markedWeaker(true));
                             assertThat(kept.item())
                                     .isEqualTo(
                                             new ReviewReply(
@@ -151,7 +152,8 @@ class TaskReviewRepliesTest {
                 .last()
                 .satisfies(
                         kept -> {
-                            assertThat(kept.origin()).isEqualTo(Origin.of(new Task("shop-2")));
+                            assertThat(kept.origin())
+                                    .isEqualTo(Origin.of(new Task("shop-2")).markedWeaker(true));
                             assertThat(kept.item())
                                     .isEqualTo(
                                             new ReviewReply(
@@ -224,7 +226,8 @@ class TaskReviewRepliesTest {
                         kept -> {
                             assertThat(kept.origin())
                                     .as("as the task, marked unsigned")
-                                    .isEqualTo(Origin.unsigned(new Task("shop-2")));
+                                    .isEqualTo(
+                                            Origin.unsigned(new Task("shop-2")).markedWeaker(true));
                             assertThat(kept.item())
                                     .isEqualTo(new ReviewReply(thread, new Body("Fixed.")));
                         });
@@ -242,7 +245,9 @@ class TaskReviewRepliesTest {
                 .satisfies(
                         kept ->
                                 assertThat(kept.origin())
-                                        .isEqualTo(Origin.unsigned(new Task("shop-2"))));
+                                        .isEqualTo(
+                                                Origin.unsigned(new Task("shop-2"))
+                                                        .markedWeaker(true)));
     }
 
     @Test

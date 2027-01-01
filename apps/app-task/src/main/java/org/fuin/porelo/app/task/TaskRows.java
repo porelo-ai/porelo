@@ -125,6 +125,8 @@ final class TaskRows {
                         row.get("lacks") instanceof List<?> lacks
                                 ? lacks.stream().map(String::valueOf).toList()
                                 : null)
+                // Only the daemon's own word takes the mark away.
+                .weaker(!Boolean.FALSE.equals(row.get("weaker")))
                 // Absent where the start named none, and from an older daemon.
                 .effort(absent(row, "effort"))
                 .build();

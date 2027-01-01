@@ -1923,6 +1923,41 @@ class PoreloDaemonTest {
                 });
     }
 
+    // Harm: a client draws a task nobody knows the protection of as an ordinary one.
+    @Test
+    @org.junit.jupiter.api.Timeout(60)
+    void theListSaysWhatEachTaskRunsUnderAndLacks(@TempDir Path dir) throws Exception {
+        final String id = "a1b2c3d4e5f6";
+        recorded(context(dir), "porelo-uc-known", "uc", "known", id);
+        Files.writeString(
+                context(dir).paths().tasks().containerState("porelo-uc-known").resolve("lacks"),
+                "");
+        runner.answering(
+                "ps",
+                "porelo-uc-known\tUp 4 minutes\t1788500000\t0\tuc\tguarded\t\t\t"
+                        + id
+                        + "\t\tstandard\n"
+                        + "porelo-uc-unknown\tUp 4 minutes\n");
+
+        serving(
+                dir,
+                socket -> {
+                    try (DaemonClient client = new DaemonClient(socket)) {
+                        @SuppressWarnings("unchecked")
+                        final List<Map<String, Object>> tasks =
+                                (List<Map<String, Object>>)
+                                        client.call("List", Map.of()).get("tasks");
+                        assertThat(tasks.get(0))
+                                .containsEntry("runtime", "standard")
+                                .containsEntry("lacks", List.of())
+                                .containsEntry("weaker", false);
+                        assertThat(tasks.get(1))
+                                .containsEntry("weaker", true)
+                                .doesNotContainKeys("runtime", "lacks");
+                    }
+                });
+    }
+
     @Test
     void stopsATaskOverTheSocket(@TempDir Path dir) throws Exception {
 

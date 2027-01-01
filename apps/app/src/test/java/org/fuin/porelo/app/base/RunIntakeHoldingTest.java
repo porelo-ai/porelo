@@ -225,7 +225,7 @@ class RunIntakeHoldingTest {
                             assertThat(kept.item()).as("the item").isEqualTo(COMMENT);
                             assertThat(kept.origin())
                                     .as("its producer")
-                                    .isEqualTo(Origin.of(new Task(TASK)));
+                                    .isEqualTo(Origin.of(new Task(TASK)).markedWeaker(true));
                         });
         assertThat(threads.threads(PINNED)).as("a thread of the run's push").hasSize(1);
         assertThat(events)
@@ -245,7 +245,7 @@ class RunIntakeHoldingTest {
                 .as("the comment kept as the task, marked unsigned")
                 .singleElement()
                 .extracting(Kept::origin)
-                .isEqualTo(Origin.unsigned(new Task(TASK)));
+                .isEqualTo(Origin.unsigned(new Task(TASK)).markedWeaker(true));
     }
 
     @Test
@@ -297,7 +297,7 @@ class RunIntakeHoldingTest {
                                     .isEqualTo(new ReviewReply(thread, new Body("Fixed.")));
                             assertThat(kept.origin())
                                     .as("as the task, marked unsigned")
-                                    .isEqualTo(Origin.unsigned(new Task(TASK)));
+                                    .isEqualTo(Origin.unsigned(new Task(TASK)).markedWeaker(true));
                         });
     }
 
@@ -384,7 +384,7 @@ class RunIntakeHoldingTest {
                 .as("the comment in the push's threads, as the task, marked unsigned")
                 .singleElement()
                 .extracting(org.fuin.porelo.gate.review.Kept::origin)
-                .isEqualTo(Origin.unsigned(new Task(TASK)));
+                .isEqualTo(Origin.unsigned(new Task(TASK)).markedWeaker(true));
         assertThat(events)
                 .as("the event log's entry, in the signed case's form")
                 .containsExactly("unheld uc " + TASK + " comment at " + GATE_PUSH + ", run 1");
@@ -727,7 +727,7 @@ class RunIntakeHoldingTest {
                 .isEqualTo(ThreadState.RESOLVED);
         assertThat(threads.stateBy.get(thread))
                 .as("set by the task, as the host stamps it")
-                .isEqualTo(Origin.of(new Task(TASK)));
+                .isEqualTo(Origin.of(new Task(TASK)).markedWeaker(true));
         assertThat(threads.kept).as("no item kept for it").hasSize(1);
         assertThat(holds.undecided(null)).as("nothing held").isEmpty();
         assertThat(events)

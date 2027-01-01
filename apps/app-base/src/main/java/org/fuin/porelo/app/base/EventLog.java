@@ -369,6 +369,38 @@ public final class EventLog {
     }
 
     /**
+     * Appends an event a caller decided, with its values, and never fails the act it records: an
+     * event that cannot be written is said on standard error and the act goes on.
+     *
+     * @param context The machine.
+     * @param kind One of the constants here.
+     * @param project The project, or "".
+     * @param task The task's container, or "".
+     * @param detail What happened, in words and values; never a secret.
+     * @param by Who decided it.
+     * @param values Whole numbers or words by name; empty for none.
+     */
+    public static void record(
+            final PoreloContext context,
+            final String kind,
+            final String project,
+            final String task,
+            final String detail,
+            final Caller by,
+            final Map<String, Object> values) {
+        try {
+            final EventLog log = of(context);
+            checked(values);
+            log.append(kind, project, task, detail, by(by), "", values);
+        } catch (IOException | RuntimeException ex) {
+            ProgramLog.failed(
+                    "porelo: the event log could not record '" + kind + "': " + ex.getMessage(),
+                    "the event log could not record an event",
+                    ex);
+        }
+    }
+
+    /**
      * Appends an event of one run of a task, with its values, and never fails the act it records:
      * an event that cannot be written is said on standard error and the act goes on.
      *
@@ -514,6 +546,11 @@ public final class EventLog {
             final String run,
             final Map<String, Object> values)
             throws IOException {
+        checked(values);
+        append(kind, project, task, detail, "", run, values);
+    }
+
+    private static void checked(final Map<String, Object> values) {
         values.forEach(
                 (name, value) -> {
                     if (!name.matches("[A-Za-z][A-Za-z0-9]*")
@@ -522,7 +559,6 @@ public final class EventLog {
                                 "an event's value is a whole number or a word: " + name);
                     }
                 });
-        append(kind, project, task, detail, "", run, values);
     }
 
     private void append(

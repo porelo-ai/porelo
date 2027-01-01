@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
@@ -136,6 +137,66 @@ class GateRequestsPinTest {
                             .isEqualTo(new Outcome(INVALID, Map.of("parameter", "repository")));
                     gateFields(client, "Pending", Map.of());
                 });
+    }
+
+    // Harm: work of a task with less protection is approved as any other, or a later task of the
+    // same name changes what its push says.
+    @Test
+    @org.junit.jupiter.api.Timeout(60)
+    void pendingAndReviewSayHowTheTaskWasHeldWhenItsPushArrived() throws Exception {
+        final Map<String, Object> asked =
+                Map.of("project", "uc", "repository", "backend", "name", "t");
+        serving(
+                client -> {
+                    assertThat(waiting(client))
+                            .as("a push whose arrival says nothing of it")
+                            .containsEntry("weaker", true)
+                            .doesNotContainKeys("runtime", "lacks");
+                    assertThat(call(client, "Review", asked))
+                            .as("its review")
+                            .containsEntry("weaker", true)
+                            .doesNotContainKeys("runtime", "lacks");
+
+                    EventLog.record(
+                            context,
+                            EventLog.ARRIVED,
+                            "uc",
+                            "t",
+                            "0..%s arrived 2026-01-01T00:00:00Z: signed".formatted(head),
+                            org.fuin.porelo.app.base.AccountOwner.current(),
+                            Map.of("runtime", "standard", "lacks", "gate"));
+                    assertThat(waiting(client))
+                            .as("as its arrival recorded it")
+                            .containsEntry("runtime", "standard")
+                            .containsEntry("lacks", List.of("gate"))
+                            .containsEntry("weaker", true);
+
+                    EventLog.record(
+                            context,
+                            EventLog.ARRIVED,
+                            "uc",
+                            "t",
+                            "0..%s arrived 2026-01-01T00:00:01Z: signed".formatted(head),
+                            org.fuin.porelo.app.base.AccountOwner.current(),
+                            Map.of("runtime", "standard", "lacks", ""));
+                    assertThat(call(client, "Review", asked))
+                            .as("its newest arrival")
+                            .containsEntry("runtime", "standard")
+                            .containsEntry("lacks", List.of())
+                            .containsEntry("weaker", false);
+                });
+    }
+
+    @SuppressWarnings("unchecked") // the one row of a Pending answer
+    private static Map<String, Object> waiting(final DaemonClient client) throws Exception {
+        return (Map<String, Object>)
+                ((List<?>)
+                                call(
+                                                client,
+                                                "Pending",
+                                                Map.of("project", "uc", "repository", "backend"))
+                                        .get("pending"))
+                        .getFirst();
     }
 
     // Harm: a review shows another push's work, or a wrong field picks another base unseen.

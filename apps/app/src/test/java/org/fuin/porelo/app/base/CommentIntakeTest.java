@@ -93,7 +93,7 @@ class CommentIntakeTest {
                                 CONTAINER, new Task("shop-2"), SHOP, List.of(reply(thread)), false)
                         .get(0);
 
-        assertThat(kept.origin()).isEqualTo(Origin.of(new Task("shop-2")));
+        assertThat(kept.origin()).isEqualTo(Origin.of(new Task("shop-2")).markedWeaker(true));
         assertThat(kept.thread()).isEqualTo(thread);
     }
 

@@ -211,7 +211,8 @@ class TaskReportsCommandTest {
                 null,
                 "offer-17",
                 org.fuin.porelo.gate.review.TaskParts.ownWork(),
-                null);
+                null,
+                org.fuin.porelo.app.taskstate.TaskProtection.UNKNOWN);
         records.started(
                 "porelo-uc-other",
                 "uc",
@@ -223,7 +224,8 @@ class TaskReportsCommandTest {
                 null,
                 null,
                 org.fuin.porelo.gate.review.TaskParts.ownWork(),
-                null);
+                null,
+                org.fuin.porelo.app.taskstate.TaskProtection.UNKNOWN);
         new TaskReports(context.paths())
                 .report(TASK, ID, records.startedAt(TASK), "status", "Half done.", 2);
         final Ran ran =

@@ -23,6 +23,7 @@ import org.fuin.porelo.app.taskstate.TaskHelpers;
 import org.fuin.porelo.app.taskstate.TaskIdentities;
 import org.fuin.porelo.app.taskstate.TaskLacks;
 import org.fuin.porelo.app.taskstate.TaskLifecycle;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.app.taskstate.TaskReports;
 import org.fuin.porelo.app.taskstate.TaskRepositories;
 import org.fuin.porelo.app.taskstate.TaskReservations;
@@ -136,7 +137,9 @@ public final class TaskInventory {
      * @param runtime The word of what its container runs under, or {@code null} when nothing
      *     recorded it.
      * @param lacks The protections it does not have, as its last start recorded them, or {@code
-     *     null} when nothing is known; a row carries it and the runtime together or not at all.
+     *     null} when nothing is known.
+     * @param weaker Whether it counts as weaker, as {@link TaskLacks#weaker} decides it; a view fed
+     *     by a row takes the row's word, and an absent one as {@code true}.
      * @param effort The reasoning effort its agent was started with, or {@code null} when its start
      *     named none.
      * @param conversation The conversation of its project it takes part in, or {@code null} for a
@@ -199,6 +202,7 @@ public final class TaskInventory {
             boolean readOnly,
             @Nullable String runtime,
             @Nullable List<String> lacks,
+            boolean weaker,
             @Nullable String effort,
             @Nullable String conversation,
             @Nullable Boolean viewOpen,
@@ -266,6 +270,15 @@ public final class TaskInventory {
         }
 
         /**
+         * Returns what is known of how the task is held.
+         *
+         * @return Its runtime, what it lacks and whether it counts as weaker.
+         */
+        public TaskProtection protection() {
+            return new TaskProtection(runtime, lacks, weaker);
+        }
+
+        /**
          * Returns this task as plain values, for a caller that has to put it on a wire.
          *
          * @return The task, with {@code null} replaced by an empty string so the map is
@@ -301,11 +314,8 @@ public final class TaskInventory {
             map.put("model", model);
             map.put("modelLabel", modelLabel);
             map.put("modelFrom", modelFrom);
+            protection().into(map);
             // Absent where the start named none, as the contract has it.
-            if (runtime != null && lacks != null) {
-                map.put("runtime", runtime);
-                map.put("lacks", lacks);
-            }
             if (effort != null) {
                 map.put("effort", effort);
             }
@@ -519,6 +529,7 @@ public final class TaskInventory {
             builder.readOnly = readOnly;
             builder.runtime = runtime;
             builder.lacks = lacks;
+            builder.weaker = weaker;
             builder.effort = effort;
             builder.conversation = conversation;
             builder.viewOpen = viewOpen;
@@ -610,6 +621,8 @@ public final class TaskInventory {
             private boolean readOnly;
             private @Nullable String runtime;
             private @Nullable List<String> lacks;
+            // A task nothing was said of is never shown as an ordinary one.
+            private boolean weaker = true;
             private @Nullable String effort;
             private @Nullable String conversation;
 
@@ -1231,6 +1244,18 @@ public final class TaskInventory {
             }
 
             /**
+             * Sets {@code weaker}. Defaults to {@code true}.
+             *
+             * @param value Whether it counts as weaker.
+             * @return This builder.
+             */
+            public Builder weaker(final boolean value) {
+                this.weaker = value;
+                supplied.add("weaker");
+                return this;
+            }
+
+            /**
              * Sets {@code effort}. Defaults to {@code null}.
              *
              * @param value The reasoning effort its agent was started with, or {@code null} when
@@ -1342,6 +1367,7 @@ public final class TaskInventory {
                         readOnly,
                         runtime,
                         lacks,
+                        weaker,
                         effort,
                         conversation,
                         viewOpen,
@@ -2529,6 +2555,17 @@ public final class TaskInventory {
                                 && declared.outcome() == TaskDone.Outcome.DONE
                         ? Activity.DONE
                         : observed;
+        final TaskProtection held =
+                TaskProtection.of(
+                        summary.runtime(),
+                        TaskLacks.read(
+                                        restartTookIt
+                                                ? parts.paths()
+                                                        .get()
+                                                        .tasks()
+                                                        .taskRecord(summary.name())
+                                                : state)
+                                .orElse(null));
         return Task.builder()
                 .name(summary.name())
                 // The container's own label first: it survives a reboot, and the sidecar does not
@@ -2660,16 +2697,9 @@ public final class TaskInventory {
                 .result(resultOf(summary.name(), ended != null || stoppedAfterRunning(summary)))
                 // What it reads is there from before its container until its removal.
                 .readOnly(new TaskRepositories(parts.paths().get(), summary.name()).exists())
-                .runtime(summary.runtime())
-                .lacks(
-                        TaskLacks.read(
-                                        restartTookIt
-                                                ? parts.paths()
-                                                        .get()
-                                                        .tasks()
-                                                        .taskRecord(summary.name())
-                                                : state)
-                                .orElse(null))
+                .runtime(held.runtime())
+                .lacks(held.lacks())
+                .weaker(held.weaker())
                 .effort(profile == null ? null : profile.effort())
                 .conversation(profile == null ? null : profile.conversation())
                 .viewOpen(

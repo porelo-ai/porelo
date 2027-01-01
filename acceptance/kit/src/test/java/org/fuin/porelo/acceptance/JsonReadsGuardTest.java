@@ -88,7 +88,8 @@ class JsonReadsGuardTest {
                     Map.entry("task/task-subtrees-1.feature", "the start's lines and refusal"),
                     Map.entry("task/task-subtrees-2.feature", "the start's lines and refusal"),
                     Map.entry("task/task-subtrees-3.feature", "the start's lines and refusal"),
-                    Map.entry("task/task-subtrees-4.feature", "the start's lines and refusal"));
+                    Map.entry("task/task-subtrees-4.feature", "the start's lines and refusal"),
+                    Map.entry("task/task-weaker.feature", "the list's mark"));
 
     /** The one-line comment a feature named in {@link #PRINTED_FORM} carries. */
     static final String FORM_COMMENT = "# Reads porelo's printed form";

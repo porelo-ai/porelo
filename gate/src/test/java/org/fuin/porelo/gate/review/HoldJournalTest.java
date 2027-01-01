@@ -1532,6 +1532,36 @@ class HoldJournalTest {
                 .hasMessageContaining("cannot be read");
     }
 
+    // Harm: an item of a task without a gate is released as an ordinary task's.
+    @Test
+    void anOutgoingItemKeepsHowItsTaskWasHeldThroughEveryStateAndAnIncomingOneSaysNothing()
+            throws Exception {
+        final Path root = dir.resolve("holds");
+        final SenderProtection noGate = new SenderProtection("standard", List.of("gate"), true);
+        final HoldJournal holds = new HoldJournal(root, ticking()).asking(task -> noGate);
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+
+        final Held held =
+                holds.hold(run, TASK, Direction.OUTGOING, comment("waits"), null, null, false);
+        final Held released = holds.holdReleased(run, TASK, comment("at once"));
+
+        final HoldJournal again = new HoldJournal(root, ticking());
+        assertThat(again.find(TASK, held.id()).orElseThrow().protection()).isEqualTo(noGate);
+        assertThat(again.sending(TASK, released.id()).protection()).isEqualTo(noGate);
+
+        // An entry of before it was kept: nothing is known, which is never ordinary.
+        final Path journal = root.resolve(TASK).resolve("holds");
+        Files.writeString(
+                journal,
+                Files.readString(journal)
+                        .replace(
+                                ",\"runtime\":\"standard\",\"lacks\":[\"gate\"],\"weaker\":true",
+                                ""));
+        final Held older = new HoldJournal(root, ticking()).find(TASK, held.id()).orElseThrow();
+        assertThat(older.protection()).as("the entry has no facts").isNull();
+        assertThat(older.weaker()).isTrue();
+    }
+
     @Test
     void anItemReleasedByTheRuleIsOneEntryNeverUndecidedAndSaysSoInEveryState() throws Exception {
         // An item that waits for nobody is never shown to the owner account as waiting.

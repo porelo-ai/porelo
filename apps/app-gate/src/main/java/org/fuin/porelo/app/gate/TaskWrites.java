@@ -36,6 +36,16 @@ public interface TaskWrites {
     }
 
     /**
+     * Whether the task counts as weaker, by what this machine recorded of it.
+     *
+     * @param container The task's container name.
+     * @return True also when nothing is recorded, and from a stand-in that does not say.
+     */
+    default boolean weaker(final String container) {
+        return true;
+    }
+
+    /**
      * Whether the push that waits now is the work a reading task reads: the push its recorded place
      * names, pushed by the task its first pin recorded, or by any task while it has none.
      *

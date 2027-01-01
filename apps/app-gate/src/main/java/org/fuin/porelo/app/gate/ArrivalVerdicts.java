@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.taskstate.TaskProtection;
+import org.fuin.porelo.gate.GitGate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,6 +17,12 @@ import org.jspecify.annotations.Nullable;
 public final class ArrivalVerdicts {
 
     private static final String ARRIVED = " arrived ";
+
+    /** The value that names the task's runtime. */
+    static final String RUNTIME = "runtime";
+
+    /** The value that names the protections the task did not have. */
+    static final String LACKS = "lacks";
 
     private ArrivalVerdicts() {
         throw new UnsupportedOperationException("Utility class");
@@ -57,7 +65,65 @@ public final class ArrivalVerdicts {
             final String project,
             final String task,
             final String commit) {
-        String verdict = null;
+        final Map<String, Object> line = newest(lines, project, task, commit);
+        if (line == null) {
+            return null;
+        }
+        final String detail = String.valueOf(line.get("detail"));
+        return detail.substring(detail.indexOf(": ", detail.indexOf(ARRIVED)) + 2);
+    }
+
+    /**
+     * Returns how the task was held whose push brought a waiting commit, as its arrival recorded
+     * it: what a later task of the same name is held like changes nothing of it.
+     *
+     * @param context The machine.
+     * @param project The project.
+     * @param push The push's name at the gate.
+     * @param commit The commit waiting there.
+     * @return What was recorded; {@link TaskProtection#UNKNOWN} without an arrival of that commit
+     *     or a log that can be read.
+     */
+    public static TaskProtection protection(
+            final PoreloContext context,
+            final String project,
+            final String push,
+            final String commit) {
+        try {
+            return protection(EventLog.of(context).entries(null), project, push, commit);
+        } catch (final IOException | RuntimeException ex) {
+            return TaskProtection.UNKNOWN;
+        }
+    }
+
+    static TaskProtection protection(
+            final List<Map<String, Object>> lines,
+            final String project,
+            final String push,
+            final String commit) {
+        Map<String, Object> line = newest(lines, project, push, commit);
+        if (line == null && push.endsWith(GitGate.RESCUED)) {
+            // A task's rescued work arrives at the gate served for the task, under its own name.
+            final String task = push.substring(0, push.length() - GitGate.RESCUED.length());
+            line = newest(lines, project, task, commit);
+        }
+        if (line == null || !(line.get("values") instanceof Map<?, ?> values)) {
+            return TaskProtection.UNKNOWN;
+        }
+        return TaskProtection.of(
+                values.get(RUNTIME) instanceof String runtime ? runtime : null,
+                values.get(LACKS) instanceof String lacks
+                        ? lacks.isEmpty() ? List.of() : List.of(lacks.split(" "))
+                        : null);
+    }
+
+    /** The newest line that records a commit's arrival, or null. */
+    private static @Nullable Map<String, Object> newest(
+            final List<Map<String, Object>> lines,
+            final String project,
+            final String task,
+            final String commit) {
+        Map<String, Object> newest = null;
         for (final Map<String, Object> line : lines) {
             if (!EventLog.ARRIVED.equals(line.get("kind"))
                     || !project.equals(line.get("project"))
@@ -73,9 +139,9 @@ public final class ArrivalVerdicts {
                 continue;
             }
             if (detail.substring(range + 2, arrived).equals(commit)) {
-                verdict = detail.substring(colon + 2);
+                newest = line;
             }
         }
-        return verdict;
+        return newest;
     }
 }

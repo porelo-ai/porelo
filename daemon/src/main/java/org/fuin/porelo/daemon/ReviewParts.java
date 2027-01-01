@@ -33,6 +33,7 @@ import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.task.PullRequestPins;
 import org.fuin.porelo.app.task.WaitingPushPins;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.contracts.daemon.gate.BeginRunAnswer;
 import org.fuin.porelo.contracts.http.InvalidParameter;
 import org.fuin.porelo.core.net.GitCertificates;
@@ -46,6 +47,7 @@ import org.fuin.porelo.gate.review.PullRequestPinning;
 import org.fuin.porelo.gate.review.Push;
 import org.fuin.porelo.gate.review.ReviewPlaces;
 import org.fuin.porelo.gate.review.ReviewSarif;
+import org.fuin.porelo.gate.review.SenderProtection;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.wire.TaskProfile;
 import org.jspecify.annotations.Nullable;
@@ -100,7 +102,15 @@ final class ReviewParts {
      * @return The parts.
      */
     static ReviewParts of(final PoreloContext context, final HeldRuns runs) {
-        final HoldJournal holds = new HoldJournal(context.paths().gate().reviewHolds());
+        final HoldJournal holds =
+                new HoldJournal(context.paths().gate().reviewHolds())
+                        .asking(
+                                container -> {
+                                    final TaskProtection held =
+                                            TaskProtection.recorded(context.paths(), container);
+                                    return new SenderProtection(
+                                            held.runtime(), held.lacks(), held.weaker());
+                                });
         final var forges = PullRequestPlaces.instances(context);
         final ForgeAdapters adapters = ForgeAdapters.of(context);
         final ProfileTranslator reading = new ProfileTranslator();

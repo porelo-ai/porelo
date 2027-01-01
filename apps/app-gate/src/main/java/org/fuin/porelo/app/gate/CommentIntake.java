@@ -127,8 +127,33 @@ public final class CommentIntake {
             final List<ReviewItem> items,
             final boolean unsigned)
             throws ReviewRefused {
+        return takeAsTask(container, producer, push, items, unsigned, tasks.weaker(container));
+    }
+
+    /**
+     * Takes a task's items as {@link #takeAsTask(String, Task, Push, List, boolean)} does, stamped
+     * with how the task was held when they came in: an item released later keeps that.
+     *
+     * @param container The task's container name.
+     * @param producer The task as its channel stamps it.
+     * @param push The push they are for.
+     * @param items What it gave, in order.
+     * @param unsigned Whether no certified key signed the message the items came in.
+     * @param weaker Whether the task counted as weaker then.
+     * @return The comments and replies as kept, in order.
+     * @throws ReviewRefused As the other refuses.
+     */
+    public List<Kept> takeAsTask(
+            final String container,
+            final Task producer,
+            final Push push,
+            final List<ReviewItem> items,
+            final boolean unsigned,
+            final boolean weaker)
+            throws ReviewRefused {
         Objects.requireNonNull(container, "container");
-        final Origin origin = unsigned ? Origin.unsigned(producer) : Origin.of(producer);
+        final Origin origin =
+                (unsigned ? Origin.unsigned(producer) : Origin.of(producer)).markedWeaker(weaker);
         final List<ReviewItem> own = new ArrayList<>();
         for (final ReviewItem each : items) {
             own.add(

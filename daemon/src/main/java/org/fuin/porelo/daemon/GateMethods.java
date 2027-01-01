@@ -42,6 +42,7 @@ import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.app.project.HostGatherPush;
 import org.fuin.porelo.app.task.ProjectTaking;
 import org.fuin.porelo.app.taskstate.ReviewText;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.app.vault.HostGatherRefusal;
 import org.fuin.porelo.contracts.daemon.common.Failed;
 import org.fuin.porelo.contracts.daemon.common.PlaceUnreadable;
@@ -876,6 +877,15 @@ final class GateMethods implements GateServer {
                                                                     project,
                                                                     repository,
                                                                     push.name()));
+                                    final TaskProtection held =
+                                            ArrivalVerdicts.protection(
+                                                    context,
+                                                    request.project(),
+                                                    push.name(),
+                                                    push.commit());
+                                    row.runtime(held.runtime())
+                                            .lacks(held.lacks())
+                                            .weaker(held.weaker());
                                     // Who made its head, for the reviewer to judge; only of the
                                     // commit this row names, as a push in between moves the ref.
                                     final GitGate.Made head = gate.madeHead(push.name());
@@ -970,6 +980,8 @@ final class GateMethods implements GateServer {
         final List<String> outside =
                 GateApproving.outside(context, request.project(), gate, name, head.commit());
         final String prompt = asked.prompt() == null ? "" : asked.prompt();
+        final TaskProtection held =
+                ArrivalVerdicts.protection(context, project, name, head.commit());
         final ReviewAnswer whole =
                 ReviewAnswer.builder()
                         .commit(head.commit())
@@ -981,6 +993,9 @@ final class GateMethods implements GateServer {
                         .files(files(request.project(), context, reading, review))
                         .asked(asked.found() ? prompt : null)
                         .arrival(ArrivalVerdicts.of(context, project, name, head.commit()))
+                        .runtime(held.runtime())
+                        .lacks(held.lacks())
+                        .weaker(held.weaker())
                         .warnings(warnings.isEmpty() ? null : warnings)
                         .outsideSources(outside.isEmpty() ? null : outside)
                         .build();

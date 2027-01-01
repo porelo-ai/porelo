@@ -53,6 +53,7 @@ class McpStartSignInTest {
                         "hostDirectoryAccepted",
                         "online",
                         "readOnly",
+                        "runtimeNoticeShown",
                         "stopOnExit",
                         "waitForSignIn");
         assertThat(tasks)

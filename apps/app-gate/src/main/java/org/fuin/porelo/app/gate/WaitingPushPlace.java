@@ -237,6 +237,18 @@ public final class WaitingPushPlace implements ReviewPlace {
                 .get(0);
     }
 
+    private Kept take(final Held held, final Push pinned) throws ReviewRefused {
+        return parts.intake()
+                .takeAsTask(
+                        held.task(),
+                        new Task(held.task()),
+                        pinned,
+                        List.of(held.item()),
+                        held.unsigned(),
+                        held.weaker())
+                .get(0);
+    }
+
     /**
      * {@inheritDoc}
      *
@@ -268,8 +280,7 @@ public final class WaitingPushPlace implements ReviewPlace {
             if (held.item() instanceof org.fuin.porelo.gate.review.ThreadResolve resolve) {
                 return resolved(held, now, pinned, resolve);
             }
-            return new WriteOutcome.Delivered(
-                    take(held.task(), pinned, held.item(), held.unsigned()).thread());
+            return new WriteOutcome.Delivered(take(held, pinned).thread());
         } catch (ReviewRefused ex) {
             return new WriteOutcome.Refused(ex.refusal().error().wireName());
         }
@@ -306,7 +317,8 @@ public final class WaitingPushPlace implements ReviewPlace {
                         new Task(held.task()),
                         pinned,
                         List.of(resolve),
-                        held.unsigned());
+                        held.unsigned(),
+                        held.weaker());
         return new WriteOutcome.Delivered(resolve.thread());
     }
 

@@ -43,6 +43,7 @@ Each comment and each reply is its own result, ordered by thread and by each thr
 | `porelo/sourceKind` | who gave the item, by channel |
 | `porelo/taskId` | with `task` only: the task's name |
 | `porelo/unsigned` | with `task` only, and only as `true`, never `false`: no certified key signed the message the item came in; absent for every signed item |
+| `porelo/weaker` | with `task` only, and only as `true`, never `false`: the task ran with less protection than Porelo's own, or nothing is known of it, by this machine's own record; Porelo writes it and takes it from nobody |
 
 A reply carries no anchor of its own: it stands at its thread's place and never shares a `correlationGuid` with
 another result.

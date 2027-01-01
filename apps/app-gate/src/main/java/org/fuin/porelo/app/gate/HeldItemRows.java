@@ -13,6 +13,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.app.cli.TerminalText;
 import org.fuin.porelo.app.model.TrustMark;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.Decision;
 import org.fuin.porelo.gate.review.Direction;
@@ -26,6 +27,7 @@ import org.fuin.porelo.gate.review.ReviewItem;
 import org.fuin.porelo.gate.review.ReviewRefusal;
 import org.fuin.porelo.gate.review.ReviewRefused;
 import org.fuin.porelo.gate.review.ReviewReply;
+import org.fuin.porelo.gate.review.SenderProtection;
 import org.fuin.porelo.gate.review.Suggestion;
 import org.fuin.porelo.gate.review.ThreadResolve;
 import org.jspecify.annotations.Nullable;
@@ -140,6 +142,14 @@ public final class HeldItemRows {
         if (held.unsigned()) {
             row.put("mark", TrustMark.UNSIGNED);
         }
+        if (held.direction() == Direction.OUTGOING) {
+            final SenderProtection sender = held.protection();
+            new TaskProtection(
+                            sender == null ? null : sender.runtime(),
+                            sender == null ? null : sender.lacks(),
+                            held.weaker())
+                    .into(row);
+        }
         if (held.edited()) {
             row.put("edited", true);
         }
@@ -157,9 +167,10 @@ public final class HeldItemRows {
 
     /**
      * Returns held items as text: each item's id, task, direction, operation, run and time, and the
-     * word {@code unsigned} when no certified key signed it and {@code edited} when the owner
-     * account changed its text, then its destination, commit, digest, anchor or thread and writer,
-     * and every line of its text and suggestion, escaped and indented below.
+     * word {@code unsigned} when no certified key signed it, {@code weaker} when a task held weaker
+     * wrote it and {@code edited} when the owner account changed its text, then its destination,
+     * commit, digest, anchor or thread and writer, and every line of its text and suggestion,
+     * escaped and indented below.
      *
      * <p>What a producer wrote goes through the terminal's escaping line by line and is indented
      * deeper than every header, so no text can draw an item of its own.
@@ -187,6 +198,7 @@ public final class HeldItemRows {
                     .append(row.get("at"))
                     // On the item's own line, so no reader of the list can miss it.
                     .append(each.unsigned() ? "  " + TrustMark.UNSIGNED : "")
+                    .append(each.weaker() ? "  " + TaskProtection.WEAKER : "")
                     .append(each.edited() ? "  edited" : "")
                     .append('\n');
             text.append("  to ").append(TerminalText.line(destination(each))).append('\n');

@@ -14,6 +14,7 @@ import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.taskstate.TaskHelpers;
+import org.fuin.porelo.app.taskstate.TaskProtection;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.wire.TaskProfile;
@@ -105,6 +106,7 @@ final class TaskRecords {
      * @param callerKey The key its start was given, or {@code null}.
      * @param parts The parts its start recorded.
      * @param place Its run's place, or {@code null}.
+     * @param protection How its start holds it.
      * @param parent The task that started it, or {@code null}.
      * @param notices Where a failure to record is said.
      */
@@ -120,6 +122,7 @@ final class TaskRecords {
             final @Nullable String callerKey,
             final org.fuin.porelo.gate.review.TaskParts parts,
             final @Nullable RunPlace place,
+            final TaskProtection protection,
             final @Nullable String parent,
             final StartNotices notices) {
         try {
@@ -135,7 +138,8 @@ final class TaskRecords {
                             effort,
                             callerKey,
                             parts,
-                            place);
+                            place,
+                            protection);
         } catch (IOException ex) {
             TaskLaunch.warn(
                     notices,

@@ -603,6 +603,9 @@ public final class ReviewSarif implements ReviewWriter, ProfileWriting {
                 if (kept.origin().unsigned()) {
                     properties.put("porelo/unsigned", true);
                 }
+                if (kept.origin().weaker()) {
+                    properties.put("porelo/weaker", true);
+                }
             }
             case ForgeAccount _ ->
                     throw new IllegalArgumentException(

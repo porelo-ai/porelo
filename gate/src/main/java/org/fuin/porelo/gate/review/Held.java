@@ -38,6 +38,9 @@ import org.jspecify.annotations.Nullable;
  *     was held; the item and its digest are then the changed one's. Never part of the digest.
  * @param compared What its run compared the commit with; null for an item held before that was
  *     kept. Never part of the digest.
+ * @param protection How the task that wrote an outgoing item was held when it was taken, kept
+ *     through every state and never part of the digest; null for an incoming item and where the
+ *     store does not know it.
  */
 public record Held(
         String id,
@@ -57,7 +60,8 @@ public record Held(
         @Nullable Releaser releasedBy,
         @Nullable String ruleProject,
         boolean edited,
-        @Nullable Compared compared) {
+        @Nullable Compared compared,
+        @Nullable SenderProtection protection) {
 
     private static final Pattern COMMIT = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
@@ -70,7 +74,8 @@ public record Held(
      * direction (a write's states are an outgoing item's, passed and dismissed an incoming one's),
      * a retry time on any state but {@link HeldState#RETRY}, an incoming item marked unsigned, and
      * a releaser on a state no release leads to, and a project the rule judged on an item the rule
-     * did not release or none on one it did, and an incoming item or a resolve marked edited.
+     * did not release or none on one it did, an incoming item or a resolve marked edited, and an
+     * incoming item that says how a task was held.
      */
     public Held {
         Objects.requireNonNull(id, "id");
@@ -134,6 +139,9 @@ public record Held(
         if (edited && (direction == Direction.INCOMING || item instanceof ThreadResolve)) {
             throw new IllegalArgumentException("only an outgoing comment or reply is edited");
         }
+        if (protection != null && direction == Direction.INCOMING) {
+            throw new IllegalArgumentException("only an outgoing item was written by a task");
+        }
         at = at.truncatedTo(ChronoUnit.SECONDS);
         if (retryAt != null) {
             retryAt = retryAt.truncatedTo(ChronoUnit.SECONDS);
@@ -175,7 +183,7 @@ public record Held(
             final boolean unsigned) {
         this(
                 id, direction, task, run, place, commit, item, received, digest, at, state, reason,
-                retryAt, unsigned, null, null, false, null);
+                retryAt, unsigned, null, null, false, null, null);
     }
 
     /**
@@ -239,7 +247,47 @@ public record Held(
                 releasedBy,
                 ruleProject,
                 edited,
-                with);
+                with,
+                protection);
+    }
+
+    /**
+     * Returns this item with how the task that wrote it was held, keeping everything else.
+     *
+     * @param sender How it was held, or null when that is not known.
+     * @return The same item, naming it.
+     */
+    public Held writtenUnder(final @Nullable SenderProtection sender) {
+        return new Held(
+                id,
+                direction,
+                task,
+                run,
+                place,
+                commit,
+                item,
+                received,
+                digest,
+                at,
+                state,
+                reason,
+                retryAt,
+                unsigned,
+                releasedBy,
+                ruleProject,
+                edited,
+                compared,
+                sender);
+    }
+
+    /**
+     * Returns whether a task held weaker wrote it.
+     *
+     * @return {@code true} also for an outgoing item without a record of it, which is never taken
+     *     for an ordinary one; {@code false} for an incoming item, which no task wrote.
+     */
+    public boolean weaker() {
+        return direction == Direction.OUTGOING && (protection == null || protection.weaker());
     }
 
     // The states a release leads to: released itself and every state of its write.
@@ -311,7 +359,8 @@ public record Held(
                 releasedBy,
                 ruleProject,
                 edited,
-                compared);
+                compared,
+                protection);
     }
 
     /**
@@ -355,7 +404,8 @@ public record Held(
                 by,
                 judged,
                 edited,
-                compared);
+                compared,
+                protection);
     }
 
     /**
@@ -385,7 +435,8 @@ public record Held(
                 null,
                 null,
                 edited,
-                compared);
+                compared,
+                protection);
     }
 
     /**
@@ -416,6 +467,7 @@ public record Held(
                 releasedBy,
                 ruleProject,
                 true,
-                compared);
+                compared,
+                protection);
     }
 }
