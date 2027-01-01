@@ -545,7 +545,7 @@ jobs:
                   PORELO_CI_LEG: ${{ matrix.os }}
               run: ./mvnw -B -q -s settings.xml -N exec:exec@machines -Dmachines.args="sweep --mine"
 
-    # For a release alone: the scenarios of offline projects again, their tasks under gVisor. Publish waits for both, so
+    # For a release alone: the suite again with its tasks under gVisor. Publish waits for both, so
     # a red one stops the release. Main has them once a night (gvisor.yml). Named apart from the legs, whose names
     # 'proven' asks for.
     gvisor-legs:
@@ -566,11 +566,14 @@ jobs:
               with:
                   persist-credentials: false
 
+            - name: Say what runs
+              run: echo "Tasks under gVisor, commit $(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+
             # For the acceptance suite, which runs from here rather than on the server.
             - name: The pinned GraalVM
               uses: ./.github/actions/pinned-jdk
 
-            - name: Build, install and run the offline projects' scenarios under gVisor on ${{ matrix.os }}
+            - name: Build, install and run the acceptance suite under gVisor on ${{ matrix.os }}
               timeout-minutes: 170
               env:
                   HETZNER_API: ${{ secrets.HETZNER_API }}

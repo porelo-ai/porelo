@@ -1,5 +1,6 @@
-# The scenarios of offline projects with their tasks under gVisor, once a night on main's newest commit. A workflow of
-# its own: the Build's jobs hang on the event's name, and its 'proven' takes over the legs of a scheduled run.
+# The acceptance suite as the Build's legs run it, with its tasks under gVisor and without the scenarios of the standard
+# runtime alone, once a night on main's newest commit. A workflow of its own: the Build's jobs hang on the event's name,
+# and its 'proven' takes over the legs of a scheduled run.
 name: gVisor
 
 on:
@@ -29,11 +30,14 @@ jobs:
                   ref: main
                   persist-credentials: false
 
+            - name: Say what runs
+              run: echo "Tasks under gVisor, commit $(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+
             # For the acceptance suite, which runs from here rather than on the server.
             - name: The pinned GraalVM
               uses: ./.github/actions/pinned-jdk
 
-            - name: Build, install and run the offline projects' scenarios under gVisor on ubuntu
+            - name: Build, install and run the acceptance suite under gVisor on ubuntu
               timeout-minutes: 170
               env:
                   HETZNER_API: ${{ secrets.HETZNER_API }}
