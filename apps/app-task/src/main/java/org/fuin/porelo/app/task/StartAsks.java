@@ -37,7 +37,7 @@ import org.jspecify.annotations.Nullable;
  * @param everyRepository Whether the task reads every repository of its project.
  * @param noGate Whether the task works without a gate.
  * @param readOnly Whether the task only reads.
- * @param noAgent Whether the task runs no agent; a check names no such start.
+ * @param noAgent Whether the task runs no agent.
  * @param carriesCredentials Whether the call names at least one credential.
  * @param clearanceAsked The clearance, or {@code null}; a check names none.
  * @param values The values handed in, as the project reads them.
@@ -142,7 +142,7 @@ public record StartAsks(
                 StartNames.on(asked.allRepositories()),
                 StartNames.on(asked.noGate()),
                 StartNames.on(asked.readOnly()),
-                false,
+                StartNames.on(asked.noAgent()),
                 names(asked.credentials()),
                 null,
                 values(asked.parameters()),
@@ -154,6 +154,45 @@ public record StartAsks(
                 landed(asked.fromLanded()),
                 asked.goesOnIn(),
                 asked.place());
+    }
+
+    /**
+     * Refuses a check of a start without an agent that names what only an agent or a right uses, as
+     * {@link StartAsked#noAgentRefusal} refuses the start.
+     *
+     * @param asked The check.
+     * @throws BadRequest Naming the first such member, the effort before the others.
+     */
+    public static void refuseBesideNoAgent(final CanStartRequest asked) {
+        if (!StartNames.on(asked.noAgent())) {
+            return;
+        }
+        final List<org.fuin.porelo.contracts.daemon.common.Right> rights = asked.rights();
+        final Map<String, @Nullable Object> onlyAnAgents = new LinkedHashMap<>();
+        onlyAnAgents.put("effort", asked.effort());
+        onlyAnAgents.put("agent", asked.agent());
+        onlyAnAgents.put("provider", asked.provider());
+        onlyAnAgents.put("credentialType", asked.credentialType());
+        onlyAnAgents.put("credentials", asked.credentials());
+        onlyAnAgents.put("rights", rights == null || rights.isEmpty() ? null : rights);
+        final List<String> named = naming(onlyAnAgents);
+        if (!named.isEmpty()) {
+            throw new BadRequest(named.getFirst());
+        }
+    }
+
+    /** The members that name something, in their order: false and an empty map name nothing. */
+    static List<String> naming(final Map<String, @Nullable Object> members) {
+        final List<String> named = new ArrayList<>();
+        members.forEach(
+                (name, sent) -> {
+                    if (sent != null
+                            && !Boolean.FALSE.equals(sent)
+                            && !(sent instanceof Map<?, ?> map && map.isEmpty())) {
+                        named.add(name);
+                    }
+                });
+        return named;
     }
 
     private static boolean names(final @Nullable Map<String, String> credentials) {

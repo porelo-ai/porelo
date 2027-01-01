@@ -2,7 +2,6 @@ package org.fuin.porelo.app.task;
 
 import static org.fuin.porelo.app.task.StartNames.on;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -142,16 +141,7 @@ public final class StartAsked {
         onlyAnAgents.put("maxTurns", request.maxTurns());
         onlyAnAgents.put("result", request.result());
         onlyAnAgents.put("tokenHours", request.tokenHours());
-        final List<String> named = new ArrayList<>();
-        onlyAnAgents.forEach(
-                (name, sent) -> {
-                    // False and an empty map name nothing.
-                    if (sent != null
-                            && !Boolean.FALSE.equals(sent)
-                            && !(sent instanceof Map<?, ?> map && map.isEmpty())) {
-                        named.add(name);
-                    }
-                });
+        final List<String> named = StartAsks.naming(onlyAnAgents);
         if (on(request.endWithAgent())) {
             named.add("endWithAgent");
         }

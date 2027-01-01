@@ -1052,6 +1052,27 @@ class RunPlacesTest {
                 .containsEntry("rule", "foreignWorkNamesNoRights");
     }
 
+    // Harm: the start made for trying waiting work is refused by its check, or the rule on foreign
+    // work falls for every other start.
+    @Test
+    void canStartWithoutAnAgentAtAnotherTasksPushNamesNoRights() throws IOException {
+        Files.createDirectories(dir.resolve("data/mirrors/demo.git"));
+        runner.answering("--format=%H%n%s", HEAD + "\nother work\n");
+        pushedBy("other");
+        final Map<String, Object> asked = new HashMap<>();
+        asked.put("project", "demo");
+        asked.put("task", "fix");
+        asked.put("repository", "demo");
+        asked.put("place", push(null, "other"));
+
+        assertThat(canStartRefused(asked).parameters())
+                .as("with an agent")
+                .containsEntry("rule", "foreignWorkNamesNoRights");
+
+        asked.put("noAgent", true);
+        StartCalls.canStartAt(context, asked, projectFile);
+    }
+
     @Test
     void theTasksOwnPushIsTakenByItsRepositorysKeyOrFullName() {
         for (final String[] names : new String[][] {{"web", "web-app"}, {"web-app", "web"}}) {

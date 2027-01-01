@@ -577,13 +577,15 @@ public final class StartCheck {
         final @Nullable String repository = request.repository();
         final boolean needsRepository = request.needsRepository();
         final Result checked =
-                checkEverythingElse(
-                        context,
-                        projectFile,
-                        request.agentName(),
-                        request.providerName(),
-                        request.credentialType(),
-                        settled);
+                request.noAgent()
+                        ? withoutAnAgent(context, request, settled)
+                        : checkEverythingElse(
+                                context,
+                                projectFile,
+                                request.agentName(),
+                                request.providerName(),
+                                request.credentialType(),
+                                settled);
         final Result rest =
                 needsRepository
                         ? onlineOffATasksBranch(
@@ -603,7 +605,16 @@ public final class StartCheck {
                 context,
                 withRepository(
                         context,
-                        withCredentials(context, rest, projectFile, request.credentials()),
+                        request.noAgent()
+                                // Always a shell, which an ungranted credential only warns.
+                                ? withDestinations(
+                                        context,
+                                        rest,
+                                        projectFile,
+                                        request.credentials(),
+                                        org.fuin.porelo.app.account.RecordLending.of(context))
+                                : withCredentials(
+                                        context, rest, projectFile, request.credentials()),
                         projectFile,
                         repository,
                         needsRepository),
@@ -1898,6 +1909,34 @@ public final class StartCheck {
             @Nullable Path projectFile,
             Map<String, String> run,
             org.fuin.porelo.app.account.RecordLending lending) {
+        final Result declared = withDestinations(context, rest, projectFile, run, lending);
+        if (declared.outcome() != Outcome.READY) {
+            return declared;
+        }
+        final String ungranted = ungranted(context, projectFile, TaskLoans.withoutLoans(run));
+        if (ungranted != null) {
+            return new Result(
+                    Outcome.AUTHORIZATION_NEEDED,
+                    rest.agent(),
+                    rest.provider(),
+                    ungranted,
+                    "nobody has granted '"
+                            + ungranted
+                            + "' yet; a person authorizes it once with 'porelo vault"
+                            + " authorize "
+                            + ungranted
+                            + "'");
+        }
+        return rest;
+    }
+
+    /** What of the credentials refuses a start in every mode: a destination, or a record lent. */
+    private static Result withDestinations(
+            final PoreloContext context,
+            final Result rest,
+            final @Nullable Path projectFile,
+            final Map<String, String> run,
+            final org.fuin.porelo.app.account.RecordLending lending) {
         // Before the agent's own credential: an undeclared destination refuses a start in every
         // mode, where a missing credential does not stop a shell - an interface told only the
         // second would offer a start that Start then refuses (found on 2026-09-29).
@@ -1917,25 +1956,7 @@ public final class StartCheck {
                     credential,
                     refused.substring(refused.indexOf('\n') + 1));
         }
-        final Result unlent = withLoans(rest, lending, run);
-        if (unlent.outcome() != Outcome.READY) {
-            return unlent;
-        }
-        final String ungranted = ungranted(context, projectFile, TaskLoans.withoutLoans(run));
-        if (ungranted != null) {
-            return new Result(
-                    Outcome.AUTHORIZATION_NEEDED,
-                    rest.agent(),
-                    rest.provider(),
-                    ungranted,
-                    "nobody has granted '"
-                            + ungranted
-                            + "' yet; a person authorizes it once with 'porelo vault"
-                            + " authorize "
-                            + ungranted
-                            + "'");
-        }
-        return rest;
+        return withLoans(rest, lending, run);
     }
 
     /**
@@ -2768,6 +2789,57 @@ public final class StartCheck {
     }
 
     /**
+     * As {@link #checkEverythingElse}, for a start that runs no agent: none is opened. Start asks
+     * about the provider of a model the files name before it looks at the agent, so that stays; and
+     * it reserves a new task under the vault's lock, so a shut vault refuses one.
+     */
+    private static Result withoutAnAgent(
+            final PoreloContext context,
+            final StartCheckRequest request,
+            final org.fuin.porelo.core.project.@Nullable Repository repository) {
+        final Path projectFile = request.projectFile();
+        final org.fuin.porelo.core.project.Project project =
+                projectFile == null ? null : withModels(context, projectFile, repository);
+        final String unknown =
+                project == null
+                        ? null
+                        : ModelChoice.unknownProvider(project, context.declaredProviders());
+        if (unknown != null) {
+            return refused(Outcome.UNKNOWN_PROVIDER, unknown);
+        }
+        final String task = request.taskName();
+        if (project != null
+                && CredentialWiring.hasVault(context)
+                && context.opener().isEmpty()
+                && (task == null
+                        || !(new TaskIdentities(context).lookup(task, project.name())
+                                instanceof TaskIdentities.Found))) {
+            return refused(
+                    Outcome.VAULT_LOCKED,
+                    "the vault is locked, and a new task is made only while it is open; 'porelo"
+                            + " vault unlock' at the machine");
+        }
+        return new Result(Outcome.READY, "", "", "", "no agent runs in this task");
+    }
+
+    /** The project with the models its repository's file names, or null when one does not read. */
+    private static org.fuin.porelo.core.project.@Nullable Project withModels(
+            final PoreloContext context,
+            final Path projectFile,
+            final org.fuin.porelo.core.project.@Nullable Repository repository) {
+        try {
+            final org.fuin.porelo.core.project.Project read =
+                    context.projectReader().read(projectFile);
+            return repository == null
+                    ? read
+                    : ModelChoice.withRepository(context, projectFile, read, repository);
+        } catch (RuntimeException ex) {
+            CalledOff.passOn(ex);
+            return null;
+        }
+    }
+
+    /**
      * Refuses as Start refuses: a provider the files name a model for that this machine does not
      * know, and a model they name for the task's provider that its agent has no flag for. A file
      * that does not read is answered elsewhere.
@@ -2778,16 +2850,9 @@ public final class StartCheck {
             final org.fuin.porelo.core.project.@Nullable Repository repository,
             final InstalledAgent agent,
             final String provider) {
-        final org.fuin.porelo.core.project.Project project;
-        try {
-            final org.fuin.porelo.core.project.Project read =
-                    context.projectReader().read(projectFile);
-            project =
-                    repository == null
-                            ? read
-                            : ModelChoice.withRepository(context, projectFile, read, repository);
-        } catch (RuntimeException ex) {
-            CalledOff.passOn(ex);
+        final org.fuin.porelo.core.project.Project project =
+                withModels(context, projectFile, repository);
+        if (project == null) {
             return null;
         }
         final String unknown = ModelChoice.unknownProvider(project, context.declaredProviders());

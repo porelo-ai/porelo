@@ -860,6 +860,21 @@ class StartRefusalPinTest {
         final PoreloContext context = context(dir);
         shutVault(context);
 
+        // Harm: the answer is yes and the start is refused.
+        assertThat(
+                        StartCheck.check(
+                                        context,
+                                        StartCheckRequest.builder()
+                                                .projectFile(projectFile(dir, MINIMAL))
+                                                .agentName(null)
+                                                .providerName(null)
+                                                .credentialType(null)
+                                                .needsRepository(false)
+                                                .noAgent(true)
+                                                .build())
+                                .outcome())
+                .as("the check of the same start")
+                .isEqualTo(StartCheck.Outcome.VAULT_LOCKED);
         assertEarlyRefusal(
                 context,
                 request(projectFile(dir, MINIMAL)).dryRun(false),

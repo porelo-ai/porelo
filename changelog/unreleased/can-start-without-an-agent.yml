@@ -1,0 +1,2 @@
+title: "The daemon's `CanStart` takes `noAgent` and then judges a start without an agent: it asks for no agent, sign-in or model and checks everything else as `Start` does"
+type: added

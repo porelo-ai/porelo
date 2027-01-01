@@ -36,6 +36,8 @@ import org.jspecify.annotations.Nullable;
  * @param kept What a check a moment ago heard of the repositories, or {@code null} to ask each
  *     anew.
  * @param online Whether the start would choose online for its one task.
+ * @param noAgent Whether the task would run no agent, so that none, no provider and no credential
+ *     of one is asked for.
  */
 public record StartCheckRequest(
         @Nullable Path projectFile,
@@ -60,7 +62,8 @@ public record StartCheckRequest(
         @Nullable LandedBase fromLanded,
         @Nullable String goesOnIn,
         @Nullable KeptAnswers kept,
-        boolean online) {
+        boolean online,
+        boolean noAgent) {
 
     /**
      * Returns what the check may take over of a check a moment ago.
@@ -119,6 +122,7 @@ public record StartCheckRequest(
         builder.goesOnIn = goesOnIn;
         builder.kept = kept;
         builder.online = online;
+        builder.noAgent = noAgent;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -164,6 +168,7 @@ public record StartCheckRequest(
 
         private @Nullable KeptAnswers kept;
         private boolean online;
+        private boolean noAgent;
 
         private Builder() {}
 
@@ -445,6 +450,18 @@ public record StartCheckRequest(
         }
 
         /**
+         * Sets {@code noAgent}. Defaults to {@code false}.
+         *
+         * @param value Whether the task would run no agent.
+         * @return This builder.
+         */
+        public Builder noAgent(final boolean value) {
+            this.noAgent = value;
+            supplied.add("noAgent");
+            return this;
+        }
+
+        /**
          * Builds the StartCheckRequest.
          *
          * @return The StartCheckRequest.
@@ -480,7 +497,8 @@ public record StartCheckRequest(
                     fromLanded,
                     goesOnIn,
                     kept,
-                    online);
+                    online,
+                    noAgent);
         }
     }
 }

@@ -611,6 +611,60 @@ class StartRequestsPinTest {
                 });
     }
 
+    // Harm: a yes for a call that Start refuses.
+    @Test
+    void canStartWithoutAnAgentRefusesWhatOnlyAnAgentTakesNamingIt() throws Exception {
+        final Map<String, Object> wrong = new LinkedHashMap<>();
+        wrong.put("effort", "high");
+        wrong.put("agent", "a");
+        wrong.put("provider", "p");
+        wrong.put("credentialType", "t");
+        wrong.put("credentials", Map.of("e", "d"));
+        wrong.put("rights", List.of("push"));
+        serving(
+                client -> {
+                    wrong.forEach(
+                            (name, value) ->
+                                    assertThat(
+                                                    answer(
+                                                            client,
+                                                            "CanStart",
+                                                            fields(
+                                                                    "project", "nope", "noAgent",
+                                                                    true, name, value)))
+                                            .as("%s, before the project is looked up", name)
+                                            .isEqualTo(invalid(name)));
+                    final Map<String, Object> left = new LinkedHashMap<>(wrong);
+                    for (final String first : wrong.keySet()) {
+                        final Map<String, Object> call = fields("project", PROJECT);
+                        call.put("noAgent", true);
+                        call.putAll(left);
+                        assertThat(answer(client, "CanStart", call))
+                                .as("the first of %s", left.keySet())
+                                .isEqualTo(invalid(first));
+                        left.remove(first);
+                    }
+                    assertThat(
+                                    answer(
+                                            client,
+                                            "CanStart",
+                                            fields(
+                                                    "project",
+                                                    PROJECT,
+                                                    "repository",
+                                                    PROJECT,
+                                                    "noAgent",
+                                                    true,
+                                                    "credentials",
+                                                    Map.of(),
+                                                    "rights",
+                                                    List.of())))
+                            .as("an empty map and an empty list name nothing")
+                            .containsEntry("outcome", "READY")
+                            .containsEntry("agent", "");
+                });
+    }
+
     @Test
     void theMethodsBesideTheStartRefuseAFieldMissingOrOfAnotherTypeNamingIt() throws Exception {
         serving(

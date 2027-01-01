@@ -84,6 +84,7 @@ final class TaskStartMethods {
                 .sources(asks.chosenSources())
                 .checkout(asks.newCheckout())
                 .online(on(asked.online()))
+                .noAgent(asks.noAgent())
                 .kept(KEPT)
                 .build();
     }
@@ -149,7 +150,7 @@ final class TaskStartMethods {
             CalledOff.check();
             return answer;
         } catch (final BadRequest bad) {
-            // A checkout and its repositories that do not go together.
+            // Members that do not go together.
             throw new InvalidParameter(bad.field());
         } catch (final IOException | RuntimeException ex) {
             // A refusal of a forge that was cut off is none.
@@ -161,6 +162,7 @@ final class TaskStartMethods {
     private static CanStartAnswer canStart(
             final PoreloContext context, final CanStartRequest request, final StartAsks asks)
             throws IOException {
+        StartAsks.refuseBesideNoAgent(request);
         final String project = asks.projectNamed();
         // A name this machine does not have is an ANSWER here, not an error: asking
         // whether work can start is a question a client is entitled to ask about a

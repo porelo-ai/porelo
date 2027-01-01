@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import org.fuin.porelo.app.AgentChoiceTest;
 import org.fuin.porelo.app.TaskIdentityFixture;
 import org.fuin.porelo.app.account.HostKeys;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -713,6 +714,93 @@ class StartCheckTest {
         assertThat(result.agent()).isEmpty();
     }
 
+    /** A check of a start on a project, without an agent or with the one this machine has. */
+    private static StartCheckRequest.Builder start(final Path project, final boolean noAgent) {
+        return StartCheckRequest.builder()
+                .projectFile(project)
+                .agentName(null)
+                .providerName(null)
+                .credentialType(null)
+                .noAgent(noAgent);
+    }
+
+    private static void readyWithoutAnAgent(final StartCheck.Result result) {
+        assertThat(result.outcome()).as(result.detail()).isEqualTo(StartCheck.Outcome.READY);
+        assertThat(java.util.List.of(result.agent(), result.provider(), result.credential()))
+                .as("the agent, provider and credential of a start that has none")
+                .containsOnly("");
+    }
+
+    // Harm: a person is held back from a start that works.
+    @Test
+    void aStartWithoutAnAgentNeedsNoneInstalled(@TempDir Path dir) throws Exception {
+        final Path project = threeRepositories(dir);
+
+        readyWithoutAnAgent(
+                StartCheck.check(context(dir), start(project, true).repository("web").build()));
+        assertThat(
+                        StartCheck.check(
+                                        context(dir),
+                                        start(project, false).repository("web").build())
+                                .outcome())
+                .as("the same start with an agent")
+                .isEqualTo(StartCheck.Outcome.NO_AGENT);
+    }
+
+    // Harm: the answer is yes and the start is refused; or a task that is there is held back.
+    @Test
+    void aStartWithoutAnAgentNeedsTheVaultOpenOnlyForANewTask(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        AgentChoiceTest.provider(context, "alpha", "spoken");
+        AgentChoiceTest.installed(context, "only", AgentChoiceTest.NOT_SIGNED_IN);
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault().write(Map.of(), "correct horse battery staple".toCharArray());
+        final Path project = threeRepositories(dir);
+
+        for (final String task : new String[] {null, "other"}) {
+            final StartCheck.Result shut =
+                    StartCheck.check(
+                            context, start(project, true).repository("web").taskName(task).build());
+            assertThat(shut.outcome())
+                    .as("a new task, %s", task)
+                    .isEqualTo(StartCheck.Outcome.VAULT_LOCKED);
+            assertThat(shut.agent() + shut.provider() + shut.credential()).isEmpty();
+        }
+        TaskIdentityFixture.record(context.paths(), "porelo-uc_fix", "uc", "fix", "a".repeat(64));
+        readyWithoutAnAgent(
+                StartCheck.check(
+                        context, start(project, true).repository("web").taskName("fix").build()));
+    }
+
+    // Harm: the answer is yes and the start is refused.
+    @Test
+    void aStartWithoutAnAgentIsRefusedForWhatHoldsForEveryStart(@TempDir Path dir)
+            throws Exception {
+        final StartCheck.Result unknown =
+                StartCheck.check(
+                        context(dir),
+                        start(threeRepositories(dir), true).repository("nowhere").build());
+        assertThat(unknown.outcome()).isEqualTo(StartCheck.Outcome.UNKNOWN_REPOSITORY);
+
+        final StartCheck.Result undeclared =
+                StartCheck.check(
+                        context(dir),
+                        start(credentialed(dir), true).needsRepository(false).build());
+        assertThat(undeclared.outcome()).isEqualTo(StartCheck.Outcome.UNKNOWN_DESTINATION);
+        assertThat(undeclared.credential()).as("the entry").isEqualTo("search");
+
+        final Path models = threeRepositories(dir);
+        Files.writeString(
+                models,
+                "providers:\n  ghost:\n    model: some-model\n",
+                java.nio.file.StandardOpenOption.APPEND);
+        final StartCheck.Result model =
+                StartCheck.check(context(dir), start(models, true).repository("web").build());
+        assertThat(model.outcome()).isEqualTo(StartCheck.Outcome.UNKNOWN_PROVIDER);
+        assertThat(model.detail()).contains("'providers.ghost'");
+        assertThat(model.agent() + model.provider() + model.credential()).isEmpty();
+    }
+
     @Test
     void namesTheAgentThatIsNotInstalled(@TempDir Path dir) {
 
@@ -1144,6 +1232,11 @@ class StartCheckTest {
             assertThat(needed.outcome()).isEqualTo(StartCheck.Outcome.AUTHORIZATION_NEEDED);
             assertThat(needed.credential()).isEqualTo("search");
             assertThat(needed.detail()).contains("porelo vault authorize search");
+            // Harm: a person is held back from a shell, which starts with a warning.
+            readyWithoutAnAgent(
+                    StartCheck.check(
+                            context,
+                            start(credentialed(dir), true).needsRepository(false).build()));
 
             context.vault()
                     .write(

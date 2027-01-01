@@ -430,7 +430,8 @@ shell back, and `porelo task stop TASK` or `porelo task remove TASK` ends it.
 `--end-when-settled`, `--credential`,
 `--right` and an `--attach` other than `shell`; `--given` stays, for the person who tries it. No agent can
 ever be started in such a task: an attach, a prompt or an inbox run that would start one is refused as
-`porelo: NoAgent: task NAME was started without an agent; attach a shell`, exit 64.
+`porelo: NoAgent: task NAME was started without an agent; attach a shell`, exit 64. The daemon's `CanStart` takes
+`noAgent` too: it then asks for no agent, sign-in or model and checks everything else as the start does.
 
 With `--detach --json`, standard output holds one JSON object once the task stands, `{"task": CONTAINER, "commit": the
 frozen head, "mode": "SHELL", "noAgent": true}` (CONTAINER as `porelo task list` shows it, which `porelo task
