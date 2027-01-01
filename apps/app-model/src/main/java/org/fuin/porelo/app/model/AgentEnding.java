@@ -82,10 +82,23 @@ public final class AgentEnding {
     /** How long an attended session whose agent may still run is not asked again. */
     static final Duration SESSION_ASKED = Duration.ofSeconds(5);
 
-    /** How long a listing waits for all sessions together: their containers answer, not Porelo. */
-    static final Duration SESSIONS_ANSWER = Duration.ofSeconds(2);
+    /**
+     * How long a listing of the daemon waits for all sessions together. One that needs longer goes
+     * on being asked, and the next listing takes its answer.
+     */
+    static final Duration SESSIONS_SHOWN = Duration.ofSeconds(2);
 
-    /** How long a session that did not answer in time is not asked again. */
+    /**
+     * How long sessions have for their answers: a small, busy machine needs seconds for the few
+     * commands of one. A list that is asked once waits for all of it.
+     */
+    static final Duration SESSIONS_ANSWER = Duration.ofSeconds(10);
+
+    /**
+     * How long at most a session that did not answer in time is not asked again: first {@link
+     * #SESSION_ASKED}, and twice as long after each further silence, since one that was late once,
+     * as its agent ended, mostly answers the next time.
+     */
     static final Duration SESSION_SILENT = Duration.ofMinutes(1);
 
     /** How many sessions are asked at once. */
@@ -114,6 +127,18 @@ public final class AgentEnding {
          * @return What it answered.
          */
         Session of(String container, String agent);
+
+        /**
+         * Says whether its agent runs there, for a session whose end is known and asked about at
+         * every listing: read without a command in the container where that can be done.
+         *
+         * @param container The task.
+         * @param agent Its agent's name.
+         * @return Whether a process of it was seen, or empty when that cannot be read.
+         */
+        default Optional<Boolean> works(final String container, final String agent) {
+            return Optional.of(of(container, agent).seen());
+        }
     }
 
     /**
@@ -220,17 +245,78 @@ public final class AgentEnding {
 
     private final SessionEnd attended;
 
+    /** How long a listing waits for all sessions together. */
+    private final Duration shown;
+
+    /** How long the sessions have for their answers. */
+    private final Duration answer;
+
+    /** The sessions whose agent is looked for now: one look at a time, however slow it is. */
+    private final java.util.Set<String> looking = ConcurrentHashMap.newKeySet();
+
     /**
-     * What is known of an attended session. An end is never kept: the agent may be started again.
+     * What is known of an attended session.
      *
-     * @param next When it is asked again.
+     * @param next When its container is asked again.
      * @param seen When a process of its agent was last seen, or {@code null}.
      * @param gone When that process was first missed, where nothing says how it ended.
+     * @param silence How long it is left alone for its last silence, zero once it answered.
+     * @param end How its agent ended, kept until a process of it is seen again, or {@code null}.
      */
     private record SessionKept(
             java.time.Instant next,
             java.time.@Nullable Instant seen,
-            java.time.@Nullable Instant gone) {}
+            java.time.@Nullable Instant gone,
+            Duration silence,
+            @Nullable End end) {
+
+        /** What is kept of a session that answered. */
+        SessionKept(
+                final java.time.Instant next,
+                final java.time.@Nullable Instant seen,
+                final java.time.@Nullable Instant gone,
+                final @Nullable End end) {
+            this(next, seen, gone, Duration.ZERO, end);
+        }
+
+        /** The end that is known of this run of the container, or {@code null}. */
+        @Nullable Ended endOf(final Attended task) {
+            return end != null && end.since().equals(task.since()) ? end.ended() : null;
+        }
+
+        /** What is kept while a listing asks: no other one asks meanwhile. */
+        static SessionKept asking(
+                final java.time.Instant until, final @Nullable SessionKept before) {
+            return before == null
+                    ? new SessionKept(until, null, null, null)
+                    : new SessionKept(
+                            until, before.seen(), before.gone(), before.silence(), before.end());
+        }
+
+        /** What is kept of a session that did not answer in time. */
+        static SessionKept silent(final java.time.Instant now, final @Nullable SessionKept before) {
+            final Duration twice =
+                    before == null ? Duration.ZERO : before.silence().multipliedBy(2);
+            final Duration silence =
+                    twice.isZero()
+                            ? SESSION_ASKED
+                            : twice.compareTo(SESSION_SILENT) < 0 ? twice : SESSION_SILENT;
+            return new SessionKept(
+                    now.plus(silence),
+                    before == null ? null : before.seen(),
+                    before == null ? null : before.gone(),
+                    silence,
+                    before == null ? null : before.end());
+        }
+    }
+
+    /**
+     * An end that was read.
+     *
+     * @param since When the container it was read in started: a later run has not ended by it.
+     * @param ended The end.
+     */
+    private record End(java.time.Instant since, Ended ended) {}
 
     private final Map<String, SessionKept> sessionsKept = new ConcurrentHashMap<>();
 
@@ -319,10 +405,16 @@ public final class AgentEnding {
 
     /** Creates an ending reader from explicit dependencies. */
     public AgentEnding(final Parts parts) {
-        this(parts, null);
+        this(parts, null, SESSIONS_SHOWN, SESSIONS_ANSWER);
     }
 
-    private AgentEnding(final Parts parts, final @Nullable String over) {
+    AgentEnding(
+            final Parts parts,
+            final @Nullable String over,
+            final Duration shown,
+            final Duration answer) {
+        this.shown = shown;
+        this.answer = answer;
         this.commands = parts.commands();
         this.clock = parts.clock();
         this.reader = parts.reader();
@@ -343,6 +435,16 @@ public final class AgentEnding {
     }
 
     /**
+     * Creates it for a list that is asked once: it waits longer for a session's answer.
+     *
+     * @param context The machine.
+     * @return The reading.
+     */
+    static AgentEnding once(final PoreloContext context) {
+        return new AgentEnding(Parts.of(context), null, SESSIONS_ANSWER, SESSIONS_ANSWER);
+    }
+
+    /**
      * Creates it for a machine on which one task's run is known to be over: its log is read at
      * once, since nothing writes it any more, while every other task's must still have been quiet.
      *
@@ -351,7 +453,7 @@ public final class AgentEnding {
      * @return The reading.
      */
     public static AgentEnding over(final PoreloContext context, final String container) {
-        return new AgentEnding(Parts.of(context), container);
+        return new AgentEnding(Parts.of(context), container, SESSIONS_SHOWN, SESSIONS_ANSWER);
     }
 
     private static void look(final MemoryEnding memory, final String container) {
@@ -483,20 +585,26 @@ public final class AgentEnding {
                 : fromLog(container, running, agent, state, !container.equals(over));
     }
 
-    /** Says whether an attended session is to be asked now, or was too short a time ago. */
+    /**
+     * Says whether an attended session is to be looked at now, or was asked too short a time ago.
+     * One whose agent ended is at every listing, since its agent may work again.
+     */
     boolean asksSession(final String container) {
         final SessionKept kept = sessionsKept.get(container);
-        return kept == null || !clock.instant().isBefore(kept.next());
+        return kept == null || kept.end() != null || !clock.instant().isBefore(kept.next());
     }
 
     /**
      * Says how the agents of attended sessions ended, which write no log: by what each session
      * wrote down in its own container, once no process of the agent runs there. They are asked at
-     * once and for {@link #SESSIONS_ANSWER} together, since a container answers as its agent lets
-     * it: one that does not in time counts as running and holds up no other.
+     * once, and one that is slow or silent holds up no other: the listing waits only for a while,
+     * and what comes later is kept for the next one.
+     *
+     * <p>An end that was read stays until a process of the agent is seen again or the container was
+     * started again. An answer that is missing takes nothing back.
      *
      * @param tasks The tasks.
-     * @return How each that ended did, by its container.
+     * @return How each ended whose end is known, by its container.
      */
     public Map<String, Ended> ofSessions(final List<Attended> tasks) {
         final List<Attended> due =
@@ -504,8 +612,33 @@ public final class AgentEnding {
         if (due.isEmpty()) {
             return Map.of();
         }
+        final Thread asker =
+                org.fuin.porelo.core.process.RunningTelemetry.carrying(
+                                Thread.ofPlatform().daemon().name("porelo-sessions").factory())
+                        .newThread(() -> askSessions(due));
+        asker.start();
+        try {
+            asker.join(shown);
+        } catch (final InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+        final Map<String, Ended> ended = new LinkedHashMap<>();
+        for (final Attended task : due) {
+            final SessionKept kept = sessionsKept.get(task.container());
+            final Ended known = kept == null ? null : kept.endOf(task);
+            if (known != null) {
+                ended.put(task.container(), known);
+            }
+        }
+        return ended;
+    }
+
+    /**
+     * Asks the sessions and keeps what each says, for the listing that waits and for later ones.
+     */
+    private void askSessions(final List<Attended> due) {
         final java.time.Instant from = clock.instant();
-        final java.util.Set<String> begun = ConcurrentHashMap.newKeySet();
+        final java.util.Set<String> asking = ConcurrentHashMap.newKeySet();
         // Platform threads: each waits on a process, which a virtual thread is not to do in the
         // daemon.
         final java.util.concurrent.ExecutorService pool =
@@ -513,51 +646,81 @@ public final class AgentEnding {
                         Math.min(SESSIONS_AT_ONCE, due.size()),
                         org.fuin.porelo.core.process.RunningTelemetry.carrying(
                                 Thread.ofPlatform().daemon().name("porelo-session-", 0).factory()));
-        final Map<String, Ended> ended = new LinkedHashMap<>();
         try {
-            final List<java.util.concurrent.Future<Answered>> answers =
-                    pool.invokeAll(
-                            due.stream()
-                                    .map(
-                                            task ->
-                                                    (java.util.concurrent.Callable<Answered>)
-                                                            () -> {
-                                                                begun.add(task.container());
-                                                                return answered(task, from);
-                                                            })
-                                    .toList(),
-                            SESSIONS_ANSWER.toMillis(),
-                            java.util.concurrent.TimeUnit.MILLISECONDS);
-            for (int i = 0; i < due.size(); i++) {
-                final String container = due.get(i).container();
-                if (answers.get(i).state() == java.util.concurrent.Future.State.SUCCESS) {
-                    final Answered answer = answers.get(i).resultNow();
-                    sessionsKept.put(container, answer.kept());
-                    if (answer.ended() != null) {
-                        ended.put(container, answer.ended());
-                    }
-                } else if (begun.contains(container)) {
-                    final SessionKept before = sessionsKept.get(container);
-                    sessionsKept.put(
-                            container,
-                            new SessionKept(
-                                    clock.instant().plus(SESSION_SILENT),
-                                    before == null ? null : before.seen(),
-                                    before == null ? null : before.gone()));
-                }
+            pool.invokeAll(
+                    due.stream()
+                            .map(
+                                    task ->
+                                            java.util.concurrent.Executors.callable(
+                                                    () -> look(task, from, asking)))
+                            .toList(),
+                    answer.toMillis(),
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
+            for (final String silent : asking) {
+                sessionsKept.computeIfPresent(
+                        silent, (name, before) -> SessionKept.silent(clock.instant(), before));
             }
         } catch (final InterruptedException ex) {
             Thread.currentThread().interrupt();
         } finally {
-            // Not waited for: a program that does not end at once would hold the listing again.
+            // Not waited for: a program that does not end at once would hold the next question.
             pool.shutdownNow();
         }
-        return ended;
     }
 
-    private record Answered(SessionKept kept, @Nullable Ended ended) {}
+    /**
+     * Looks at a session, where no other listing does so now, and keeps what it found.
+     *
+     * @param asking Holds the sessions that were asked and have not answered yet.
+     */
+    private void look(
+            final Attended task, final java.time.Instant from, final java.util.Set<String> asking) {
+        final String container = task.container();
+        final SessionKept known =
+                sessionsKept.compute(
+                        container,
+                        (name, before) -> {
+                            if (before != null && from.isBefore(before.next())) {
+                                return before;
+                            }
+                            asking.add(name);
+                            return SessionKept.asking(from.plus(answer), before);
+                        });
+        if (asking.contains(container)) {
+            final SessionKept found = asked(task, from, known);
+            // One that is late was called off, and its silence is counted.
+            if (!Thread.currentThread().isInterrupted() && asking.remove(container)) {
+                keep(container, from, found);
+            }
+        } else if (known.endOf(task) != null && looking.add(container)) {
+            try {
+                if (attended.works(container, task.agent()).orElse(false)) {
+                    keep(
+                            container,
+                            from,
+                            new SessionKept(from.plus(SESSION_ASKED), from, null, null));
+                }
+            } finally {
+                looking.remove(container);
+            }
+        }
+    }
 
-    private Answered answered(final Attended task, final java.time.Instant from) {
+    /**
+     * Keeps what a look found, unless the task was forgotten meanwhile or one that began later saw
+     * a process of the agent: what the older one read is past then.
+     */
+    private void keep(
+            final String container, final java.time.Instant from, final SessionKept found) {
+        sessionsKept.computeIfPresent(
+                container,
+                (name, before) ->
+                        before.seen() != null && before.seen().isAfter(from) ? before : found);
+    }
+
+    private SessionKept asked(
+            final Attended task, final java.time.Instant from, final SessionKept known) {
+        final Ended end = known.endOf(task);
         final Session session = attended.of(task.container(), task.agent());
         final java.time.Instant now = clock.instant();
         final SessionKept before = sessionsKept.get(task.container());
@@ -569,7 +732,10 @@ public final class AgentEnding {
                 || said == null
                 || said.isAfter(now.plus(AHEAD))
                 || said.isBefore(task.since().truncatedTo(java.time.temporal.ChronoUnit.SECONDS))) {
-            return new Answered(new SessionKept(now.plus(SESSION_ASKED), seen, null), null);
+            return end != null && !session.seen()
+                    ? new SessionKept(
+                            now.plus(SESSION_ASKED), known.seen(), known.gone(), known.end())
+                    : new SessionKept(now.plus(SESSION_ASKED), seen, null, null);
         }
         // The session writes down the end of the agent it started alone, in whole seconds. One
         // seen later was started by hand, and nothing says how that one ended.
@@ -598,7 +764,7 @@ public final class AgentEnding {
             // Called off while git was asked: what it would have found was not counted.
             census.remove(task.container());
         }
-        return new Answered(new SessionKept(now, seen, gone), ended);
+        return new SessionKept(now.plus(SESSION_ASKED), seen, gone, new End(task.since(), ended));
     }
 
     /** How often a watch asks at most how a run ended: an agent decides when its log is quiet. */
@@ -824,6 +990,14 @@ public final class AgentEnding {
             return after.orElse(Boolean.TRUE)
                     ? new Session(after.isPresent(), null)
                     : new Session(false, exit);
+        }
+
+        @Override
+        public Optional<Boolean> works(final String container, final String agent) {
+            final String binary = binary(agent);
+            return binary == null
+                    ? Optional.empty()
+                    : AgentProcesses.runs(context, container, binary);
         }
 
         private @Nullable String binary(final String agent) {

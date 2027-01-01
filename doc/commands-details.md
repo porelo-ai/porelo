@@ -1344,6 +1344,11 @@ at most 16 KiB of its UTF-8 starting at a whole character, so a last line such a
 An attended session writes no log. Once its agent's program has ended and no process of the agent runs in the task,
 its row says `ENDED`, with the time and the exit code its session wrote down in `agentEnded`, also while the shell goes on.
 Of an agent started again by hand in that shell, it says only that it ended, with `finished` false and the outcome unknown.
+A task that does not answer within 10 seconds counts as one whose agent still runs. `porelo task list`, with or without
+`--json`, and `porelo task status` wait for the answers of all tasks together; a listing of `porelod` waits 2 seconds, and
+a later answer shows in the next one. `porelod` keeps an end it has read until a process of the agent runs there again or the container is started again. It leaves a silent task alone
+for 5 seconds, after each further silence for 10, 20 and 40, and from then on for a minute; the next listing after that
+asks it again.
 
 The `screen` line is separate, a reading of the agent's own
 screen against rules its package declares, and says when an agent declares none. `since` is when the

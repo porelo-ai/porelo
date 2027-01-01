@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -458,6 +459,262 @@ class AgentEndingTest {
         assertThat(silent).as("asked again only after a while").hasValue(1);
     }
 
+    /** Harm: a list says for a minute that an agent works whose end was asked for once too soon. */
+    @Test
+    @org.junit.jupiter.api.Timeout(40)
+    void aSessionThatWasLateOnceIsAskedAgainSoonAndOneThatStaysSilentEverMoreRarely(
+            @TempDir final Path dir) {
+        final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
+        final Clock clock = reading(now);
+        final AtomicReference<AgentEnding.Session> says =
+                new AtomicReference<>(new AgentEnding.Session(true, null));
+        final java.util.concurrent.atomic.AtomicBoolean late =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        final AgentEnding ending =
+                impatient(
+                        clock,
+                        container -> {
+                            if (late.get()) {
+                                try {
+                                    new java.util.concurrent.CountDownLatch(1).await();
+                                } catch (final InterruptedException ex) {
+                                    Thread.currentThread().interrupt();
+                                }
+                            }
+                            return says.get();
+                        });
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+
+        for (final int wait : new int[] {5, 10, 20, 40, 60, 60}) {
+            assertThat(ending.ofSessions(task)).isEmpty();
+            now.set(now.get().plusSeconds(wait - 1));
+            assertThat(ending.asksSession("task")).as("before %s s", wait).isFalse();
+            now.set(now.get().plusSeconds(1));
+            assertThat(ending.asksSession("task")).as("after %s s", wait).isTrue();
+        }
+        late.set(false);
+        assertThat(ending.ofSessions(task)).as("it answers that its agent runs").isEmpty();
+        now.set(now.get().plusSeconds(5));
+        late.set(true);
+        assertThat(ending.ofSessions(task)).isEmpty();
+        now.set(now.get().plusSeconds(5));
+        assertThat(ending.asksSession("task")).as("an answer begins the count anew").isTrue();
+        late.set(false);
+        says.set(new AgentEnding.Session(false, new AgentExit(0, NOW.minusSeconds(30))));
+        assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
+    }
+
+    /** Harm: the more windows show the list, the longer all of them say that an agent works. */
+    @Test
+    @org.junit.jupiter.api.Timeout(20)
+    void oneSilenceThatTwoListingsMetCountsOnce(@TempDir final Path dir) throws Exception {
+        final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
+        final java.util.concurrent.CountDownLatch first =
+                new java.util.concurrent.CountDownLatch(1);
+        final AgentEnding ending =
+                impatient(
+                        reading(now),
+                        container -> {
+                            first.countDown();
+                            try {
+                                new java.util.concurrent.CountDownLatch(1).await();
+                            } catch (final InterruptedException ex) {
+                                Thread.currentThread().interrupt();
+                            }
+                            return new AgentEnding.Session(true, null);
+                        });
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+
+        final Thread other = Thread.ofPlatform().start(() -> ending.ofSessions(task));
+        first.await();
+        Thread.sleep(300);
+        assertThat(ending.ofSessions(task)).isEmpty();
+        other.join();
+
+        now.set(NOW.plusSeconds(5));
+        assertThat(ending.asksSession("task")).isTrue();
+    }
+
+    /** Harm: a list takes an end back, and what waits for the end waits on. */
+    @Test
+    @org.junit.jupiter.api.Timeout(20)
+    void anEndThatWasReadIsNotTakenBackByAMissingAnswer(@TempDir final Path dir) {
+        final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
+        final SessionStandIn session = new SessionStandIn();
+        final AgentEnding ending = attended(reading(now), session);
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+        final AgentEnding.Ended ended = ending.ofSessions(task).get("task");
+        assertThat(ended).isNotNull();
+
+        session.late = true;
+        now.set(NOW.plusSeconds(5));
+        assertThat(ending.ofSessions(task)).as("no answer in time").containsEntry("task", ended);
+        assertThat(ending.ofSessions(task)).as("left alone").containsEntry("task", ended);
+
+        session.late = false;
+        session.says = new AgentEnding.Session(false, null);
+        now.set(NOW.plusSeconds(60));
+        assertThat(ending.ofSessions(task)).as("nothing said").containsEntry("task", ended);
+    }
+
+    /** Harm: the questions of every list open keep a small machine too busy to answer them. */
+    @Test
+    void aSessionWhoseAgentEndedIsAskedEveryFewSecondsHoweverOftenItIsListed(
+            @TempDir final Path dir) {
+        final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
+        final SessionStandIn session = new SessionStandIn();
+        final AgentEnding ending = attended(reading(now), session);
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+
+        for (int listing = 0; listing < 20; listing++) {
+            assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
+        }
+        assertThat(session.asked).hasValue(1);
+
+        now.set(NOW.plusSeconds(5));
+        assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
+        assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
+        assertThat(session.asked).hasValue(2);
+    }
+
+    /** Harm: the same, where the lists ask at the same moment. */
+    @Test
+    @org.junit.jupiter.api.Timeout(20)
+    void ofTwoListingsAtTheSameMomentOneAsksTheSession(@TempDir final Path dir) throws Exception {
+        final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
+        final SessionStandIn session = new SessionStandIn();
+        final AgentEnding ending = attended(reading(now), session);
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+        assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
+
+        now.set(NOW.plusSeconds(5));
+        session.hold = new java.util.concurrent.CountDownLatch(1);
+        final Thread other = Thread.ofPlatform().start(() -> ending.ofSessions(task));
+        session.begun.acquire(2);
+        assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
+        session.hold.countDown();
+        other.join();
+
+        assertThat(session.asked).hasValue(2);
+    }
+
+    /** Harm: an agent at work counts as ended for good by a look that began before it. */
+    @Test
+    @org.junit.jupiter.api.Timeout(20)
+    void anOlderLookDoesNotBringBackAnEndANewerOneSawPassed(@TempDir final Path dir)
+            throws Exception {
+        final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
+        final SessionStandIn session = new SessionStandIn();
+        final AgentEnding ending = attended(reading(now), session);
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+        assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
+
+        now.set(NOW.plusSeconds(5));
+        session.hold = new java.util.concurrent.CountDownLatch(1);
+        final Thread older = Thread.ofPlatform().start(() -> ending.ofSessions(task));
+        session.begun.acquire(2);
+        now.set(NOW.plusSeconds(6));
+        session.works = true;
+        assertThat(ending.ofSessions(task)).isEmpty();
+        session.works = false;
+        session.hold.countDown();
+        older.join();
+
+        now.set(NOW.plusSeconds(20));
+        assertThat(ending.ofSessions(task).get("task").error()).contains("started again by hand");
+    }
+
+    /** Harm: an end is taken back by a file that cannot be read for a moment. */
+    @Test
+    void anEndIsNotTakenBackByAnAnswerWithoutATime(@TempDir final Path dir) {
+        final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
+        final SessionStandIn session = new SessionStandIn();
+        final AgentEnding ending = attended(reading(now), session);
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+        final AgentEnding.Ended ended = ending.ofSessions(task).get("task");
+
+        session.says = new AgentEnding.Session(false, new AgentExit(0, null));
+        now.set(NOW.plusSeconds(5));
+
+        assertThat(ending.ofSessions(task)).containsEntry("task", ended);
+    }
+
+    /** Harm: an agent started again by hand counts as ended, and what waits for it acts on that. */
+    @Test
+    void anAgentStartedAgainAfterItsEndWorksAtTheNextListing(@TempDir final Path dir) {
+        final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
+        final SessionStandIn session = new SessionStandIn();
+        final AgentEnding ending = attended(reading(now), session);
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+        assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
+
+        session.works = true;
+        now.set(NOW.plusSeconds(1));
+        assertThat(ending.ofSessions(task)).as("it runs again").isEmpty();
+
+        session.works = false;
+        now.set(NOW.plusSeconds(6));
+        final AgentEnding.Ended again = ending.ofSessions(task).get("task");
+        assertThat(again.finished()).isFalse();
+        assertThat(again.error()).contains("started again by hand");
+    }
+
+    /** Harm: a task brought up again counts as ended by the run before. */
+    @Test
+    void anEndIsNotKeptForALaterRunOfTheContainer(@TempDir final Path dir) {
+        final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
+        final SessionStandIn session = new SessionStandIn();
+        final AgentEnding ending = attended(reading(now), session);
+        assertThat(ending.ofSessions(List.of(attended("task", dir)))).containsOnlyKeys("task");
+
+        session.says = new AgentEnding.Session(false, null);
+        now.set(NOW.plusSeconds(1));
+
+        assertThat(
+                        ending.ofSessions(
+                                List.of(
+                                        new AgentEnding.Attended(
+                                                "task", "example", NOW.plusSeconds(1), dir))))
+                .isEmpty();
+    }
+
+    /** Harm: on a small, busy machine every list says forever that an ended agent works. */
+    @Test
+    @org.junit.jupiter.api.Timeout(20)
+    void aSlowAnswerIsWaitedForByAListAskedOnceAndTakenByALaterListingOfTheDaemon(
+            @TempDir final Path dir) throws Exception {
+        final AtomicInteger asked = new AtomicInteger();
+        final AgentEnding.SessionEnd slow =
+                (container, agent) -> {
+                    asked.incrementAndGet();
+                    try {
+                        Thread.sleep(3000);
+                    } catch (final InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return new AgentEnding.Session(false, new AgentExit(0, NOW.minusSeconds(30)));
+                };
+        final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+
+        assertThat(
+                        new AgentEnding(
+                                        parts(clock, slow),
+                                        null,
+                                        AgentEnding.SESSIONS_ANSWER,
+                                        AgentEnding.SESSIONS_ANSWER)
+                                .ofSessions(task))
+                .containsOnlyKeys("task");
+
+        asked.set(0);
+        final AgentEnding daemon = attended(clock, slow);
+        assertThat(daemon.ofSessions(task)).as("does not hold the listing up").isEmpty();
+        assertThat(daemon.ofSessions(task)).isEmpty();
+        assertThat(asked).as("asked once, however often it is listed").hasValue(1);
+        Thread.sleep(2000);
+        assertThat(daemon.ofSessions(task)).containsOnlyKeys("task");
+    }
+
     /** Harm: what waits for an agent acts on an end while the agent works again. */
     @Test
     void anAgentThatWorksAgainIsNotCalledEndedByWhatWasSaidBefore(@TempDir Path dir) {
@@ -515,22 +772,99 @@ class AgentEndingTest {
                 .isEqualTo(ended.at());
     }
 
+    /** A session whose agent ended, until a test says otherwise. */
+    private static final class SessionStandIn implements AgentEnding.SessionEnd {
+
+        private final AtomicInteger asked = new AtomicInteger();
+        private volatile AgentEnding.Session says =
+                new AgentEnding.Session(false, new AgentExit(0, NOW.minusSeconds(30)));
+        private volatile boolean late;
+        private volatile boolean works;
+        private final java.util.concurrent.Semaphore begun = new java.util.concurrent.Semaphore(0);
+        private volatile java.util.concurrent.CountDownLatch hold =
+                new java.util.concurrent.CountDownLatch(0);
+
+        @Override
+        public AgentEnding.Session of(final String container, final String agent) {
+            asked.incrementAndGet();
+            final AgentEnding.Session answer = says;
+            begun.release();
+            try {
+                hold.await();
+            } catch (final InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+            if (late) {
+                try {
+                    new java.util.concurrent.CountDownLatch(1).await();
+                } catch (final InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return works ? new AgentEnding.Session(true, null) : answer;
+        }
+
+        @Override
+        public java.util.Optional<Boolean> works(final String container, final String agent) {
+            return java.util.Optional.of(works);
+        }
+    }
+
+    /** A clock that says what a test sets. */
+    private static Clock reading(final AtomicReference<java.time.Instant> now) {
+        return new Clock() {
+            @Override
+            public java.time.ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(final java.time.ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public java.time.Instant instant() {
+                return now.get();
+            }
+        };
+    }
+
     private static AgentEnding.Attended attended(final String container, final Path state) {
         return new AgentEnding.Attended(container, "example", NOW.minusSeconds(600), state);
     }
 
     private static AgentEnding attended(
             final Clock clock, final Function<String, AgentEnding.Session> session) {
+        return attended(
+                clock, (AgentEnding.SessionEnd) (container, agent) -> session.apply(container));
+    }
+
+    private static AgentEnding attended(final Clock clock, final AgentEnding.SessionEnd session) {
+        return new AgentEnding(parts(clock, session));
+    }
+
+    /** One that gives the sessions little time and waits for all of it. */
+    private static AgentEnding impatient(
+            final Clock clock, final Function<String, AgentEnding.Session> session) {
+        return new AgentEnding(
+                parts(clock, (container, agent) -> session.apply(container)),
+                null,
+                Duration.ofSeconds(10),
+                Duration.ofMillis(500));
+    }
+
+    private static AgentEnding.Parts parts(
+            final Clock clock, final AgentEnding.SessionEnd session) {
         final var podman =
                 new org.fuin.porelo.runtime.Podman(
                         new FakeCommandRunner().answering("git status", "0 0"));
-        return new AgentEnding(
-                new AgentEnding.Parts(
-                        podman::commands,
-                        clock,
-                        (agent, lines) -> null,
-                        agent -> null,
-                        container -> {},
-                        (container, agent) -> session.apply(container)));
+        return new AgentEnding.Parts(
+                podman::commands,
+                clock,
+                (agent, lines) -> null,
+                agent -> null,
+                container -> {},
+                session);
     }
 }

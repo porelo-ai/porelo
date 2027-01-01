@@ -1551,7 +1551,7 @@ public final class TaskInventory {
                 Parts.of(context),
                 AgentWaiting.lookingTwice(
                         AgentWaiting.Parts.of(context), java.time.Clock.systemUTC()),
-                AgentEnding.of(context));
+                AgentEnding.once(context));
     }
 
     /**

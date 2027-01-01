@@ -1,0 +1,2 @@
+title: "On a slow or busy machine the list of tasks says `ended` of an attended agent that ended, and keeps saying it until the agent runs again or the task is started again; it could say `working` for a minute or go back to it. `porelo task list` and `porelo task status` wait up to 10 seconds for a task's answer instead of 2"
+type: fixed
