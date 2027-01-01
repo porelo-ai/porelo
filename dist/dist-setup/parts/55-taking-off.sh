@@ -108,8 +108,9 @@ home_is_its_own() { # account
 }
 
 # Runs Porelo as an account: only the installed program, with nothing of this environment, and without
-# opening a session, so an account that is locked stays so.
+# opening a session, so an account that is locked stays so. STARTED says whether it came to run at all.
 as_account() { # seconds account argument...
+    STARTED=no
     within=$1
     who=$2
     shift 2
@@ -122,6 +123,7 @@ as_account() { # seconds account argument...
     *) [ -e "$RUNTIME_FOLDERS/$who_uid/bus" ] || lent=user@$who_uid.service ;;
     esac
     [ -z "$lent" ] || systemctl start "$lent" >&2 8>&- || return 1
+    STARTED=yes
     answered=0
     timeout -k 30 "$within" runuser -u "$who" -- env -i -C / PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 \
         "HOME=$(passwd_field "$who" 6)" "USER=$who" "LOGNAME=$who" "XDG_RUNTIME_DIR=/run/user/$who_uid" \
@@ -199,8 +201,6 @@ ask_account() { # account
 
 # The accounts Porelo runs for or was made for, one on each line.
 accounts_of_porelo() {
-    # What a taking off that broke off may have left alone.
-    ALSO_HOLDS=.local/state/porelo
     read_accounts || return 1
     {
         printf '%s\n' "$ACCOUNTS" | sed 's/{"name":"/\
@@ -593,6 +593,15 @@ take_off_host() {
     check_record
 }
 
+# Whether an account's login has expired, by the day the system keeps for it, counted from 1970.
+login_expired() { # account
+    last_day=$(getent shadow "$1" 2>/dev/null | cut -d: -f8)
+    case "$last_day" in
+    '' | *[!0-9]*) return 1 ;;
+    esac
+    [ "$last_day" -le "$(($(date +%s) / 86400))" ]
+}
+
 take_off_account() { # account
     # porelo-host may have taken it away, or a run before this one.
     [ -n "$(passwd_field "$1" 3)" ] || return 0
@@ -602,6 +611,11 @@ take_off_account() { # account
     if [ "$ended" = 7 ] && [ "$TAKING" = no ]; then
         echo "porelo-setup: something came up in the account $1 that blocks; nothing was changed" >&2
         exit 7
+    fi
+    if [ "$STARTED" = no ]; then
+        ! login_expired "$1" ||
+            taking_off_failed "nothing can be started for the account $1, whose login has expired; what is wrong stands above"
+        taking_off_failed "nothing can be started for the account $1; what is wrong stands above"
     fi
     TAKING=yes
     [ "$ended" = 0 ] || taking_off_failed "the account $1 ended with $ended"

@@ -180,6 +180,16 @@ class SetupScriptInspectTest {
                 .endsWith(",\"accounts\":[{\"name\":\"anna\",\"vault\":false}]}");
     }
 
+    /** Harm: a program takes the machine for one without Porelo while a daemon runs on it. */
+    @Test
+    void anAccountWhoseDaemonJustStartedIsNamed() throws Exception {
+        account("anna", ANNA);
+        Files.createDirectories(homes.resolve("anna/.local/state/porelo"));
+
+        assertThat(inspected(DEBIAN))
+                .endsWith(",\"accounts\":[{\"name\":\"anna\",\"vault\":false}]}");
+    }
+
     @Test
     void aLinkIntoAnotherAccountsHomeTellsNothingOfItsVault() throws Exception {
         final Path others = porelo("bert", BERT).resolve("vault.bin");

@@ -1,0 +1,2 @@
+title: "`porelo-setup.sh` tries an install again when a package cannot be downloaded, names an account whose daemon only just started, and says that nothing was changed when Porelo cannot be taken off an account because its login has expired"
+type: fixed

@@ -19,6 +19,8 @@ main() {
         take_off
         exit 0
     fi
+    # Else a shell may take what the person interrupted for a try that failed, and try it again.
+    trap 'exit 130' INT
 
     if [ "$ACCOUNT_WANTED" = yes ]; then
         say "preparing ${PRETTY_NAME:-$ID} for Porelo, tasks running as '$USER_NAME'"

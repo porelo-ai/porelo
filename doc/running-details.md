@@ -104,9 +104,9 @@ too, which has `supported` false.
 - **What cannot be read is left out, never told as "no".** Sizes are in bytes; `freeDisk` is that of the file system the
   home of the first account Porelo runs for lies on, or `/home` where it runs for none.
 - **`supported` says that the script knows how to prepare this system**, not that every package it needs is offered.
-- **`accounts` names each account that has a uid from 1000 on, lingers, and has a folder `.local/share/porelo` or
-  `.config/porelo` in its home.** Where a home cannot be read, as another account's without root, the whole member is
-  left out. An empty list says that Porelo runs for no account.
+- **`accounts` names each account that has a uid from 1000 on, lingers, and has a folder `.local/share/porelo`,
+  `.config/porelo` or `.local/state/porelo` in its home.** Where a home cannot be read, as another account's without
+  root, the whole member is left out. An empty list says that Porelo runs for no account.
 - **`vault` says whether the account's vault file is there**; the file is never opened. It is left out where it cannot be
   read, where a link leads to what belongs to another account, and where the account's shell or service files set
   `PORELO_VAULT` or `XDG_DATA_HOME` or name an `EnvironmentFile`. Without root it is told for the caller's own account

@@ -26,6 +26,7 @@ final class StoodInMachine {
 
     private final ScriptEnvironment environment;
 
+    private String shell = "sh";
     private String out = "";
 
     private String err = "";
@@ -41,6 +42,7 @@ final class StoodInMachine {
                 "etc/passwd",
                 "root:x:0:0::/root:/bin/sh\nzoe:x:1000:1000::" + machine + "/home/zoe:/bin/sh\n");
         write("etc/group", "root:x:0:\nzoe:x:1000:\n");
+        write("etc/shadow", "");
         write("etc/subuid", "");
         write("etc/subgid", "");
         // Two of the parts are there before; the others and what they bring along are not.
@@ -72,6 +74,10 @@ final class StoodInMachine {
                         + "*' -s '*) echo 'Inst curl [1.0] (1.1 here [amd64])'\n"
                         + "for each in $new; do echo \"Inst $each (1.0 here [amd64])\"; done ;;\n"
                         + "*) cp \"$R/record/added.jsonl\" \"$R/record-at-install\"\n"
+                        + "[ ! -e \"$R/install-ends-by\" ] || kill -\"$(cat \"$R/install-ends-by\")\" \"$PPID\"\n"
+                        // One line for each download that fails before one gets through.
+                        + "if [ -s \"$R/downloads-fail\" ]; then sed -i 1d \"$R/downloads-fail\"\n"
+                        + "echo 'E: Failed to fetch marker' >&2; exit 100; fi\n"
                         + "for each in $new; do echo \"$each\" >> \"$R/packages\"; done ;;\nesac\n");
         program(
                 "apt-cache",
@@ -92,6 +98,7 @@ final class StoodInMachine {
                 "getent",
                 root
                         + "[ \"$*\" != group ] || exec cat \"$R/etc/group\"\n"
+                        + "[ \"$1\" != shadow ] || exec grep -e \"^$2:\" \"$R/etc/shadow\"\n"
                         + "[ \"$1\" = passwd ] || exit 2\n"
                         + "[ $# -gt 1 ] || exec cat \"$R/etc/passwd\" \"$R/directory\"\n"
                         + "awk -F: -v n=\"$2\" '$1 == n || $3 == n { print; f = 1 } END { exit f ? 0 : 2 }' \"$R/etc/passwd\"\n");
@@ -254,7 +261,7 @@ final class StoodInMachine {
                                 .replace(
                                         "RECORD_OWNER=0",
                                         "RECORD_OWNER=" + Files.getAttribute(machine, "unix:uid")));
-        final List<String> command = new ArrayList<>(List.of("sh", copy.toString()));
+        final List<String> command = new ArrayList<>(List.of(shell, copy.toString()));
         command.addAll(List.of("--os-release", machine + "/etc/os-release"));
         command.addAll(List.of(arguments));
         final ProcessBuilder builder = new ProcessBuilder(command);
@@ -268,6 +275,11 @@ final class StoodInMachine {
         err = Files.readString(complained);
         environment.requireNothingRefused();
         return process.exitValue();
+    }
+
+    /** Runs the script under this shell: {@code sh} is another one on each system. */
+    void shell(final String name) {
+        shell = name;
     }
 
     void write(final String path, final String text) throws IOException {

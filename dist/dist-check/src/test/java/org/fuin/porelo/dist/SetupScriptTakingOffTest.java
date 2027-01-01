@@ -609,6 +609,63 @@ class SetupScriptTakingOffTest {
         assertThat(aboutAnna()).containsExactly("anna: porelo setup --uninstall --json");
     }
 
+    /**
+     * Harm: a person is told that Porelo is half gone, and looks for damage where nothing happened.
+     */
+    @ParameterizedTest
+    @CsvSource({"1,true", "'',false", "99999999,false"})
+    void anAccountThatCannotBeStartedWasNotChanged(final String ends, final boolean expired)
+            throws Exception {
+        machine.run("--user", "anna");
+        machine.write("etc/shadow", "anna:!:20000:0:99999:7::" + ends + ":\n");
+        nothingOfAnAccountStarts();
+        final Map<String, String> before = state();
+
+        assertThat(machine.run("--take-off")).as(machine.err()).isEqualTo(5);
+
+        assertThat(machine.err())
+                .contains("marker: refused", "Nothing was changed.")
+                .doesNotContain("partly taken off");
+        assertThat(machine.err().contains("whose login has expired"))
+                .as("the expiry is named, in:%n%s", machine.err())
+                .isEqualTo(expired);
+        assertThat(state()).isEqualTo(before);
+        assertThat(machine.called()).doesNotContain("porelo setup --uninstall\n");
+    }
+
+    /** Harm: what porelo-host set up is gone, and the run says that nothing was changed. */
+    @Test
+    void anAccountThatCannotBeStartedAfterPoreloHostsPartLeavesItPartlyTakenOff() throws Exception {
+        machine.run("--user", "anna");
+        machine.write("etc/shadow", "anna:!:20000:0:99999:7::1:\n");
+        Files.createDirectory(machine.resolve("host"));
+        host(answer("\"goes\":[{\"kind\":\"feature\",\"name\":\"chat\"}]"), 0);
+        nothingOfAnAccountStarts();
+
+        assertThat(machine.run("--take-off")).as(machine.err()).isEqualTo(5);
+
+        assertThat(machine.err())
+                .contains("whose login has expired", "only partly taken off")
+                .doesNotContain("Nothing was changed");
+    }
+
+    /** As systemd does for an account whose login has expired; a question needs no login. */
+    private void nothingOfAnAccountStarts() throws IOException {
+        machine.program(
+                "systemctl",
+                "case \"$*\" in 'start user@'*) echo 'marker: refused' >&2; exit 1 ;; esac\n");
+    }
+
+    @Test
+    void anAccountWhoseDaemonJustStartedIsNamed() throws Exception {
+        machine.write("linger/zoe", "");
+        Files.createDirectories(machine.resolve("home/zoe/.local/state/porelo"));
+
+        assertThat(machine.run("--take-off", "--show")).as(machine.err()).isZero();
+
+        assertThat(machine.out()).contains("{\"kind\":\"vault\",\"account\":\"zoe\"}");
+    }
+
     private List<String> aboutAnna() throws IOException {
         return machine.called()
                 .lines()

@@ -134,6 +134,20 @@ newly_installed() { # package...
     fi
 }
 
+# Installs what is missing. A server may refuse a package once and serve it a minute later, so it is tried again; that
+# it can be installed at all, the trial run said before.
+install_missing() {
+    for pause in 5 20 60 none; do
+        # shellcheck disable=SC2086
+        ! run $INSTALL $INSTALL_CHOICE$missing || return 0
+        [ "$pause" != none ] || break
+        note "trying again in $pause seconds"
+        sleep "$pause"
+    done
+    echo "porelo-setup:$missing could not be installed; what is wrong stands above. Check that the package sources answer, then run this again" >&2
+    exit 5
+}
+
 # Installs those of the packages that are missing, under the part's name.
 ensure() { # part package...
     part="$1"
@@ -162,8 +176,7 @@ ensure() { # part package...
                 add_line "\"package\",\"name\":\"$package\""
             done
         fi
-        # shellcheck disable=SC2086
-        run $INSTALL $INSTALL_CHOICE$missing
+        install_missing
         changed "$part"
     else
         note "$* already there"

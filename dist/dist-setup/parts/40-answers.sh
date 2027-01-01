@@ -98,10 +98,11 @@ look_below() { # home uid path-below
     done
 }
 
-# Whether a home holds a real folder with Porelo's settings or data, in HOLDS: yes, no, or unknown.
+# Whether a home holds a real folder with Porelo's data, settings or state, in HOLDS: yes, no, or unknown. A daemon
+# that just started has made its state alone, and a taking off that broke off may have left only that.
 look_for_porelo() { # home uid
     HOLDS=no
-    for folder in .local/share/porelo .config/porelo ${ALSO_HOLDS:-}; do
+    for folder in .local/share/porelo .config/porelo .local/state/porelo; do
         look_below "$1" "$2" "$folder"
         if [ "$THERE" = unknown ]; then
             HOLDS=unknown
@@ -158,8 +159,8 @@ vault_member() { # home uid
 }
 
 # The accounts Porelo runs for, as a JSON array in ACCOUNTS: those of people, from uid 1000 on, that linger and whose
-# home holds Porelo's settings or data. Fails where one of them cannot be judged: a list that lacks it would say that
-# Porelo does not run for it.
+# home holds Porelo's data, settings or state. Fails where one of them cannot be judged: a list that lacks it would say
+# that Porelo does not run for it.
 read_accounts() {
     ACCOUNTS=
     HOME_OF_PORELO=

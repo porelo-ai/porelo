@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -370,6 +371,58 @@ class SetupScriptRecordTest {
         assertThat(machine.err()).contains("E: no such package", "cannot be installed");
         assertThat(machine.called().lines().filter(call -> call.contains(" install ")))
                 .allMatch(call -> call.contains(" -s "));
+    }
+
+    /** Harm: one bad answer of a package server leaves a machine half set up. */
+    @Test
+    void aPackageWhoseDownloadFailsOnceIsInstalledAtTheNextTry() throws Exception {
+        pausesAreNoted();
+        machine.write("downloads-fail", "once\n");
+
+        assertThat(machine.run("--without", "porelo", "--user", "anna")).as(machine.err()).isZero();
+
+        assertThat(pauses()).containsExactly("sleep 5");
+        assertThat(Files.readAllLines(machine.resolve("packages"))).contains("podman");
+        assertThat(machine.resolve("linger/anna")).as("the setup went on to its end").exists();
+    }
+
+    /** Harm: a run that never ends, or ends as if a caller's package manager had spoken. */
+    @Test
+    void aPackageThatCanNeverBeDownloadedEndsTheScriptWithWhatToDo() throws Exception {
+        pausesAreNoted();
+        machine.write("downloads-fail", "again\n".repeat(9));
+
+        assertThat(machine.run("--without", "porelo", "--user", "anna"))
+                .as(machine.err())
+                .isEqualTo(5);
+
+        assertThat(pauses()).containsExactly("sleep 5", "sleep 20", "sleep 60");
+        assertThat(machine.err())
+                .contains("E: Failed to fetch marker", "porelo-setup: ", "run this again");
+        assertThat(machine.called()).doesNotContain("useradd");
+    }
+
+    /** Harm: a person who ends the setup sees it start the same install again, as root. */
+    @ParameterizedTest
+    @ValueSource(strings = {"sh", "bash"})
+    void anInstallThePersonInterruptsIsNotTriedAgain(final String shell) throws Exception {
+        pausesAreNoted();
+        machine.shell(shell);
+        machine.write("install-ends-by", "INT");
+        machine.write("downloads-fail", "again\n".repeat(9));
+
+        machine.run("--without", "porelo", "--user", "anna");
+
+        assertThat(pauses()).isEmpty();
+        assertThat(machine.called()).doesNotContain("useradd");
+    }
+
+    private void pausesAreNoted() throws IOException {
+        machine.program("sleep", "echo \"sleep $*\" >> '" + folder + "/called'\n");
+    }
+
+    private List<String> pauses() throws IOException {
+        return machine.called().lines().filter(call -> call.startsWith("sleep ")).toList();
     }
 
     @ParameterizedTest
