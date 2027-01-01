@@ -1,0 +1,2 @@
+title: "A host's follow takes a project's repositories without a token where it carries their read keys, and `waiting-for-token` is left for a repository it carries no key for or whose key the central forge refuses"
+type: added

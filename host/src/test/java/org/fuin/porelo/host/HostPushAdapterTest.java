@@ -497,7 +497,7 @@ class HostPushAdapterTest {
                                                         following.runtime,
                                                         following.clock,
                                                         new java.io.PrintWriter(following.journal)))
-                                        .arm("alpha", "forge");
+                                        .arm("alpha", "forge", java.util.Set.of());
                                 f.publications.prepare(List.of("alpha"));
                             });
             assertThat(failure)

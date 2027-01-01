@@ -537,13 +537,11 @@ class HostFollowProjectsTest {
                             f.context(),
                             (origin, token) -> f.project.central(token),
                             () -> HostJson.object(f.progress()));
-            assertThatThrownBy(
-                            () ->
-                                    projects.reconcile(
-                                            HostJson.object(f.applied()),
-                                            null,
-                                            ProjectFixture.CENTRAL_TOKEN.getBytes(
-                                                    java.nio.charset.StandardCharsets.US_ASCII)))
+            final byte[] token =
+                    ProjectFixture.CENTRAL_TOKEN.getBytes(
+                            java.nio.charset.StandardCharsets.US_ASCII);
+            projects.reconcile(HostJson.object(f.applied()), null, token);
+            assertThatThrownBy(() -> projects.land(HostJson.object(f.applied()), token))
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("interrupted");
             HostStatusView.write(f.context(), 2001);
@@ -671,7 +669,161 @@ class HostFollowProjectsTest {
         f.run();
         assertThat(f.json(FollowFixture.ORG + "central/alpha.json").get("why"))
                 .asString()
-                .contains("forge token", "read key", "copy", "keeps no token");
+                .contains("forge token", "read key it carries");
+    }
+
+    // Harm: a key central refuses stops the follow, or the person never learns why nothing comes.
+    @Test
+    void aCarriedKeyCentralRefusesWaitsWithItsWordsUntilATokenTakesTheProject() throws Exception {
+        f.imported();
+        f.centralRefuses("code");
+        final String manifest = f.read(FollowFixture.ORG + "read/projects/alpha/repositories.json");
+        assertThatCode(f::run)
+                .as("a pass that had no token and took nothing is no failed pass")
+                .doesNotThrowAnyException();
+        assertThat(f.item())
+                .containsEntry("state", "waiting-for-token")
+                .doesNotContainKey("migrated");
+        assertThat(f.item().get("migrate_refused"))
+                .isEqualTo("the central forge refused the project's read key for code (exit 69)");
+        assertThat(f.item().get("why"))
+                .asString()
+                .contains("read key it carries", (String) f.item().get("migrate_refused"));
+        assertThat(f.project.centralCalls).as("calls that need a token").isEmpty();
+        assertThat(f.read(FollowFixture.ORG + "read/projects/alpha/repositories.json"))
+                .as("adding the project keeps the imported read keys")
+                .isEqualTo(manifest);
+        assertThat(f.path(FollowFixture.ORG + "read/projects/alpha/code")).exists();
+        assertNoTaking("alpha");
+        f.centralTakes("code");
+        f.refresh(ProjectFixture.CENTRAL_TOKEN);
+        assertThat(f.item())
+                .containsEntry("state", "carried")
+                .containsEntry("migrated", true)
+                .doesNotContainKey("migrate_refused");
+    }
+
+    // Harm: a key central never confirmed is used, and its refusal hides that a token is needed.
+    @Test
+    void aProjectWhoseKeyIsNotConfirmedWaitsWithoutATry() throws Exception {
+        f.imported();
+        f.centralEntry("code", ProjectFixture.ADDRESS, 0);
+        f.run();
+        assertThat(f.item())
+                .containsEntry("state", "waiting-for-token")
+                .doesNotContainKey("migrate_refused");
+    }
+
+    /** Runs a pass without a token and returns the progress of each publication of a taking. */
+    private List<Map<String, Object>> takings() throws Exception {
+        final List<Map<String, Object>> seen = new ArrayList<>();
+        f.before =
+                argv -> {
+                    if (argv.getFirst().endsWith("/setfacl")
+                            && Files.exists(f.path(FollowFixture.ORG + "host-projects.json"))
+                            && "taking".equals(f.item().get("state"))) seen.add(f.item());
+                };
+        f.run();
+        return seen;
+    }
+
+    private static Map<String, Object> central(String repository) {
+        return fields(
+                "review",
+                "required",
+                "central",
+                "https://forge.example.org/acme/" + repository + ".git");
+    }
+
+    // Harm: progress counts repositories no pass without a token can take and never ends.
+    @Test
+    void aPassWithoutATokenTriesAndCountsOnlyTheCarriedRepositories() throws Exception {
+        f.migrated();
+        f.centralEntry("one", "https://forge.example.org/acme/one.git", 2);
+        f.centralEntry("two", "https://forge.example.org/acme/two.git", 0);
+        f.verified.put(
+                "repositories",
+                fields("one", central("one"), "two", central("two"), "three", central("three")));
+        f.landings("one");
+        f.centralRefuses("one");
+        assertThat(takings())
+                .isNotEmpty()
+                .allSatisfy(
+                        row ->
+                                assertThat(((Number) row.get("taking_total")).intValue())
+                                        .as("only the repository with a confirmed key")
+                                        .isEqualTo(1));
+        final var reasons = row(f.item().get("repositories_why"));
+        assertThat(reasons)
+                .containsEntry("two", "waits for a central token")
+                .containsEntry("three", "waits for a central token");
+        assertThat(reasons)
+                .containsEntry(
+                        "one",
+                        "the central forge refused the project's read key for one (exit 69)");
+        assertThat(f.item()).containsEntry("state", "waiting-for-token");
+        assertNoTaking("alpha");
+    }
+
+    // Harm: a repository central spells with capitals is never found, or another one's key is used.
+    @ParameterizedTest
+    @ValueSource(strings = {"Engine", "engine"})
+    void aCarriedKeyIsFoundByCentralsOwnSpelling(String entry) throws Exception {
+        f.migrated();
+        f.centralEntry(entry, "https://forge.example.org/acme/" + entry + ".git", 2);
+        f.verified.put("repositories", fields("component", central("Engine")));
+        f.landings("Engine");
+        f.centralRefuses("Engine");
+        assertThat(takings().isEmpty())
+                .as("the entry %s is no key for acme/Engine", entry)
+                .isEqualTo(entry.equals("engine"));
+    }
+
+    // Harm: the person brings a token that cannot help, since the host's own keys do not read.
+    @Test
+    void anUnreadableManifestIsTheReasonARepositoryWaits() throws Exception {
+        f.migrated();
+        f.verified.put("repositories", fields("one", central("one")));
+        f.run();
+        f.write(FollowFixture.ORG + "read/projects/alpha/repositories.json", "{}");
+        assertThatThrownBy(f::run).hasMessageContaining("no valid central address");
+        assertThat(row(f.item().get("repositories_why")).get("one"))
+                .asString()
+                .contains("manifest is malformed");
+    }
+
+    // Harm: a half-landed repository's commits count as settled, or a member pushes from it.
+    @Test
+    void anUnfinishedLandingIsNeitherArmedNorInThePushConfigurations() throws Exception {
+        f.migrated();
+        f.project.repositories.put(
+                "alpha/extra", new LinkedHashMap<>(Map.of("name", "extra", "original_url", "")));
+        f.centralEntry("Extra", "https://forge.example.org/acme/Extra.git", 2);
+        f.run();
+        assertThat(f.pushConfigurations().getLast()).contains("repository extra ");
+        f.commands.clear();
+        f.inputs.clear();
+        final var context = f.context();
+        new FollowProjects(
+                        context,
+                        (origin, token) -> f.project.central(token),
+                        () -> HostJson.object(f.progress()),
+                        new ProjectMeasurements(f.project.files, f.runtime, f.clock),
+                        (project, repository) ->
+                                project.equals("alpha") && repository.equals("Extra"))
+                .members(HostJson.object(f.applied()), null, new FollowPeople(context));
+        assertThat(f.commands)
+                .filteredOn(argv -> argv.stream().anyMatch(a -> a.contains("custom_hooks_dir")))
+                .as("the arming is told to pass the unfinished repository over")
+                .singleElement()
+                .satisfies(argv -> assertThat(argv).endsWith("alpha", "!extra"));
+        assertThat(f.pushConfigurations())
+                .isNotEmpty()
+                .allSatisfy(
+                        text ->
+                                assertThat(text)
+                                        .contains("repository code ")
+                                        .doesNotContain("repository extra "));
     }
 
     // An interrupted follow must not reopen old carrying progress after a project starts waiting.
@@ -827,12 +979,16 @@ class HostFollowProjectsTest {
     @Test
     void timerPassesPreserveTheLastMigrationRefusalUntilRetrySucceeds() throws Exception {
         f.forge();
-        f.project.replies.put("POST /repos/migrate", new ProjectFixture.Reply(503, null));
+        // Central refuses the key itself, so the host carries none to take the project with.
+        f.project.centralFailure =
+                new org.fuin.porelo.build.api.ForgeAdminRefused(
+                        org.fuin.porelo.build.api.ForgeAdminRefused.Reason.UNREACHABLE);
         f.refresh(ProjectFixture.CENTRAL_TOKEN);
         final Object refusal = f.item().get("migrate_refused");
+        assertThat(refusal).isNotNull();
         f.run();
         assertThat(f.item()).containsEntry("migrate_refused", refusal);
-        f.project.replies.remove("POST /repos/migrate");
+        f.project.centralFailure = null;
         f.refresh(ProjectFixture.CENTRAL_TOKEN);
         assertThat(f.item()).doesNotContainKey("migrate_refused");
     }

@@ -432,7 +432,8 @@ remaining domain/volume, file or dependency failure; 65 sudo invocation.
 .TP
 .B project migrate
 0 migrated; 64 bad arguments/JSON; 65 project, address, key, inherited lock or forge refusal;
-69 not root or dependency/read/lock failure; 73 file/output write failure.
+69 not root, no carried read key for a null token, a key central refuses, a central that does not answer,
+an unfinished repository that is kept, or dependency/read/lock failure; 73 file/output write failure.
 .TP
 .B project take\-off
 0 removed; 64 bad arguments/JSON; 65 project, data, inherited lock, forge refusal or unpushed work;
@@ -579,9 +580,21 @@ repositories, packages, organization, publisher, memberships and publications.
 A partial removal keeps its record for retry.
 .TP
 .B project migrate <project>
-Read one JSON object containing address and token from standard input.
+Read one JSON object containing address and token (or null) from standard input.
 Migrate the repository, install a read-only deploy key and protect main.
 The token stays in memory and the private forge request.
+.IP
+With a null token, land a repository whose confirmed read key the host carries:
+fetch central's branches and tags with that key, make the repository with
+Actions off and main closed to everybody but this push, push them, arm it so that
+every later push is judged, then arrange it as a migration with a token does. Central's API is asked nothing and no
+workflow run starts. Nothing is made before the fetch succeeded.
+A failed landing deletes the repository it made, or exits 69 naming the one it
+keeps; the next run finishes a whole one, and makes an incomplete one anew.
+One that holds a ref the landing did not bring is kept, main closed and Actions
+off, and named. The fetch may take 10 minutes. An entry marked taken_off says that
+its repository was not brought to this host; one of that name made otherwise is
+refused, and a finished migration takes the mark off.
 .TP
 .B project take-off <project>
 Read one JSON object containing repository and token (or null) from stdin.
@@ -669,15 +682,22 @@ The person's command checks every selected central receive endpoint using its
 checked curl and CA before pushing. A central HTTP 401 names the forge and status,
 returns nonzero, and requests no replacement token.
 .PP
+A repository the host carries a confirmed read key for is taken without a token;
+one it carries no key for waits for org refresh with a token. One central refuses
+waits with the refusal's words, and the next follow tries it again. Members' rights
+are settled before any of them is fetched, and the fetches share the time the
+follow does not need after them; one too slow for it is named, and project migrate
+by a person gives it 10 minutes.
+.PP
 The follow keeps no project room: a transport's own setup makes one on this
 machine's homeserver.
 .SS org refresh
 Follow immediately from the window over root's SSH connection. The central token
 arrives on standard input alone, at most 4096 bytes, for adding the host's read key
-or a waiting migration. Empty input follows without migrating. On a host that already
-follows, the organization is fetched with the host's key first: the key is added again
-only where that fetch cannot reach the organization, and any other failure of it is
-shown. Where it works, a token nobody waits for is refused. The result
+or a waiting migration. Empty input takes only what the host carries a read key for.
+On a host that already follows, the organization is fetched with the host's key first:
+the key is added again only where that fetch cannot reach the organization, and any other
+failure of it is shown. Where it works, a token nobody waits for is refused. The result
 is the complete organization status as JSON.
 .SS org renew-pin
 Take one login and canonical SSH key per line on standard input from root on the
@@ -800,6 +820,7 @@ Read an identity of that shape on standard input, at most 256 KiB, and write the
 host keys, /etc/ssh/ssh_host_<type>_key at 0600 and its .pub at 0644, then
 /etc/porelo-host/organization/read/ as export reads it: the organization key, each
 repository's key and public half at 0600 and its manifest entry, in 0700 directories.
+An added entry is marked taken_off until project migrate or a follow brings its repository.
 With at least one repository it writes the marker organization.added there last, so the
 host follows its organization without a token; without a repository the host waits for one.
 Each file is written whole through a staged file in its directory and an atomic move.

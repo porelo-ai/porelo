@@ -1,0 +1,593 @@
+package org.fuin.porelo.host;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.host.ProjectFixture.Answer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** A carried repository lands with its read key alone, whole or not at all. */
+class ProjectLandingTest {
+    private static final List<String> WHOLE =
+            List.of(
+                    "fetch",
+                    "make",
+                    "actions false",
+                    "rule true",
+                    "push",
+                    "pushed",
+                    "rule false",
+                    "arm",
+                    "settings",
+                    "actions true");
+
+    @TempDir Path root;
+    ProjectFixture host;
+    LandingForge forge;
+
+    @BeforeEach
+    void start() throws Exception {
+        host = new ProjectFixture(root);
+        forge = new LandingForge(host);
+    }
+
+    @AfterEach
+    void nothingIsLeftBehind() throws Exception {
+        assertThat(forge.tokens.values())
+                .as("no token of a landing outlives it, however it ended")
+                .noneMatch(
+                        name ->
+                                name.startsWith("porelo-host-landing")
+                                        || name.startsWith("porelo-host-forge-project-"));
+        assertThat(host.commands.toString())
+                .as("no command line names a token")
+                .doesNotContain(
+                        LandingForge.PUSH_TOKEN,
+                        Base64.getEncoder()
+                                .encodeToString(
+                                        ("porelo-admin:" + LandingForge.PUSH_TOKEN)
+                                                .getBytes(StandardCharsets.UTF_8)));
+        try (var left = Files.list(host.files.at("/tmp"))) {
+            assertThat(left.toList()).as("no copy of central's repository stays").isEmpty();
+        }
+        assertThat(forge.runs).as("no workflow run started").isZero();
+        host.close();
+    }
+
+    private Answer migrate(String address, String token) {
+        final Answer answer =
+                host.runInput(
+                        "migrate",
+                        Json.write(ProjectRecords.object("address", address, "token", token)),
+                        "alpha");
+        assertThat(answer.out() + answer.err())
+                .as("no answer names the push's token")
+                .doesNotContain(LandingForge.PUSH_TOKEN);
+        return answer;
+    }
+
+    private Answer land() {
+        final Answer answer = migrate(ProjectFixture.ADDRESS, null);
+        assertThat(host.centralCalls).as("central's API is asked nothing").isEmpty();
+        return answer;
+    }
+
+    private boolean unfinished() throws Exception {
+        return ProjectLanding.unfinished(host.files, "alpha", "Code");
+    }
+
+    private void landed(Answer answer) throws Exception {
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(LandingForge.refs(forge.local))
+                .as("every branch and tag central holds and nothing else")
+                .isEqualTo(forge.wanted());
+        assertThat(forge.repository)
+                .containsEntry("has_actions", true)
+                .containsEntry("default_merge_style", "fast-forward-only");
+        assertThat(forge.rule)
+                .containsEntry("enable_push", false)
+                .containsEntry("push_whitelist_usernames", List.of());
+        assertThat(unfinished()).as("the record ended with the landing").isFalse();
+    }
+
+    private void markTakenOff() throws Exception {
+        final String manifest = Files.readString(host.manifest());
+        Files.writeString(
+                host.manifest(),
+                manifest.replace("\"key_id\":1", "\"key_id\":1,\"taken_off\":true"));
+        assertThat(takenOff()).isTrue();
+    }
+
+    private boolean takenOff() throws Exception {
+        final var entries = (List<?>) HostJson.parse(Files.readString(host.manifest()));
+        assertThat(entries).hasSize(1);
+        return ((Map<?, ?>) entries.getFirst()).containsKey("taken_off");
+    }
+
+    private void nothingWasMade() throws Exception {
+        host.noMutation();
+        assertThat(forge.repository).as("no repository was made").isNull();
+        assertThat(unfinished()).as("no landing began").isFalse();
+    }
+
+    private void foreign() {
+        try {
+            HostProjectCentralCheckTest.commit(forge.local, "refs/heads/foreign", null);
+        } catch (Exception ex) {
+            throw new AssertionError(ex);
+        }
+    }
+
+    // Harm: main is open to others, or a workflow runs, while the repository is filled.
+    @Test
+    void aCarriedRepositoryLandsInTheOrderThatKeepsMainClosedAndActionsOff() throws Exception {
+        forge.onAct =
+                act -> {
+                    if (act.equals("make")) {
+                        assertThat(Files.exists(forge.record()))
+                                .as("the record stands before the repository does")
+                                .isTrue();
+                    }
+                };
+        landed(land());
+        assertThat(forge.acts).containsExactlyElementsOf(WHOLE);
+        assertThat(forge.armed)
+                .as("the history settled at the arming is what central's refs reach")
+                .containsExactlyInAnyOrderElementsOf(
+                        forge.wanted().lines().map(line -> line.split(" ")[0]).toList());
+        assertThat(LandingForge.refs(forge.local))
+                .as("branches and tags land, a pull request's head and notes do not")
+                .contains("refs/heads/main", "refs/heads/task/one", "refs/tags/v1")
+                .doesNotContain("refs/pull", "refs/notes");
+    }
+
+    // Harm: a landed repository ends with a weaker protection than a migrated one.
+    @Test
+    void theRuleThatStaysIsTheTokenMigrationsFieldForField() throws Exception {
+        landed(land());
+        final var landed = forge.rule;
+        forge.rule = null;
+        forge.repository = null;
+        host.files.removeTree(forge.local);
+        final Answer migrated = migrate(ProjectFixture.ADDRESS, ProjectFixture.CENTRAL_TOKEN);
+        assertThat(migrated.code()).as(migrated.err()).isZero();
+        assertThat(landed).isEqualTo(forge.rule);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "git@forge.example.org: Permission denied (publickey). | refused the project's read key",
+                "ssh: connect to host forge.example.org port 22: timed out | did not answer",
+                "fatal: fsck error in packed object | failed (git exit 128)"
+            })
+    void aCentralThatGivesNothingCreatesNothingAndSaysWhy(String said, String why)
+            throws Exception {
+        forge.centralAnswer =
+                new HostPrograms.Result(
+                        128, "", said + "\r\nfatal: Could not read from remote repository.\n");
+        final Answer answer = land();
+        assertThat(answer.code()).isEqualTo(69);
+        assertThat(answer.err())
+                .as("the refusal is the host's own words")
+                .contains(why)
+                .doesNotContain("fatal", "publickey", "port 22");
+        nothingWasMade();
+    }
+
+    // Harm: a repository nobody confirmed a key for, or another one, is taken into the project.
+    @ParameterizedTest
+    @CsvSource({
+        "no entry, 69, no read key",
+        "key_id 0, 69, no read key",
+        "address, 65, address differs",
+        "origin, 65, differs from the organization",
+        "key, 69, is missing",
+        "known_hosts, 69, is missing"
+    })
+    void whatTheHostDoesNotCarryIsNotAskedOfCentral(String defect, int code, String why)
+            throws Exception {
+        final String manifest = Files.readString(host.manifest());
+        String address = ProjectFixture.ADDRESS;
+        switch (defect) {
+            case "no entry" -> Files.writeString(host.manifest(), "[]");
+            case "key_id 0" ->
+                    Files.writeString(
+                            host.manifest(), manifest.replace("\"key_id\":1", "\"key_id\":0"));
+            case "address" -> address = "https://forge.example.org/elsewhere/code.git";
+            case "origin" -> address = "https://elsewhere.example.org/acme/code.git";
+            case "key" -> Files.delete(host.keyPath());
+            default -> Files.delete(host.files.at("/etc/porelo-host/organization/known_hosts"));
+        }
+        final Answer answer = migrate(address, null);
+        assertThat(answer.code()).as(answer.err()).isEqualTo(code);
+        assertThat(answer.err()).contains(why);
+        assertThat(forge.acts).as("central is not asked").isEmpty();
+        nothingWasMade();
+    }
+
+    // Harm: half a repository stays and is taken for a whole one.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "actions false",
+                "rule true",
+                "push",
+                "rule false",
+                "arm",
+                "settings",
+                "actions true"
+            })
+    void aFailedLandingDeletesWhatItMade(String refused) throws Exception {
+        forge.refused = refused;
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(forge.acts).endsWith("delete");
+        assertThat(forge.repository).isNull();
+        assertThat(unfinished()).isFalse();
+        forge.refused = "";
+        landed(land());
+    }
+
+    @Test
+    void aRepositoryThatCannotBeDeletedIsNamedAndTakenByTheNextRun() throws Exception {
+        forge.refused = "push";
+        forge.onAct =
+                act -> {
+                    if (act.equals("delete")) {
+                        forge.refused = "delete";
+                    }
+                };
+        final Answer answer = land();
+        assertThat(answer.code()).isEqualTo(69);
+        assertThat(answer.err())
+                .contains("did not take the push", "alpha/code stays unfinished", "HTTP 500");
+        assertThat(unfinished()).isTrue();
+        forge.refused = "";
+        forge.onAct = act -> {};
+        landed(land());
+    }
+
+    // Harm: a repository somebody else made under that name is deleted as if it were the landing's.
+    @Test
+    void aRepositoryMadeByAnotherMeanwhileIsKept() throws Exception {
+        forge.onAct =
+                act -> {
+                    if (act.equals("make")) {
+                        try {
+                            forge.unfinished(forge.wanted());
+                        } catch (IOException ex) {
+                            throw new AssertionError(ex);
+                        }
+                    }
+                };
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(65);
+        assertThat(forge.acts).doesNotContain("delete");
+        assertThat(forge.repository).isNotNull();
+        assertThat(unfinished()).as("it is no landing's").isFalse();
+    }
+
+    // Harm: somebody's pushed work is deleted with the landing that did not bring it.
+    @Test
+    void aRefPushedByAnotherMeanwhileKeepsTheRepository() throws Exception {
+        forge.onAct =
+                act -> {
+                    if (act.equals("pushed")) {
+                        foreign();
+                    }
+                };
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("alpha/code", "holds refs");
+        assertThat(forge.acts).doesNotContain("delete");
+        assertThat(LandingForge.refs(forge.local)).contains("refs/heads/foreign");
+        assertThat(unfinished()).isTrue();
+    }
+
+    @Test
+    void aRecordWithoutARepositoryStartsTheLandingAnew() throws Exception {
+        Files.writeString(forge.record(), "0".repeat(40) + " refs/heads/gone\n");
+        ProjectFixture.mode(forge.record(), 0600);
+        final Path ledger = ledger();
+        landed(land());
+        assertThat(forge.acts).containsExactlyElementsOf(WHOLE);
+        assertThat(ledger)
+                .as("the ledger of the repository that is gone would hide the new one's history")
+                .doesNotExist();
+    }
+
+    // Harm: a repository the forge finished late stands open and passes as a landed one.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aMakingWithoutAKnownOutcomeKeepsItsRecord(boolean finishedLate) throws Exception {
+        forge.refused = "make";
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(unfinished()).isTrue();
+        if (finishedLate) {
+            forge.make();
+        }
+        forge.refused = "";
+        forge.acts.clear();
+        landed(land());
+        assertThat(forge.acts.contains("delete")).isEqualTo(finishedLate);
+    }
+
+    // Harm: a full disk ends a landing with words that name no repository.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aLandingWhoseEndCannotBeWrittenNamesItsRepository(boolean resumed) throws Exception {
+        if (resumed) {
+            forge.unfinished(
+                    forge.wanted(), "refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*");
+        }
+        forge.onAct =
+                act -> {
+                    if (act.equals("actions true")) {
+                        try {
+                            Files.delete(forge.record());
+                            Files.createDirectories(forge.record().resolve("kept"));
+                        } catch (IOException ex) {
+                            throw new AssertionError(ex);
+                        }
+                    }
+                };
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("alpha/code stays unfinished");
+        assertThat(forge.repository).as("a whole repository is kept").isNotNull();
+    }
+
+    private Path ledger() throws Exception {
+        final String ledger = "/var/lib/porelo-host/arrivals/alpha/code.jsonl";
+        host.directories("/var/lib/porelo-host/arrivals/alpha");
+        host.write(ledger, "{\"verdict\":\"armed\"}\n");
+        return host.files.at(ledger);
+    }
+
+    // Harm: an incomplete repository is pushed into again, or passes as central's copy.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anIncompleteRepositoryIsMadeAnew(boolean withMain) throws Exception {
+        forge.unfinished(
+                forge.wanted(), withMain ? new String[] {"refs/heads/main"} : new String[0]);
+        final Path ledger = ledger();
+        landed(land());
+        assertThat(forge.acts).startsWith("fetch", "delete", "make");
+        assertThat(Files.exists(ledger))
+                .as("the deleted repository's ledger would hide the new one's history")
+                .isFalse();
+    }
+
+    @Test
+    void anIncompleteRepositoryStaysWhileCentralGivesNothing() throws Exception {
+        forge.unfinished(forge.wanted());
+        forge.centralAnswer = new HostPrograms.Result(128, "", "ssh: no route\n");
+        assertThat(land().code()).isEqualTo(69);
+        assertThat(forge.acts).containsExactly("fetch");
+        assertThat(unfinished()).isTrue();
+    }
+
+    // Harm: a landing that died after its arming counts a push since then as settled, or never
+    // ends.
+    @Test
+    void anArmedLandingIsSettledBesideTheWorkThatCameSince() throws Exception {
+        forge.unfinished(forge.wanted(), "refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*");
+        forge.armed = List.of();
+        foreign();
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(forge.acts)
+                .as("no second arming, which would list the work")
+                .containsExactly("rule false", "settings", "actions true");
+        assertThat(LandingForge.refs(forge.local)).contains("refs/heads/foreign");
+        assertThat(unfinished()).isFalse();
+    }
+
+    // Harm: main stays open to a push because the run that opened it died.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aCompleteRepositoryIsOnlyFinished(boolean withToken) throws Exception {
+        forge.unfinished(forge.wanted(), "refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*");
+        landed(withToken ? migrate(ProjectFixture.ADDRESS, ProjectFixture.CENTRAL_TOKEN) : land());
+        assertThat(forge.acts).containsExactly("rule false", "arm", "settings", "actions true");
+    }
+
+    // Harm: what a landing left right after making it takes any push to main and runs workflows.
+    @Test
+    void anUnfinishedRepositoryWithForeignRefsIsKeptClosedAndNamed() throws Exception {
+        forge.unfinished(forge.wanted(), "refs/heads/main");
+        forge.repository.put("has_actions", true);
+        forge.rule = null;
+        foreign();
+        final Answer answer = land();
+        assertThat(answer.code()).isEqualTo(69);
+        assertThat(answer.err()).contains("alpha/code holds refs");
+        assertThat(forge.acts).containsExactly("actions false", "rule false");
+        assertThat(unfinished()).isTrue();
+    }
+
+    @Test
+    void aRepositoryWithoutARecordIsArrangedAsATokenMigrationDoes() throws Exception {
+        forge.unfinished(forge.wanted());
+        Files.delete(forge.record());
+        forge.rule = null;
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(forge.acts).containsExactly("settings", "rule false");
+    }
+
+    // Harm: the follow's time runs out and a half-made repository and a live token stay.
+    @Test
+    void anEndedDeadlineStillRemovesTheRepositoryAndTheTokens() throws Exception {
+        final Instant end = Instant.EPOCH.plusSeconds(3600);
+        final AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+        host.runtime = host.runtime.until(telling(now), end);
+        forge.onAct =
+                act -> {
+                    if (act.equals("pushed")) {
+                        now.set(end);
+                    }
+                };
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(forge.acts).endsWith("pushed", "delete");
+        assertThat(forge.repository).isNull();
+        assertThat(unfinished()).isFalse();
+    }
+
+    private static Clock telling(AtomicReference<Instant> now) {
+        return new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return now.get();
+            }
+        };
+    }
+
+    // Harm: the token goes to whoever listens on a port the forge no longer has.
+    @Test
+    void aForgeThatCannotBeHeldIsSentNoToken() throws Exception {
+        Files.delete(host.files.at("/run/porelo-features/forge.lock"));
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(forge.acts).doesNotContain("push").endsWith("delete");
+    }
+
+    // Harm: a later repository of that name passes as unfinished, or the project cannot go.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void takingOffAndRemovingEndAnUnfinishedLanding(boolean whole) throws Exception {
+        forge.unfinished(forge.wanted(), "refs/heads/main");
+        final ProjectReadKeys keys = new ProjectReadKeys(host.files, host.runtime);
+        assertThat(keys.paths("alpha")).as("a known file there").contains(forge.record());
+        if (whole) {
+            keys.drop("alpha");
+        } else {
+            final Answer answer = host.off(null);
+            assertThat(answer.code()).as(answer.err()).isZero();
+        }
+        assertThat(unfinished()).isFalse();
+    }
+
+    // Harm: a repository taken off this host never comes back, or its follow refuses it for good.
+    @Test
+    void aRepositoryTakenOffLandsAgainAndLosesItsMark() throws Exception {
+        markTakenOff();
+        landed(land());
+        assertThat(takenOff()).isFalse();
+    }
+
+    // Harm: a repository somebody made in place of the one taken off passes as central's.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aRepositoryBesideAnEntryTakenOffIsRefusedUnchanged(boolean withToken) throws Exception {
+        forge.unfinished(forge.wanted());
+        Files.delete(forge.record());
+        markTakenOff();
+        final String manifest = Files.readString(host.manifest());
+        final Answer answer =
+                withToken ? migrate(ProjectFixture.ADDRESS, ProjectFixture.CENTRAL_TOKEN) : land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("no migration from the project's central address");
+        assertThat(forge.acts).isEmpty();
+        assertThat(Files.readString(host.manifest())).isEqualTo(manifest);
+    }
+
+    // Harm: the entry says that a repository is here which the failed run deleted.
+    @Test
+    void aFailedLandingLeavesTheMark() throws Exception {
+        markTakenOff();
+        forge.refused = "actions true";
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(forge.repository).isNull();
+        assertThat(takenOff()).isTrue();
+    }
+
+    // Harm: central's workflows run on this host for every branch and tag that was landed.
+    @Test
+    void aForgeThatDoesNotFinishWithThePushKeepsActionsOff() throws Exception {
+        forge.refused = "flush";
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("could not finish with its pushes");
+        assertThat(forge.acts).doesNotContain("actions true");
+        assertThat(forge.runs).isZero();
+        assertThat(forge.repository).isNull();
+    }
+
+    // Harm: a landing that died can be ended by no migration with a token.
+    @Test
+    void aTokenMigrationEndsTheUnfinishedLandingOfAnEntryTakenOff() throws Exception {
+        forge.unfinished(forge.wanted(), "refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*");
+        markTakenOff();
+        landed(migrate(ProjectFixture.ADDRESS, ProjectFixture.CENTRAL_TOKEN));
+        assertThat(forge.acts).containsExactly("rule false", "arm", "settings", "actions true");
+        assertThat(takenOff()).isFalse();
+    }
+
+    // Harm: after a landing, a repository made otherwise in place of the deleted one is trusted.
+    @Test
+    void takingOffALandedRepositoryMarksItsEntryAgain() throws Exception {
+        markTakenOff();
+        landed(land());
+        final Answer answer = host.off(null);
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(forge.repository).isNull();
+        assertThat(takenOff()).isTrue();
+    }
+
+    // Harm: a repository whose new landing broke off can never leave the host.
+    @Test
+    void anUnfinishedLandingOfAnEntryTakenOffCanBeTakenOff() throws Exception {
+        forge.unfinished(forge.wanted(), "refs/heads/main");
+        markTakenOff();
+        final Answer answer = host.off(null);
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(forge.repository).isNull();
+        assertThat(unfinished()).isFalse();
+        assertThat(takenOff()).isTrue();
+    }
+
+    // Harm: the token sent over the git port could administer the forge.
+    @Test
+    void thePushsTokenMayOnlyWriteRepositories() {
+        assertThat(land().code()).isZero();
+        assertThat(forge.tokensMade)
+                .filteredOn(made -> made.startsWith("porelo-host-landing-push-"))
+                .singleElement()
+                .asString()
+                .endsWith(" write:repository");
+    }
+}

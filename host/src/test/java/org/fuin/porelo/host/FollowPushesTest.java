@@ -62,8 +62,10 @@ class FollowPushesTest {
         return organization.resolve(name + ".git/hooks/pre-receive.d/porelo");
     }
 
+    private String listed = "";
+
     /** Runs the script for the project 'shop' and returns its exit code. */
-    private int arm() throws Exception {
+    private int arm(final String... repositories) throws Exception {
         final List<String> command =
                 new ArrayList<>(
                         List.of(
@@ -72,12 +74,13 @@ class FollowPushesTest {
                                 FollowPushes.script(gitea.toString(), judge.toString()),
                                 "sh",
                                 "shop"));
+        command.addAll(List.of(repositories));
         final Process process =
                 new ProcessBuilder(command)
                         .redirectErrorStream(true)
                         .directory(dir.toFile())
                         .start();
-        process.getInputStream().readAllBytes();
+        listed = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         return process.waitFor();
     }
 
@@ -87,6 +90,34 @@ class FollowPushesTest {
 
         assertThat(arm()).isZero();
         assertThat(Files.readSymbolicLink(hook("app"))).isEqualTo(judge);
+    }
+
+    // Harm: the commits of a half-landed repository are taken as settled ones.
+    @Test
+    void aRepositoryWithAnUnfinishedLandingIsNotArmed() throws Exception {
+        repository("app");
+        repository("other");
+
+        assertThat(arm("!app")).isZero();
+        assertThat(hook("app")).as("the unfinished repository's hook").doesNotExist();
+        assertThat(Files.readSymbolicLink(hook("other"))).isEqualTo(judge);
+    }
+
+    // Harm: a push that came between a landing and its arming is taken as settled history.
+    @Test
+    void oneRepositoryIsArmedAloneAndListsOnlyWhatItIsAskedFor() throws Exception {
+        final Path app = repository("app");
+        repository("other");
+        final String landed = HostProjectCentralCheckTest.commit(app, "refs/heads/main", null);
+        HostProjectCentralCheckTest.commit(app, "refs/heads/pushed", landed);
+
+        assertThat(arm("=app", landed)).isZero();
+        assertThat(listed).isEqualTo("repository app\n" + landed + "\n");
+        assertThat(Files.readSymbolicLink(hook("app"))).isEqualTo(judge);
+        assertThat(hook("other")).doesNotExist();
+        assertThat(arm("=app")).isZero();
+        assertThat(listed).as("a repository without commits").isEqualTo("repository app\n");
+        assertThat(arm("=gone")).as("a repository that is not there").isEqualTo(5);
     }
 
     @Test

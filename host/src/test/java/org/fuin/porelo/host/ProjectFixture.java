@@ -41,6 +41,9 @@ final class ProjectFixture implements AutoCloseable {
     final Map<String, List<Object>> packages = new ConcurrentHashMap<>();
     final List<Map<String, Object>> centralKeys = new CopyOnWriteArrayList<>();
     final List<String> centralCalls = new CopyOnWriteArrayList<>();
+    private static final String ADMIN_TOKENS = "/admin/users/porelo-admin/tokens";
+    final Map<Long, String> adminTokens = new java.util.concurrent.ConcurrentSkipListMap<>();
+    private long nextToken = 1;
     final Map<Long, String> centralOwners = new ConcurrentHashMap<>();
     long nextKeyId = 100;
     RuntimeException centralFailure;
@@ -62,6 +65,10 @@ final class ProjectFixture implements AutoCloseable {
     int umask = -1;
     HostProject.Locking locking = ProjectLock::acquire;
     Consumer<Call> beforeCall = call -> {};
+
+    /** Answers a request in place of the fixture's own forge, or null to leave it to that one. */
+    Function<Call, Reply> forge = call -> null;
+
     Function<List<String>, HostPrograms.Result> program = argv -> null;
     String home = "/home/forge";
     String uid = "1234";
@@ -169,6 +176,10 @@ final class ProjectFixture implements AutoCloseable {
                 .as("local administration uses only its admin token")
                 .isEqualTo("token " + ADMIN_TOKEN);
         final Call call = new Call(method, "/api/v1" + path, parseBody(body));
+        if (path.startsWith(ADMIN_TOKENS)) {
+            final Reply own = forge.apply(call);
+            return responseBytes(own != null ? own : adminTokens(call));
+        }
         calls.add(call);
         beforeCall.accept(call);
         return responseBytes(response(call));
@@ -290,6 +301,22 @@ final class ProjectFixture implements AutoCloseable {
                         : Json.write(reply.body).getBytes(StandardCharsets.UTF_8));
     }
 
+    /** The administrator's tokens on the forge, which a verb makes and must take away again. */
+    private Reply adminTokens(Call call) {
+        if (call.method().equals("DELETE")) {
+            adminTokens.remove(
+                    Long.valueOf(call.path().substring(call.path().lastIndexOf('/') + 1)));
+            return new Reply(204, null);
+        }
+        return new Reply(
+                200,
+                call.path().endsWith("page=1")
+                        ? adminTokens.entrySet().stream()
+                                .map(each -> Map.of("id", each.getKey(), "name", each.getValue()))
+                                .toList()
+                        : List.of());
+    }
+
     private HostPrograms.Result command(
             List<String> argv, byte[] input, Map<String, String> env, Duration timeout)
             throws IOException {
@@ -308,6 +335,9 @@ final class ProjectFixture implements AutoCloseable {
         }
         if (argv.contains("generate-access-token")) {
             final String scope = argv.get(argv.indexOf("--scopes") + 1);
+            if (argv.contains("porelo-admin")) {
+                adminTokens.put(nextToken++, argv.get(argv.indexOf("--token-name") + 1));
+            }
             return new HostPrograms.Result(
                     0,
                     scope.equals("write:package")
@@ -419,9 +449,31 @@ final class ProjectFixture implements AutoCloseable {
         return runInput(action, "", args);
     }
 
+    /** The arming of a landed repository, which only a landing may ask for. */
+    ProjectLanding.Arming arming =
+            new ProjectLanding.Arming() {
+                @Override
+                public boolean armed(String project, String repository) {
+                    throw new AssertionError("nothing lands here");
+                }
+
+                @Override
+                public void arm(
+                        String account,
+                        String project,
+                        String repository,
+                        java.util.Collection<String> objects) {
+                    throw new AssertionError("nothing lands here");
+                }
+            };
+
     HostProject project() {
         return new HostProject(
-                files, runtime, (origin, token) -> centralSession.apply(central(token)), locking);
+                files,
+                runtime,
+                (origin, token) -> centralSession.apply(central(token)),
+                locking,
+                arming);
     }
 
     Answer runInput(String action, String input, String... args) {
@@ -552,6 +604,10 @@ final class ProjectFixture implements AutoCloseable {
 
     private synchronized Reply response(Call call) {
         final String method = call.method;
+        final Reply own = forge.apply(call);
+        if (own != null) {
+            return own;
+        }
         final String raw = call.path.substring("/api/v1".length());
         final String path = raw.split("\\?", 2)[0];
         final String override = method + " " + path;

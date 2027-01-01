@@ -10,7 +10,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -18,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.core.feature.FeatureLocks;
-import org.fuin.porelo.core.feature.Features;
 
 /** Root's full-ref comparison with central before a project can be removed. */
 final class ProjectCentralCheck {
@@ -91,10 +89,7 @@ final class ProjectCentralCheck {
         }
         final var records = new ProjectRecords(files);
         final var values = records.values(records.conf(), 69);
-        final String port = gitPort(records, values);
-        if (Integer.parseInt(port) > 65535) {
-            throw new HostRefusal(69, records.conf() + " names no valid git_port");
-        }
+        final String port = ProjectForgePort.port(records, values);
         final String adapter =
                 ProjectRecords.forgeAdapter(values.get("adapter"), records.conf().toString());
         final List<String> targets = arguments.subList(1, arguments.size());
@@ -190,7 +185,7 @@ final class ProjectCentralCheck {
                             69, name + ": the forge holds no such repository in " + project);
                 }
                 try {
-                    urls.put(name, ProjectReadKeys.central(manifest, name));
+                    urls.put(name, keys.central(manifest, name));
                 } catch (HostRefusal ex) {
                     if (ex.exitCode() != 69) {
                         throw ex;
@@ -221,7 +216,7 @@ final class ProjectCentralCheck {
                         scratch, "unix:mode", 0700, java.nio.file.LinkOption.NOFOLLOW_LINKS);
                 for (String name : targets) {
                     final Path repo = scratch.resolve(name);
-                    cloneHeld(records, port, project, name, repo, new Lent(localUser, localToken));
+                    cloneHeld(port, project, name, repo, new Lent(localUser, localToken));
                     final List<String> localRefs = refs(name, repo, "local", "");
                     git(
                             name,
@@ -270,92 +265,28 @@ final class ProjectCentralCheck {
         }
     }
 
-    private static String gitPort(ProjectRecords records, Map<String, String> values) {
-        return ProjectRecords.setting(values, "git_port", "[1-9][0-9]{0,4}", records.conf(), 69);
-    }
-
-    /**
-     * Clones one repository from this host's forge with its token, the forge held for the clone
-     * alone: while it is held no removal frees its port for another account to listen on.
-     */
-    private void cloneHeld(
-            ProjectRecords records,
-            String port,
-            String project,
-            String name,
-            Path repo,
-            Lent localToken)
+    /** Clones one repository from this host's forge with its token, the forge held meanwhile. */
+    private void cloneHeld(String port, String project, String name, Path repo, Lent localToken)
             throws IOException {
-        final AutoCloseable held = holdForge(name);
-        try {
-            // Hold first: a removal cannot replace the port between this reading and the clone.
-            final String now;
-            try {
-                now = gitPort(records, records.values(records.conf(), 69));
-            } catch (HostRefusal ex) {
-                throw new HostRefusal(69, name + ": " + ex.getMessage());
-            }
-            if (!port.equals(now)) {
-                throw new HostRefusal(
-                        69,
-                        name
-                                + ": "
-                                + records.conf()
-                                + " names another git_port than when the check began");
-            }
-            git(
-                    name,
-                    "local refs could not be read",
-                    List.of(
-                            "clone",
-                            "--quiet",
-                            "--mirror",
-                            "--",
-                            "http://127.0.0.1:" + port + "/" + project + "/" + name + ".git",
-                            repo.toString()),
-                    localToken,
-                    null);
-        } finally {
-            letGo(held);
-        }
-    }
-
-    private AutoCloseable holdForge(String name) {
-        final FeatureLocks.RequestOutcome outcome;
-        try {
-            outcome = features.forRequest(Features.FORGE);
-        } catch (IOException ex) {
-            throw new HostRefusal(
-                    69,
-                    name
-                            + ": whether this host's forge is being taken out cannot be checked: "
-                            + ex.getMessage());
-        }
-        return switch (outcome) {
-            case FeatureLocks.ForRequest request -> request.lock();
-            case FeatureLocks.BeingTakenOut _ ->
-                    throw new HostRefusal(
-                            69,
-                            name
-                                    + ": this host's forge is being taken out, so its token is sent"
-                                    + " nowhere");
-            case FeatureLocks.NotInstalled _ ->
-                    throw new HostRefusal(
-                            69,
-                            name
-                                    + ": "
-                                    + features.lockFile(Features.FORGE)
-                                    + " is missing, so this host's forge cannot be held; running"
-                                    + " the installation again (up) makes it");
-        };
-    }
-
-    private static void letGo(AutoCloseable held) {
-        try {
-            held.close();
-        } catch (Exception ex) {
-            // The descriptor is closed: the kernel let the lock go.
-        }
+        new ProjectForgePort(files, features)
+                .held(
+                        project,
+                        name,
+                        port,
+                        "the check",
+                        address ->
+                                git(
+                                        name,
+                                        "local refs could not be read",
+                                        List.of(
+                                                "clone",
+                                                "--quiet",
+                                                "--mirror",
+                                                "--",
+                                                address,
+                                                repo.toString()),
+                                        localToken,
+                                        null));
     }
 
     private static char[] centralToken(InputStream input) throws IOException {
@@ -455,25 +386,7 @@ final class ProjectCentralCheck {
                         "GIT_TERMINAL_PROMPT",
                         "0"));
         if (token != null) {
-            final byte[] bytes =
-                    (token.user() + ":" + new String(token.token()))
-                            .getBytes(StandardCharsets.UTF_8);
-            try {
-                env.putAll(
-                        Map.of(
-                                "GIT_CONFIG_COUNT",
-                                "2",
-                                "GIT_CONFIG_KEY_0",
-                                "http.extraHeader",
-                                "GIT_CONFIG_VALUE_0",
-                                "Authorization: Basic " + Base64.getEncoder().encodeToString(bytes),
-                                "GIT_CONFIG_KEY_1",
-                                "http.followRedirects",
-                                "GIT_CONFIG_VALUE_1",
-                                "false"));
-            } finally {
-                Arrays.fill(bytes, (byte) 0);
-            }
+            env.putAll(ProjectForgePort.credential(token.user(), token.token()));
         }
         if (ca != null) {
             env.put("GIT_SSL_CAINFO", ca.toString());

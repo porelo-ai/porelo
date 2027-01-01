@@ -88,7 +88,7 @@ would change the answer.
 | No editor is attached to a task's container | no editor vendor's hosts declared, no editor server copied in; `gate checkout` is the way to look at the work | [entry](#no-editor-is-attached-to-a-tasks-container) |
 | The pre-push guard catches an accident, not the owner of the machine | four ways round it and a spoofable author are accepted; `--no-verify` is the named way past | [entry](#the-pre-push-guard-catches-an-accident-not-the-owner-of-the-machine) |
 | A clearance question waits 60 seconds, and an expired one can still be answered | the silence refuses and is recorded; `Decide` answers it later; `shield watch --timeout` waits longer | [entry](#a-clearance-question-waits-60-seconds-and-an-expired-one-can-still-be-answered) |
-| A review token goes over plain http only to the host's own forge | `http://127.0.0.1:<port>` only, lent only at the root-owned forge file's port while the forge is held; the calls carrying a pull request's address bound to scheme, host and port; Fork stays https; the build, directory and admin readers and the review head's fetch keep it too, as does the host program's clone of its own forge | [entry](#a-review-token-goes-over-plain-http-only-to-the-hosts-own-forge) |
+| A review token goes over plain http only to the host's own forge | `http://127.0.0.1:<port>` only, lent only at the root-owned forge file's port while the forge is held; the calls carrying a pull request's address bound to scheme, host and port; Fork stays https; the build, directory and admin readers and the review head's fetch keep it too, as do the host program's clone of its own forge and its push into it | [entry](#a-review-token-goes-over-plain-http-only-to-the-hosts-own-forge) |
 | **The vault and credentials** | | |
 | A provider is a declaration; an agent is a package | providers are YAML data paired with agents by dialect; the vault is keyed by provider | [entry](#a-provider-is-a-declaration-an-agent-is-a-package) |
 | A service that is not a model provider is a destination | its own kind and file, not a widened provider; a provider resolves as one too | [entry](#a-service-that-is-not-a-model-provider-is-a-destination) |
@@ -2600,11 +2600,13 @@ leave it out. Https to any forge is allowed and holds nothing. A reader started 
 every plain http address; the host's own program, which runs as root and asks the central forge over https alone,
 starts its reader so.
 
-The host's own program lends one token over plain http: `porelo-host project check-central` clones each repository it
+The host's own program sends a token over plain http twice: `porelo-host project check-central` clones each repository it
 compares from the host's own forge with the forge administrator's token. It holds the forge for each of these clones
 alone, since the prompt for the central token and the fetch from the central forge can take minutes in which a removal
 of the forge is not to be refused, and reads the port again while it holds it. While the forge is being taken out, when
 its lock file is missing or cannot be checked, or when the port has changed, no clone starts and the check ends with 69.
+`porelo-host project migrate` without a token keeps the same rule for its one push into the host's own forge. Its token
+is made for that push, may only write repositories, and is deleted after it.
 
 ## A closed resolver is shown by the firewall's count, not by silence
 

@@ -2492,7 +2492,7 @@ A completed retry answers its receipt without inferring review from ignored opti
 
 `porelo org host refresh HOST [--json]`
 
-Hands the organization's forge token to `/usr/sbin/porelo-host org refresh` over direct root SSH, as root without `SUDO_USER` on the host, so the organization operator's key must be in root's `authorized_keys` there, at the address and port of the host's accepted card, trusting its host key alone. The token goes on standard input. A missing host, card, key or token, or a shut vault, refuses before SSH.
+Hands the organization's forge token to `/usr/sbin/porelo-host org refresh` over direct root SSH, as root without `SUDO_USER` on the host, so the organization operator's key must be in root's `authorized_keys` there, at the address and port of the host's accepted card, trusting its host key alone. The token goes on standard input. A host takes a repository it carries a read key for without this command. A missing host, card, key or token, or a shut vault, refuses before SSH.
 
 The token is the organization owner's admin token: the credential declared for git's `admin` function at the organization's instance; with none, refresh exits 69 naming the `porelo credentials declare` line. If fetching the organization would put that token in a process environment, refresh refuses and names the vault declaration to use. `--json` answers only `handedOver` and `answer`: the host's safe status object on success, otherwise `false` and `null`; diagnostics go to stderr.
 
@@ -2670,9 +2670,9 @@ Project states are `pending`, `carried`, `taking`, `waiting-for-token`, `held`, 
 withholds both the project's `carried` flag and each repository's `carriedHere`.
 
 Waiting rows remain listed before
-a first take. `waiting-for-token` means the host needs the person's forge token once per new repository to add its
-read key and copy it, since the host keeps no token. It means a token is still needed. `taking` means a live follow
-holds a token and is copying repositories. `hostTakingSince` names its start in UTC; `hostTakingDone` and
+a first take. `waiting-for-token` means the host still lacks a repository: it takes one with the read key it carries,
+and needs the person's forge token for one it carries no key for or whose key central refuses. `taking` means a live
+follow is copying repositories, with a token or with the keys it carries. `hostTakingSince` names its start in UTC; `hostTakingDone` and
 `hostTakingTotal` count completed copies and deduplicated repositories to copy, absent while counting.
 
 All three fields are absent outside `taking`. Root's `porelo-host org status` answers during the run.
@@ -2691,7 +2691,7 @@ On a host, the upstream timer reads once per carried project what the host's fol
 can write the file and its directories), and a listing reads what it recorded: `central` is `up-to-date`, `ahead`,
 `moved-on` (central has commits the copy lacks), `cannot-say` or `no-central` (the row names no `central`, so the
 host keeps no copy), and `centralWhy` says why it cannot say: the host's reason (`no-read-key`, `unreachable`,
-`no-central-main`, `local`;
+`no-central-main`, `not-on-host`, `local`;
 
 `unreachable` too for a repository the host did not list), or Porelo's own,
 `host-answer-refused: <field/value>` for an answer that is not what the file may hold and `host-command-failed` where the file could

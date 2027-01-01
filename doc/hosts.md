@@ -355,7 +355,9 @@ and the host key a person's machine pinned stay the same.
 - **`porelo-host identity import`**, as root, reads that object on standard input, at most 256 KiB. It writes the
   SSH host keys first, `/etc/ssh/ssh_host_<type>_key` at 0600 and its `.pub` at 0644, then
   `/etc/porelo-host/organization/read/` as export reads it: the organization key, each repository's key pair and
-  its entry in the project's `repositories.json`, files 0600 in directories 0700.
+  its entry in the project's `repositories.json`, files 0600 in directories 0700. An entry it adds
+  carries `taken_off: true`: its repository was not brought to this host yet, and one of that name made here
+  otherwise is not taken for central's. Landing or migrating the repository takes the mark off.
 
   With at least one repository in the identity it also writes the marker `organization.added` there, after every
   manifest, so the host follows its organization without a token. An identity without repositories leaves no marker,
@@ -493,7 +495,46 @@ leaves its row `moved-on` until the next pass, and Git checks every object root 
 | `ahead` | The copy holds commits central lacks; central has nothing new. |
 | `moved-on` | Central holds commits the copy lacks and the follow did not take them. |
 | `diverged` | Both hold commits the other lacks. Use `porelo host pull`, merge `central/main` in a task, then make a person's gathered push. |
-| `cannot-say` | The measurement is unavailable; a reason is supplied. |
+| `cannot-say` | The measurement is unavailable; a reason is supplied. `not-on-host`: the repository was not brought to this host yet, or its landing is unfinished; the follow neither measures nor moves what stands under its name. |
+
+### Landing a carried repository without a token
+
+`porelo-host project migrate` with `{"address": ..., "token": null}` takes a repository the local forge does not hold
+and whose confirmed read key the host carries. It asks central's API nothing and starts no workflow run.
+
+1. It checks the address against the organization's forge and the repository's entry, and the read key and the known
+   host keys. Without one of them it refuses and central is not asked.
+2. It fetches central's branches and tags, and no other ref, with the read key into a private scratch repository, for
+   at most 10 minutes (`limits.services`). A key central refuses and a central that does not answer are told apart,
+   and nothing is made on the local forge.
+3. It writes the landing record, `.landing-<repository>` beside the project's read keys, root's alone: the names and
+   objects of the refs it will push.
+4. It makes the repository, turns its Actions off, and protects `main` with a rule that lets only the forge's own
+   administrator `porelo-admin` push.
+5. It pushes every ref at once (`git push --atomic`) to the forge's git port on loopback, holding the forge's lock,
+   with a token made for this push that is deleted after it.
+6. It closes `main` to every push, compares the forge's refs with the record, and arms the repository: from then on
+   every push is judged, and only what the record's objects reach is listed as `migrated`.
+7. It sets the merge settings as a migration with a token leaves them, and waits until the forge has dealt with the
+   push (`forgejo manager flush-queues`), which would otherwise start a workflow run for every branch and tag. Then it
+   turns Actions on, and the record goes.
+
+A landing that fails deletes the repository it made, outside the follow's time limit too. It keeps a repository that
+holds a ref the record does not name, with `main` closed and Actions off, or that the forge does not delete, and
+refuses with 69 naming it. Where the forge gave no answer to the making and holds no repository, the record stays for
+the next run, since the forge may still make it.
+
+The record alone says that a repository belongs to an unfinished landing. The next run decides by it:
+
+| The local forge holds | The next run |
+|---|---|
+| no repository | lands it from the start |
+| exactly the record's refs | does only the steps after the push |
+| a part of them | deletes the repository, after a new fetch, and makes it again |
+| every ref of the record in an armed repository, and others beside them | does only the steps after the arming |
+| any other ref | closes `main`, turns Actions off and refuses with 69, naming it |
+| a repository without a record, its entry marked `taken_off` | changes nothing and refuses with 69 |
+| any other repository without a record | sets merge settings and main's rule where it has none, as a migration with a token does |
 
 ### Daemon progress and live copying
 
@@ -501,17 +542,29 @@ leaves its row `moved-on` until the next pass, and Git checks every object root 
 repositories. Waiting and refused progress can only withhold what the placement file authorizes. A project whose placement file does not read stays listed, with `hostFileError` naming the file and
 why, and every other project is listed as usual.
 
-In particular, `waiting-for-token` withholds carrying until a person supplies the forge token to
-install each new repository's read key and copy it; the host keeps no token. Unavailable or
-malformed publications withhold carrying with `cannot-say` and an explanation naming the refused
+In particular, `waiting-for-token` withholds carrying until the host holds every repository. The host takes a
+repository with the read key it carries, in any follow and without a token, and needs the person's forge token for one
+it carries no key for. When central refuses a carried key, the reason says so; the next follow tries again, and
+`org refresh` with a token takes the repository too. The host keeps no token.
+
+A follow without a token withdraws and grants the members' rights before it lands anything. Its landings then share
+the time of the pass but for its last 2 minutes (`limits.machines`), each at most the time left divided by the landings
+still to try. One that does not fit is named in the reason, and the next follow tries it again from the start;
+`porelo-host project migrate` by a person lets its fetch take up to 10 minutes (`limits.services`).
+
+A repository on the host's forge without a confirmed address of its own at central is left out of the members' push
+configuration, and the follow names it.
+
+A repository whose taking began and could neither be finished nor undone is not armed and is in no member's push
+configuration until a later follow settles it. Unavailable or malformed publications withhold carrying with `cannot-say` and an explanation naming the refused
 field or value. Repository progress distinguishes a taken copy from one still waiting or not
 carried, independently of its last central distance.
 
-`taking` means the follow holds a token and is copying repositories. It publishes progress after
-each copy: `hostTakingDone`, `hostTakingTotal`, and the fixed UTC start time `hostTakingSince` in
+`taking` means the follow is copying repositories, with a token or with the read keys the host carries. It publishes
+progress after each copy: `hostTakingDone`, `hostTakingTotal`, and the fixed UTC start time `hostTakingSince` in
 `Projects` and `WatchProjects`. The counts are absent while the signed repositories are being
-counted; all three fields are absent in other states. `waiting-for-token` means a token is still
-needed, including when a copy failed and its repository's reason explains why. Root's `porelo-host org status` answers during the run.
+counted, and `hostTakingTotal` counts only the repositories this follow tries; all three fields are absent in other
+states. `waiting-for-token` means a repository is still missing, including when a copy failed and its repository's reason explains why. Root's `porelo-host org status` answers during the run.
 
 Current unlocked project members can read
 progress and the last measured central distances during the run; membership ACLs are refreshed

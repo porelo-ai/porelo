@@ -267,7 +267,7 @@ class HostFollowTest {
         final var context =
                 new FollowContext(
                         f.host, f.project.files, f.runtime, f.clock, new PrintWriter(f.journal));
-        assertThatCode(() -> new FollowPushes(context).arm("alpha", "forge"))
+        assertThatCode(() -> new FollowPushes(context).arm("alpha", "forge", java.util.Set.of()))
                 .as("arming records privately without requiring public ACLs")
                 .doesNotThrowAnyException();
         assertThat(f.read("/var/lib/porelo-host/arrivals/alpha/code.jsonl"))
@@ -293,7 +293,7 @@ class HostFollowTest {
                                                         f.runtime,
                                                         f.clock,
                                                         new PrintWriter(f.journal)))
-                                        .arm("alpha", "forge"))
+                                        .arm("alpha", "forge", java.util.Set.of()))
                 .as("unbounded or partial records are refused")
                 .isInstanceOf(HostRefusal.class)
                 .hasMessageContaining("line");

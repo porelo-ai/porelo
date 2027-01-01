@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** Installs the existing forge hook before recording the repository's pre-judgment history. */
-final class FollowPushes {
+final class FollowPushes implements ProjectLanding.Arming {
     private final FollowContext c;
 
     FollowPushes(FollowContext context) {
@@ -24,7 +24,10 @@ final class FollowPushes {
 
     /**
      * The arming as the forge's account runs it: it links the judge into each repository of the
-     * project and lists the history of each it was not armed for yet.
+     * project and lists the history of each it was not armed for yet. An argument after the project
+     * names a repository armed already, and one with a {@code !} before it a repository to pass
+     * over. A first argument of {@code =} and a name arms that repository alone, and lists what the
+     * objects after it reach.
      *
      * <p>It never passes over a link: a linked {@code git} directory, organization or repository
      * stops it, and so does a forge hooks directory, forge hook, repository configuration or judge
@@ -50,10 +53,15 @@ final class FollowPushes {
                 grep -qxF 'custom_hooks_dir="./hooks/${hookname}.d"' "$hooks/pre-receive" || exit 4
                 [ -f JUDGE ] && [ ! -L JUDGE ] && [ -x JUDGE ] || exit 5
                 shift
+                only="" found=""
+                case "${1:-}" in =*) only="${1#=}"; shift ;; esac
                 for repository in *.git .*.git; do
+                  [ -z "$only" ] || [ "$repository" = "$only.git" ] || continue
                   [ -e "$repository" ] || [ -L "$repository" ] || continue
                   [ -d "$repository" ] && [ ! -L "$repository" ] || stop 5
                   case "$repository" in *[!a-z0-9._-]*) stop 5 ;; esac
+                  name="${repository%.git}"
+                  for known in "$@"; do [ "$known" = "!$name" ] && continue 2; done
                   [ ! -L "$repository/hooks" ] && [ ! -L "$repository/hooks/pre-receive.d" ] || stop 5
                   [ -f "$repository/config" ] && [ ! -L "$repository/config" ] || stop 5
                   git config --file "$repository/config" --get core.hooksPath > /dev/null; [ "$?" -eq 1 ] || stop 4
@@ -64,20 +72,30 @@ final class FollowPushes {
                     made="$made $hook"
                   fi
                   [ -L "$hook" ] && [ "$(readlink "$hook")" = JUDGE ] || stop 5
-                  name="${repository%.git}"
+                  if [ -n "$only" ]; then
+                    found=yes
+                    printf "repository %s\\n" "$name"
+                    [ "$#" -eq 0 ] || git --git-dir="$repository" rev-list "$@" -- || stop 3
+                    continue
+                  fi
                   for known in "$@"; do [ "$known" = "$name" ] && continue 2; done
                   printf "repository %s\\n" "$name"
                   git --git-dir="$repository" rev-list --all || stop 3
                 done
+                [ -z "$only" ] || [ -n "$found" ] || stop 5
                 """
                 .replace("GITEA", gitea)
                 .replace("JUDGE", judge);
     }
 
-    void arm(String project, String account) throws IOException {
-        final Path directory = c.path("/var/lib/porelo-host/arrivals/" + project);
-        c.host.check(ProjectFiles.parent(directory), 73, false, true, 0700);
-        c.host.check(directory, 73, false, true, 0700);
+    /**
+     * Arms a project's repositories and records the history each held before.
+     *
+     * @param unfinished The repositories, as the forge keeps them on disk, whose landing is not
+     *     settled: armed now, their commits would be taken as settled ones.
+     */
+    void arm(String project, String account, Set<String> unfinished) throws IOException {
+        final Path directory = directory(project);
         final Set<String> recorded = new java.util.TreeSet<>();
         if (c.files.exists(directory)) {
             for (Path path : c.files.list(directory)) {
@@ -85,16 +103,61 @@ final class FollowPushes {
                 if (!name.matches("[a-z0-9._-]{1,100}\\.jsonl")) {
                     throw new HostRefusal(73, directory + " holds an unknown entry");
                 }
-                read(
-                        path,
-                        row -> {
-                            if ("armed".equals(row.get("verdict")))
-                                recorded.add(name.substring(0, name.length() - 6));
-                        });
+                if (armed(path)) {
+                    recorded.add(name.substring(0, name.length() - 6));
+                }
             }
         }
+        final List<String> arguments = new ArrayList<>(recorded);
+        unfinished.forEach(name -> arguments.add("!" + name));
+        arm(
+                project,
+                account,
+                arguments,
+                name -> !recorded.contains(name) && !unfinished.contains(name));
+    }
+
+    @Override
+    public boolean armed(String project, String repository) throws IOException {
+        final Path path = directory(project).resolve(ProjectReadKeys.lower(repository) + ".jsonl");
+        return c.files.exists(path) && armed(path);
+    }
+
+    private boolean armed(Path ledger) throws IOException {
+        final Set<Object> verdicts = new java.util.HashSet<>();
+        read(ledger, row -> verdicts.add(String.valueOf(row.get("verdict"))));
+        return verdicts.contains("armed");
+    }
+
+    @Override
+    public void arm(
+            String account, String project, String repository, java.util.Collection<String> objects)
+            throws IOException {
+        final String name = ProjectReadKeys.lower(repository);
+        final List<String> arguments = new ArrayList<>(List.of("=" + name));
+        arguments.addAll(new java.util.LinkedHashSet<>(objects));
+        if (!arm(project, account, arguments, name::equals).contains(name)) {
+            throw new HostRefusal(69, "the forge could not arm " + project + "/" + name);
+        }
+    }
+
+    private Path directory(String project) {
+        final Path directory = c.path("/var/lib/porelo-host/arrivals/" + project);
+        c.host.check(ProjectFiles.parent(directory), 73, false, true, 0700);
+        c.host.check(directory, 73, false, true, 0700);
+        return directory;
+    }
+
+    /** Runs the script and records each history it lists, which must be one that was asked for. */
+    private Set<String> arm(
+            String project,
+            String account,
+            List<String> asked,
+            java.util.function.Predicate<String> expected)
+            throws IOException {
+        final Path directory = directory(project);
         final List<String> arguments = new ArrayList<>(List.of("sh", "-c", SCRIPT, "sh", project));
-        arguments.addAll(recorded);
+        arguments.addAll(asked);
         final var result = c.runtime.exec(account, arguments);
         if (result.exitCode() == 4) {
             throw new HostRefusal(
@@ -112,7 +175,7 @@ final class FollowPushes {
                 current = line.substring(11);
                 if (!current.matches("[a-z0-9._-]{1,100}")
                         || histories.containsKey(current)
-                        || recorded.contains(current)) {
+                        || !expected.test(current)) {
                     throw new HostRefusal(69, "the forge lists an invalid repository");
                 }
                 histories.put(current, new ArrayList<>());
@@ -174,6 +237,7 @@ final class FollowPushes {
                                                                     73)))
                                     .toList());
         }
+        return histories.keySet();
     }
 
     private void read(

@@ -403,11 +403,18 @@ class HostIdentityTest {
         final Map<String, String> expected = snapshot(source.root.resolve(read), false);
         expected.remove("projects/alpha/docs");
         expected.remove("projects/alpha/docs.pub");
+        // The keys come back, the repositories do not: one found here is nobody's landing.
         expected.put(
                 "projects/alpha/repositories.json",
                 "100600 "
                         + ProjectRecords.pythonJson(
-                                List.of(entry("code", CODE, 7L, TITLE_ALPHA)), false)
+                                List.of(missing("code", CODE, 7L, TITLE_ALPHA)), false)
+                        + "\n");
+        expected.put(
+                "projects/beta/repositories.json",
+                "100600 "
+                        + ProjectRecords.pythonJson(
+                                List.of(missing("Site", SITE, 9L, TITLE_BETA)), false)
                         + "\n");
         assertThat(snapshot(target.root.resolve(read), false))
                 .as(
@@ -466,6 +473,13 @@ class HostIdentityTest {
         assertThat(export(target).out())
                 .as("the host now answers the identity it took")
                 .isEqualTo(identity);
+    }
+
+    private static Map<String, @Nullable Object> missing(
+            String name, String address, long id, String title) {
+        final Map<String, @Nullable Object> entry = entry(name, address, id, title);
+        entry.put("taken_off", true);
+        return entry;
     }
 
     // Harm: a host with a repository taken off cannot take its own identity, or forgets the mark.

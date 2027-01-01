@@ -1464,6 +1464,21 @@ class HostProjectTest {
         host.noMutation();
     }
 
+    // Harm: every pass of a follow leaves one more administrator's token in the forge.
+    @Test
+    void noVerbLeavesItsAdministratorsToken() throws Exception {
+        registeredKeys();
+        assertThat(host.adminTokens).as("after add").isEmpty();
+        assertThat(migrate(ADDRESS).code()).isZero();
+        assertThat(host.adminTokens).as("after a migration").isEmpty();
+        assertThat(migrate("https://forge.example.org/elsewhere/code.git").code()).isEqualTo(65);
+        assertThat(host.adminTokens).as("after a refused migration").isEmpty();
+        assertThat(host.off(null).code()).isZero();
+        assertThat(host.adminTokens).as("after a take-off").isEmpty();
+        assertThat(remove().code()).isZero();
+        assertThat(host.adminTokens).as("after a removal").isEmpty();
+    }
+
     // Harm: a repository taken off could never be carried again, or a failed try opens the gap.
     @Test
     void onlyAMigrationThatMadeTheRepositoryAgainTakesTheMarkAway() throws Exception {

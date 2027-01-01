@@ -26,6 +26,7 @@ class HostProjectPoolKeyTest {
             register(host, "beta", "alpha");
             key(host);
             changed(host.run("pool-key", "send"), "alpha", "beta");
+            assertThat(host.adminTokens).as("the administrator's tokens left").isEmpty();
             assertThat(host.secrets)
                     .as("older projects receive exactly the private run key")
                     .containsEntry("alpha/" + SECRET, KEY)

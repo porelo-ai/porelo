@@ -40,10 +40,21 @@ public final class LocalForge implements AutoCloseable {
     /** A safe refusal carrying no remote body or credential. */
     public static final class Refusal extends RuntimeException {
         private final int exitCode;
+        private final int status;
 
         private Refusal(int exitCode, String message) {
+            this(exitCode, message, 0);
+        }
+
+        private Refusal(int exitCode, String message, int status) {
             super(message);
             this.exitCode = exitCode;
+            this.status = status;
+        }
+
+        /** Whether the forge itself refused the request, so it changed nothing. */
+        boolean refusedByForge() {
+            return status >= 400 && status < 500;
         }
 
         /** The project's sysexits status. */
@@ -227,7 +238,8 @@ public final class LocalForge implements AutoCloseable {
                                         + " for "
                                         + method
                                         + " "
-                                        + path);
+                                        + path,
+                        answer.status());
             }
             if (person
                     ? answer.status() == 204

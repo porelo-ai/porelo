@@ -49,7 +49,29 @@ final class FollowProjects {
     private final ProjectMigration.Central central;
     private final Supplier<Map<String, @Nullable Object>> progress;
     private final ProjectMeasurements measurements;
+    private final UnfinishedLanding unfinished;
     boolean takenOff;
+    boolean took;
+
+    /** What a follow without a token keeps of its time for the steps after its landings. */
+    private static final Duration AFTER_LANDINGS = Duration.ofSeconds(120);
+
+    /** The projects registered here whose own repository this follow can take. */
+    private final Set<String> unlanded = new HashSet<>();
+
+    /** The landings each project still has to try, among which the time left is shared. */
+    private final Map<String, Integer> open = new HashMap<>();
+
+    private Instant landingsEnd = Instant.MAX;
+
+    /** The time landings without a token took, which the reads of the project files do not pay. */
+    private Duration landed = Duration.ZERO;
+
+    /** Whether a repository's landing without a token was begun here and is not settled yet. */
+    @FunctionalInterface
+    interface UnfinishedLanding {
+        boolean of(String project, String repository) throws IOException;
+    }
 
     FollowProjects(
             FollowContext context,
@@ -68,10 +90,114 @@ final class FollowProjects {
             ProjectMigration.Central central,
             Supplier<Map<String, @Nullable Object>> progress,
             ProjectMeasurements measurements) {
+        this(
+                context,
+                central,
+                progress,
+                measurements,
+                (project, repository) ->
+                        ProjectLanding.unfinished(context.files, project, repository));
+    }
+
+    FollowProjects(
+            FollowContext context,
+            ProjectMigration.Central central,
+            Supplier<Map<String, @Nullable Object>> progress,
+            ProjectMeasurements measurements,
+            UnfinishedLanding unfinished) {
         this.measurements = measurements;
+        this.unfinished = unfinished;
         c = context;
         this.central = central;
         this.progress = progress;
+    }
+
+    /** The project's repositories with an unfinished landing, as the forge keeps them on disk. */
+    private Set<String> unfinishedLandings(String project) throws IOException {
+        final Set<String> names = new TreeSet<>();
+        for (var entry : addresses(new ProjectReadKeys(c.files, c.runtime), project).entries()) {
+            final String repository = ProjectReadKeys.name(entry);
+            if (unfinished.of(project, repository)) {
+                names.add(ProjectReadKeys.lower(repository));
+            }
+        }
+        return names;
+    }
+
+    /** The manifest the members' step reads, which names every repository's central address. */
+    private static ProjectReadKeys.Manifest addresses(ProjectReadKeys keys, String project)
+            throws IOException {
+        try {
+            return keys.manifest(project);
+        } catch (HostRefusal ex) {
+            // 69 says who may write the files, which no address could answer.
+            throw ex.exitCode() == 65 ? LocalForge.noCentralAddress(project) : ex;
+        }
+    }
+
+    /** Whether the host carries a confirmed read key for the repository a central address names. */
+    private static boolean carried(ProjectReadKeys.Manifest manifest, String address) {
+        final var entry = manifest.find(repository(address), false);
+        return entry != null && ProjectReadKeys.id(entry) > 0;
+    }
+
+    /** The central addresses a project's file names that the host has not taken but carries. */
+    private Set<String> untakenCarried(String project, Map<String, @Nullable Object> item)
+            throws IOException {
+        final var manifest = new ProjectReadKeys(c.files, c.runtime).manifest(project);
+        final Set<String> addresses = new HashSet<>(HostProjects.untaken(item).values());
+        addresses.removeIf(address -> !carried(manifest, address));
+        return addresses;
+    }
+
+    /** This context with an equal share of the landings' time for one of them. */
+    private FollowContext share(String project) {
+        final int landings = open.values().stream().mapToInt(Integer::intValue).sum();
+        open.merge(project, -1, Integer::sum);
+        final Instant now = c.clock.instant();
+        return c.until(
+                now.plus(Duration.between(now, landingsEnd).dividedBy(Math.max(1, landings))));
+    }
+
+    /** Takes one repository, without a token within its share of the landings' time. */
+    private void migrate(String project, String address, byte[] token) throws IOException {
+        final FollowContext within = token.length == 0 ? share(project) : c;
+        final Instant began = c.clock.instant();
+        try {
+            projectCommand(
+                    "migrate",
+                    List.of(project),
+                    fields("address", address, "token", text(token)),
+                    within);
+        } catch (HostRefusal | ProjectRefusal ex) {
+            if (token.length > 0 || c.clock.instant().isBefore(within.deadline)) {
+                throw ex;
+            }
+            final String late =
+                    repository(address)
+                            + " did not come from central within the follow's time; `porelo-host"
+                            + " project migrate "
+                            + project
+                            + "` brings it with a person waiting, in up to "
+                            + c.runtime.limits().services(ProjectLanding.TRANSFER).toMinutes()
+                            + " minutes";
+            throw new HostRefusal(
+                    69,
+                    unfinished.of(project, repository(address)) ? late + "; " + words(ex) : late);
+        } finally {
+            if (token.length == 0) {
+                landed = landed.plus(Duration.between(began, c.clock.instant()));
+            }
+        }
+        took = true;
+    }
+
+    private static @Nullable String words(RuntimeException refusal) {
+        return refusal instanceof ProjectRefusal refused ? refused.shown() : refusal.getMessage();
+    }
+
+    private static @Nullable String text(byte[] token) {
+        return token.length == 0 ? null : new String(token, StandardCharsets.US_ASCII);
     }
 
     static boolean address(@Nullable Object value) {
@@ -213,7 +339,12 @@ final class FollowProjects {
             throws IOException {
         final StringWriter stdout = new StringWriter(), stderr = new StringWriter();
         final HostProject helper =
-                new HostProject(c.files, context.runtime, central, (conf, descriptor) -> () -> {});
+                new HostProject(
+                        c.files,
+                        context.runtime,
+                        central,
+                        (conf, descriptor) -> () -> {},
+                        new FollowPushes(context));
         final byte[] input =
                 supplied == null
                         ? new byte[0]
@@ -394,8 +525,7 @@ final class FollowProjects {
             Map<String, @Nullable Object> item,
             boolean forge,
             Set<String> physical,
-            byte[] token,
-            HostFollow.Action update)
+            byte[] token)
             throws IOException {
         final String name = string(project.get("project"));
         if (!forge) {
@@ -437,35 +567,58 @@ final class FollowProjects {
             return;
         }
         item.put("state", "waiting-for-token");
-        if (token.length == 0) {
+        if (token.length == 0
+                && !carried(
+                        new ProjectReadKeys(c.files, c.runtime).manifest(name),
+                        string(project.get("address")))) {
             return;
         }
-        taking(item);
-        update.run();
+        unlanded.add(name);
+    }
+
+    /** Takes the own repository of each project registered here that has none yet. */
+    void land(Map<String, @Nullable Object> applied, byte[] token) throws IOException {
+        final var entries = progress.get();
         try {
-            if (project.get("address") == null) {
-                throw new HostRefusal(65, "the project names no usable central address");
+            landingsEnd = c.deadline.minus(c.runtime.limits().machines(AFTER_LANDINGS));
+            for (Object value : array(applied.get("projects"))) {
+                final String name = string(object(value).get("project"));
+                final var item = optionalObject(entries.get(name));
+                if (unlanded.contains(name)) {
+                    open.put(name, 1);
+                } else if (token.length == 0 && Boolean.TRUE.equals(item.get("migrated"))) {
+                    try {
+                        open.put(name, untakenCarried(name, item).size());
+                    } catch (HostRefusal ex) {
+                        // Its own turn says why none of its repositories is tried.
+                        open.remove(name);
+                    }
+                }
             }
-            projectCommand(
-                    "migrate",
-                    List.of(name),
-                    fields(
-                            "address",
-                            project.get("address"),
-                            "token",
-                            new String(token, StandardCharsets.US_ASCII)),
-                    c);
-        } catch (HostRefusal ex) {
-            item.put("state", "waiting-for-token");
-            item.put("migrate_refused", ex.getMessage());
-            throw ex;
-        } catch (ProjectRefusal ex) {
-            item.put("state", "waiting-for-token");
-            item.put("migrate_refused", ex.shown());
-            throw ex;
+            for (Object value : array(applied.get("projects"))) {
+                final var project = object(value);
+                final String name = string(project.get("project"));
+                if (!unlanded.contains(name)) continue;
+                final var item = object(entries.get(name));
+                taking(item);
+                publishProgress(entries, name, item);
+                try {
+                    migrate(name, string(project.get("address")), token);
+                    item.remove("migrate_refused");
+                    item.put("migrated", true);
+                    item.put("why", why(item, project));
+                } catch (HostRefusal | ProjectRefusal ex) {
+                    item.put("state", "waiting-for-token");
+                    item.put("migrate_refused", words(ex));
+                    HostProjects.clearTaking(item);
+                    item.put("why", token.length == 0 ? why(item, project) : words(ex));
+                }
+                publishProgress(entries, name, item);
+            }
+        } catch (IOException | RuntimeException | Error failure) {
+            failedProgress(entries, applied, failure);
+            throw failure;
         }
-        item.remove("migrate_refused");
-        item.put("migrated", true);
     }
 
     void reconcile(
@@ -525,13 +678,7 @@ final class FollowProjects {
                     if (project != null) {
                         RuntimeException forgeError = null;
                         try {
-                            forgeProject(
-                                    project,
-                                    item,
-                                    forge,
-                                    physical,
-                                    token,
-                                    () -> publishProgress(entries, name, item));
+                            forgeProject(project, item, forge, physical, token);
                         } catch (HostRefusal | ProjectRefusal ex) {
                             forgeError = ex;
                         }
@@ -619,14 +766,17 @@ final class FollowProjects {
                             }
                         });
         final List<String> words = new ArrayList<>();
+        // First, since a member's publication cuts a long reason.
+        if (item.get("migrate_refused") instanceof String text && !text.isEmpty()) {
+            words.add(text);
+        }
         if ("waiting-for-token".equals(item.get("state"))
                 && !Boolean.TRUE.equals(item.get("migrated"))) {
             words.add(
-                    "The host needs the person's forge token once per new repository to add its read key and copy it; the host keeps no token.");
+                    "The host takes a repository with the read key it carries, and needs the person's forge token for one it carries no key for.");
         }
         for (Object value :
                 java.util.Arrays.asList(
-                        item.get("migrate_refused"),
                         project.get("why"),
                         item.get("file_refused"),
                         item.get("advance_refused"),
@@ -927,10 +1077,21 @@ final class FollowProjects {
                         kept.add(takenAs(name, row).toLowerCase(Locale.ROOT));
                     }
                 });
-        final Set<String> remaining = new HashSet<>(HostProjects.untaken(item).values());
-        if (token.length > 0 && !remaining.isEmpty()) {
+        Set<String> remaining = new HashSet<>(HostProjects.untaken(item).values());
+        String untried = "waits for a central token";
+        if (token.length == 0 && !remaining.isEmpty()) {
+            try {
+                remaining = untakenCarried(string(project.get("project")), item);
+            } catch (HostRefusal ex) {
+                untried = String.valueOf(ex.getMessage());
+                remaining = new HashSet<>();
+            }
+        }
+        final Set<String> tried = Set.copyOf(remaining);
+        open.put(string(project.get("project")), tried.size());
+        if (!tried.isEmpty()) {
             taking(item);
-            item.put("taking_total", remaining.size());
+            item.put("taking_total", tried.size());
             item.put("taking_done", 0);
             publishProgress(entries, string(project.get("project")), item);
         }
@@ -948,16 +1109,12 @@ final class FollowProjects {
                             projectCommand(
                                     "take-off",
                                     List.of(string(project.get("project"))),
-                                    fields(
-                                            "repository",
-                                            takenAs(name, row),
-                                            "token",
-                                            token.length == 0
-                                                    ? null
-                                                    : new String(token, StandardCharsets.US_ASCII)),
+                                    fields("repository", takenAs(name, row), "token", text(token)),
                                     c);
                             taken.remove(central);
                             takenOff = true;
+                            item.put("taken", new ArrayList<>(taken));
+                            publishProgress(entries, string(project.get("project")), item);
                         } catch (HostRefusal ex) {
                             waiting.put(name, "held on this host: " + ex.getMessage());
                         } catch (ProjectRefusal ex) {
@@ -973,8 +1130,8 @@ final class FollowProjects {
                 if (central.equals(project.get("address")) || taken.contains(central)) {
                     continue;
                 }
-                if (token.length == 0) {
-                    waiting.put(name, "waits for a central token");
+                if (token.length == 0 && !tried.contains(central)) {
+                    waiting.put(name, untried);
                     continue;
                 }
                 if (!remaining.remove(string(central))) {
@@ -985,15 +1142,7 @@ final class FollowProjects {
                                     "A repeated untaken address has its earlier refusal"));
                     continue;
                 }
-                projectCommand(
-                        "migrate",
-                        List.of(string(project.get("project"))),
-                        fields(
-                                "address",
-                                central,
-                                "token",
-                                new String(token, StandardCharsets.US_ASCII)),
-                        c);
+                migrate(string(project.get("project")), string(central), token);
                 taken.add(string(central));
                 item.put("taken", new ArrayList<>(taken));
                 item.put("taking_done", ++done);
@@ -1016,7 +1165,8 @@ final class FollowProjects {
         try {
             final var configuration = c.runtime.configuration(HostFollow.admin(applied));
             if (configuration == null) return;
-            final Instant deadline = c.clock.instant().plus(c.runtime.limits().machines(READS));
+            final Instant deadline =
+                    c.clock.instant().minus(landed).plus(c.runtime.limits().machines(READS));
             final List<String> errors = new ArrayList<>();
             for (Object value : array(applied.get("projects"))) {
                 final var project = object(value);
@@ -1031,7 +1181,12 @@ final class FollowProjects {
                 try {
                     final String signers = fileSigners(project);
                     if (!signers.isEmpty()) {
-                        readFile(project, item, signers, configuration.account(), deadline);
+                        readFile(
+                                project,
+                                item,
+                                signers,
+                                configuration.account(),
+                                deadline.plus(landed));
                     } else {
                         item.put(
                                 "file_refused",
@@ -1174,7 +1329,8 @@ final class FollowProjects {
                 if (ex.exitCode() == 65) {
                     // The in-process removal may already have deleted the organization.
                     if (project == null) {
-                        pushConfigs(name, admin, List.of(), gone, false, people.accounts());
+                        pushConfigs(
+                                name, admin, List.of(), gone, false, Set.of(), people.accounts());
                     }
                     return;
                 }
@@ -1246,8 +1402,9 @@ final class FollowProjects {
                 }
             }
         }
+        final Set<String> landing = project == null ? Set.of() : unfinishedLandings(name);
         if (project != null) {
-            new FollowPushes(c).arm(name, config.account());
+            new FollowPushes(c).arm(name, config.account(), landing);
         }
         pushConfigs(
                 name,
@@ -1255,6 +1412,7 @@ final class FollowProjects {
                 new ArrayList<>(desired.keySet()),
                 gone,
                 project != null,
+                landing,
                 people.accounts());
     }
 
@@ -1268,29 +1426,32 @@ final class FollowProjects {
             List<String> members,
             Set<String> gone,
             boolean carried,
+            Set<String> landing,
             Map<String, Long> accounts)
             throws IOException {
         String text = null;
+        final List<String> errors = new ArrayList<>();
+        final List<String> lines = new ArrayList<>();
         if (carried && !members.isEmpty()) {
-            final List<String> lines = new ArrayList<>();
             final var file =
                     optionalObject(optionalObject(progress.get().get(project)).get("file"));
             final var declared = optionalObject(file.get("repositories"));
             final var readKeys = new ProjectReadKeys(c.files, c.runtime);
-            final ProjectReadKeys.Manifest manifest;
-            try {
-                manifest = readKeys.manifest(project);
-            } catch (HostRefusal ex) {
-                // 69 says who may write the files, which no address could answer.
-                throw ex.exitCode() == 65 ? LocalForge.noCentralAddress(project) : ex;
-            }
+            final var manifest = addresses(readKeys, project);
             try (var session = c.runtime.session(admin, "read:organization,read:repository")) {
                 for (String name : session.forge().pushRepositories(project)) {
+                    if (landing.contains(ProjectReadKeys.lower(name))) continue;
                     final String address;
                     try {
-                        address = ProjectReadKeys.central(manifest, name);
+                        address = readKeys.central(manifest, name);
                     } catch (HostRefusal ex) {
-                        throw LocalForge.noCentralAddress(project);
+                        errors.add(
+                                project
+                                        + "/"
+                                        + name
+                                        + " has no valid central address to push to; the push"
+                                        + " configuration leaves it out");
+                        continue;
                     }
                     readKeys.organizationOrigin(
                             ProjectAddress.parse(address).origin(), project + "/" + name);
@@ -1339,6 +1500,7 @@ final class FollowProjects {
                             + "\n"
                             + String.join("", lines);
         }
+        if (lines.isEmpty() && !errors.isEmpty()) text = null;
         for (String login : text == null ? List.<String>of() : members) {
             if (accounts.containsKey(login)) {
                 final String script =
@@ -1357,7 +1519,6 @@ final class FollowProjects {
                 }
             }
         }
-        final List<String> errors = new ArrayList<>();
         for (String login : gone) {
             HostFollow.attempt(
                     errors,

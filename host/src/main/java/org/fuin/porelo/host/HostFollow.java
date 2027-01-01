@@ -357,9 +357,11 @@ final class HostFollow {
                         .toList(),
                 new HostProjects(c.host).status(applied));
         attempt(errors, () -> projects.reconcile(applied, previous, token));
+        // Rights are settled before anything is fetched: a slow fetch must not outlast them.
         attempt(errors, () -> projects.members(applied, previous, people));
+        attempt(errors, () -> projects.land(applied, token));
         attempt(errors, () -> projects.repositories(applied, token));
-        if (token.length > 0 || projects.takenOff) {
+        if (token.length > 0 || projects.takenOff || projects.took) {
             attempt(errors, () -> projects.members(applied, previous, people));
         }
         publish(c, applied, publications(c, applied, projects), signers, people);

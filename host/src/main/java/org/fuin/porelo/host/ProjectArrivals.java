@@ -83,6 +83,20 @@ final class ProjectArrivals {
         }
     }
 
+    /** Drops a deleted repository's private ledger and what was published of it. */
+    static void forget(
+            ProjectFiles files, ProjectRuntime runtime, String project, String repository)
+            throws IOException {
+        final String name = ProjectReadKeys.lower(repository);
+        new ProjectArrivals(files, runtime).remove(project, name);
+        final Path ledger =
+                files.at("/var/lib/porelo-host/arrivals/" + project + "/" + name + ".jsonl");
+        if (files.exists(ledger)) {
+            files.trusted(ledger, true);
+            files.delete(ledger);
+        }
+    }
+
     static void removeProject(ProjectFiles files, String project) throws IOException {
         final Path directory = files.etc.resolve("organization/arrivals/" + project);
         // One look decides whether there is anything to remove: a link there is refused, and no

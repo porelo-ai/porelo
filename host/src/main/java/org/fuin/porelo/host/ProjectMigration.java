@@ -25,19 +25,29 @@ final class ProjectMigration {
     private final ProjectRuntime runtime;
     private final ProjectReadKeys keys;
     private final Central central;
+    private final ProjectLanding landing;
 
     @FunctionalInterface
     interface Central {
         CentralForge open(String origin, char[] token);
     }
 
-    ProjectMigration(ProjectFiles files, ProjectRuntime runtime, Central central) {
+    ProjectMigration(
+            ProjectFiles files,
+            ProjectRuntime runtime,
+            Central central,
+            ProjectLanding.Arming arming) {
         this.files = files;
         this.runtime = runtime;
         this.keys = new ProjectReadKeys(files, runtime);
         this.central = central;
+        this.landing = new ProjectLanding(files, runtime, arming);
     }
 
+    /**
+     * Migrates a repository with central's token, or lands one whose read key the host carries when
+     * the request's token is null.
+     */
     void migrate(LocalForge forge, String project, String supplied) throws IOException {
         final Object parsed =
                 ProjectRecords.json(
@@ -45,10 +55,16 @@ final class ProjectMigration {
         if (!(parsed instanceof Map<?, ?> request)
                 || !request.keySet().equals(Set.of("address", "token"))
                 || !(request.get("address") instanceof String source)
-                || !(request.get("token") instanceof String secret)
-                || !secret.matches("[!-~]{1,4096}")) {
+                || request.get("token") != null
+                        && (!(request.get("token") instanceof String given)
+                                || !given.matches("[!-~]{1,4096}"))) {
             throw new HostRefusal(
-                    64, "migration requires an address and one printable token on standard input");
+                    64,
+                    "migration requires an address and one printable token or null on standard input");
+        }
+        if (!(request.get("token") instanceof String secret)) {
+            landing.land(forge, project, ProjectAddress.parse(source));
+            return;
         }
         final char[] token = secret.toCharArray();
         try {
@@ -64,12 +80,14 @@ final class ProjectMigration {
             final String route = "/repos/" + project + "/" + address.repository();
             final boolean held = forge.request("GET", route, null, 200, 404) != null;
             // Only an entry confirmed by an earlier migration says that a repository held here
-            // came from central; the one this call writes would say it of any, and one taken off
-            // speaks of a repository that is gone.
+            // came from central; the one this call writes would say it of any, and a marked one
+            // speaks of a repository that was not brought here.
             if (held
                     && (item == null
                             || ProjectReadKeys.id(item) <= 0
-                            || item.containsKey(ProjectReadKeys.TAKEN_OFF))) {
+                            || item.containsKey(ProjectReadKeys.TAKEN_OFF)
+                                    && !ProjectLanding.unfinished(
+                                            files, project, address.repository()))) {
                 throw new HostRefusal(
                         69, "the local forge has no migration from the project's central address");
             }
@@ -101,7 +119,14 @@ final class ProjectMigration {
             } catch (ForgeAdminRefused | BuildReaderException | FunctionNotSupported ex) {
                 throw CentralForge.refusal(ex);
             }
+            if (held && ProjectLanding.unfinished(files, project, address.repository())) {
+                // The key is confirmed now; what the landing left is its own to finish or remove.
+                landing.land(forge, project, address);
+                return;
+            }
             if (!held) {
+                ProjectArrivals.forget(files, runtime, project, address.repository());
+                ProjectLanding.forget(files, project, address.repository());
                 forge.request(
                         "POST",
                         "/repos/migrate",
@@ -127,55 +152,65 @@ final class ProjectMigration {
                     keys.writeManifest(manifest);
                 }
             }
-            forge.request(
-                    "PATCH",
-                    route,
-                    ProjectRecords.object(
-                            "allow_fast_forward_only_merge",
-                            true,
-                            "default_merge_style",
-                            "fast-forward-only",
-                            "allow_merge_commits",
-                            false,
-                            "allow_rebase",
-                            false,
-                            "allow_rebase_explicit",
-                            false,
-                            "allow_squash_merge",
-                            false,
-                            "allow_manual_merge",
-                            false),
-                    200);
-            if (forge.request("GET", route + "/branch_protections/main", null, 200, 404) == null) {
-                forge.request(
-                        "POST",
-                        route + "/branch_protections",
-                        ProjectRecords.object(
-                                "rule_name",
-                                "main",
-                                "enable_push",
-                                false,
-                                "required_approvals",
-                                1L,
-                                "dismiss_stale_approvals",
-                                true,
-                                "enable_approvals_whitelist",
-                                true,
-                                "approvals_whitelist_teams",
-                                List.of("Owners", "developers"),
-                                "enable_merge_whitelist",
-                                true,
-                                "merge_whitelist_teams",
-                                List.of("Owners", "developers"),
-                                "enable_status_check",
-                                false,
-                                "apply_to_admins",
-                                true),
-                        201);
-            }
+            arrange(forge, route);
         } finally {
             Arrays.fill(token, '\0');
         }
+    }
+
+    /** Leaves a repository held here with the project's merge settings and a rule for main. */
+    static void arrange(LocalForge forge, String route) {
+        settings(forge, route);
+        if (forge.request("GET", route + "/branch_protections/main", null, 200, 404) == null) {
+            forge.request("POST", route + "/branch_protections", rule(), 201);
+        }
+    }
+
+    static void settings(LocalForge forge, String route) {
+        forge.request(
+                "PATCH",
+                route,
+                ProjectRecords.object(
+                        "allow_fast_forward_only_merge",
+                        true,
+                        "default_merge_style",
+                        "fast-forward-only",
+                        "allow_merge_commits",
+                        false,
+                        "allow_rebase",
+                        false,
+                        "allow_rebase_explicit",
+                        false,
+                        "allow_squash_merge",
+                        false,
+                        "allow_manual_merge",
+                        false),
+                200);
+    }
+
+    /** Main's rule of a migrated repository: no push, and a merge one member approved. */
+    static Map<String, @Nullable Object> rule() {
+        return ProjectRecords.object(
+                "rule_name",
+                "main",
+                "enable_push",
+                false,
+                "required_approvals",
+                1L,
+                "dismiss_stale_approvals",
+                true,
+                "enable_approvals_whitelist",
+                true,
+                "approvals_whitelist_teams",
+                List.of("Owners", "developers"),
+                "enable_merge_whitelist",
+                true,
+                "merge_whitelist_teams",
+                List.of("Owners", "developers"),
+                "enable_status_check",
+                false,
+                "apply_to_admins",
+                true);
     }
 
     private String publicKey(Path directory, String name) throws IOException {
@@ -461,10 +496,8 @@ final class ProjectMigration {
         if (item != null && !left.isEmpty() && item.put(ProjectReadKeys.TAKEN_OFF, true) == null) {
             keys.writeManifest(manifest);
         }
-        new ProjectArrivals(files, runtime).remove(project, ProjectReadKeys.lower(name));
-        if (files.exists(arrivals)) {
-            files.delete(arrivals);
-        }
+        ProjectLanding.forget(files, project, name);
+        ProjectArrivals.forget(files, runtime, project, name);
         if (item != null && left.isEmpty()) {
             for (String suffix : List.of(".pub", "")) {
                 files.delete(

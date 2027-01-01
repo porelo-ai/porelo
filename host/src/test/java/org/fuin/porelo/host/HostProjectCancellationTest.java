@@ -33,15 +33,15 @@ class HostProjectCancellationTest {
                                     .isEqualTo(Thread.State.BLOCKED);
                         }
                     };
-            try (var forge =
-                    host.runtime.forge(
+            try (var session =
+                    host.runtime.projectSession(
                             host.records.values(host.records.conf(), 69), host.records.conf())) {
                 final var registration =
                         new ProjectRegistration(host.files, host.runtime, () -> cancellation);
                 assertThatThrownBy(
                                 () ->
                                         registration.add(
-                                                forge,
+                                                session.forge(),
                                                 "forge",
                                                 "alpha",
                                                 "alice",

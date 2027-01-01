@@ -724,6 +724,30 @@ final class ProjectRuntime {
         return commands.run(execCommand(account, arguments, false), new byte[0], SAFE_ENV, timeout);
     }
 
+    /**
+     * Waits until the forge has looked at every push it took. It starts a push's workflow runs only
+     * then, by the repository's Actions setting of that moment.
+     */
+    void settleForge(String account) throws IOException {
+        final HostPrograms.Result settled;
+        try {
+            settled = exec(account, List.of("forgejo", "manager", "flush-queues"));
+        } catch (IOException ex) {
+            if (!HostPrograms.timedOut(ex)) {
+                throw ex;
+            }
+            throw new HostRefusal(
+                    69, "the local forge did not finish with its pushes within the time limit");
+        }
+        if (settled.exitCode() != 0) {
+            throw new HostRefusal(
+                    69,
+                    "the local forge could not finish with its pushes (exit "
+                            + settled.exitCode()
+                            + ")");
+        }
+    }
+
     /** The same commands outside any caller's deadline: for cleanup that must still happen. */
     ProjectRuntime unbudgeted() {
         return unbudgeted == null ? this : unbudgeted;
@@ -818,15 +842,17 @@ final class ProjectRuntime {
     }
 
     char[] token(String account, String username, String scopes) throws IOException {
+        return token(account, username, tokenName("porelo-host-forge-project-"), scopes);
+    }
+
+    static String tokenName(String prefix) {
+        return prefix + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** Makes a token under a name its caller deletes it by. */
+    char[] token(String account, String username, String name, String scopes) throws IOException {
         final HostPrograms.Result made =
-                admin(
-                        account,
-                        tokenArguments(
-                                        username,
-                                        "porelo-host-forge-project-"
-                                                + UUID.randomUUID().toString().replace("-", ""),
-                                        scopes)
-                                .toArray(String[]::new));
+                admin(account, tokenArguments(username, name, scopes).toArray(String[]::new));
         final String value = made.output().strip();
         if (made.exitCode() != 0 || !value.matches("[0-9a-f]{40}")) {
             throw new HostRefusal(
@@ -836,15 +862,25 @@ final class ProjectRuntime {
         return value.toCharArray();
     }
 
-    LocalForge forge(Map<String, String> values, Path conf) throws IOException {
+    /**
+     * An administrator of the forge, whose token ends when the session closes, outside this
+     * runtime's deadline too.
+     */
+    Session projectSession(Map<String, String> values, Path conf) throws IOException {
         final String account =
                 ProjectRecords.setting(values, "account", ProjectRecords.ACCOUNT, conf, 69);
         final Path socket =
                 java.util.Objects.requireNonNull(
                         forgeSocket(account, false), "A required forge account has a socket path");
-        final char[] credential = token(account, "porelo-admin", ADMIN_SCOPES);
+        final String name = tokenName("porelo-host-forge-project-");
+        final char[] credential = token(account, "porelo-admin", name, ADMIN_SCOPES);
         try {
-            return forgeFactory.open(socket, credential);
+            return new Session(
+                    account,
+                    name,
+                    forgeFactory.open(socket, credential),
+                    unbudgeted().forgeFactory.open(socket, credential),
+                    this);
         } finally {
             Arrays.fill(credential, '\0');
         }
@@ -883,6 +919,17 @@ final class ProjectRuntime {
     HostPrograms.Result inventory(String account, String project, String name) throws IOException {
         return collect(
                 execCommand(account, readCommand(project, name, "rev-list", "--all"), false),
+                SAFE_ENV,
+                limits().machines(COMMAND));
+    }
+
+    /** Every ref of a repository on this host's forge, one line each: its object and its name. */
+    HostPrograms.Result refs(String account, String project, String name) throws IOException {
+        return collect(
+                execCommand(
+                        account,
+                        readCommand(project, name, "for-each-ref", ProjectLanding.REF_FORMAT),
+                        false),
                 SAFE_ENV,
                 limits().machines(COMMAND));
     }
@@ -1066,12 +1113,26 @@ final class ProjectRuntime {
         private final String account;
         private final String name;
         private final LocalForge client;
+        private final LocalForge closing;
         private final ProjectRuntime runtime;
 
         Session(String account, String name, LocalForge client, ProjectRuntime runtime) {
+            this(account, name, client, client, runtime);
+        }
+
+        /**
+         * @param closing The client that takes the session's token away.
+         */
+        private Session(
+                String account,
+                String name,
+                LocalForge client,
+                LocalForge closing,
+                ProjectRuntime runtime) {
             this.account = account;
             this.name = name;
             this.client = client;
+            this.closing = closing;
             this.runtime = runtime;
         }
 
@@ -1095,6 +1156,11 @@ final class ProjectRuntime {
         }
 
         List<String> drop(String identity, @Nullable Set<String> names) {
+            return drop(client, identity, names);
+        }
+
+        private static List<String> drop(
+                LocalForge client, String identity, @Nullable Set<String> names) {
             try {
                 return client.dropNamed(identity, names);
             } catch (LocalForge.Refusal ex) {
@@ -1123,10 +1189,18 @@ final class ProjectRuntime {
 
         @Override
         public void close() {
+            // An interrupted thread can ask the forge nothing, and the token must still go.
+            final boolean interrupted = Thread.interrupted();
             try {
-                drop("porelo-admin", Set.of(name));
+                drop(closing, "porelo-admin", Set.of(name));
             } finally {
                 client.close();
+                if (closing != client) {
+                    closing.close();
+                }
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
     }

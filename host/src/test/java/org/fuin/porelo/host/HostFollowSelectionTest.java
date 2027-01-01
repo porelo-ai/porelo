@@ -143,8 +143,7 @@ class HostFollowSelectionTest {
             default -> f.centralEntry("code", "https://forge.example.org/acme/other.git", 1);
         }
         assertThatThrownBy(f::run)
-                .hasMessageContaining(
-                        "alpha: a repository has no valid central address to push to");
+                .hasMessageContaining("alpha/code has no valid central address to push to");
         assertThat(f.inputs)
                 .noneMatch(text -> text.startsWith("# Written by porelo-host org follow"));
     }
@@ -171,10 +170,15 @@ class HostFollowSelectionTest {
                 "alpha/two", new LinkedHashMap<>(Map.of("name", "two", "original_url", "")));
         f.inputs.clear();
         assertThatThrownBy(f::run)
-                .hasMessageContaining(
-                        "alpha: a repository has no valid central address to push to");
-        assertThat(f.inputs)
-                .noneMatch(text -> text.startsWith("# Written by porelo-host org follow"));
+                .hasMessageContaining("alpha/two has no valid central address to push to");
+        assertThat(f.pushConfigurations())
+                .as("the project's other repositories stay usable")
+                .isNotEmpty()
+                .allSatisfy(
+                        text ->
+                                assertThat(text)
+                                        .contains("repository one ")
+                                        .doesNotContain("repository two "));
     }
 
     // Harm: a member's push sends the person's token to another forge than the organization's.

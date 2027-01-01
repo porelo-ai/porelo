@@ -360,7 +360,10 @@ final class HostIdentity {
             plan(key, repository.key(), writes);
             final Map<String, @Nullable Object> entry = manifest.find(repository.name(), true);
             if (entry == null) {
-                manifest.entries().add(repository.entry());
+                final Map<String, @Nullable Object> added = repository.entry();
+                // The key comes without its repository; one of that name here is not central's.
+                added.put(ProjectReadKeys.TAKEN_OFF, true);
+                manifest.entries().add(added);
                 grown.add(repository.project());
             } else {
                 final Map<String, @Nullable Object> carried = new LinkedHashMap<>(entry);

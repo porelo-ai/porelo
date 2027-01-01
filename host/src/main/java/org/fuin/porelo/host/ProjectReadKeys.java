@@ -42,8 +42,8 @@ final class ProjectReadKeys {
     private static final Duration BUNDLE = Duration.ofSeconds(60);
 
     /**
-     * True in an entry whose repository was taken off this host while its key stayed at central;
-     * absent in every other.
+     * True in an entry whose repository was not brought to this host: its key came with an import,
+     * or stayed at central when the repository was taken off. Absent in every other.
      */
     static final String TAKEN_OFF = "taken_off";
 
@@ -112,10 +112,12 @@ final class ProjectReadKeys {
     }
 
     /** The entry of a repository with a confirmed read key, whose address names that repository. */
-    private static Map<String, @Nullable Object> confirmed(Manifest manifest, String name) {
+    private Map<String, @Nullable Object> confirmed(Manifest manifest, String name)
+            throws IOException {
         final Map<String, @Nullable Object> item = ProjectCopies.requireKey(manifest, name);
-        if (item.containsKey(TAKEN_OFF)) {
-            throw new HostRefusal(69, "the project's " + name + " was taken off this host");
+        // A landing's record says whose the repository is, before its end takes the mark off.
+        if (item.containsKey(TAKEN_OFF) && !unfinished(manifest.directory(), name)) {
+            throw notBrought(name);
         }
         if (!ProjectAddress.parse(address(item)).repository().equals(name)) {
             throw new HostRefusal(65, "the project's read key for " + name + " names another one");
@@ -123,11 +125,24 @@ final class ProjectReadKeys {
         return item;
     }
 
+    private boolean unfinished(Path directory, String name) throws IOException {
+        return ProjectLanding.unfinished(files, directory.getFileName().toString(), name);
+    }
+
+    /** Whether the host's copy of a repository is not there, or not whole, or somebody else's. */
+    private boolean missing(Path directory, Map<String, @Nullable Object> item) throws IOException {
+        return item.containsKey(TAKEN_OFF) || unfinished(directory, name(item));
+    }
+
+    private static HostRefusal notBrought(String name) {
+        return new HostRefusal(69, "the project's " + name + " was not brought to this host");
+    }
+
     /**
      * Returns the https address of a repository at the central forge, which its confirmed entry
      * alone names; the local forge may spell the repository in another letter case.
      */
-    static String central(Manifest manifest, String name) {
+    String central(Manifest manifest, String name) throws IOException {
         final Map<String, @Nullable Object> spelled = manifest.find(name, true);
         return ProjectAddress.parse(
                         address(confirmed(manifest, spelled == null ? name : name(spelled))))
@@ -171,6 +186,7 @@ final class ProjectReadKeys {
         for (Map<String, @Nullable Object> item : manifest.entries()) {
             expected.add(lower(name(item)));
             expected.add(lower(name(item)) + ".pub");
+            expected.add(ProjectLanding.RECORD + lower(name(item)));
         }
         final List<Path> paths = files.list(manifest.directory());
         for (Path path : paths) {
@@ -352,6 +368,18 @@ final class ProjectReadKeys {
 
     String git(List<String> arguments, Map<String, String> extra, Duration timeout)
             throws IOException {
+        final HostPrograms.Result result = run(arguments, extra, timeout);
+        if (result.exitCode() != 0) {
+            throw new HostRefusal(
+                    69,
+                    "the project read-only Git command failed (exit " + result.exitCode() + ")");
+        }
+        return result.output();
+    }
+
+    /** Runs git as root, away from every configuration and hook but those given here. */
+    HostPrograms.Result run(List<String> arguments, Map<String, String> extra, Duration timeout)
+            throws IOException {
         final Map<String, String> environment = new LinkedHashMap<>(ProjectRuntime.SAFE_ENV);
         environment.putAll(
                 Map.of(
@@ -369,18 +397,13 @@ final class ProjectReadKeys {
                                 "-c",
                                 "core.hooksPath=/dev/null"));
         command.addAll(arguments);
-        final HostPrograms.Result result =
-                arguments.getFirst().equals("clone") || arguments.getFirst().equals("init")
-                        ? runtime.privateFiles(command, new byte[0], environment, timeout)
-                        : arguments.contains("rev-list") && !arguments.contains("--count")
-                                ? runtime.collect(command, environment, timeout)
-                                : runtime.run(command, new byte[0], environment, timeout);
-        if (result.exitCode() != 0) {
-            throw new HostRefusal(
-                    69,
-                    "the project read-only Git command failed (exit " + result.exitCode() + ")");
+        if (arguments.getFirst().equals("clone") || arguments.getFirst().equals("init")) {
+            return runtime.privateFiles(command, new byte[0], environment, timeout);
         }
-        return result.output();
+        return arguments.contains("rev-list") && !arguments.contains("--count")
+                        || arguments.contains("for-each-ref")
+                ? runtime.collect(command, environment, timeout)
+                : runtime.run(command, new byte[0], environment, timeout);
     }
 
     @Nullable String centralMain(Path directory, Map<String, @Nullable Object> item)
@@ -472,6 +495,9 @@ final class ProjectReadKeys {
     private void follow(
             String account, String project, Path directory, Map<String, @Nullable Object> item)
             throws IOException {
+        if (missing(directory, item)) {
+            throw notBrought(name(item));
+        }
         final String ssh = ssh(directory, item);
         final Path scratch =
                 Files.createTempDirectory(
@@ -565,6 +591,13 @@ final class ProjectReadKeys {
             String account, String project, Path directory, Map<String, @Nullable Object> item) {
         if (id(item) <= 0) {
             return unknown("no-read-key");
+        }
+        try {
+            if (missing(directory, item)) {
+                return unknown("not-on-host");
+            }
+        } catch (HostRefusal | IOException ex) {
+            return unknown("local");
         }
         final @Nullable String central;
         try {

@@ -70,7 +70,7 @@ class SweepKeepsProjectDiagnosticsTest {
             assertThatThrownBy(
                             () -> {
                                 if (forge)
-                                    runtime.forge(
+                                    runtime.projectSession(
                                             java.util.Map.of("account", "forge"),
                                             fixture.records.conf());
                                 else runtime.exec("forge", List.of("true"));

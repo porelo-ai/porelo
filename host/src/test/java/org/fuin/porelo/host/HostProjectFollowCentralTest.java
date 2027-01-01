@@ -268,6 +268,39 @@ class HostProjectFollowCentralTest {
         clean();
     }
 
+    // Harm: a repository somebody made under that name is moved to central's main as if it were
+    // ours.
+    @ParameterizedTest
+    @ValueSource(strings = {"marked", "unfinished"})
+    void aRepositoryThatIsNotOnThisHostYetIsNeitherMeasuredNorMoved(String defect)
+            throws Exception {
+        final String before = main("planning");
+        commit("planning", "issues/I1-An-Idea.md", "saved by the planner");
+        if (defect.equals("marked")) {
+            Files.writeString(
+                    host.manifest(),
+                    Files.readString(host.manifest())
+                            .replace("\"key_id\":2", "\"key_id\":2,\"taken_off\":true"));
+        } else {
+            final Path record = host.manifest().resolveSibling(".landing-planning");
+            Files.writeString(record, before + " refs/heads/main\n");
+            ProjectFixture.mode(record, 0600);
+        }
+        assertThat(follow("code")).containsEntry("planning", "cannot-say");
+        assertThat(Files.readString(host.files.etc.resolve("organization/central/alpha.json")))
+                .contains("not-on-host");
+        assertThat(main("planning")).isEqualTo(before);
+        assertThat(told).isEmpty();
+        assertThatThrownBy(
+                        () ->
+                                new ProjectReadKeys(host.files, runtime())
+                                        .follow("forge", "alpha", "planning"))
+                .isInstanceOf(HostRefusal.class)
+                .hasMessageContaining("planning was not brought to this host");
+        assertThat(main("planning")).isEqualTo(before);
+        clean();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {".forgejo/workflows", ".gitea/workflows", ".github/workflows"})
     void aWorkflowChangeIsLeftForAPerson(String folder) throws Exception {

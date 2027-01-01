@@ -295,7 +295,12 @@ final class HostProjects {
             case "cannot-say" ->
                     row.keySet().equals(Set.of("repository", "state", "why"))
                             && row.get("why") instanceof String
-                            && List.of("no-read-key", "unreachable", "no-central-main", "local")
+                            && List.of(
+                                            "no-read-key",
+                                            "unreachable",
+                                            "no-central-main",
+                                            "not-on-host",
+                                            "local")
                                     .contains(row.get("why"));
             case "up-to-date", "moved-on", "diverged" ->
                     row.keySet().equals(Set.of("repository", "state"));

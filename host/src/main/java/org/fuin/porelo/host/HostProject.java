@@ -46,6 +46,7 @@ final class HostProject implements Callable<Integer> {
     private final ProjectRuntime runtime;
     private final ProjectMigration.Central central;
     private final Locking locking;
+    private final ProjectLanding.Arming arming;
     private Map<String, String> environment = Map.of();
 
     @FunctionalInterface
@@ -86,6 +87,28 @@ final class HostProject implements Callable<Integer> {
             ProjectRuntime runtime,
             ProjectMigration.Central central,
             Locking locking) {
+        this(
+                files,
+                runtime,
+                central,
+                locking,
+                new FollowPushes(
+                        new FollowContext(
+                                new HostFiles(),
+                                files,
+                                runtime,
+                                java.time.Clock.systemUTC(),
+                                // Arming says nothing but by what it throws.
+                                new PrintWriter(java.io.Writer.nullWriter()))));
+    }
+
+    HostProject(
+            ProjectFiles files,
+            ProjectRuntime runtime,
+            ProjectMigration.Central central,
+            Locking locking,
+            ProjectLanding.Arming arming) {
+        this.arming = arming;
         this.files = files;
         this.runtime = runtime;
         this.central = central;
@@ -214,7 +237,8 @@ final class HostProject implements Callable<Integer> {
                     try (AutoCloseable lock = locking.acquire(records.conf(), descriptor)) {
                         final Map<String, String> values = records.values(records.conf(), 69);
                         if (send || !runtime.forgeGone(values, records.conf())) {
-                            try (LocalForge forge = runtime.forge(values, records.conf())) {
+                            try (var session = runtime.projectSession(values, records.conf())) {
+                                final LocalForge forge = session.forge();
                                 final ProjectPoolKey pool = new ProjectPoolKey(files);
                                 changed = send ? pool.send(forge) : pool.withdraw(forge);
                             }
@@ -352,11 +376,12 @@ final class HostProject implements Callable<Integer> {
                                             Path.of(arguments.get(3)),
                                             arguments.get(4));
                 } else {
-                    try (LocalForge forge = runtime.forge(values, records.conf())) {
+                    try (var session = runtime.projectSession(values, records.conf())) {
+                        final LocalForge forge = session.forge();
                         final ProjectRegistration registration =
                                 new ProjectRegistration(files, runtime);
                         final ProjectMigration migration =
-                                new ProjectMigration(files, runtime, central);
+                                new ProjectMigration(files, runtime, central, arming);
                         answer =
                                 switch (action) {
                                     case "add" ->
