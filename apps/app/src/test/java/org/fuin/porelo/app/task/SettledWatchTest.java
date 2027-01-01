@@ -245,6 +245,29 @@ class SettledWatchTest {
                 .isEqualTo(whenSettled == WhenSettled.STOP);
     }
 
+    // Harm: with nobody there, the daemon removes a result that no one has.
+    @Test
+    void aTaskWhoseResultCouldNotBeFetchedIsStoppedAndKeptAndSaidOnce() throws IOException {
+        final SettledWatch watch = ended(WhenSettled.REMOVE);
+        final var result = new org.fuin.porelo.app.taskstate.TaskResult(context().paths());
+        result.prepare(TASK, "answer.txt");
+        // Its box is in the container.
+        Files.createFile(context().paths().tasks().result(TASK).resolve("fetched"));
+        runtime.state().refusing.put("read", "the runtime is busy");
+
+        watch.passOnce();
+        watch.passOnce();
+        watch.passOnce();
+
+        assertThat(asked("stop ")).isEqualTo(1);
+        assertThat(removals()).as("said: %s", said).isZero();
+        assertThat(said)
+                .filteredOn(line -> line.contains("not removed"))
+                .singleElement()
+                .asString()
+                .contains("its result", "the runtime is busy", "porelo task remove " + TASK);
+    }
+
     @Test
     void aTaskStartedWithoutTheChoiceIsLeft() throws IOException {
         ended(null).passOnce();

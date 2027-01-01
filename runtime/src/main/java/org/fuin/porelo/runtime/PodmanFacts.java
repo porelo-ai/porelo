@@ -3,6 +3,7 @@ package org.fuin.porelo.runtime;
 import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.runtime.container.Guarantee;
 import org.fuin.porelo.runtime.container.RuntimeFacts;
 
@@ -40,6 +41,12 @@ final class PodmanFacts implements RuntimeFacts {
                             Guarantee.PROCESSOR_LIMIT,
                             Guarantee.PROCESS_LIMIT));
 
+    /**
+     * The system property that has podman share no folder, for an acceptance scenario: what a
+     * runtime without shared folders needs is then proven with the podman of the machine.
+     */
+    static final String SHARES_NOTHING = "porelo.podman.shares-nothing";
+
     private final Podman podman;
 
     /**
@@ -69,6 +76,12 @@ final class PodmanFacts implements RuntimeFacts {
     @Override
     public boolean selinuxLabels() {
         return podman.selinuxLabels();
+    }
+
+    /** Podman mounts folders into its own containers and into gVisor's alike. */
+    @Override
+    public boolean sharesFolders(final TaskRuntime runtime) {
+        return !Boolean.getBoolean(SHARES_NOTHING);
     }
 
     @Override

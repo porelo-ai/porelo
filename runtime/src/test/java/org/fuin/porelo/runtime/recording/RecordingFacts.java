@@ -2,6 +2,7 @@ package org.fuin.porelo.runtime.recording;
 
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.runtime.container.Guarantee;
 import org.fuin.porelo.runtime.container.RuntimeFacts;
 
@@ -40,6 +41,11 @@ public final class RecordingFacts implements RuntimeFacts {
     public boolean selinuxLabels() {
         state.ask("selinuxLabels");
         return state.selinuxLabels;
+    }
+
+    @Override
+    public boolean sharesFolders(final TaskRuntime runtime) {
+        return state.sharesFolders;
     }
 
     @Override

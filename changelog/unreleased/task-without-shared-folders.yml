@@ -1,0 +1,2 @@
+title: "A task can run where its container shares no folder with this machine: Porelo puts its certificate authority, signing program, instructions, given files and read-only repositories into the running container as root's before its agent starts, and fetches the file it hands back before a stop or a removal, which it refuses without `--force` where the file could not be fetched; on podman and gVisor nothing changes"
+type: added

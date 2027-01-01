@@ -192,7 +192,7 @@ final class AgentRunSettling {
      */
     private void takeResult(String container, StartNotices notices) {
         try {
-            final String unusable = new TaskResult(context.paths()).takeAtEnd(container);
+            final String unusable = TaskResult.of(context).takeAtEnd(container);
             if (unusable != null) {
                 TaskLaunch.warn(notices, StartLines.PREFIX + unusable);
             }

@@ -518,8 +518,7 @@ public final class TaskSession {
         }
         try {
             // The agent started here may write over it.
-            new org.fuin.porelo.app.taskstate.TaskResult(context.paths())
-                    .keepBeforeAgent(container);
+            org.fuin.porelo.app.taskstate.TaskResult.of(context).keepBeforeAgent(container);
         } catch (org.fuin.porelo.app.taskstate.TaskResult.NotKept ex) {
             throw new OnlyShell(container, ex);
         }

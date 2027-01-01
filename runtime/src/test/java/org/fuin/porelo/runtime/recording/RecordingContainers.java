@@ -156,6 +156,9 @@ public final class RecordingContainers implements TaskContainers {
     @Override
     public boolean stop(final String container) {
         state.ask("stop " + container);
+        if (state.refusing.containsKey("stop")) {
+            return false;
+        }
         final Optional<RecordingRuntime.Task> task = HeldTasks.held(state, container);
         task.ifPresent(held -> held.running = false);
         return task.isPresent();

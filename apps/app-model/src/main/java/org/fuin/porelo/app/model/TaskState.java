@@ -79,6 +79,7 @@ public final class TaskState {
                     TaskBuilds.READER_FILE,
                     UnhandedWork.FILE,
                     TaskLacks.FILE,
+                    org.fuin.porelo.app.taskstate.CarriedFolders.FILE,
                     TaskRunner.HOST_ADDRESS_FILE,
                     TaskRunner.CONTAINERS_FILE,
                     TaskCertificates.FILE,

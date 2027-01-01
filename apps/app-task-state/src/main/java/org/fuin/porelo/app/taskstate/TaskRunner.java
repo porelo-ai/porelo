@@ -438,14 +438,21 @@ public class TaskRunner {
                         + limits.handIn() / (1024 * 1024)
                         + " MiB");
         environment.forEach(specification::environment);
+        // Asked of the runtime this container is made for, and recorded for it: a container made
+        // without mounts is given its files after each start, whatever the runtime says then.
+        final boolean shared = podman.facts().sharesFolders(project.runtime());
+        final List<CarriedFolders.Folder> carried = new java.util.ArrayList<>();
         // By name on the command line and by value in podman's environment, both from the spec.
         specification.environment(org.fuin.porelo.wire.LimitFactors.ENVIRONMENT, started.line());
         if (authority != null) {
-            specification
-                    .volumeReadOnly(authority, TaskCertificates.MOUNT, Purpose.HAND_IN)
-                    .environment("NODE_EXTRA_CA_CERTS", TaskCertificates.MOUNT);
+            if (shared) {
+                specification.volumeReadOnly(authority, TaskCertificates.MOUNT, Purpose.HAND_IN);
+            } else {
+                carried.add(CarriedFolders.Folder.CERTIFICATE);
+            }
+            specification.environment("NODE_EXTRA_CA_CERTS", TaskCertificates.MOUNT);
         }
-        if (wiring.mailbox() != null) {
+        if (shared && wiring.mailbox() != null) {
             // The agent's own inbox and outbox, and nothing else of the mailbox: what the host
             // keeps on the other side of this mount includes the originals of refused messages,
             // which hold in clear text exactly what the filter refused to let out.
@@ -453,39 +460,73 @@ public class TaskRunner {
         }
         // The agent's screen, written by the task's root where the agent cannot write, so reading
         // it costs a file.
-        specification.volume(ScreenFile.prepare(state), ScreenFile.MOUNT, Purpose.LIVE_CHANNEL);
+        if (shared) {
+            specification.volume(ScreenFile.prepare(state), ScreenFile.MOUNT, Purpose.LIVE_CHANNEL);
+        }
         if (environment.containsValue(SigningShim.MOUNT)) {
             // A certified task's git signs through its gate with this, read-only: its key is on
             // the host, and the program that asks for a signature is not the agent's to change.
-            specification.volumeReadOnly(
-                    SigningShim.prepare(state, factors.get()), SigningShim.MOUNT, Purpose.HAND_IN);
+            final Path signing = SigningShim.prepare(state, factors.get());
+            if (shared) {
+                specification.volumeReadOnly(signing, SigningShim.MOUNT, Purpose.HAND_IN);
+            } else {
+                carried.add(CarriedFolders.Folder.SIGNING);
+            }
         }
         final TaskGuide guide = new TaskGuide(paths, container);
         if (guide.exists()) {
             // What Porelo gives the agent here, which it takes in when it starts: written by the
             // launch before this.
-            specification.volume(guide.directory(), TaskGuide.MOUNT, Purpose.HAND_IN);
+            if (shared) {
+                specification.volume(guide.directory(), TaskGuide.MOUNT, Purpose.HAND_IN);
+            } else {
+                carried.add(CarriedFolders.Folder.GUIDE);
+            }
         }
         final TaskResult result = new TaskResult(paths);
         if (result.hasBox(container)) {
             // The one file the task hands back, written there by its agent and taken by the host
             // at its end; nothing else of the result's directory is mounted.
-            specification.volume(result.box(container), TaskResult.MOUNT, Purpose.RESULT);
+            if (shared) {
+                specification.volume(result.box(container), TaskResult.MOUNT, Purpose.RESULT);
+            } else {
+                carried.add(CarriedFolders.Folder.RESULT);
+                result.fetched(container);
+            }
         }
         final TaskGiven given = new TaskGiven(paths);
         if (given.has(container)) {
             // The files it was given at its start, written by the launch before this: read only,
             // so what it reads there is what it was given.
-            specification.volumeReadOnly(given.files(container), TaskGiven.MOUNT, Purpose.HAND_IN);
+            if (shared) {
+                specification.volumeReadOnly(
+                        given.files(container), TaskGiven.MOUNT, Purpose.HAND_IN);
+            } else {
+                carried.add(CarriedFolders.Folder.GIVEN);
+            }
         }
         final TaskRepositories reading = new TaskRepositories(paths, container);
         if (reading.exists()) {
             // A task that reads its whole project: every repository's main, assembled by the launch
             // before this, and read only, so nothing the agent does there can be kept or pushed.
-            specification.volumeReadOnly(
-                    reading.directory(), TaskRepositories.MOUNT, Purpose.HAND_IN);
+            if (shared) {
+                specification.volumeReadOnly(
+                        reading.directory(), TaskRepositories.MOUNT, Purpose.HAND_IN);
+            } else {
+                carried.add(CarriedFolders.Folder.REPOSITORIES);
+            }
+        }
+        new CarriedFolders(paths, container).record(shared ? null : carried);
+        if (!shared) {
+            out.println(
+                    "folders   none shared with this machine: what the task is given is copied into"
+                            + " it, and its mailbox and its screen are not there");
         }
         if (exchange != null) {
+            if (!shared) {
+                // Refused by its launch before anything of the host was changed.
+                throw new IOException(EXCHANGE_UNSHARED);
+            }
             specification.volume(
                     exchange.directory().path(), HostDirectories.MOUNT, Purpose.EXCHANGE);
         }
@@ -534,6 +575,25 @@ public class TaskRunner {
                                 : exchanging(exchange, account.number(), container, making));
         out.println("started   yes");
         return prepared;
+    }
+
+    /** Why a task on a runtime that shares no folder has no directory of this host. */
+    public static final String EXCHANGE_UNSHARED =
+            "--host-directory: the runtime this task is made for shares no folder with this"
+                    + " machine, so no directory of it can be mounted";
+
+    /**
+     * Puts what the task is given into its running container where that has no folder of this
+     * machine mounted, and does nothing for any other. Called once the loaded rules are compared
+     * and before anything else enters the container.
+     *
+     * @param container The task, running.
+     * @param again Whether it was given it at an earlier start.
+     * @throws CarriedFolders.NotCarried When a folder did not arrive, naming it; the caller stops
+     *     the container.
+     */
+    public void carryIn(final String container, final boolean again) {
+        new CarriedFolders(paths, container).carry(podman.files(), factors.get(), again);
     }
 
     /** Makes, records and first starts a container, for a use of a directory of this host. */

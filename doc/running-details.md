@@ -1148,6 +1148,32 @@ What was taken outlives the container and the task's removal, so a person or an 
 reads it through the daemon's `Result` afterwards. The next start of the task forgets it, and so does the next
 creation of its name; `porelo prune` removes one a removed task left.
 
+### Where the container shares no folder with this machine
+
+Under podman and gVisor the box is a folder of this machine, and nothing here applies. A runtime that shares no
+folder keeps the box in the container:
+
+- Porelo fetches the file before it stops or removes the container, after it ended every process of the agent's
+  user. At the end of a run that leaves the task running, at `Done` and on request it fetches the file and ends
+  nothing.
+- **A task that dies without a stop, as when the machine loses its power, loses a result that was not fetched
+  before.** What was fetched earlier stays.
+- A listing does not fetch: it shows what was fetched before.
+- **A fetch that fails holds a removal back until one succeeds.** The task stops all the same, and its file stays in
+  the container. `task remove` is refused then, for a running and for a stopped task, and names the cause. Two ways
+  lead on: start the task again and stop it once the cause is gone, which fetches the file and lets the task be
+  removed, or `--force`, which removes it and says that the result is lost.
+- Porelo's own removals never lose the file either. At the end of a start with `--rm` the task is kept, stopped, and
+  the start says why; where porelod ends the task, its log says why, and `task remove` says it again. Clearing a
+  project without `--force` stops at such a task.
+- A container left running with only a part of what it is given, as when Porelo was killed while it put the files
+  in, is stopped by the next `task start`; the one after that gives it everything.
+- A task brought back keeps the file of its last run, with the time it was taken, until this run's own is fetched.
+  What that fetch finds replaces it, also where it finds no file.
+- A fetch that fails is said and never replaces what was kept. A file larger than 1 MiB is `too-large` with a size
+  of one byte more than that, since only so much of it is read.
+- `--host-directory` is refused, and the task has neither a mailbox nor a screen.
+
 ### A result that could not be saved
 
 A file that could not be kept, on a full disk for instance, stays where it is, and no agent is started that could

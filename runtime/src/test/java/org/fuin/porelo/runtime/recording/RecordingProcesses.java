@@ -56,8 +56,8 @@ final class RecordingProcesses implements TaskProcesses {
     }
 
     @Override
-    public java.util.OptionalLong addedPaths(final String container) {
-        state.ask("addedPaths " + container);
+    public java.util.OptionalLong addedPaths(final String container, final List<String> without) {
+        state.ask("addedPaths " + container + (without.isEmpty() ? "" : " without " + without));
         if (state.refusing.containsKey("addedPaths")) {
             return java.util.OptionalLong.empty();
         }

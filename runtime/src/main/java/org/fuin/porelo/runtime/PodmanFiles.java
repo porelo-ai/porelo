@@ -68,6 +68,59 @@ final class PodmanFiles implements TaskFiles {
                     + " [ ! -d \"$p\" ] || exec tar -cf - -C \"$p\" .;"
                     + " exec tar -cf - -C \"$d\" \"./$n\"";
 
+    /** The image holds files of its own where something is to be put. */
+    static final int CARRY_OCCUPIED = 8;
+
+    /**
+     * What both steps of root's begin with: the root of the files, a folder to stand in that is
+     * none of those replaced, and every folder above the target made or shown to be root's own, so
+     * that the agent can rename none of them. {@code /} is not writable even for root, which holds
+     * no right to pass over that.
+     */
+    private static final String ABOVE =
+            """
+            r=
+            t=$r$1; d=${1%/*}; m=; s=
+            cd / && umask 022 || exit 4
+            trap '[ -z "$s" ] || rm -rf "$s"; [ -z "$m" ] || chmod "$m" "$r/"' 0
+            if [ -z "$d" ]; then m=$(stat -c %a "$r/") && chmod 0755 "$r/" || exit 4; fi
+            p=$r; left=$d
+            while [ -n "$left" ]; do
+              left=${left#/}; p=$p/${left%%/*}
+              case "$left" in */*) left=/${left#*/} ;; *) left= ;; esac
+              [ -e "$p" ] || [ -L "$p" ] || mkdir "$p" || exit 4
+              [ ! -L "$p" ] && [ -d "$p" ] && [ -O "$p" ] && chmod go-w "$p" || exit 5
+            done
+            """;
+
+    /**
+     * The script that puts in place what root reads as an archive: the path and whether it was
+     * there before are its arguments, never its text. What an earlier try left beside it is
+     * removed; the folder is one only root can write.
+     */
+    static final String CARRY_SCRIPT =
+            "command -v tar >/dev/null 2>&1 || exit 3\n"
+                    + ABOVE
+                    + """
+                    rm -rf "$r$d"/.carried.*
+                    s=$(mktemp -d "$r$d/.carried.XXXXXX") || exit 4
+                    tar -xopf - -C "$s" && [ -e "$s/new" ] || exit 6
+                    if [ -e "$t" ] || [ -L "$t" ]; then
+                      if rmdir "$t" 2>/dev/null; then :
+                      elif [ "$2" = again ] && [ -O "$t" ]; then rm -rf "$t" || exit 7
+                      else exit 8; fi
+                    fi
+                    mv "$s/new" "$t" || exit 7
+                    """;
+
+    /** The script that makes a folder the agent writes into; what is in it stays. */
+    static final String OPEN_SCRIPT =
+            ABOVE
+                    + """
+                    [ -e "$t" ] || [ -L "$t" ] || mkdir "$t" || exit 4
+                    [ ! -L "$t" ] && [ -d "$t" ] && [ -O "$t" ] && chmod 0777 "$t" || exit 5
+                    """;
+
     /** What starts a step of root's, which looks for programs only where the agent writes none. */
     private static final List<String> OF_ROOT =
             List.of("/usr/bin/env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "/bin/sh");
@@ -440,6 +493,153 @@ final class PodmanFiles implements TaskFiles {
             return "Could not set the permissions of " + path + " in " + container;
         }
         return null;
+    }
+
+    @Override
+    public void carryIn(
+            final String container,
+            final Path source,
+            final String target,
+            final boolean again,
+            final Duration limit) {
+        asRoot(
+                container,
+                carryArguments(container, target, again),
+                out -> CarriedArchive.write(source, out),
+                limit);
+    }
+
+    @Override
+    public void openFolder(final String container, final String target, final Duration limit) {
+        asRoot(container, openArguments(container, target), OutputStream::close, limit);
+    }
+
+    /**
+     * Returns the arguments of {@link #carryIn}, without the executable.
+     *
+     * @param container The task's container.
+     * @param target The path in it.
+     * @param again Whether it was there before.
+     * @return Arguments.
+     */
+    List<String> carryArguments(final String container, final String target, final boolean again) {
+        return rootStep(container, CARRY_SCRIPT, target, again ? "again" : "first");
+    }
+
+    /**
+     * Returns the arguments of {@link #openFolder}, without the executable.
+     *
+     * @param container The task's container.
+     * @param target The path in it.
+     * @return Arguments.
+     */
+    List<String> openArguments(final String container, final String target) {
+        return rootStep(container, OPEN_SCRIPT, target);
+    }
+
+    private List<String> rootStep(
+            final String container, final String script, final String... arguments) {
+        final List<String> command = new ArrayList<>(OF_ROOT);
+        command.addAll(List.of("-c", script, "sh"));
+        command.addAll(List.of(arguments));
+        return settings.exec(
+                Podman.ROOT_USER, List.of("--interactive"), settings.target(container), command);
+    }
+
+    /** Writes what a step of root's reads on its standard input, and ends it. */
+    @FunctionalInterface
+    private interface Sent {
+        void to(OutputStream out) throws IOException;
+    }
+
+    /**
+     * Runs a step of root's. Podman's own start rather than the runner's: what it reads is sent as
+     * it is made, never held whole, and one limit is for all of it.
+     */
+    private void asRoot(
+            final String container,
+            final List<String> step,
+            final Sent sent,
+            final Duration limit) {
+        final List<String> recorded = new ArrayList<>(List.of(settings.executable()));
+        recorded.addAll(step);
+        final int exit;
+        try {
+            exit =
+                    ProgramSpan.around(
+                            recorded, container, span -> sent(span, recorded, sent, limit));
+        } catch (IOException ex) {
+            throw new ContainerException(
+                    "it could not be sent"
+                            + (ex.getMessage() == null ? "" : ": " + ex.getMessage()),
+                    ex);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ContainerException("interrupted while it was sent", ex);
+        }
+        switch (exit) {
+            case 0 -> {}
+            case COPY_NO_TAR ->
+                    throw new ContainerException(
+                            "the image holds no tar outside the agent's own folders, and files are"
+                                    + " put into this container with the image's tar");
+            case 5 ->
+                    throw new ContainerException(
+                            "it, or a folder above it, is not a folder of the container's root");
+            case CARRY_OCCUPIED ->
+                    throw new ContainerException("the image holds files of its own there");
+            default ->
+                    throw new ContainerException(
+                            "the step of root in the container ended with exit code " + exit);
+        }
+    }
+
+    private static int sent(
+            final ProgramSpan span,
+            final List<String> recorded,
+            final Sent sent,
+            final Duration limit)
+            throws IOException, InterruptedException {
+        final List<String> arguments = new ArrayList<>(recorded);
+        final String named = System.getProperty(Podman.NAMED);
+        if (named != null && !named.isBlank()) {
+            arguments.set(0, named);
+        }
+        final long until = System.nanoTime() + limit.toNanos();
+        final Process process =
+                new ProcessBuilder(arguments)
+                        .redirectErrorStream(true)
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                        .start();
+        final FutureTask<Void> sending =
+                new FutureTask<>(
+                        () -> {
+                            sent.to(process.getOutputStream());
+                            return null;
+                        });
+        final Thread writing = Thread.ofPlatform().daemon().name("task-carry-in").start(sending);
+        try {
+            if (!process.waitFor(until - System.nanoTime(), TimeUnit.NANOSECONDS)) {
+                throw new TimeoutException();
+            }
+            if (process.exitValue() == 0) {
+                // A step that ended well on half an archive is none.
+                sending.get(Math.max(1, until - System.nanoTime()), TimeUnit.NANOSECONDS);
+            }
+            return process.exitValue();
+        } catch (TimeoutException ex) {
+            span.failed("TimedOut");
+            throw new ContainerException("it took longer than " + limit.toSeconds() + " seconds");
+        } catch (ExecutionException ex) {
+            span.failed("InputFailed");
+            if (ex.getCause() instanceof IOException failed) {
+                throw failed;
+            }
+            throw new IllegalStateException("the copy into a container failed", ex.getCause());
+        } finally {
+            process.destroyForcibly();
+            writing.join(GONE);
+        }
     }
 
     @Override

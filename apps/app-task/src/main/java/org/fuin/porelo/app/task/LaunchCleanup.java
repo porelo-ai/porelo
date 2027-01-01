@@ -715,9 +715,24 @@ final class LaunchCleanup {
                 // forgot the only credential that could retire it.
                 if (recorded != null) {
                     final TaskControl.Stopped removed =
-                            new TaskControl(context).remove(container, false, true);
+                            new TaskControl(context).removeAtEnd(container);
                     if (!cleanedBy(removed, notices)) return failedIfZero(code);
-                    keepRemoved(removed);
+                    if (removed.resultNotKept()) {
+                        // Stopped, as every task that is kept with nobody watching it.
+                        final TaskControl.Stopped stopped =
+                                new TaskControl(context).stop(container);
+                        if (!cleanedBy(stopped, notices)) return failedIfZero(code);
+                        notices.notice(
+                                Notice.said("kept      " + container + " - " + removed.why()));
+                        notices.notice(
+                                Notice.said(
+                                        "          'porelo task remove "
+                                                + container
+                                                + " --force' removes it, and its result is lost"));
+                        notices.flush();
+                    } else {
+                        keepRemoved(removed);
+                    }
                 } else {
                     unmade = true;
                 }

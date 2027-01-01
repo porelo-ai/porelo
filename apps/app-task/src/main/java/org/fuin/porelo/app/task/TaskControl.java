@@ -206,6 +206,10 @@ public final class TaskControl {
     /** How a removal refused because the runtime could not say whether the task runs begins. */
     static final String UNASKED = "whether it still runs could not be asked of the runtime";
 
+    /** How the detail of a removal begins that is refused for the sake of the task's result. */
+    static final String RESULT_NOT_KEPT =
+            "its result could not be fetched, and is only in the task: ";
+
     /**
      * What stopping a task did.
      *
@@ -246,6 +250,17 @@ public final class TaskControl {
          */
         public boolean unasked() {
             return outcome == Outcome.NOTHING_KNOWS && detail != null && detail.startsWith(UNASKED);
+        }
+
+        /**
+         * Tells a removal refused because the only copy of the task's result would go with it.
+         *
+         * @return Whether that is why it was refused.
+         */
+        public boolean resultNotKept() {
+            return outcome == Outcome.NOTHING_KNOWS
+                    && detail != null
+                    && detail.startsWith(RESULT_NOT_KEPT);
         }
 
         /**
@@ -480,6 +495,17 @@ public final class TaskControl {
      */
     public Stopped remove(String container, boolean rescue, boolean force) {
         return stopper().remove(container, rescue, force);
+    }
+
+    /**
+     * Removes a task at its end, where nobody is asked: as {@link #remove} with force, but refused
+     * where the only copy of its result would go with it.
+     *
+     * @param container Container name.
+     * @return What happened.
+     */
+    Stopped removeAtEnd(String container) {
+        return new TaskStopper(context, hosts, false).remove(container, false, true);
     }
 
     /**

@@ -46,6 +46,19 @@ class PodmanTest {
         return (PodmanSessions) runtime.sessions();
     }
 
+    // Harm: a removal tells of hundreds of files that Porelo put into the container itself.
+    @Test
+    void theCountOfWhatATaskAddedLeavesOutTheFoldersNamed() {
+        runner.answering(
+                "diff",
+                "A /workspace\nA /workspace/one\nA /workspace-of-mine\nC /run\nA /run/porelo\n"
+                        + "A /opt/tool\n");
+
+        assertThat(podman.addedPaths("porelo-uc-1", List.of("/workspace", "/run/porelo")))
+                .hasValue(2);
+        assertThat(podman.addedPaths("porelo-uc-1", List.of())).hasValue(5);
+    }
+
     @Test
     void asksPodmanWhereAContainerReachesTheHost() {
 

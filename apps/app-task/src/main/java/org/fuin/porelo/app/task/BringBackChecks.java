@@ -423,7 +423,7 @@ final class BringBackChecks {
             if (!up) {
                 // Nothing writes it any more. In a task that is up its run may still work.
                 try {
-                    new TaskResult(context.paths()).keepBeforeAgent(container);
+                    TaskResult.of(context).keepBeforeAgent(container);
                 } catch (final TaskResult.NotKept ex) {
                     return resultNotKept(reporter, container, project.name(), ex);
                 }
@@ -477,7 +477,7 @@ final class BringBackChecks {
                         null,
                         justEnded(container));
             }
-            new TaskResult(context.paths()).keepBeforeAgent(container);
+            TaskResult.of(context).keepBeforeAgent(container);
             return null;
         } catch (final TaskResult.NotKept ex) {
             return resultNotKept(reporter, container, project.name(), ex);

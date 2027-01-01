@@ -20,6 +20,7 @@ import org.fuin.porelo.app.model.TaskState;
 import org.fuin.porelo.app.model.UnhandedWork;
 import org.fuin.porelo.app.task.TaskControl.Outcome;
 import org.fuin.porelo.app.task.TaskControl.Stopped;
+import org.fuin.porelo.app.taskstate.CarriedFolders;
 import org.fuin.porelo.app.taskstate.HostDirectories;
 import org.fuin.porelo.app.taskstate.MemoryEnding;
 import org.fuin.porelo.app.taskstate.TaskGiven;
@@ -55,6 +56,9 @@ final class TaskStopper {
     /** Where a removal keeps the task's records before it forgets them. */
     private final TaskRecordArchive archive;
 
+    /** Whether force lets a result go that could not be fetched. */
+    private final boolean forceLosesResult;
+
     /**
      * Constructor.
      *
@@ -63,6 +67,21 @@ final class TaskStopper {
      */
     TaskStopper(
             PoreloContext context, java.util.function.Function<PoreloContext, HostPerson> hosts) {
+        this(context, hosts, true);
+    }
+
+    /**
+     * Constructor for a removal nobody is asked about.
+     *
+     * @param context Where podman and the paths come from.
+     * @param hosts The host a removal tells.
+     * @param forceLosesResult Whether force lets a result go that could not be fetched.
+     */
+    TaskStopper(
+            PoreloContext context,
+            java.util.function.Function<PoreloContext, HostPerson> hosts,
+            boolean forceLosesResult) {
+        this.forceLosesResult = forceLosesResult;
         this.context = context;
         this.hosts = hosts;
         this.archive = new TaskRecordArchive(context);
@@ -299,6 +318,11 @@ final class TaskStopper {
                 context.containers().stateOf(recorded == null ? container : recorded);
         if (state == ContainerState.UNCONFIRMED) {
             return refused(Outcome.STILL_RUNNING, null);
+        }
+        final String unfetched =
+                state == ContainerState.ABSENT ? null : TaskResult.of(context).unfetched(container);
+        if (unfetched != null) {
+            return resultNotKept(container, unfetched);
         }
         final UnhandedWork.Held held = recordedOf(container);
         if (state != ContainerState.ABSENT && !held.readable()) {
@@ -679,6 +703,16 @@ final class TaskStopper {
                     "what the workspace holds could not be asked, so nothing was removed",
                     0);
         }
+        final boolean fetched = TaskResult.of(context).isFetched(container);
+        final boolean keepsResult = purge && fetched && !(force && forceLosesResult);
+        if (keepsResult && initial != ContainerState.ABSENT) {
+            // Before its work is pushed or its agent ended: refused here, it is as it was.
+            final String unfetched =
+                    running ? fetchResult(container) : TaskResult.of(context).unfetched(container);
+            if (unfetched != null) {
+                return resultNotKept(container, unfetched);
+            }
+        }
         String rescued = null;
         if (work != null && rescue) {
             if (!running) {
@@ -764,7 +798,13 @@ final class TaskStopper {
         final java.util.OptionalLong discarded =
                 purge
                         ? context.processes()
-                                .map(told -> told.addedPaths(container))
+                                .map(
+                                        told ->
+                                                told.addedPaths(
+                                                        container,
+                                                        new CarriedFolders(
+                                                                        context.paths(), container)
+                                                                .inContainer()))
                                 .orElseGet(java.util.OptionalLong::empty)
                         : java.util.OptionalLong.of(0);
 
@@ -774,6 +814,25 @@ final class TaskStopper {
         if (running) {
             // Before its container ends: the process that waits for its run may close it first.
             runEnding(container, purge ? TaskRunRecords.REMOVED : TaskRunRecords.STOPPED);
+        }
+        String lost = null;
+        if (fetched && initial != ContainerState.ABSENT) {
+            if (running) {
+                endAgent(container);
+                lost = fetchResult(container);
+            } else {
+                lost = TaskResult.of(context).unfetched(container);
+            }
+            if (lost != null && keepsResult) {
+                // It could be fetched a moment ago: the agent is ended, and all else is kept.
+                if (running) runEnding(container, null);
+                return resultNotKept(container, lost);
+            }
+            if (lost != null && !purge) {
+                ProgramLog.line(
+                        "porelo: " + container + "'s result was not fetched: " + lost,
+                        "the result of a stopped task was not fetched");
+            }
         }
         // What became of the container decides what happens to its helpers: only one the runtime
         // confirms stopped or gone gives them up. One that may still run, because the stop failed
@@ -894,26 +953,9 @@ final class TaskStopper {
                 } catch (java.io.IOException ex) {
                     unrecorded = unwritten(container, ex);
                 }
-                if (running) {
-                    try {
-                        // Taken again, so Result answers what its agent wrote, though a listing
-                        // at its start found the file missing; a file once handed stays as handed.
-                        final String unusable =
-                                new TaskResult(context.paths()).takeAtEnd(container);
-                        if (unusable != null) {
-                            ProgramLog.line(
-                                    "porelo: " + unusable,
-                                    "the result of a stopped task can never be saved");
-                        }
-                    } catch (java.io.IOException ex) {
-                        ProgramLog.failed(
-                                "porelo: "
-                                        + container
-                                        + "'s result was not taken: "
-                                        + ex.getMessage(),
-                                "the result of a task was not taken",
-                                ex);
-                    }
+                // One that had to be fetched was, while the task still ran.
+                if (running && !fetched) {
+                    takeResult(container);
                 }
             }
         }
@@ -935,6 +977,15 @@ final class TaskStopper {
                                     "a stopped task did not leave a conversation as it should"));
         }
         final boolean removed = purge && gone;
+        final String resultLost =
+                removed && lost != null
+                        ? "its result is lost, as it was not fetched: " + lost
+                        : null;
+        if (resultLost != null) {
+            ProgramLog.line(
+                    "porelo: " + container + ": " + resultLost,
+                    "the result of a removed task is lost");
+        }
         if (removed) {
             // First, before anything is forgotten: a record that cannot be kept leaves the task's
             // records, so 'task remove' reaches it again and tries once more.
@@ -978,7 +1029,7 @@ final class TaskStopper {
             // Taken once more, and kept past the removal for whoever reads it; its next start ends
             // it.
             try {
-                new TaskResult(context.paths()).ended(container);
+                TaskResult.of(context).ended(container);
             } catch (final java.io.IOException ex) {
                 ProgramLog.failed(
                         "porelo: the file "
@@ -999,14 +1050,99 @@ final class TaskStopper {
                 helpers.size(),
                 List.copyOf(surviving),
                 removed || !Files.isDirectory(state) ? null : state,
-                surviving.isEmpty() ? null : "still running: " + String.join(", ", surviving),
+                surviving.isEmpty() ? resultLost : "still running: " + String.join(", ", surviving),
                 removed ? (discarded.isPresent() ? discarded.getAsLong() : null) : Long.valueOf(0),
                 unrecorded);
+    }
+
+    /** Refuses a removal that would take the only copy of a task's result with it. */
+    private Stopped resultNotKept(final String container, final String why) {
+        return new Stopped(
+                Outcome.NOTHING_KNOWS,
+                null,
+                null,
+                false,
+                0,
+                List.of(),
+                context.paths().tasks().containerState(container),
+                TaskControl.RESULT_NOT_KEPT + why,
+                0);
+    }
+
+    /**
+     * Fetches the result of a running task whose box is not on this machine.
+     *
+     * @return Why it was not fetched, or {@code null} when it was, or there is none.
+     */
+    private @Nullable String fetchResult(final String container) {
+        final TaskResult result = TaskResult.of(context);
+        try {
+            final String unusable = result.fetchAtEnd(container);
+            if (unusable != null) {
+                ProgramLog.line(
+                        "porelo: " + unusable, "the result of a stopped task can never be saved");
+            }
+            return result.unfetched(container);
+        } catch (final IOException ex) {
+            return "it could not be noted on this machine: " + ex.getMessage();
+        }
     }
 
     /** Says that how a task's run ended could not be kept. */
     static String unwritten(final String container, final IOException cause) {
         return "the end of " + container + "'s work record was not written: " + cause.getMessage();
+    }
+
+    /**
+     * Ends every process of the agent's in the task, so that nothing writes its result between the
+     * moment it is fetched and the stop.
+     */
+    private void endAgent(final String container) {
+        try {
+            final CommandResult ended =
+                    context.commands()
+                            .askAsRun(
+                                    container,
+                                    List.of("/bin/sh", "-c", "kill -9 -1"),
+                                    context.limits().machines(AGENT_END));
+            if (!NOT_RUN.contains(ended.exitCode())) {
+                // With no process left to end it fails, which is as good.
+                return;
+            }
+        } catch (final RuntimeException ex) {
+            // Said below as one the runtime refused, or that did not answer in time.
+        }
+        ProgramLog.line(
+                "porelo: the agent of "
+                        + container
+                        + " could not be ended before its result is taken; what it writes until the"
+                        + " stop may be lost",
+                "a task's agent could not be ended before its result was taken");
+    }
+
+    /** How long the agent's end may take: a process of its own may hold up the shell it runs in. */
+    private static final java.time.Duration AGENT_END = java.time.Duration.ofSeconds(5);
+
+    /** The exit codes with which podman says that the command itself never ran, or got lost. */
+    private static final List<Integer> NOT_RUN = List.of(125, 126, 127, 255);
+
+    /**
+     * Takes the file the task hands back, again where a listing at its start found it missing; a
+     * file once handed stays as handed. Never fails the stop.
+     */
+    private void takeResult(final String container) {
+        try {
+            final String unusable = TaskResult.of(context).takeAtEnd(container);
+            if (unusable != null) {
+                ProgramLog.line(
+                        "porelo: " + unusable, "the result of a stopped task can never be saved");
+            }
+        } catch (final IOException ex) {
+            ProgramLog.failed(
+                    "porelo: " + container + "'s result was not taken: " + ex.getMessage(),
+                    "the result of a task was not taken",
+                    ex);
+        }
     }
 
     /** Marks the task's open run as being ended, or takes that back; never fails the stop. */

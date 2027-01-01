@@ -3261,6 +3261,11 @@ public final class TaskLaunch {
         if (asked == null) {
             return CARRY_ON;
         }
+        if (!context.facts().sharesFolders(underway.project().runtime())) {
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.MACHINE_UNSUPPORTED, true, TaskRunner.EXCHANGE_UNSHARED));
+        }
         try {
             asked.refuseUnaccepted();
             exchange =
@@ -4245,6 +4250,7 @@ public final class TaskLaunch {
                             () -> certifyAndStart(runner, container, reporter),
                             () -> cardOfTheChat(container),
                             () -> verifyEgressRules(runner, container, reporter),
+                            () -> carryIn(runner, container, reporter),
                             () -> forwardNetwork(container),
                             () -> brokerReached(runner, container, reporter),
                             () -> finishStart(runner, container, reporter),
@@ -5899,6 +5905,25 @@ public final class TaskLaunch {
                         reporter,
                         StartRefusal.EGRESS_RULES_DIFFER,
                         refused.toArray(String[]::new)));
+    }
+
+    /**
+     * Puts what the task is given into its container where its runtime shares no folder with this
+     * machine, before anything else enters it: a start with a folder missing runs no agent.
+     */
+    private java.util.Optional<StartResult> carryIn(
+            final TaskRunner runner, final String container, final LaunchReporter reporter) {
+        try {
+            runner.carryIn(container, false);
+            return CARRY_ON;
+        } catch (final org.fuin.porelo.app.taskstate.CarriedFolders.NotCarried ex) {
+            // Removed, never kept: this start made the task, and nobody worked in it.
+            cleanup.removeOnRefusal();
+            final String why = String.valueOf(ex.getMessage());
+            steps.reasoned(java.util.List.of(why));
+            return java.util.Optional.of(
+                    failed(runner, container, reporter, StartRefusal.SETUP_FAILED, why));
+        }
     }
 
     /**

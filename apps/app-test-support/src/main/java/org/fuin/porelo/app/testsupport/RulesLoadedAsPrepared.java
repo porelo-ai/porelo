@@ -36,8 +36,12 @@ public final class RulesLoadedAsPrepared implements EgressEnforcement {
 
     private final PoreloContext context;
 
-    private RulesLoadedAsPrepared(final PoreloContext context) {
+    private final java.util.function.Consumer<String> compared;
+
+    private RulesLoadedAsPrepared(
+            final PoreloContext context, final java.util.function.Consumer<String> compared) {
         this.context = context;
+        this.compared = compared;
         this.nft =
                 new NftEgressEnforcement(
                         context.runner(),
@@ -62,7 +66,19 @@ public final class RulesLoadedAsPrepared implements EgressEnforcement {
      * @return The enforcement.
      */
     public static EgressEnforcement of(final PoreloContext context) {
-        return new RulesLoadedAsPrepared(context);
+        return of(context, container -> {});
+    }
+
+    /**
+     * Returns this enforcement for a context, which tells each comparison of a task's loaded rules.
+     *
+     * @param context The context it is asked by.
+     * @param compared Takes the task whose rules are compared.
+     * @return The enforcement.
+     */
+    public static EgressEnforcement of(
+            final PoreloContext context, final java.util.function.Consumer<String> compared) {
+        return new RulesLoadedAsPrepared(context, compared);
     }
 
     @Override
@@ -101,11 +117,13 @@ public final class RulesLoadedAsPrepared implements EgressEnforcement {
 
                     @Override
                     public List<String> verify(final EgressRules rules) {
+                        compared.accept(container);
                         return List.of();
                     }
 
                     @Override
                     public List<String> verify(final Path recordedRules) {
+                        compared.accept(container);
                         return List.of();
                     }
                 });

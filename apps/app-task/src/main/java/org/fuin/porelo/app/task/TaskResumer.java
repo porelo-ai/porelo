@@ -358,7 +358,7 @@ final class TaskResumer {
             return new Resumed(refused, 0, helpers, null, restored ? null : logs, said);
         }
         try {
-            new TaskResult(context.paths()).keepBeforeAgent(container);
+            TaskResult.of(context).keepBeforeAgent(container);
         } catch (final TaskResult.NotKept ex) {
             final org.fuin.porelo.wire.TaskProfile profile =
                     org.fuin.porelo.wire.TaskProfile.readFrom(
@@ -522,6 +522,24 @@ final class TaskResumer {
                     rulesDiffer(container, state, List.of(), 0, recorded, null, logs, List.of());
             if (differ != null) {
                 return differ;
+            }
+            if (!new org.fuin.porelo.app.taskstate.CarriedFolders(context.paths(), container)
+                    .complete()) {
+                // Porelo ended while it carried, and nobody was left to stop the container.
+                final List<String> said = new ArrayList<>();
+                said.add(
+                        "the files "
+                                + container
+                                + " is given are not all in it, since putting them in broke off");
+                return new Resumed(
+                        unwind(container, state, List.of(), true, said)
+                                ? Outcome.HELPERS_INCOMPLETE
+                                : Outcome.NOT_TAKEN_BACK,
+                        0,
+                        recorded.helpers().size(),
+                        null,
+                        logs,
+                        List.copyOf(said));
             }
             // Shown again on today's enforcement. Stopped, never removed, where something was
             // reached; a probe that showed nothing readable refuses the session and leaves a
@@ -844,6 +862,12 @@ final class TaskResumer {
         new TaskDone(context.paths()).clear(container);
         new TaskResult(context.paths()).clear(container);
         try {
+            new org.fuin.porelo.app.taskstate.CarriedFolders(context.paths(), container).begin();
+        } catch (IOException ex) {
+            // Kept, the mark would call a container ready that was given only a part.
+            throw new java.io.UncheckedIOException(ex);
+        }
+        try {
             new HelperEndings(state).forget();
         } catch (IOException ex) {
             problems.add("could not forget why its last helpers ended: " + ex.getMessage());
@@ -902,6 +926,11 @@ final class TaskResumer {
                     rulesDiffer(container, state, List.of(), 0, recorded, null, logs, problems);
             if (differ != null) {
                 return differ;
+            }
+            final Resumed uncarried =
+                    notCarried(container, state, List.of(), 0, recorded, null, logs, problems);
+            if (uncarried != null) {
+                return uncarried;
             }
             TaskRunner.of(context).trustCertificates(container);
             final Resumed refused =
@@ -981,7 +1010,12 @@ final class TaskResumer {
             if (differ != null) {
                 return differ;
             }
-            // Before anything is put into the container: refused here, it is as it was.
+            final Resumed uncarried =
+                    notCarried(container, state, own, started, recorded, drift, logs, problems);
+            if (uncarried != null) {
+                return uncarried;
+            }
+            // Before its authority and its session are set up: refused here, they are as they were.
             final boolean credential =
                     recorded.helpers().stream()
                             .anyMatch(helper -> CredentialWiring.BROKER.equals(helper.name()));
@@ -1509,6 +1543,47 @@ final class TaskResumer {
                 drift,
                 logs,
                 List.copyOf(said));
+    }
+
+    /**
+     * Puts what the task is given into its container again where it has no folder of this machine
+     * mounted. Where a folder does not arrive the task is taken down through {@link #unwind}.
+     *
+     * @param container The task, running, its rules compared.
+     * @param state Its state directory.
+     * @param own The helpers this resume started.
+     * @param started How many helpers this resume started.
+     * @param recorded The helpers its start recorded.
+     * @param drift What the image's drift is, or {@code null}.
+     * @param logs Where its logs are, or {@code null}.
+     * @param problems What went wrong before, said with the refusal.
+     * @return The refusal, or {@code null} when everything is in place.
+     */
+    private @Nullable Resumed notCarried(
+            final String container,
+            final Path state,
+            final List<ProcessHandle> own,
+            final int started,
+            final TaskHelpers recorded,
+            final @Nullable String drift,
+            final @Nullable Path logs,
+            final List<String> problems) {
+        try {
+            TaskRunner.of(context).carryIn(container, true);
+            return null;
+        } catch (final org.fuin.porelo.app.taskstate.CarriedFolders.NotCarried ex) {
+            final List<String> said = new ArrayList<>(problems);
+            said.add(String.valueOf(ex.getMessage()));
+            return new Resumed(
+                    unwind(container, state, own, true, said)
+                            ? Outcome.HELPERS_INCOMPLETE
+                            : Outcome.NOT_TAKEN_BACK,
+                    started,
+                    recorded.helpers().size(),
+                    drift,
+                    logs,
+                    List.copyOf(said));
+        }
     }
 
     /**

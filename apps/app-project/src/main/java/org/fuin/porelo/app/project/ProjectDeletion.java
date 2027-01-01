@@ -518,10 +518,12 @@ public final class ProjectDeletion {
                             "task "
                                     + task.name()
                                     + " was not removed: "
-                                    + removal.outcome()
-                                            .name()
-                                            .toLowerCase(Locale.ROOT)
-                                            .replace('_', ' ')
+                                    + (removal.resultNotKept()
+                                            ? removal.why()
+                                            : removal.outcome()
+                                                    .name()
+                                                    .toLowerCase(Locale.ROOT)
+                                                    .replace('_', ' '))
                                     + (removal.work() == null ? "" : " - " + removal.work())
                                     + ". Nothing else has been removed. Deal with it, or say"
                                     + " force.");

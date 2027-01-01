@@ -762,11 +762,13 @@ public class Podman
      * and therefore means nothing.
      *
      * @param container Container name or id.
+     * @param without Paths that are not counted, with everything below them.
      * @return How many paths were added: zero for a container that is not there, empty when podman
      *     cannot say.
      */
     @Override
-    public java.util.OptionalLong addedPaths(String container) {
+    public java.util.OptionalLong addedPaths(
+            final String container, final java.util.List<String> without) {
         final CommandResult result;
         try {
             result = runner.run(podman("diff", target(container)));
@@ -781,7 +783,19 @@ public class Podman
                     : java.util.OptionalLong.empty();
         }
         return java.util.OptionalLong.of(
-                result.standardOutput().lines().filter(line -> line.startsWith("A ")).count());
+                result.standardOutput()
+                        .lines()
+                        .filter(line -> line.startsWith("A "))
+                        .map(line -> line.substring(2))
+                        .filter(
+                                path ->
+                                        without.stream()
+                                                .noneMatch(
+                                                        each ->
+                                                                path.equals(each)
+                                                                        || path.startsWith(
+                                                                                each + "/")))
+                        .count());
     }
 
     @Override

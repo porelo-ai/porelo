@@ -77,9 +77,10 @@ public interface TaskProcesses {
      * Returns how many paths the container has that its image does not.
      *
      * @param container Container name or id.
+     * @param without Paths that are not counted, with everything below them: what Porelo put there.
      * @return How many paths were added, or empty when the runtime cannot say.
      */
-    java.util.OptionalLong addedPaths(String container);
+    java.util.OptionalLong addedPaths(String container, List<String> without);
 
     /**
      * Tells whether the kernel ended any process of a stopped container because memory ran out, at

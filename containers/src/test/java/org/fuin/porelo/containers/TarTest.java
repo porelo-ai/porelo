@@ -12,6 +12,7 @@ import java.util.List;
 import org.fuin.porelo.core.archive.Archive;
 import org.fuin.porelo.core.archive.TarEntry;
 import org.fuin.porelo.core.archive.TarReader;
+import org.fuin.porelo.core.archive.TarWriter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

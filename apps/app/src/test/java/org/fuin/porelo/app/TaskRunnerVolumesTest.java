@@ -71,6 +71,11 @@ class TaskRunnerVolumesTest {
     }
 
     private ContainerDescription startWithEveryMount() throws IOException {
+        return startWithEverything(new RecordingRuntime());
+    }
+
+    private ContainerDescription startWithEverything(final RecordingRuntime runtime)
+            throws IOException {
         final PoreloPaths paths = paths();
         final Path authority = paths.taskCaCertificates();
         Files.createDirectories(authority.getParent());
@@ -97,8 +102,6 @@ class TaskRunnerVolumesTest {
                   from: ubuntu:24.04
                 """),
                         "test");
-        final RecordingRuntime runtime = new RecordingRuntime();
-
         new TaskRunner(new FakeCommandRunner(), paths, runtime)
                 .start(
                         StartSpec.builder()
@@ -150,6 +153,33 @@ class TaskRunnerVolumesTest {
                                 ScreenFile.directory(state()),
                                 "/run/porelo/screen",
                                 Purpose.LIVE_CHANNEL));
+    }
+
+    // Harm: on a runtime without shared folders a task has none of what it was given, in silence.
+    @Test
+    void withoutSharedFoldersNothingIsMountedAndEachOfThemIsCarried() throws IOException {
+        final RecordingRuntime runtime = new RecordingRuntime();
+        runtime.state().sharesFolders = false;
+        Files.createDirectories(new TaskRepositories(paths(), CONTAINER).directory());
+        Files.writeString(
+                new TaskRepositories(paths(), CONTAINER).directory().resolve("a.txt"), "one");
+
+        final ContainerDescription description = startWithEverything(runtime);
+        new TaskRunner(new FakeCommandRunner(), paths(), runtime).carryIn(CONTAINER, false);
+
+        assertThat(description.volumes()).isEmpty();
+        assertThat(PodmanArguments.create(description)).doesNotContain("--volume");
+        assertThat(description.environment())
+                .as("Node reads the same authority as with a mount")
+                .containsEntry("NODE_EXTRA_CA_CERTS", "/porelo/host-ca.pem");
+        assertThat(runtime.state().tasks.get(CONTAINER).files)
+                .containsKeys("/porelo/host-ca.pem", "/run/porelo/sign")
+                .containsEntry("/run/porelo/given/request.txt", "Summarize the project.")
+                .containsEntry(
+                        "/run/porelo/guide/README.md",
+                        "Read the given files and write the result.\n")
+                .containsEntry("/workspace/a.txt", "one");
+        assertThat(runtime.state().tasks.get(CONTAINER).directories).contains("/run/porelo/result");
     }
 
     /** Starts a task whose builds may start containers from the image named. */

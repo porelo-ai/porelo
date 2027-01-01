@@ -359,7 +359,7 @@ final class TaskLifecycleMethods {
         if (!TaskResult.named(task)) {
             throw new NoSuchTask(task);
         }
-        final TaskResult results = new TaskResult(context.paths());
+        final TaskResult results = TaskResult.of(context);
         final TaskResult.Answer answer = now ? results.takeNow(task) : results.answer(task);
         if (answer != null) {
             return ResultAnswer.builder()

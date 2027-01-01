@@ -50,6 +50,10 @@ public final class RecordingFiles implements TaskFiles {
     public FileRead read(
             final String container, final String path, final long most, final Path target) {
         state.ask("read " + container);
+        final String refused = state.refusing.get("read");
+        if (refused != null) {
+            throw new ContainerException(refused);
+        }
         final RecordingRuntime.Task task = HeldTasks.of(state, container);
         if (linked(task, path)) {
             return new FileRead(FileRead.Outcome.LINKED, LINKED);
@@ -158,6 +162,46 @@ public final class RecordingFiles implements TaskFiles {
         task.owners.put(path, AGENT);
         task.modes.put(path, mode);
         return null;
+    }
+
+    /**
+     * Puts the files there as root's. What the state refuses for {@code carryIn} is refused for the
+     * target it names first, in the words behind it.
+     */
+    @Override
+    public void carryIn(
+            final String container,
+            final Path source,
+            final String target,
+            final boolean again,
+            final Duration limit) {
+        state.ask("carryIn " + container + " " + target + (again ? " again" : ""));
+        final RecordingRuntime.Task task = HeldTasks.of(state, container);
+        final String refused = state.refusing.get("carryIn " + target);
+        if (refused != null) {
+            throw new ContainerException(refused);
+        }
+        task.files.keySet().removeIf(each -> (each + "/").startsWith(target + "/"));
+        try (java.util.stream.Stream<Path> all = Files.walk(source)) {
+            for (final Path each : all.toList()) {
+                final String below = source.relativize(each).toString();
+                final String to = below.isEmpty() ? target : target + "/" + below;
+                if (Files.isDirectory(each)) {
+                    task.directories.add(to);
+                } else {
+                    task.files.put(to, Files.readString(each));
+                }
+                task.owners.put(to, "root");
+            }
+        } catch (final IOException ex) {
+            throw new ContainerException("Cannot read " + source, ex);
+        }
+    }
+
+    @Override
+    public void openFolder(final String container, final String target, final Duration limit) {
+        state.ask("openFolder " + container + " " + target);
+        HeldTasks.of(state, container).directories.add(target);
     }
 
     @Override

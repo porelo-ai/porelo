@@ -112,7 +112,7 @@ public final class TaskProcessFixture implements TaskProcesses {
     }
 
     @Override
-    public java.util.OptionalLong addedPaths(final String container) {
+    public java.util.OptionalLong addedPaths(final String container, final List<String> without) {
         return java.util.OptionalLong.of(0);
     }
 

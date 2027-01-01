@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.project.TaskRuntime;
 import org.fuin.porelo.runtime.container.ContainerRuntime;
 import org.fuin.porelo.runtime.container.ContainerState;
 import org.fuin.porelo.runtime.container.Guarantee;
@@ -449,6 +450,11 @@ public final class TestRuntimes {
         @Override
         public boolean selinuxLabels() {
             return facts.selinuxLabels();
+        }
+
+        @Override
+        public boolean sharesFolders(final TaskRuntime runtime) {
+            return facts.sharesFolders(runtime);
         }
 
         @Override

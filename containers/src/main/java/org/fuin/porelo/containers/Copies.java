@@ -20,6 +20,7 @@ import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.core.archive.ArchiveRefused;
 import org.fuin.porelo.core.archive.TarEntry;
 import org.fuin.porelo.core.archive.TarReader;
+import org.fuin.porelo.core.archive.TarWriter;
 import org.fuin.porelo.supervisor.Deadlines;
 import org.jspecify.annotations.Nullable;
 

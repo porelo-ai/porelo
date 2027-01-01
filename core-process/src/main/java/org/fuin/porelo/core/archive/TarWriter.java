@@ -1,17 +1,12 @@
-package org.fuin.porelo.containers;
+package org.fuin.porelo.core.archive;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import org.fuin.porelo.core.archive.TarEntry;
-import org.fuin.porelo.core.archive.TarReader;
 
-/**
- * Writes an archive anew from what was read of another, in the one form that GNU's tar, busybox and
- * Docker's own tools read alike.
- */
-final class TarWriter {
+/** Writes an archive in the one form that GNU's tar, busybox and Docker's own tools read alike. */
+public final class TarWriter {
 
     private static final int BLOCK = TarReader.BLOCK;
 
@@ -24,12 +19,22 @@ final class TarWriter {
 
     private int filling;
 
-    TarWriter(final OutputStream out) {
+    /**
+     * Constructor with the stream.
+     *
+     * @param out Where the archive goes.
+     */
+    public TarWriter(final OutputStream out) {
         this.out = out;
     }
 
-    /** Begins an entry, whose content follows with {@link #write}. */
-    void put(final TarEntry entry) throws IOException {
+    /**
+     * Begins an entry, whose content follows with {@link #write}.
+     *
+     * @param entry Its head.
+     * @throws IOException When the stream takes no more.
+     */
+    public void put(final TarEntry entry) throws IOException {
         done();
         final char type =
                 switch (entry.kind()) {
@@ -100,7 +105,14 @@ final class TarWriter {
         head.put(at, (byte) 0x80);
     }
 
-    void write(final byte[] bytes, final int length) throws IOException {
+    /**
+     * Writes content of the entry begun.
+     *
+     * @param bytes Holds it, from the first byte on.
+     * @param length How many bytes of it are written.
+     * @throws IOException When the stream takes no more.
+     */
+    public void write(final byte[] bytes, final int length) throws IOException {
         if (length > left) {
             throw new IllegalArgumentException("more than the entry's size");
         }
@@ -108,8 +120,12 @@ final class TarWriter {
         left -= length;
     }
 
-    /** Fills up the last block of an entry whose content is all written. */
-    void done() throws IOException {
+    /**
+     * Fills up the last block of an entry whose content is all written.
+     *
+     * @throws IOException When the stream takes no more.
+     */
+    public void done() throws IOException {
         if (left != 0) {
             throw new IllegalStateException("an entry is not whole");
         }
@@ -117,8 +133,12 @@ final class TarWriter {
         filling = 0;
     }
 
-    /** Ends the archive, without which no reader takes it as whole. */
-    void end() throws IOException {
+    /**
+     * Ends the archive, without which no reader takes it as whole.
+     *
+     * @throws IOException When the stream takes no more.
+     */
+    public void end() throws IOException {
         done();
         out.write(new byte[2 * BLOCK]);
         out.flush();

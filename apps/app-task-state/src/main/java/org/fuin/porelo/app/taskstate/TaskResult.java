@@ -20,9 +20,13 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.account.FileLocks;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.base.JsonException;
+import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.runtime.ContainerException;
+import org.fuin.porelo.runtime.container.FileRead;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -33,9 +37,62 @@ import org.jspecify.annotations.Nullable;
  * <p>The box is the only part mounted into the task. What was taken lives beside it, where the
  * agent cannot reach, and is answered after the container is gone and after the task is removed.
  *
+ * <p>Where the task's runtime shares no folder with this machine, the box is a folder in the task
+ * and stays empty here: the file is then fetched out of the running task, and goes through the same
+ * checks. A task that does not run hands back nothing more; what was kept of it stays.
+ *
  * @param paths The machine's roots.
+ * @param fetch Fetches the file of such a task, or {@code null} for a reader that only answers what
+ *     is kept.
  */
-public record TaskResult(PoreloPaths paths) {
+public record TaskResult(PoreloPaths paths, @Nullable Fetch fetch) {
+
+    /** Reads the file of a task whose box is not on this machine. */
+    @FunctionalInterface
+    public interface Fetch {
+
+        /**
+         * Reads it as the agent.
+         *
+         * @param container The task.
+         * @param path The file in the task.
+         * @param most The most bytes read.
+         * @param target A new file of this account's.
+         * @return How it ended, or {@code null} when the task does not run.
+         * @throws IOException When that cannot be told.
+         */
+        @Nullable FileRead read(String container, String path, long most, Path target)
+                throws IOException;
+    }
+
+    /**
+     * Constructor for a reader that fetches nothing.
+     *
+     * @param paths The machine's roots.
+     */
+    public TaskResult(final PoreloPaths paths) {
+        this(paths, null);
+    }
+
+    /**
+     * Returns the results of a machine's tasks, each fetched from where it is.
+     *
+     * @param context The machine.
+     * @return The results.
+     */
+    public static TaskResult of(final PoreloContext context) {
+        return new TaskResult(
+                context.paths(),
+                (container, path, most, target) ->
+                        switch (context.containers().runs(container)) {
+                            case RUNS -> context.files().read(container, path, most, target);
+                            case ENDED -> null;
+                            case UNANSWERED ->
+                                    throw new IOException(
+                                            "the container runtime did not say whether the task"
+                                                    + " runs");
+                        });
+    }
 
     /** Where the box appears inside the container. */
     public static final String MOUNT = "/run/porelo/result";
@@ -57,6 +114,12 @@ public record TaskResult(PoreloPaths paths) {
     private static final String CONTENT = "taken";
 
     private static final String HELD = "held";
+
+    /** Says that the box is a folder in the task and not on this machine. */
+    private static final String FETCHED = "fetched";
+
+    /** Why the file could not be fetched before the task's stop, while that is so. */
+    private static final String UNFETCHED = "unfetched";
 
     private static final String LOCK = "result.lock";
 
@@ -99,7 +162,8 @@ public record TaskResult(PoreloPaths paths) {
      *
      * @param name The file's name, as its start gave it.
      * @param state Whether it was handed back, or why not.
-     * @param bytes Its size: what was read, or for one too large the size its attributes give.
+     * @param bytes Its size: what was read, or for one too large the size its attributes give; for
+     *     one fetched from the task one byte more than {@link #MOST}, as no more of it is read.
      */
     public record Taken(String name, State state, long bytes) {
 
@@ -145,9 +209,10 @@ public record TaskResult(PoreloPaths paths) {
 
     /**
      * What the record keeps beside what was taken: when its content was taken, and whether the take
-     * was final, a declared end's, which no later take replaces.
+     * was final, a declared end's, which no later take replaces, and whether it is of an earlier
+     * run, which the next take of this one replaces whatever it finds.
      */
-    private record Kept(Taken taken, @Nullable String takenAt, boolean last) {}
+    private record Kept(Taken taken, @Nullable String takenAt, boolean last, boolean earlier) {}
 
     /**
      * Says why a name cannot be a result file's, or {@code null} when it can.
@@ -240,6 +305,28 @@ public record TaskResult(PoreloPaths paths) {
     }
 
     /**
+     * Notes that the task's box is a folder in the task, which shares none with this machine.
+     *
+     * @param container The task, being made now.
+     * @throws IOException Noting it failed.
+     */
+    void fetched(final String container) throws IOException {
+        staged(directory(container), FETCHED, new byte[0]);
+    }
+
+    /**
+     * Tells whether the task's file is fetched out of the task, which only works while it runs.
+     *
+     * @param container The task.
+     * @return {@code true} when its box is not on this machine.
+     */
+    public boolean isFetched(final String container) {
+        return named(container)
+                && Files.isRegularFile(
+                        directory(container).resolve(FETCHED), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /**
      * Returns the host path of the task's box.
      *
      * @param container The task.
@@ -296,9 +383,10 @@ public record TaskResult(PoreloPaths paths) {
         if (answer == null) return null;
         final State found = answer.found() != null ? answer.found() : answer.taken().state();
         final String name = answer.taken().name();
-        final Path file = box(container).resolve(name);
+        final boolean fetched = isFetched(container);
+        final Path file = fetched ? inTask(name) : box(container).resolve(name);
         if (found != State.TOO_LARGE && found != State.UNREADABLE
-                || !Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+                || !fetched && !Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
             return null;
         }
         return "The result of "
@@ -308,11 +396,45 @@ public record TaskResult(PoreloPaths paths) {
                 + (found == State.TOO_LARGE
                         ? " is larger than 1 MiB"
                         : " is not a readable text file")
-                + ". It is still there, on the machine "
-                + container
-                + " runs on: "
-                + file
+                + ". "
+                + there(container, file)
                 + ". The next run can overwrite it.";
+    }
+
+    /**
+     * Fetches the file of a task that is about to be stopped or removed, and notes that it was not
+     * until it was: the note outlives this program, for a removal that comes later.
+     *
+     * @param container The task, running, its box not on this machine.
+     * @return What a person is told of a file that can never be kept, or {@code null}; what was not
+     *     fetched is what {@link #unfetched} answers then.
+     * @throws IOException Noting it failed.
+     */
+    public @Nullable String fetchAtEnd(final String container) throws IOException {
+        noteUnfetched(directory(container), "the task had ended");
+        try {
+            return takeAtEnd(container);
+        } catch (final IOException | RuntimeException ex) {
+            // Noted with its cause.
+            return null;
+        }
+    }
+
+    /**
+     * Says why the last fetch of a task's file failed, as long as none succeeded since.
+     *
+     * @param container The task.
+     * @return Why, or {@code null} when nothing is known to be missing; always so for a task whose
+     *     box is on this machine.
+     */
+    public @Nullable String unfetched(final String container) {
+        if (!isFetched(container)) return null;
+        final Path note = directory(container).resolve(UNFETCHED);
+        if (!Files.exists(note, LinkOption.NOFOLLOW_LINKS)) return null;
+        final byte[] why = bounded(note, MOST_RECORD);
+        return why == null || why.length == 0
+                ? "the cause could not be written down, as on a full disk"
+                : new String(why, StandardCharsets.UTF_8).replaceAll("\\p{Cntrl}+", " ");
     }
 
     /**
@@ -360,6 +482,37 @@ public record TaskResult(PoreloPaths paths) {
     }
 
     private @Nullable Answer taking(final String container, final boolean last) throws IOException {
+        try {
+            return takingNoted(container, last);
+        } catch (final IOException | RuntimeException ex) {
+            if (isFetched(container)) {
+                final Throwable cause = ex.getCause();
+                final String detail = cause == null ? null : cause.getMessage();
+                noteUnfetched(
+                        directory(container),
+                        ex.getMessage() + (detail == null ? "" : ": " + detail));
+            }
+            throw ex;
+        }
+    }
+
+    /**
+     * Notes that the file was not fetched, until a fetch succeeds. Where nothing can be written, as
+     * on a full disk, the note is a second name of a file that is there, and says no cause.
+     */
+    private static void noteUnfetched(final Path directory, final String why) throws IOException {
+        try {
+            staged(directory, UNFETCHED, why.getBytes(StandardCharsets.UTF_8));
+        } catch (final IOException ex) {
+            final Path note = directory.resolve(UNFETCHED);
+            if (!Files.exists(note, LinkOption.NOFOLLOW_LINKS)) {
+                Files.createLink(note, directory.resolve(FETCHED));
+            }
+        }
+    }
+
+    private @Nullable Answer takingNoted(final String container, final boolean last)
+            throws IOException {
         final Path directory = directory(container);
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return null;
         return locked(
@@ -368,6 +521,7 @@ public record TaskResult(PoreloPaths paths) {
                             final String name = name(container);
                             final Kept before = kept(container);
                             if (name == null || before != null && before.last()) {
+                                Files.deleteIfExists(directory.resolve(UNFETCHED));
                                 return java.util.Optional.ofNullable(
                                         before == null ? null : answered(container, before, null));
                             }
@@ -379,16 +533,25 @@ public record TaskResult(PoreloPaths paths) {
                                     handed == null
                                             ? null
                                             : bounded(directory.resolve(CONTENT), MOST + 1);
-                            final Taken now = fromBox(directory, name);
+                            final boolean replaced = before != null && before.earlier();
+                            final Taken now =
+                                    isFetched(container)
+                                            ? fromTask(container, directory, name)
+                                            : fromBox(directory, name);
+                            if (now == null) {
+                                // Nothing can be fetched any more: what was kept stays.
+                                return java.util.Optional.ofNullable(
+                                        before == null ? null : answered(container, before, null));
+                            }
                             final Kept kept;
                             final State found;
-                            if (now.state() != State.HANDED && handed != null) {
+                            if (now.state() != State.HANDED && handed != null && !replaced) {
                                 // Nothing usable now: the earlier handed file stays, untouched.
-                                kept = new Kept(handed.taken(), handed.takenAt(), last);
+                                kept = new Kept(handed.taken(), handed.takenAt(), last, false);
                                 found = now.state();
                             } else if (now.state() != State.HANDED) {
                                 Files.deleteIfExists(directory.resolve(CONTENT));
-                                kept = new Kept(now, null, last);
+                                kept = new Kept(now, null, last, false);
                                 found = null;
                             } else {
                                 final byte[] content =
@@ -401,7 +564,7 @@ public record TaskResult(PoreloPaths paths) {
                                                         && java.util.Arrays.equals(earlier, content)
                                                 ? handed.takenAt()
                                                 : takenAfter(handed);
-                                kept = new Kept(now, at, last);
+                                kept = new Kept(now, at, last, false);
                                 found = null;
                             }
                             if (!kept.equals(before)) {
@@ -418,6 +581,7 @@ public record TaskResult(PoreloPaths paths) {
                                     throw ex;
                                 }
                             }
+                            Files.deleteIfExists(directory.resolve(UNFETCHED));
                             return java.util.Optional.of(answered(container, kept, found));
                         })
                 .orElse(null);
@@ -495,8 +659,18 @@ public record TaskResult(PoreloPaths paths) {
         }
 
         private String where(final String container) {
-            return ". The file is still there, on the machine " + container + " runs on: " + file;
+            return ". " + there(container, file).replaceFirst("^It", "The file");
         }
+    }
+
+    private static Path inTask(final String name) {
+        return Path.of(MOUNT, name);
+    }
+
+    private static String there(final String container, final Path file) {
+        return file.startsWith(MOUNT)
+                ? "It is still there, in the task " + container + ": " + file
+                : "It is still there, on the machine " + container + " runs on: " + file;
     }
 
     /**
@@ -512,6 +686,10 @@ public record TaskResult(PoreloPaths paths) {
             take(container);
         } catch (final IOException ex) {
             final String name = name(container);
+            if (name != null && isFetched(container)) {
+                // Whether one is there is just what could not be told.
+                throw new NotKept(ex, inTask(name));
+            }
             final Path file = name == null ? null : box(container).resolve(name);
             if (file != null && unkept(container, file)) throw new NotKept(ex, file);
         }
@@ -592,8 +770,48 @@ public record TaskResult(PoreloPaths paths) {
         final Map<String, Object> record = new LinkedHashMap<>(kept.taken().asMap());
         if (kept.takenAt() != null) record.put("takenAt", kept.takenAt());
         if (kept.last()) record.put("final", true);
+        if (kept.earlier()) record.put("earlier", true);
         return record;
     }
+
+    /** Fetches the file out of the running task; {@code null} when it does not run. */
+    private @Nullable Taken fromTask(
+            final String container, final Path directory, final String name) throws IOException {
+        if (fetch == null) return null;
+        final Path held = directory.resolve(HELD);
+        deleteTree(held);
+        try {
+            // New each time, and this account's alone before a byte of it is there.
+            Files.createFile(
+                    held,
+                    PosixFilePermissions.asFileAttribute(
+                            PosixFilePermissions.fromString("rw-------")));
+            final FileRead read;
+            try {
+                read = fetch.read(container, inTask(name).toString(), MOST + 1L, held);
+            } catch (ContainerException | CommandException ex) {
+                throw new IOException("it could not be read in the task", ex);
+            }
+            if (read == null) return null;
+            return switch (read.outcome()) {
+                case READ -> read(directory, held, name);
+                case MISSING -> new Taken(name, State.MISSING, 0);
+                case LINKED, NOT_A_FILE -> new Taken(name, State.UNREADABLE, 0);
+                case FAILED -> {
+                    if (read.exitCode() == REFUSED_TO_AGENT) {
+                        yield new Taken(name, State.UNREADABLE, 0);
+                    }
+                    throw new IOException(
+                            "reading it in the task ended with exit code " + read.exitCode());
+                }
+            };
+        } finally {
+            deleteTree(held);
+        }
+    }
+
+    /** The read's exit code for a file there that the agent itself may not open. */
+    private static final int REFUSED_TO_AGENT = 1;
 
     private Taken fromBox(final Path directory, final String name) throws IOException {
         final Path box = directory.resolve(BOX);
@@ -732,7 +950,8 @@ public record TaskResult(PoreloPaths paths) {
                 return new Kept(
                         new Taken(name, state, size.getAsLong()),
                         takenAt,
-                        Boolean.TRUE.equals(fields.get("final")));
+                        Boolean.TRUE.equals(fields.get("final")),
+                        Boolean.TRUE.equals(fields.get("earlier")));
             }
         } catch (JsonException ex) {
             return null;
@@ -806,6 +1025,22 @@ public record TaskResult(PoreloPaths paths) {
             locked(
                     directory,
                     () -> {
+                        final Kept kept = isFetched(container) ? kept(container) : null;
+                        if (kept != null && kept.taken().state() == State.HANDED) {
+                            // The only copy on this machine until this run's own is fetched.
+                            staged(
+                                    directory,
+                                    RECORD,
+                                    Json.write(
+                                                    recordOf(
+                                                            new Kept(
+                                                                    kept.taken(),
+                                                                    kept.takenAt(),
+                                                                    false,
+                                                                    true)))
+                                            .getBytes(StandardCharsets.UTF_8));
+                            return java.util.Optional.of(true);
+                        }
                         Files.deleteIfExists(directory.resolve(RECORD));
                         Files.deleteIfExists(directory.resolve(CONTENT));
                         return java.util.Optional.of(true);
@@ -839,6 +1074,8 @@ public record TaskResult(PoreloPaths paths) {
                 () -> {
                     deleteTree(directory.resolve(BOX));
                     deleteTree(directory.resolve(HELD));
+                    Files.deleteIfExists(directory.resolve(FETCHED));
+                    Files.deleteIfExists(directory.resolve(UNFETCHED));
                     Files.deleteIfExists(directory.resolve(NAME));
                     return true;
                 });

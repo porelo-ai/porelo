@@ -71,6 +71,32 @@ public interface TaskFiles {
     String write(String container, String path, Path content, String mode);
 
     /**
+     * Puts a file or a folder of this machine into a running container as root's own, for a runtime
+     * that mounts none: the agent reads it and can neither change, replace nor remove it. It is
+     * unpacked by the image's own {@code tar} where only root can write, and put in place whole.
+     *
+     * @param container Container name.
+     * @param source The file or folder on this machine; no link in it is followed.
+     * @param target Its absolute path in the container, every folder above it root's.
+     * @param again Whether the container was given it before, which is then replaced. Otherwise
+     *     anything there but an empty folder is the image's, and is refused.
+     * @param limit How long it may take.
+     * @throws org.fuin.porelo.runtime.ContainerException When it is not in place, saying why in
+     *     Porelo's words.
+     */
+    void carryIn(String container, Path source, String target, boolean again, Duration limit);
+
+    /**
+     * Makes a folder in a running container that the agent can write into, where none is yet.
+     *
+     * @param container Container name.
+     * @param target Its absolute path in the container, every folder above it root's.
+     * @param limit How long it may take.
+     * @throws org.fuin.porelo.runtime.ContainerException When it is not there.
+     */
+    void openFolder(String container, String target, Duration limit);
+
+    /**
      * Tells whether {@link #archive} reaches a container's files while it runs. A runtime that
      * cannot be asked throws {@link org.fuin.porelo.core.process.CommandException}.
      *

@@ -66,6 +66,9 @@ public final class RecordingRuntime implements ContainerRuntime {
         /** Whether it gives its containers an SELinux label. */
         public boolean selinuxLabels;
 
+        /** Whether a container can have folders of this machine mounted. */
+        public boolean sharesFolders = true;
+
         /** The address a container reaches this host at, or {@code null} when it cannot be told. */
         public @Nullable String hostAddress = "169.254.1.2";
 

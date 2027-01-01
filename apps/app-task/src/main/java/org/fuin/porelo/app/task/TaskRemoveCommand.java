@@ -179,6 +179,7 @@ public class TaskRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
             String next;
             // Nothing a person settles here answers a runtime that could not be asked.
             while (!result.unasked()
+                    && !result.resultNotKept()
                     && offered.add(result.outcome())
                     && (next =
                                     nextTry(
@@ -246,6 +247,11 @@ public class TaskRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
                     // Force changes nothing here: whether it runs is asked all the same.
                     err.flush();
                     return 69;
+                }
+                if (result.resultNotKept()) {
+                    err.println("       --force removes the task, and its result is lost with it.");
+                    err.flush();
+                    return 65;
                 }
                 // Not "start it to see": after a restart the record this needs is the one that is
                 // gone, so that advice would name a way out that does not exist in this state.
