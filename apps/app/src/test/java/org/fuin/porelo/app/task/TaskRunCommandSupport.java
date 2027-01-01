@@ -58,10 +58,25 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.file.ProjectReader;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.junit.jupiter.api.AfterEach;
 import picocli.CommandLine;
 
 /** Shared fixtures for the split command tests. */
 abstract class TaskRunCommandSupport {
+
+    /** The program named in place of podman before the test, or {@code null} for none. */
+    private final @org.jspecify.annotations.Nullable String podmanBefore =
+            System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
+
+    /** Else the next class of this process starts a program in a folder that is gone. */
+    @AfterEach
+    void podmanIsNamedAsBefore() {
+        if (podmanBefore == null) {
+            System.clearProperty(org.fuin.porelo.runtime.Podman.NAMED);
+        } else {
+            System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, podmanBefore);
+        }
+    }
 
     /**
      * The container's process as the runtime answers it: a live one, since a helper enters only a
