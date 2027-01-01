@@ -35,7 +35,9 @@ Take the exclusive forge.conf flock and validate the people records, subordinate
 files and required programs before revoking access. Finish pending locks first.
 Reuse the follow's purge: revoke SSH, group, session and forge access, expel Matrix
 identities, drop forge tokens and identities, stop tasks then clear the vault as the
-person, disable linger, terminate sessions, stop the manager and userdel --remove.
+person, disable linger, terminate sessions, stop the manager, remove the home on its own
+file system alone, then userdel --remove. A home that is not a folder of the person's own
+or cannot be removed refuses, names the folder and keeps the account and the record.
 Missing optional porelo skips only its operations. A nonzero vault clear is accepted
 only for exit 1 with a valid, unrefused answer keeping transport accounts elsewhere alone.
 Temporarily lifted expiry is restored and the manager stopped even on cleanup failure.

@@ -7,7 +7,9 @@ import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -1067,8 +1069,10 @@ final class FollowPeople {
                 c.runtime.stopManager(account.uid());
                 stopped(login, account.uid());
                 processesEnded(login, account.uid());
-                nothingMounted(login, "the person stays locked; run the purge again");
-                c.command(List.of("userdel", "--remove", login));
+                final var looked =
+                        nothingMounted(login, "the person stays locked; run the purge again");
+                removeHome(looked);
+                deleteAccount(login);
                 deleted = true;
             } finally {
                 if (!deleted) {
@@ -1136,11 +1140,14 @@ final class FollowPeople {
         }
         c.runtime.require("gpasswd");
         if (uid != null) {
-            c.runtime.require("loginctl", "usermod", "systemctl", "userdel", "pgrep", "kill");
+            c.runtime.require("loginctl", "usermod", "systemctl", "userdel", "pgrep", "kill", "rm");
             if (c.runtime.available("porelo")) {
                 c.runtime.require("runuser", "env");
             }
             nothingMounted(login, "nothing was changed");
+            if (c.runtime.available("porelo")) {
+                homeToAnswerFrom(login);
+            }
         }
         if (serverTakenOff) {
             new ProjectGiveBack(c.files, c.runtime)
@@ -1323,11 +1330,14 @@ final class FollowPeople {
     }
 
     /**
-     * Refuses while anything is mounted at or below the person's home: userdel deletes what it
-     * finds there, on another file system too, and that need not be the person's.
+     * Refuses while anything is mounted at or below the person's home: it would be deleted with the
+     * home, and that need not be the person's.
+     *
+     * @return The account as it was looked at, whose home is the one to remove.
      */
-    private void nothingMounted(String login, String then) throws IOException {
-        final String named = c.runtime.required(login).home();
+    private ProjectRuntime.Account nothingMounted(String login, String then) throws IOException {
+        final var account = c.runtime.required(login);
+        final String named = account.home();
         final Path home = c.path(named);
         final Set<String> homes = new TreeSet<>(Set.of(named));
         if (Files.exists(home)) {
@@ -1350,6 +1360,106 @@ final class FollowPeople {
                             + "; "
                             + then);
         }
+        return account;
+    }
+
+    /**
+     * Removes the person's home, on its own file system alone, before their account: userdel
+     * deletes the account first, and a home it then leaves belongs to a uid that another account
+     * can get.
+     */
+    private void removeHome(ProjectRuntime.Account account) throws IOException {
+        final Path home = c.path(account.home());
+        final Map<String, Object> attributes;
+        try {
+            attributes = c.files.attributes(home);
+        } catch (NoSuchFileException ex) {
+            return;
+        }
+        final String named = FollowContext.printable(account.home());
+        final int mode =
+                (int)
+                        java.util.Objects.requireNonNull(
+                                attributes.get("mode"), "Unix attributes include mode");
+        final Number owner =
+                (Number)
+                        java.util.Objects.requireNonNull(
+                                attributes.get("uid"), "Unix attributes include uid");
+        if ((mode & 0170000) != 0040000 || owner.longValue() != account.uid()) {
+            throw new HostRefusal(
+                    65,
+                    named
+                            + " is not a folder of "
+                            + account.login()
+                            + "'s own and is not removed; the account stays; run the purge again");
+        }
+        String said;
+        try {
+            // It does not enter a file system that was mounted since the last look.
+            final var removed =
+                    c.run(
+                            List.of("rm", "-rf", "--one-file-system", "--", home.toString()),
+                            new byte[0],
+                            c.runtime.limits().machines(COMMAND));
+            if (removed.exitCode() == 0 && !c.files.exists(home)) {
+                return;
+            }
+            said = removed.words();
+        } catch (HostRefusal ex) {
+            said = ": " + ex.getMessage();
+        }
+        throw new HostRefusal(
+                69,
+                "the home of "
+                        + account.login()
+                        + " cannot be removed: "
+                        + named
+                        + said
+                        + "; the account stays; run the purge again");
+    }
+
+    /**
+     * Gives an account an empty home where none stands: a purge that broke off after removing it is
+     * run again, and each first asks the person's own porelo, which writes in the home. It is made
+     * beside its place and moved there, so one that stands is the person's from the start.
+     */
+    private void homeToAnswerFrom(String login) throws IOException {
+        final var account = c.runtime.required(login);
+        final Path home = c.path(account.home());
+        if (c.files.exists(home)) {
+            return;
+        }
+        final Path parent = ProjectFiles.parent(home);
+        c.files.directory(parent, false, false);
+        final Path made = Files.createTempDirectory(parent, ".porelo-host-home-");
+        try {
+            // Its mode lets nobody else in, so the group stays root's.
+            c.files.owner(
+                    made,
+                    (int) account.uid(),
+                    (int) Files.getAttribute(made, "unix:gid", LinkOption.NOFOLLOW_LINKS));
+            Files.move(made, home, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(made);
+        }
+    }
+
+    /** Deletes the account, whose mail only userdel knows, once its home is gone. */
+    private void deleteAccount(String login) throws IOException {
+        final var deleted =
+                c.run(
+                        List.of("userdel", "--remove", login),
+                        new byte[0],
+                        c.runtime.limits().machines(COMMAND));
+        if (deleted.exitCode() == 0) {
+            return;
+        }
+        final String said = "userdel failed (exit " + deleted.exitCode() + ")" + deleted.words();
+        if (c.runtime.find(login) != null) {
+            throw new HostRefusal(69, said);
+        }
+        // It also fails for what it leaves once the account is gone, such as its mailbox.
+        c.err.println("porelo-host: the account " + login + " is gone; " + said);
     }
 
     /** Whoever is in it reads and changes files of other accounts through the system's libvirt. */

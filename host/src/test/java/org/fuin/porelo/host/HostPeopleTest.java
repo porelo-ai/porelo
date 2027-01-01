@@ -467,6 +467,7 @@ class HostPeopleTest {
                 "userdel",
                 "pgrep",
                 "kill",
+                "rm",
                 "runuser",
                 "env"
             })
@@ -561,10 +562,16 @@ class HostPeopleTest {
         assertThat(f.commands.subList(0, clearing))
                 .as("task stop precedes vault clear")
                 .anyMatch(a -> a.contains("task") && a.contains("--all"));
-        assertThat(f.commands.get(f.commands.size() - 5))
-                .as("manager ends synchronously before userdel")
+        final int removing =
+                f.commands.indexOf(
+                        f.commands.stream()
+                                .filter(a -> a.contains("rm"))
+                                .findFirst()
+                                .orElseThrow());
+        assertThat(f.commands.get(removing - 4))
+                .as("manager ends synchronously before the home goes")
                 .contains("systemctl", "stop");
-        assertThat(f.commands.get(f.commands.size() - 4))
+        assertThat(f.commands.get(removing - 3))
                 .as("and is seen inactive before it")
                 .contains("systemctl", "is-active");
         assertThat(f.commands.getLast())
@@ -816,6 +823,7 @@ class HostPeopleTest {
     void aHomeWithSomethingMountedInItIsNotDeleted(final String at, final boolean meanwhile)
             throws Exception {
         due();
+        final Path home = home();
         final String mount = "40 25 0:40 / " + at + " rw - ext4 /dev/y rw\n";
         if (meanwhile) {
             f.before =
@@ -838,6 +846,7 @@ class HostPeopleTest {
         assertThat(answer.err()).contains("mounted in the home of bob", ": " + at + "; ");
         assertThat(f.commands).noneMatch(a -> a.getFirst().endsWith("userdel"));
         assertThat(f.accounts).containsKey("bob");
+        assertThat(home.resolve("disk/photo")).as("what is mounted is not emptied").exists();
         if (!meanwhile) {
             assertThat(f.commands).noneMatch(a -> a.contains("clear"));
         }
@@ -846,6 +855,204 @@ class HostPeopleTest {
         f.write("/proc/self/mountinfo", "25 1 0:23 / / rw - ext4 /dev/x rw\n");
         final var again = purge();
         assertThat(again.code()).as(again.err()).isZero();
+    }
+
+    /** Bob's home with files of his, one of them in the folder {@code disk}. */
+    private Path home() throws Exception {
+        f.write("/home/bob/notes/plan", "a plan\n");
+        f.write("/home/bob/disk/photo", "a photo\n");
+        final Path home = f.path("/home/bob");
+        final int bob = f.accounts.get("bob").intValue();
+        f.project.files.owner(home, bob, bob);
+        return home;
+    }
+
+    private void purged() {
+        final var answer = purge();
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(f.path("/home/bob")).as("the home is gone").doesNotExist();
+        assertThat(f.accounts).as("and the account").doesNotContainKey("bob");
+        assertThat(f.path("/etc/porelo-host/people/bob.conf")).as("and the record").doesNotExist();
+    }
+
+    // Harm: the account goes and its home stays, under a uid a later account can be given.
+    @Test
+    void aHomeThatCannotBeRemovedKeepsTheAccountAndTheRecordUntilItCan() throws Exception {
+        due();
+        final Path notes = home().resolve("notes");
+        Files.setAttribute(notes, "unix:mode", 0500);
+        try {
+            refused(purge(), 69, "the home of bob cannot be removed: /home/bob");
+            assertThat(notes.resolve("plan")).exists();
+            assertThat(f.commands).noneMatch(a -> a.getFirst().endsWith("userdel"));
+            assertThat(f.read("/etc/porelo-host/people/bob.conf"))
+                    .contains("locked=true\n", "lock=pending\n");
+            assertThat(new HostRecords(f.host).purged()).isEmpty();
+        } finally {
+            Files.setAttribute(notes, "unix:mode", 0700);
+        }
+
+        purged();
+    }
+
+    // Harm: a removal that is cut off, or leaves a folder mounted since the last look, counts as
+    // done, and the account goes.
+    @ParameterizedTest
+    @ValueSource(strings = {"cut-off", "mounted-since"})
+    void aRemovalThatDoesNotEndWellKeepsTheAccount(final String why) throws Exception {
+        due();
+        final Path home = home();
+        if (why.equals("cut-off")) {
+            f.before =
+                    argv -> {
+                        if (argv.getFirst().endsWith("rm")) {
+                            throw new IOException("Host program exceeded its timeout");
+                        }
+                    };
+        } else {
+            f.override =
+                    argv ->
+                            argv.getFirst().endsWith("rm")
+                                    ? new HostPrograms.Result(
+                                            1,
+                                            "",
+                                            "rm: skipping 'disk', since it's on a different device\n")
+                                    : null;
+        }
+
+        final var answer = purge();
+
+        refused(answer, 69, "the home of bob cannot be removed: /home/bob");
+        if (why.equals("mounted-since")) {
+            assertThat(answer.err()).as("with what rm said").contains("on a different device");
+        }
+        assertThat(home.resolve("disk/photo")).exists();
+
+        f.override = argv -> null;
+        f.before = argv -> {};
+        purged();
+    }
+
+    // Harm: a folder that is not the person's, or what a link names, is deleted in their name.
+    @ParameterizedTest
+    @ValueSource(strings = {"another-owner", "link", "file"})
+    void aHomeThatIsNoFolderOfThePersonsIsNotRemoved(final String why) throws Exception {
+        due();
+        final Path home = f.path("/home/bob");
+        final int bob = f.accounts.get("bob").intValue();
+        switch (why) {
+            case "another-owner" -> {
+                home();
+                f.project.files.owner(home, bob + 1, bob + 1);
+            }
+            case "link" -> {
+                f.write("/home/other/photo", "a photo\n");
+                Files.createSymbolicLink(home, f.path("/home/other"));
+                f.project.files.owner(home, bob, bob);
+            }
+            default -> {
+                f.write("/home/bob", "a file\n");
+                f.project.files.owner(home, bob, bob);
+            }
+        }
+
+        refused(purge(), 65, "/home/bob is not a folder of bob's own");
+
+        assertThat(Files.exists(home, LinkOption.NOFOLLOW_LINKS)).isTrue();
+        assertThat(f.commands)
+                .noneMatch(a -> a.getFirst().endsWith("rm"))
+                .noneMatch(a -> a.getFirst().endsWith("userdel"));
+    }
+
+    /** What the person's own porelo answers, which needs a home that is theirs. */
+    private HostPrograms.Result atHome(final List<String> argv) {
+        if (!argv.contains("bob") || !argv.contains("hold-starts") && !asks(argv)) {
+            return null;
+        }
+        try {
+            final var home = f.project.files.attributes(f.path("/home/bob"));
+            if (((Number) home.get("uid")).longValue() == f.accounts.get("bob")) {
+                return asks(argv) ? half : null;
+            }
+        } catch (final IOException ex) {
+            // There is none.
+        }
+        return new HostPrograms.Result(1, "", "no home to write in");
+    }
+
+    // Harm: an account whose home is gone already can never be purged, since every purge first
+    // asks its porelo, which then has no place to write.
+    @Test
+    void anAccountThatCannotBeDeletedIsDeletedByTheNextPurge() throws Exception {
+        due();
+        home();
+        f.override =
+                argv ->
+                        argv.getFirst().endsWith("userdel")
+                                ? new HostPrograms.Result(1, "", "cannot lock /etc/passwd")
+                                : atHome(argv);
+
+        refused(purge(), 69, "userdel failed (exit 1)");
+
+        f.override = this::atHome;
+        purged();
+    }
+
+    // Harm: as above, where the purge was killed after the home went, so nothing put it back.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anAccountWithoutAHomeIsPurged(final boolean serverTakenOff) throws Exception {
+        if (serverTakenOff) {
+            lastDays();
+        } else {
+            due();
+        }
+        assertThat(f.path("/home/bob")).doesNotExist();
+        f.write("/home/other/photo", "a photo\n");
+        f.override = this::atHome;
+
+        final var answer = serverTakenOff ? purgeTakenOff("bob") : purge();
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(f.path("/home/bob")).doesNotExist();
+        assertThat(f.accounts).doesNotContainKey("bob");
+        try (var left = Files.list(f.path("/home"))) {
+            assertThat(left).as("nothing of the purge's own stays").hasSize(1);
+        }
+    }
+
+    // Harm: the account goes on the word of a removal that left the home.
+    @Test
+    void aRemovalThatSaysItIsDoneWhileTheHomeStandsKeepsTheAccount() throws Exception {
+        due();
+        final Path home = home();
+        f.override = argv -> argv.getFirst().endsWith("rm") ? new HostPrograms.Result(0, "") : null;
+
+        refused(purge(), 69, "the home of bob cannot be removed: /home/bob");
+
+        assertThat(home).isDirectory();
+        assertThat(f.accounts).containsKey("bob");
+    }
+
+    // Harm: on a system whose userdel fails for a home it does not find, every purge breaks off.
+    @Test
+    void aUserdelThatFailsThoughTheAccountIsGoneEndsThePurge() throws Exception {
+        due();
+        home();
+        f.override =
+                argv -> {
+                    if (argv.getFirst().endsWith("userdel")) {
+                        f.accounts.remove("bob");
+                        return new HostPrograms.Result(12, "", "the mailbox stays");
+                    }
+                    return null;
+                };
+
+        final var answer = purge();
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(answer.err()).as("what it could not remove is said").contains("mailbox stays");
+        assertThat(f.path("/etc/porelo-host/people/bob.conf")).doesNotExist();
     }
 
     // Harm: an optional missing Porelo must not skip manager stop or OS account deletion.

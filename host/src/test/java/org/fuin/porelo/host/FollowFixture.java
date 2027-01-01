@@ -6,6 +6,7 @@ import static org.fuin.porelo.host.HostJson.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.*;
 import java.util.*;
 import java.util.function.*;
@@ -100,6 +101,8 @@ final class FollowFixture {
     FollowFixture(Path root) throws Exception {
         project = new ProjectFixture(root);
         final Map<Path, Integer> owners = new HashMap<>();
+        // A file keeps its owner where it is moved.
+        final Map<Object, Integer> moved = new HashMap<>();
         project.files =
                 new ProjectFiles(
                         root,
@@ -112,11 +115,14 @@ final class FollowFixture {
                                                     path,
                                                     "unix:uid,mode",
                                                     LinkOption.NOFOLLOW_LINKS));
-                            if (owners.containsKey(path)) attrs.put("uid", owners.get(path));
+                            final Integer owner =
+                                    owners.getOrDefault(path, moved.get(identity(path)));
+                            if (owner != null) attrs.put("uid", owner);
                             return attrs;
                         },
                         (path, uid, gid) -> {
                             owners.put(path, uid);
+                            moved.put(identity(path), uid);
                             groupOwners.put(identity(path), gid);
                         });
         host =
@@ -170,6 +176,9 @@ final class FollowFixture {
         }
         write("/etc/login.defs", "UID_MIN 1000\n");
         write("/proc/self/mountinfo", "25 1 0:23 / / rw - ext4 /dev/x rw\n");
+        Files.createDirectory(
+                root.resolve("home"),
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwxr-xr-x")));
         write("/etc/subuid", "");
         write("/etc/subgid", "");
         write("/etc/porelo-host/forge.conf", "host=build-host\naccount=\npeople=9\n");
@@ -649,6 +658,22 @@ final class FollowFixture {
         return lines.toString();
     }
 
+    /** Removes a tree of this fixture's own, as far as it goes. */
+    private HostPrograms.Result removed(Path tree, int kept) {
+        assertThat(tree.normalize())
+                .as("only the fixture's own files go")
+                .startsWithRaw(project.root)
+                .isNotEqualTo(project.root);
+        if (Files.exists(tree, LinkOption.NOFOLLOW_LINKS)) {
+            try {
+                project.files.removeTree(tree);
+            } catch (IOException ex) {
+                return new HostPrograms.Result(kept, "", "cannot remove " + ex.getMessage());
+            }
+        }
+        return new HostPrograms.Result(0, "");
+    }
+
     private HostPrograms.Result command(
             List<String> argv, byte[] input, Map<String, String> env, Duration timeout)
             throws IOException {
@@ -821,9 +846,16 @@ final class FollowFixture {
         if (name.equals("pgrep") && argv.contains("-U")) {
             return new HostPrograms.Result(1, "");
         }
+        if (name.equals("rm")) {
+            assertThat(argv.subList(1, argv.size() - 1))
+                    .as("a tree goes on its own file system alone, and its name is no option")
+                    .containsExactly("-rf", "--one-file-system", "--");
+            return removed(Path.of(argv.getLast()), 1);
+        }
         if (name.equals("userdel")) {
+            // As the real one: the account first, then the home, with 12 for one that stays.
             accounts.remove(argv.getLast());
-            return new HostPrograms.Result(0, "");
+            return removed(path("/home/" + argv.getLast()), 12);
         }
         if (name.equals("sshd")) {
             // As the real one does without its directory, which goes when its unit stops.

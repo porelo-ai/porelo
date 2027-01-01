@@ -1,0 +1,2 @@
+title: "`porelo-host person purge` removes a person's home before their account; where the home cannot be removed, it names the folder and keeps the account and the record, and the next purge goes on from there"
+type: fixed

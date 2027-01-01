@@ -233,8 +233,12 @@ A purge that broke off is run again with the same command, also once the account
 1. Expel transport identities and delete forge identities and tokens.
 2. Write and read back the person's hold before their manager starts, then stop tasks and clear the vault as the
    person; a hold that cannot be written refuses the purge. A vault clear that keeps anything refuses it.
-3. Stop the user manager before removing the OS account and home.
-4. Release subordinate IDs and reserve the login in root's private purged list.
+3. Stop the user manager and end what else runs as the person.
+4. Remove the home, on its own file system alone. A home that is not a folder of the person's own, that has something
+   mounted in it or that cannot be removed refuses the purge, which names the folder.
+5. Delete the OS account, only once the home is gone. A purge run again after it broke off here first gives the person
+   an empty home, which their own `porelo` needs to answer.
+6. Release subordinate IDs and reserve the login in root's private purged list.
 
 A failed step returns nonzero and keeps retry state. Cleanup that temporarily lifts account expiry attempts
 to expire it again and stop the manager even on failure. Remaining cleanup can finish after the account is absent.
