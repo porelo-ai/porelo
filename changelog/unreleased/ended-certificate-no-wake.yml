@@ -1,0 +1,2 @@
+title: "A message or a file that arrives no longer wakes the agent of a task whose certificate has ended, since its gate would refuse what the agent makes; it waits, and the agent is woken once the task is certified anew"
+type: fixed

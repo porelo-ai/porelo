@@ -624,6 +624,35 @@ class AgentWakeTest {
         assertThat(state).isNotNull();
     }
 
+    /** Harm: an agent works on a word that has ended, and its gate refuses what it made. */
+    @Test
+    void aMessageWakesNoAgentWhoseCertificateEndedAndWakesItOnceItIsCertifiedAnew()
+            throws IOException {
+        final String task = "porelo-p-writer";
+        final Mailbox mailbox = new Mailbox(dir.resolve("mail").resolve(task));
+        mailbox.create();
+        final Path message = mailbox.inboxNew().resolve("m-1.json");
+        Files.writeString(message, "{\"role\":\"ROLE_USER\",\"metadata\":{\"via\":\"host\"}}");
+        final PoreloContext context = context();
+        final Path state = Files.createDirectories(context.paths().tasks().containerState(task));
+        org.fuin.porelo.app.model.TaskState.certifiedUntil(
+                state, java.time.Instant.parse("2026-01-02T03:04:05Z"));
+        runner.answering("capture-pane", ">\n  bypass permissions on\n");
+        final AgentWake waker = taking(context);
+
+        assertThat(waker.announce(mailbox, task, "p", () -> waker.wake(task, AGENT_A)))
+                .as("its certificate ended")
+                .isFalse();
+        assertThat(typed()).isFalse();
+        assertThat(message).as("still waits for it").exists();
+
+        new org.fuin.porelo.app.model.TaskState(context)
+                .certified(task, java.time.Instant.now().plusSeconds(3600));
+        assertThat(waker.announce(mailbox, task, "p", () -> waker.wake(task, AGENT_A)))
+                .as("certified anew")
+                .isTrue();
+    }
+
     @Test
     void aFileThatArrivedIsAnnouncedOnceByNameAgainWhenItChangesAndNotWhileTheAgentWorks()
             throws Exception {

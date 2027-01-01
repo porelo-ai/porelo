@@ -31,6 +31,8 @@ A person can hold a peer's messages; no other watching choice is made per task.
   person's room message naming nobody. Porelo hands it one fixed line by the agent's own
   command, so nothing reaches the input a person may be writing in, and never while the agent asks a person a
   question. For an agent without such a command Porelo types the line into the terminal.
+  An agent whose task's certificate has ended is not woken: the message waits in its mailbox, and the agent is woken
+  once the task is certified anew (`porelo task certify`).
 - Only agents declaring both a resting screen and a screen asking a person a question can be woken.
 
   Otherwise the agent checks its mailbox as its guide requires.

@@ -610,6 +610,10 @@ public final class AgentWake {
         if (!rests(container, definition) || !pause() || !rests(container, definition)) {
             return false;
         }
+        // Last, since it may end while the two looks wait.
+        if (certificateEnded(container)) {
+            return false;
+        }
         if (handing != null) {
             return handed(container, handing);
         }
@@ -663,10 +667,33 @@ public final class AgentWake {
         return true;
     }
 
+    /**
+     * Whether the task's certificate ended: its gate would refuse what the woken agent makes. The
+     * line is handed over at the first pass after the task is certified anew.
+     */
+    private boolean certificateEnded(final String container) {
+        final String ended =
+                new org.fuin.porelo.app.model.TaskState(context).certificateEnd(container);
+        if (ended == null) {
+            return false;
+        }
+        final String why =
+                "its certificate ended at "
+                        + ended
+                        + "; certify it anew with 'porelo task certify "
+                        + container
+                        + "'";
+        if (said(context.paths().tasks().containerState(container).resolve(REFUSED), why)) {
+            System.out.println("wake      " + container + ": not woken - " + why);
+            System.out.flush();
+        }
+        return true;
+    }
+
     /** How long an agent's own command may take to hand a line over. */
     static final java.time.Duration HANDING = java.time.Duration.ofSeconds(10);
 
-    /** Beside a task's state: how handing a line over last failed, until it succeeds. */
+    /** Beside a task's state: why it was last not handed a line, so that it is said once. */
     static final String REFUSED = "wake-refused";
 
     /**
@@ -701,7 +728,7 @@ public final class AgentWake {
         return false;
     }
 
-    /** Notes how handing over failed; {@code false} when it failed the same way last time. */
+    /** Notes why no line was handed over; {@code false} when it was the same last time. */
     private static boolean said(final Path refused, final String failed) {
         try {
             if (Files.isRegularFile(refused)
