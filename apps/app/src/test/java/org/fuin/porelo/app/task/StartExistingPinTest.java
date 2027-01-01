@@ -732,7 +732,11 @@ class StartExistingPinTest {
                 .isEqualTo(StartRefusal.CERTIFICATION_REFUSED);
         assertThat(existing.action()).isNull();
         assertThat(err.toString())
-                .isEqualTo("porelo: its certificate ended at 2026-01-01T00:00:00Z\n");
+                .isEqualTo(
+                        "porelo: its certificate ended at 2026-01-01T00:00:00Z; certify it anew with"
+                                + " 'porelo task certify "
+                                + CONTAINER
+                                + "' and start it again\n");
         assertThat(out.toString()).isEqualTo("");
     }
 

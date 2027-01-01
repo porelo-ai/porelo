@@ -114,7 +114,8 @@ class SignedArrivalsTest {
         assertThat(arrivals(Instant.now()).judge(base, dated)).isNull();
         assertThat(arrivals(Instant.now().plusSeconds(2 * 3600)).judge(base, dated))
                 .contains(dated)
-                .contains("expired");
+                .contains("expired")
+                .contains("git commit --amend --no-edit");
 
         // Dated long before the certificate, arriving while it holds: accepted.
         final String old = commit("old", "task-cert.pub", "2001-01-01T00:00:00Z");

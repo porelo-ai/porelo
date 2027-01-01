@@ -1,0 +1,2 @@
+title: "A task whose certificate ended is no longer run again in a container that is still up: the start is refused before its agent works, as it was for a stopped one, and both name the command that certifies the task anew; where a push is refused for a commit signed with the ended certificate, the gate says how to sign it again"
+type: fixed

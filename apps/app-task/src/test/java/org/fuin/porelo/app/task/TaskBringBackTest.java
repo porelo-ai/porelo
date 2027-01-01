@@ -912,6 +912,81 @@ class TaskBringBackTest {
         assertThat(ports.released).isEqualTo(1);
     }
 
+    /** Harm: an agent works to its end on a word that has ended, and its gate refuses the push. */
+    @Test
+    void aRunAgainInAContainerStillUpIsRefusedOnceTheCertificateEnded(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        final Ports ports = ranAgain();
+        final Path state = lastRunUnsettled(context);
+        org.fuin.porelo.app.model.TaskState.certifiedUntil(
+                state, java.time.Instant.parse("2026-01-02T03:04:05Z"));
+        final Map<String, String> before = files(dir.resolve("state"), dir.resolve("run"));
+        final LaunchRequest request = request(dir).prompt("go on").build();
+
+        assertThat(bringWithRunEnded(context, request, ports, true))
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.CERTIFICATION_REFUSED, null));
+        assertThat(String.join("\n", notices.lines))
+                .contains("ended at 2026-01-02T03:04:05Z")
+                .contains("porelo task certify " + CONTAINER);
+        assertThat(files(dir.resolve("state"), dir.resolve("run")))
+                .as("every file of the task in %s", state)
+                .isEqualTo(before);
+
+        new org.fuin.porelo.app.model.TaskState(context)
+                .certified(CONTAINER, java.time.Instant.now().plusSeconds(3600));
+        assertThat(bringWithRunEnded(context, request, ports, true))
+                .as("certified anew")
+                .isEqualTo(new BringBackOutcome.Rerun(CONTAINER, "p"));
+    }
+
+    /** Harm: as above, where the certificate ends while the start waits for a sign-in. */
+    @Test
+    void aCertificateThatEndsWhileTheCredentialIsAskedKeepsTheAgentFromRunning(
+            @TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final Path state =
+                Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+        final Ports ports = ranAgain();
+        ports.onServingAsked =
+                () -> {
+                    try {
+                        org.fuin.porelo.app.model.TaskState.certifiedUntil(
+                                state, java.time.Instant.parse("2026-01-02T03:04:05Z"));
+                    } catch (final IOException ex) {
+                        throw new java.io.UncheckedIOException(ex);
+                    }
+                };
+
+        assertThat(bringWithRunEnded(context, request(dir).prompt("go on").build(), ports, true))
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.CERTIFICATION_REFUSED, null));
+    }
+
+    /** Harm: the last run's end and result are settled by a start that runs nothing. */
+    @Test
+    void aStoppedTaskWhoseCertificateEndedKeepsItsLastRunAsItWas(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        final Ports ports = ranAgain();
+        runner.answering("ps", STOPPED);
+        final Path state = lastRunUnsettled(context);
+        org.fuin.porelo.app.model.TaskState.certifiedUntil(
+                state, java.time.Instant.parse("2026-01-02T03:04:05Z"));
+        final Map<String, String> before = files(dir.resolve("state"), dir.resolve("run"));
+
+        assertThat(bring(context, request(dir).prompt("go on").build(), ports, false))
+                .isEqualTo(
+                        new BringBackOutcome.Refused(
+                                CONTAINER, "p", StartRefusal.CERTIFICATION_REFUSED, null));
+        assertThat(files(dir.resolve("state"), dir.resolve("run")))
+                .as("every file of the task in %s", state)
+                .isEqualTo(before);
+    }
+
     /** Harm: a person is kept out of a task, or told to sign in for an agent that works. */
     @Test
     void onlyAStartThatRunsTheAgentByItselfIsAskedForItsCredential(@TempDir final Path dir)

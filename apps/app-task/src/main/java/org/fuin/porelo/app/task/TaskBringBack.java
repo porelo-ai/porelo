@@ -349,7 +349,16 @@ final class TaskBringBack {
                 // Its run may end from here on: nothing of it is touched before it is asked about.
                 kept = checks.tooSoon(reporter, project, container);
             } else if (kept == null) {
-                kept = checks.kept(request, reporter, goingIn, project, container, summary.get());
+                // Stopped, it is refused before its last run is settled, as one still up is.
+                kept =
+                        !summary.get().running() && runsByItself(goingIn, container)
+                                ? certificateRefused(reporter, container, project)
+                                : null;
+                if (kept == null) {
+                    kept =
+                            checks.kept(
+                                    request, reporter, goingIn, project, container, summary.get());
+                }
             }
         } catch (CommandException ex) {
             return runtimeNotAsked(reporter, container, project.name(), ex.getMessage());
@@ -376,19 +385,6 @@ final class TaskBringBack {
         if (heldBack != null) {
             return refused(
                     reporter, container, project.name(), StartRefusal.STARTS_HELD, null, heldBack);
-        }
-        // Where a stopped unattended task resumes its certificate is read first: one that ended
-        // does not come back to run on its word.
-        final @Nullable String certificateEnded =
-                unattended ? new TaskState(context).certificateEnd(container) : null;
-        if (certificateEnded != null) {
-            return refused(
-                    reporter,
-                    container,
-                    project.name(),
-                    StartRefusal.CERTIFICATION_REFUSED,
-                    null,
-                    "its certificate ended at " + certificateEnded);
         }
         // Asked here alone, so the resume below does not weigh again and answer another way.
         final String memoryShort =
@@ -467,6 +463,12 @@ final class TaskBringBack {
                     null,
                     String.valueOf(ex.getMessage()));
         }
+        // Read again: it may have ended while the start waited for a sign-in.
+        final BringBackOutcome certificate =
+                unattended ? certificateRefused(reporter, container, project) : null;
+        if (certificate != null) {
+            return certificate;
+        }
         if (!ports.hooksReady(reporter.notices())) {
             return new BringBackOutcome.Refused(
                     container, project.name(), StartRefusal.MACHINE_UNSUPPORTED, null);
@@ -489,12 +491,46 @@ final class TaskBringBack {
         return ports.runsUnattended() || !goingIn && ports.continuesFromInbox(container);
     }
 
-    /** Refuses a run again in a container still up for a hold or for the credential it runs on. */
+    /**
+     * Refuses running the agent of a task whose certificate ended: its gate would take nothing the
+     * run makes. The task is certified anew whether its container is up or stopped.
+     */
+    private @Nullable BringBackOutcome certificateRefused(
+            final LaunchReporter reporter, final String container, final Project project) {
+        final String ended = new TaskState(context).certificateEnd(container);
+        return ended == null
+                ? null
+                : refused(
+                        reporter,
+                        container,
+                        project.name(),
+                        StartRefusal.CERTIFICATION_REFUSED,
+                        null,
+                        certificateEndedWords(container, ended));
+    }
+
+    /** Says when a task's certificate ended and how the task is certified anew. */
+    static String certificateEndedWords(final String container, final String ended) {
+        return "its certificate ended at "
+                + ended
+                + "; certify it anew with 'porelo task certify "
+                + container
+                + "' and start it again";
+    }
+
+    /**
+     * Refuses a run again in a container still up for a hold, for its ended certificate or for the
+     * credential it runs on.
+     */
     private @Nullable BringBackOutcome rerunRefused(
             final LaunchReporter reporter, final String container, final Project project) {
         final BringBackOutcome held = rerunHeld(reporter, container, project);
         if (held != null) {
             return held;
+        }
+        final BringBackOutcome certificate = certificateRefused(reporter, container, project);
+        if (certificate != null) {
+            return certificate;
         }
         final TaskProfile profile = ports.keptProfile(container);
         final StartRefusal credential =
@@ -548,12 +584,16 @@ final class TaskBringBack {
         // Without a prompt only an unattended task's is, from its inbox.
         final boolean ended = runEnded.test(container);
         if (ended && (request.prompt() != null || ports.continuesFromInbox(container))) {
-            // Looked at again: a hold may have been set while the start waited for a sign-in, and
-            // a run may have ended only since the first look.
-            final BringBackOutcome refusedNow =
-                    credentialAsked || !runsByItself(goingIn, container)
+            // Looked at again: a hold may have been set or the certificate have ended while the
+            // start waited for a sign-in, and a run may have ended only since the first look.
+            final boolean byItself = runsByItself(goingIn, container);
+            BringBackOutcome refusedNow =
+                    credentialAsked || !byItself
                             ? rerunHeld(reporter, container, project)
                             : rerunRefused(reporter, container, project);
+            if (refusedNow == null && byItself) {
+                refusedNow = certificateRefused(reporter, container, project);
+            }
             if (refusedNow != null) {
                 return refusedNow;
             }

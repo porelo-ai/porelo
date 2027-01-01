@@ -510,7 +510,7 @@ public final class RestartReturns {
                                     new TaskState(context).certificateEnd(name);
                             if (ended != null) {
                                 entry.put("state", State.NOT_BACK.name());
-                                entry.put("why", "its certificate ended at " + ended);
+                                entry.put("why", TaskBringBack.certificateEndedWords(name, ended));
                                 changed.add(Map.entry(name, entry));
                                 entries.put(name, entry);
                                 EventLog.record(

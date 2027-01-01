@@ -236,7 +236,7 @@ public final class SignedArrivals {
                     + " by a certified key at its arrival "
                     + arrived
                     + "Z: "
-                    + reason(said);
+                    + signedAnew(reason(said));
         } finally {
             try (var files = Files.list(dir)) {
                 for (final Path file : files.toList()) {
@@ -245,6 +245,19 @@ public final class SignedArrivals {
             }
             Files.deleteIfExists(dir);
         }
+    }
+
+    /**
+     * Adds to the cause that the certificate ended what lets the work through: a commit keeps the
+     * certificate it was signed with, so certifying the task anew is not enough.
+     */
+    private static String signedAnew(final String cause) {
+        return cause.equals("expired")
+                ? cause
+                        + ". Once the task is certified anew, sign the commit again with 'git commit"
+                        + " --amend --no-edit', or several with 'git rebase --force-rebase"
+                        + " <the commit before them>', and push again"
+                : cause;
     }
 
     /** ssh-keygen's own words, the line that names the cause, printable. */
