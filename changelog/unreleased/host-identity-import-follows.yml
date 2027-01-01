@@ -1,0 +1,2 @@
+title: "A host whose imported identity holds a repository follows its organization without a token, and `porelo-host org refresh` with a token adds the host's organization key again when the organization cannot be reached with it, leaving a key that works alone"
+type: fixed

@@ -25,6 +25,15 @@ final class HostFollow {
     /** What a follow refused while the host goes down says, in its receipt and to follow-now. */
     static final String DOWN = "the host is being taken down; the next up lets follows run again";
 
+    /** The marker that central holds the host's organization key, without which none follows. */
+    static final String ADDED = FollowContext.ORG + "read/organization.added";
+
+    /** What the marker holds. */
+    static final String ADDED_TEXT = "added\n";
+
+    /** What {@code porelo org fetch} exits with when it could not reach the organization. */
+    private static final int UNREACHED = 69;
+
     private final FollowContext context;
     private final ProjectMigration.Central central;
 
@@ -104,7 +113,10 @@ final class HostFollow {
                         }
                         token = value.getBytes(StandardCharsets.US_ASCII);
                         if (token.length > 0) {
-                            if (added()) {
+                            // The marker an import leaves may stand for a key central lacks.
+                            if (!added() || !fetches(bounded)) {
+                                addReadKey(bounded, token);
+                            } else {
                                 // Before a first pass has recorded anything, the host cannot say.
                                 final var recorded = progress();
                                 if (!recorded.isEmpty()
@@ -114,8 +126,6 @@ final class HostFollow {
                                             65,
                                             "nothing on this host waits for a token; org refresh requires empty standard input");
                                 }
-                            } else {
-                                addReadKey(bounded, token);
                             }
                         }
                     } else {
@@ -190,7 +200,7 @@ final class HostFollow {
     }
 
     boolean added() {
-        return context.host.exists(FollowContext.ORG + "read/organization.added");
+        return context.host.exists(ADDED);
     }
 
     Map<String, @Nullable Object> progress() {
@@ -294,59 +304,18 @@ final class HostFollow {
         if (!(result.get("added") instanceof Boolean)) {
             throw new HostRefusal(65, "porelo org add-read-key answered malformed");
         }
-        c.write(FollowContext.ORG + "read/organization.added", "added\n", 0600);
+        c.write(ADDED, ADDED_TEXT, 0600);
     }
 
     private Map<String, @Nullable Object> follow(FollowContext c, byte[] token) throws IOException {
         c.runtime.require("systemd-run", "porelo", "setfacl");
-        final String host = c.setting("/etc/porelo-host/forge.conf", "host");
-        if (!host.matches("[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?")) {
-            throw new HostRefusal(69, "forge.conf names no valid host");
-        }
+        final String host = hostName(c);
         if (!added()) {
             return new HostOrganization(c.host).status();
         }
-        pin();
+        final Map<String, Path> staged = fetchFiles(c);
         final var previous = new HostOrganization(c.host).applied();
-        final String unit = "porelo-host-org-fetch",
-                credential = "/run/credentials/" + unit + ".service/";
-        final Map<String, Path> staged = new LinkedHashMap<>();
-        for (String name : List.of("organization.yml", "organization", "known_hosts", "pin")) {
-            final Path path =
-                    c.path(FollowContext.ORG + (name.equals("organization") ? "read/" : "") + name);
-            c.host.check(path, 69, true, false, 0600);
-            staged.put(name, path);
-        }
-        final List<String> arguments =
-                new ArrayList<>(
-                        List.of(
-                                "org",
-                                "fetch",
-                                "--host",
-                                host,
-                                "--settings",
-                                credential + "organization.yml",
-                                "--ssh-key",
-                                credential + "organization",
-                                "--known-hosts",
-                                credential + "known_hosts",
-                                "--pin",
-                                credential + "pin"));
-        if (previous != null) {
-            arguments.addAll(List.of("--since", string(previous.get("commit"))));
-        }
-        arguments.add("--json");
-        final var answer =
-                c.isolated(
-                        unit,
-                        staged,
-                        arguments,
-                        "porelo org fetch",
-                        "porelo org fetch refused the state",
-                        new byte[0],
-                        true,
-                        true,
-                        null);
+        final var answer = fetchNamingRefresh(c, host, staged, previous, token);
         final FollowPeople people = new FollowPeople(c);
         final var records = people.records();
         final var applied =
@@ -414,6 +383,108 @@ final class HostFollow {
         }
         clearProgress();
         return new HostOrganization(c.host).status();
+    }
+
+    private static String hostName(FollowContext c) {
+        final String host = c.setting("/etc/porelo-host/forge.conf", "host");
+        if (!host.matches("[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?")) {
+            throw new HostRefusal(69, "forge.conf names no valid host");
+        }
+        return host;
+    }
+
+    /**
+     * Whether the organization's own fetch works with the host's key, so a working key is never
+     * touched with a token. Only a fetch that could not reach the organization answers no; any
+     * other failure is passed on, since it says nothing against the key.
+     */
+    private boolean fetches(FollowContext c) throws IOException {
+        final String host = hostName(c);
+        final Map<String, Path> staged = fetchFiles(c);
+        final var previous = new HostOrganization(c.host).applied();
+        try {
+            fetch(c, host, staged, previous);
+            return true;
+        } catch (HostRefusal ex) {
+            if (ex.programExitCode() != UNREACHED) throw ex;
+            return false;
+        }
+    }
+
+    /** The follow's fetch; one without a token that reaches nothing also names the refresh. */
+    private static Map<String, @Nullable Object> fetchNamingRefresh(
+            FollowContext c,
+            String host,
+            Map<String, Path> staged,
+            @Nullable Map<String, @Nullable Object> previous,
+            byte[] token)
+            throws IOException {
+        try {
+            return fetch(c, host, staged, previous);
+        } catch (HostRefusal ex) {
+            if (token.length > 0 || ex.programExitCode() != UNREACHED) throw ex;
+            final HostRefusal named =
+                    new HostRefusal(
+                            ex.exitCode(),
+                            ex.programExitCode(),
+                            ex.getMessage()
+                                    + "; porelo-host org refresh with a token adds the host's key"
+                                    + " again where central does not hold it");
+            named.initCause(ex);
+            throw named;
+        }
+    }
+
+    /** The pin and the files a fetch of the organization is handed, each checked. */
+    private Map<String, Path> fetchFiles(FollowContext c) {
+        pin();
+        final Map<String, Path> staged = new LinkedHashMap<>();
+        for (String name : List.of("organization.yml", "organization", "known_hosts", "pin")) {
+            final Path path =
+                    c.path(FollowContext.ORG + (name.equals("organization") ? "read/" : "") + name);
+            c.host.check(path, 69, true, false, 0600);
+            staged.put(name, path);
+        }
+        return staged;
+    }
+
+    private static Map<String, @Nullable Object> fetch(
+            FollowContext c,
+            String host,
+            Map<String, Path> staged,
+            @Nullable Map<String, @Nullable Object> previous)
+            throws IOException {
+        final String unit = "porelo-host-org-fetch",
+                credential = "/run/credentials/" + unit + ".service/";
+        final List<String> arguments =
+                new ArrayList<>(
+                        List.of(
+                                "org",
+                                "fetch",
+                                "--host",
+                                host,
+                                "--settings",
+                                credential + "organization.yml",
+                                "--ssh-key",
+                                credential + "organization",
+                                "--known-hosts",
+                                credential + "known_hosts",
+                                "--pin",
+                                credential + "pin"));
+        if (previous != null) {
+            arguments.addAll(List.of("--since", string(previous.get("commit"))));
+        }
+        arguments.add("--json");
+        return c.isolated(
+                unit,
+                staged,
+                arguments,
+                "porelo org fetch",
+                "porelo org fetch refused the state",
+                new byte[0],
+                true,
+                true,
+                null);
     }
 
     @FunctionalInterface

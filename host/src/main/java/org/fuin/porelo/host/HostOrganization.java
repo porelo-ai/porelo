@@ -180,9 +180,7 @@ final class HostOrganization {
         if (!files.exists(ORGANIZATION + "pin")) {
             return null;
         }
-        return files.exists(ORGANIZATION + "read/organization.added")
-                ? "following"
-                : "waiting-for-token";
+        return files.exists(HostFollow.ADDED) ? "following" : "waiting-for-token";
     }
 
     private @Nullable Object refusal() {

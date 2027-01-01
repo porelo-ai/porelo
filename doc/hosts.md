@@ -353,6 +353,19 @@ and the host key a person's machine pinned stay the same.
   `/etc/porelo-host/organization/read/` as export reads it: the organization key, each repository's key pair and
   its entry in the project's `repositories.json`, files 0600 in directories 0700.
 
+  With at least one repository in the identity it also writes the marker `organization.added` there, after every
+  manifest, so the host follows its organization without a token. An identity without repositories leaves no marker,
+  and the host waits for a token. A repeated import writes a missing marker and keeps one that is there.
+
+  `org refresh` with a token on such a host fetches the organization with the host's key first:
+  - Where the fetch cannot reach the organization, as when the central forge does not hold the key, it adds the key
+    with the token and follows.
+  - Where the fetch works, the key is left alone. The token serves what waits for one, and is taken before a follow
+    has recorded anything; where nothing waits it is refused.
+  - Any other failure of the fetch is shown, and no key is added.
+
+  A follow without a token that cannot reach the organization names `org refresh` in its refusal.
+
   Each file is written whole
   through a staged file beside it and an atomic move.
   - **A fresh host**, with nothing at all under `/etc/porelo-host/organization/read/`, has never carried an
@@ -375,8 +388,8 @@ Before it
   - a field it does not know, or one missing;
   - another host's identity, or a title that is not this host's;
   - a key that is not one unencrypted OpenSSH key whose public half, derived by `ssh-keygen`, is its `public`;
-  - on a host that already carries an identity, a key or manifest entry that differs, or a host key of a type the
-    identity does not carry.
+  - on a host that already carries an identity, a key, manifest entry or marker that differs, or a host key of a
+    type the identity does not carry.
   - while a `.porelo-host.kept.<name>` an earlier import could not put back lies beside a file it would replace,
     naming it, so a person moves it back or removes it first.
 

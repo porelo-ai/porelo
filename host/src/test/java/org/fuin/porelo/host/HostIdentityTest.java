@@ -39,6 +39,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class HostIdentityTest {
     private static final String TITLE_ALPHA = "porelo host workshop project alpha";
     private static final String TITLE_BETA = "porelo host workshop project beta";
+    private static final String MARKER = "/etc/porelo-host/organization/read/organization.added";
     private static final String CODE = "https://forge.example.org/acme/code.git";
     private static final String DOCS = "https://forge.example.org/acme/docs.git";
     private static final String SITE = "ssh://git@forge.example.org/acme/Site.git";
@@ -400,7 +401,6 @@ class HostIdentityTest {
         assertNoKeyText(answer, true);
         final Path read = Path.of("etc/porelo-host/organization/read");
         final Map<String, String> expected = snapshot(source.root.resolve(read), false);
-        expected.remove("organization.added");
         expected.remove("projects/alpha/docs");
         expected.remove("projects/alpha/docs.pub");
         expected.put(
@@ -410,9 +410,32 @@ class HostIdentityTest {
                                 List.of(entry("code", CODE, 7L, TITLE_ALPHA)), false)
                         + "\n");
         assertThat(snapshot(target.root.resolve(read), false))
-                .as("the read keys and manifests exported come back with their modes")
+                .as(
+                        "the read keys, the manifests and the follow's marker come back with their modes")
                 .isEqualTo(expected);
         assertThat(answer.out()).isEqualTo("imported\n");
+    }
+
+    @Test
+    void importOfAnIdentityWithoutRepositoriesLeavesNoFollowsMarker() throws Exception {
+        final String identity =
+                edit(
+                        export(source).out(),
+                        value -> {
+                            value.put("repositories", List.of());
+                            return value;
+                        });
+        final HostReadFixture target = host("target");
+
+        final var answer = importing(target, identity);
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(target.path("/etc/porelo-host/organization/read/organization"))
+                .as("the organization key itself is put back")
+                .hasContent(organization.privateText);
+        assertThat(target.path(MARKER))
+                .as("nothing says that central holds the key of a host that carried nothing")
+                .doesNotExist();
     }
 
     @Test
@@ -451,6 +474,9 @@ class HostIdentityTest {
         final HostReadFixture target = host("target");
         assertThat(importing(target, identity).code()).isZero();
         final Map<String, String> once = snapshot(target.root, true);
+        assertThat(once)
+                .as("the first import left the follow's marker")
+                .containsKey(MARKER.substring(1));
         final Map<String, String> sourceBefore = snapshot(source.root, true);
 
         final var again = importing(target, identity);
@@ -465,6 +491,21 @@ class HostIdentityTest {
                 .as("an import onto the host it came from is a no-op")
                 .isEqualTo(sourceBefore);
         assertNoKeyText(again, true);
+    }
+
+    @Test
+    void importOntoAHostThatOnlyLacksTheFollowsMarkerWritesIt() throws Exception {
+        final String identity = export(source).out();
+        final Map<String, String> complete = snapshot(source.root, false);
+        Files.delete(source.path(MARKER));
+
+        final var answer = importing(source, identity);
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(answer.out()).as("a file was written").isEqualTo("imported\n");
+        assertThat(snapshot(source.root, false))
+                .as("the marker is back, and nothing else changed")
+                .isEqualTo(complete);
     }
 
     @Test
@@ -499,6 +540,7 @@ class HostIdentityTest {
                 "repository key id",
                 "repository address",
                 "key file without its entry",
+                "follow marker",
                 "host key",
                 "host key of a type the identity does not carry"
             })
@@ -537,6 +579,9 @@ class HostIdentityTest {
             repositoryKey(
                     target, "alpha", "code", differing.equals("repository key") ? other : code);
         }
+        if (differing.equals("follow marker")) {
+            put(target, MARKER, "something else\n");
+        }
         if (differing.equals("host key")) {
             put(target, "/etc/ssh/ssh_host_ed25519_key", other.privateText);
             put(target, "/etc/ssh/ssh_host_ed25519_key.pub", other.publicLine + "\n", 0644);
@@ -550,7 +595,7 @@ class HostIdentityTest {
         final var answer = importing(target, identity);
 
         assertThat(answer.code()).as(answer.err()).isEqualTo(65);
-        assertThat(answer.err()).contains("differs");
+        assertThat(answer.err()).contains("a key, manifest entry or marker on this host differs");
         assertThat(answer.out()).isEmpty();
         assertThat(snapshot(target.root, true))
                 .as("a host's keys are never written over by another identity")
@@ -830,6 +875,64 @@ class HostIdentityTest {
                                 + " organization tree or a staged file is left")
                 .isEqualTo(before);
         assertNoKeyText(answer, true);
+    }
+
+    // A killed import undoes nothing: a marker before the manifests would start a follow that knows
+    // none of the repositories.
+    @Test
+    void importWritesTheFollowsMarkerAfterEveryManifest() throws Exception {
+        final String identity = export(source).out();
+        final HostReadFixture target = firstBoot("target");
+        final List<Boolean> complete = new ArrayList<>();
+        deleting =
+                path -> {
+                    if (Files.exists(target.path(MARKER))) {
+                        complete.add(
+                                List.of("alpha", "beta").stream()
+                                        .allMatch(
+                                                project ->
+                                                        Files.exists(
+                                                                target.path(
+                                                                        "/etc/porelo-host/organization/read/projects/"
+                                                                                + project
+                                                                                + "/repositories.json"))));
+                    }
+                    Files.deleteIfExists(path);
+                };
+
+        final var answer = importing(target, identity);
+
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(complete)
+                .as("whether both manifests were there whenever the marker was")
+                .isNotEmpty()
+                .doesNotContain(false);
+    }
+
+    @Test
+    void importThatFailsAfterTheFollowsMarkerTakesTheMarkerBack() throws Exception {
+        final String identity = export(source).out();
+        final HostReadFixture target = firstBoot("target");
+        final Map<String, String> before = snapshot(target.root, false);
+        final boolean[] failed = {false};
+        deleting =
+                path -> {
+                    if (!failed[0]
+                            && Files.exists(target.path(MARKER))
+                            && path.getFileName().toString().startsWith(".repositories-")) {
+                        failed[0] = true;
+                        throw new IOException("fixture: the disk fails after the marker");
+                    }
+                    Files.deleteIfExists(path);
+                };
+
+        final var answer = importing(target, identity);
+
+        assertThat(failed[0]).as("the failure came after the marker was written").isTrue();
+        assertThat(answer.code()).as(answer.err()).isNotZero();
+        assertThat(snapshot(target.root, false))
+                .as("a host whose import failed does not follow on a marker left behind")
+                .isEqualTo(before);
     }
 
     @Test

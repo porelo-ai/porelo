@@ -489,6 +489,92 @@ class HostFollowTest {
         assertThat(f.commands).noneMatch(a -> a.contains("fetch"));
     }
 
+    @Test
+    void aPlainFollowAfterAnImportFetchesWithoutAToken(@TempDir Path keys) throws Exception {
+        final Path key = keys.resolve("key");
+        final Process made =
+                new ProcessBuilder(
+                                "/usr/bin/ssh-keygen",
+                                "-q",
+                                "-t",
+                                "ed25519",
+                                "-N",
+                                "",
+                                "-C",
+                                "",
+                                "-f",
+                                key.toString())
+                        .redirectErrorStream(true)
+                        .start();
+        made.getInputStream().readAllBytes();
+        assertThat(made.waitFor()).as("ssh-keygen makes the fixture key").isZero();
+        final String privateKey = Files.readString(key);
+        final String publicKey = Files.readString(Path.of(key + ".pub")).strip();
+        f.project.files.removeTree(f.path(FollowFixture.ORG + "read"));
+        f.project.directories("/etc/ssh");
+        f.override =
+                argv ->
+                        argv.contains("-y")
+                                ? new HostPrograms.Result(0, publicKey + "\n", "")
+                                : null;
+        final String identity =
+                HostJson.write(
+                        fields(
+                                "host",
+                                "build-host",
+                                "organization",
+                                fields("public", publicKey, "private", privateKey),
+                                "repositories",
+                                List.of(
+                                        fields(
+                                                "project",
+                                                "alpha",
+                                                "repository",
+                                                "code",
+                                                "address",
+                                                ProjectFixture.ADDRESS,
+                                                "key_id",
+                                                1L,
+                                                "title",
+                                                "porelo host build-host project alpha",
+                                                "public",
+                                                publicKey,
+                                                "private",
+                                                privateKey)),
+                                "ssh_host_keys",
+                                List.of(
+                                        fields(
+                                                "type",
+                                                "ed25519",
+                                                "public",
+                                                publicKey,
+                                                "private",
+                                                privateKey))));
+        final StringWriter err = new StringWriter();
+        final int code =
+                HostIdentity.commandLine(
+                                f.host,
+                                f.runtime,
+                                new ByteArrayInputStream(identity.getBytes(StandardCharsets.UTF_8)),
+                                Map.of(),
+                                f.clock)
+                        .setOut(new PrintWriter(new StringWriter(), true))
+                        .setErr(new PrintWriter(err, true))
+                        .execute("import");
+        assertThat(code).as(err.toString()).isZero();
+        assertThat(new HostOrganization(f.host).status())
+                .as("the status after the import alone")
+                .containsEntry("organization", "following");
+
+        f.run();
+
+        assertThat(f.commands)
+                .as("the follow fetches with the imported key")
+                .anyMatch(a -> a.contains("fetch"))
+                .as("nobody handed the host a token")
+                .noneMatch(a -> a.contains("add-read-key"));
+    }
+
     private static final String NOTHING_WAITS =
             "nothing on this host waits for a token; org refresh requires empty standard input";
 
@@ -563,6 +649,92 @@ class HostFollowTest {
                         bytes ->
                                 assertThat(new String(bytes, StandardCharsets.UTF_8))
                                         .doesNotContain("private-central-token"));
+    }
+
+    // The marker an import leaves may stand for a key central does not hold.
+    @ParameterizedTest
+    @ValueSource(strings = {"", "{\"state\": \"waiting-for-token\"}", "{\"state\": \"carried\"}"})
+    void refreshAddsTheReadKeyWhereTheFetchCannotBeMade(String alpha) throws Exception {
+        if (!alpha.isEmpty()) progress(alpha);
+        final boolean[] known = {false};
+        f.override =
+                argv -> {
+                    if (argv.contains("add-read-key")) known[0] = true;
+                    return argv.contains("fetch") && !known[0]
+                            ? new HostPrograms.Result(
+                                    69, "", "porelo: the organization cannot be reached")
+                            : null;
+                };
+        refused(f::run, 69, "cannot be reached");
+        f.commands.clear();
+        f.inputs.clear();
+
+        f.refresh("private-central-token\n");
+
+        assertThat(verbs())
+                .as("the key is added only after a fetch with it failed, and then followed with")
+                .containsExactly("fetch", "add-read-key", "fetch");
+        final int i =
+                java.util.stream.IntStream.range(0, f.commands.size())
+                        .filter(n -> f.commands.get(n).contains("add-read-key"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(f.inputs.get(i)).isEqualTo("private-central-token");
+        assertThat(f.run())
+                .as("the next plain follow fetches")
+                .containsEntry("organization", "following");
+    }
+
+    // A token that reaches only the project's repository may change no key of the organization's.
+    @Test
+    void refreshTakesAWaitingProjectWithoutTouchingAWorkingOrganizationKey() throws Exception {
+        f.forge();
+        f.readKeyCode = 65;
+        f.run();
+        assertThat(f.item()).as("the project waits").containsEntry("state", "waiting-for-token");
+
+        f.refresh(ProjectFixture.CENTRAL_TOKEN);
+
+        assertThat(f.item())
+                .as("the token took the waiting project")
+                .containsEntry("migrated", true)
+                .containsEntry("state", "carried");
+        assertThat(verbs()).as("the organization's key works").doesNotContain("add-read-key");
+    }
+
+    // Each of these ends after central answered, or says nothing of the key.
+    @ParameterizedTest
+    @ValueSource(ints = {1, 66, 137})
+    void refreshAddsNoKeyWhereTheFetchFailsOtherwise(int code) throws Exception {
+        f.run();
+        f.fetchCode = code;
+        f.fetchErrors = "the fetch's own words";
+        refused(() -> f.refresh("private-token"), 69, "the fetch's own words");
+        assertThat(verbs()).doesNotContain("add-read-key");
+    }
+
+    @Test
+    void aFollowThatCannotReachTheOrganizationNamesTheRefresh() throws Exception {
+        f.fetchCode = 69;
+        f.fetchErrors = "the organization cannot be reached";
+        refused(f::run, 69, "the organization cannot be reached");
+        refused(f::run, 69, "porelo-host org refresh");
+    }
+
+    private List<String> verbs() {
+        return f.commands.stream()
+                .flatMap(a -> a.stream().filter(List.of("add-read-key", "fetch")::contains))
+                .toList();
+    }
+
+    // A state the fetch refuses was fetched, so the key works and the token is not handed on.
+    @Test
+    void refreshKeepsTheTokenFromCentralWhenTheFetchedStateIsRefused() throws Exception {
+        f.run();
+        f.fetchCode = 65;
+        f.fetchErrors = "the signed state is refused";
+        refused(() -> f.refresh("private-token"), 65, "the signed state is refused");
+        assertThat(f.commands).noneMatch(a -> a.contains("add-read-key"));
     }
 
     @Test

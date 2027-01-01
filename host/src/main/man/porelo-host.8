@@ -300,7 +300,7 @@ forge.conf, or no SSH host key; 73 lock or unhandled file failure; 77 not root.
 .TP
 .B identity import
 0 imported or unchanged; 64 bad arguments; 65 called through sudo, an identity larger than
-256 KiB, malformed, another host's, or differing from a key or manifest entry already there; 69 unsafe host files or forge.conf; 73 lock, publication, ssh-keygen or
+256 KiB, malformed, another host's, or differing from a key, manifest entry or marker already there; 69 unsafe host files or forge.conf; 73 lock, publication, ssh-keygen or
 unhandled file failure; 77 not root.
 .TP
 .B store put
@@ -667,8 +667,11 @@ machine's homeserver.
 .SS org refresh
 Follow immediately from the window over root's SSH connection. The central token
 arrives on standard input alone, at most 4096 bytes, for adding the host's read key
-or a waiting migration. Empty input follows without migrating. A token nobody
-waits for is refused. The result is the complete organization status as JSON.
+or a waiting migration. Empty input follows without migrating. On a host that already
+follows, the organization is fetched with the host's key first: the key is added again
+only where that fetch cannot reach the organization, and any other failure of it is
+shown. Where it works, a token nobody waits for is refused. The result
+is the complete organization status as JSON.
 .SS org renew-pin
 Take one login and canonical SSH key per line on standard input from root on the
 machine. Duplicate keys and malformed lines are refused. The pin is replaced
@@ -790,6 +793,8 @@ Read an identity of that shape on standard input, at most 256 KiB, and write the
 host keys, /etc/ssh/ssh_host_<type>_key at 0600 and its .pub at 0644, then
 /etc/porelo-host/organization/read/ as export reads it: the organization key, each
 repository's key and public half at 0600 and its manifest entry, in 0700 directories.
+With at least one repository it writes the marker organization.added there last, so the
+host follows its organization without a token; without a repository the host waits for one.
 Each file is written whole through a staged file in its directory and an atomic move.
 A host with nothing under /etc/porelo-host/organization/read/ is fresh: its host keys
 are the first-boot ones, which import replaces, removing a type the identity does not
@@ -799,7 +804,7 @@ Refuse an unknown or missing field, another host's identity, a title that is not
 host's, a key id of 0, a key that is not one unencrypted OpenSSH key whose public half,
 derived by ssh-keygen from a private file in /run/porelo-host/identity-scratch, mode
 0700, removed at the end and at the start of each run, is its public.
-Otherwise write only what is missing; a key file or entry already there that differs,
+Otherwise write only what is missing; a key file, entry or marker already there that differs,
 or a host key of a type the identity does not carry, refuses the import with nothing
 changed. Print one line: imported when a file was written or removed, unchanged when the
 identity was already there. Import does not restart sshd.

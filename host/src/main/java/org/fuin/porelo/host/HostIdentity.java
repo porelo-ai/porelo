@@ -366,6 +366,8 @@ final class HostIdentity {
                 throw differs();
             }
         }
+        // Most often a follow registered the repository, with the organization key at central.
+        final boolean marker = !identity.repositories().isEmpty() && lacksMarker();
         checkDirectory(projects, true);
         for (ProjectReadKeys.Manifest manifest : manifests.values()) {
             checkDirectory(manifest.directory(), true);
@@ -391,7 +393,7 @@ final class HostIdentity {
                 keep(write.path(), undo, backups);
                 write.apply(files);
             }
-            if (!writes.isEmpty() || !grown.isEmpty()) {
+            if (!writes.isEmpty() || !grown.isEmpty() || marker) {
                 directory(files.etc.resolve("organization"), false, undo);
                 directory(read, true, undo);
                 directory(projects, true, undo);
@@ -410,6 +412,12 @@ final class HostIdentity {
                                     manifests.get(project), "A grown manifest was read");
                     keep(manifest.directory().resolve("repositories.json"), undo, backups);
                     keys.writeManifest(manifest);
+                }
+                // Last, so an import killed before its end starts no follow on half an identity.
+                if (marker) {
+                    final Path path = files.at(HostFollow.ADDED);
+                    undo.add(() -> files.delete(path));
+                    files.publish(path, ".repositories-", HostFollow.ADDED_TEXT);
                 }
             }
         } catch (IOException | RuntimeException ex) {
@@ -431,7 +439,7 @@ final class HostIdentity {
                 }
             }
         }
-        return !hostWrites.isEmpty() || !writes.isEmpty() || !grown.isEmpty();
+        return !hostWrites.isEmpty() || !writes.isEmpty() || !grown.isEmpty() || marker;
     }
 
     /**
@@ -566,6 +574,15 @@ final class HostIdentity {
         }
     }
 
+    /** Whether the follow's marker is missing; one that differs refuses the import. */
+    private boolean lacksMarker() throws IOException {
+        final Path marker = files.at(HostFollow.ADDED);
+        if (!files.exists(marker)) return true;
+        files.trusted(marker, true);
+        if (!files.text(marker, true).equals(HostFollow.ADDED_TEXT)) throw differs();
+        return false;
+    }
+
     /** Checks a directory that is there; one that is missing is made later. */
     private void checkDirectory(Path path, boolean privateDirectory) throws IOException {
         if (files.exists(path)) {
@@ -586,7 +603,7 @@ final class HostIdentity {
     private static HostRefusal differs() {
         return new HostRefusal(
                 65,
-                "a key or manifest entry on this host differs from the identity; nothing"
+                "a key, manifest entry or marker on this host differs from the identity; nothing"
                         + " changed");
     }
 

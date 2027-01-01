@@ -309,7 +309,7 @@ final class FollowContext {
             if (kept && result.exitCode() == 65) {
                 refusal(words);
             }
-            throw new HostRefusal(result.exitCode() == 65 ? 65 : 69, words);
+            throw new HostRefusal(result.exitCode() == 65 ? 65 : 69, result.exitCode(), words);
         }
         final Object parsed =
                 ProjectRecords.json(result.output(), what + " answered no valid JSON", 69);
