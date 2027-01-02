@@ -1184,11 +1184,12 @@ purpose, and the key's private half lies in the vault like any other.
 
 Such a project has nobody who lists its keys, so the key of the person's identity card certifies its tasks. The card is
 the one place that names a person's key; the first key of the agent would change with the order the keys were added.
-Without a card that holds, a task starts uncertified as before, while a key stock and a service's check, which
-promise a certificate, are refused. A project of an organization never falls back to it: an organization out of reach,
-a listing that does not read and one that names no key all leave nobody. A message still needs the organization, since
-its receiver has no other word on whose key it is. **The cost:** with an organization named, a start in such a project
-reads it each time, and one out of reach leaves the task uncertified.
+Without a card that holds, a task starts uncertified as before, while a key stock and a service's check, which promise a
+certificate, are refused. A project of an organization never falls back to it: an organization out of reach, a listing
+that does not read and one that names no key all leave nobody. A message is believed by the same key: its receiver knows
+who certified its own, and takes that person's word for a task of the same project, never for one of another. **The
+cost:** with an organization named, a start in such a project reads it each time, and one out of reach leaves the task
+uncertified.
 
 ## No model decides what a message may contain
 

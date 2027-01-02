@@ -248,6 +248,25 @@ public final class ProjectMembers {
         return List.copyOf(keys);
     }
 
+    /**
+     * Tells whether it was seen that no organization placed a project here. A project without a
+     * certifier may still be an organization's: its listing may name nobody, or not read.
+     *
+     * @param context The machine.
+     * @param project The project's name.
+     * @return {@code false} too when what is placed of it does not read or cannot be looked up.
+     */
+    public static boolean placedByNone(final PoreloContext context, final String project) {
+        final OrganizationProjects projects = OrganizationProjects.of(context);
+        try {
+            return !projects.organizations(project)
+                    && java.nio.file.Files.notExists(
+                            projects.recordOf(project), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        } catch (final IOException ex) {
+            return false;
+        }
+    }
+
     private static List<OrganizationProjects.Key> current(
             final PoreloContext context, final String project) throws Withheld {
         final OrganizationProjects.Placed placed = placed(context, project);

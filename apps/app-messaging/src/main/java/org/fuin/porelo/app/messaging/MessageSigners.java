@@ -27,7 +27,8 @@ import org.jspecify.annotations.Nullable;
  * message arrived. Arrived means the moment the receiver's pass takes it, by the receiver's clock:
  * the sender sets the time a message says, and a key that is no longer vouched for could otherwise
  * sign with any date it likes. A task without a project believes the person who certified its own
- * key, as its commits are judged.
+ * key, as its commits are judged. So does a task of a project that no organization placed here, for
+ * a task of the same project alone.
  */
 public final class MessageSigners implements MessageDelivery.Signers {
     private static final String BAD_KEY = "it is signed by a key that is not a task's Ed25519 key";
@@ -86,6 +87,15 @@ public final class MessageSigners implements MessageDelivery.Signers {
          *     holds them is locked.
          */
         @Nullable List<String> read();
+
+        /**
+         * Says whether the keys last read speak for the tasks of the receiving project alone.
+         *
+         * @return {@code true} when a task of any other project is not believed by them.
+         */
+        default boolean ownProjectAlone() {
+            return false;
+        }
     }
 
     /** Says whether this machine verified a sending task's project. */
@@ -275,31 +285,77 @@ public final class MessageSigners implements MessageDelivery.Signers {
                 context,
                 container,
                 name,
-                () -> {
-                    if (project != null && !NO_PROJECT.equals(name)) {
-                        return certifiers(context, project);
-                    }
-                    if (context.vault().exists() && context.opener().isEmpty()) {
-                        // Its certifier is in the locked vault: what arrives waits, as what it
-                        // sends does.
-                        return null;
-                    }
-                    // A task without a project believes the person who certified its own key -
-                    // for this task, never one of another project its container's name fits.
-                    final TaskIdentity identity =
-                            TaskRecipients.identity(context, container, NO_PROJECT);
-                    if (identity == null) {
-                        return List.of();
-                    }
-                    final List<String> principal =
-                            List.of("task:" + NO_PROJECT + ":" + identity.task());
-                    return new TaskSecrets(context)
-                            .signing(container)
-                            .map(signing -> SshCertificate.read(signing.certificate()))
-                            .filter(certificate -> certificate.principals().equals(principal))
-                            .map(certificate -> List.of(certificate.signer()))
-                            .orElse(List.of());
-                });
+                project == null || NO_PROJECT.equals(name)
+                        ? () -> certifierOfItsOwn(context, container, NO_PROJECT)
+                        : new ProjectsCertifiers(context, container, project));
+    }
+
+    /**
+     * The keys a project's task believes: its organization's alone, and for a project no
+     * organization placed here, who certified the task's own key, for the tasks of this very
+     * project.
+     */
+    private static final class ProjectsCertifiers implements Certifiers {
+
+        private final PoreloContext context;
+
+        private final String container;
+
+        private final Project project;
+
+        private boolean alone;
+
+        ProjectsCertifiers(
+                final PoreloContext context, final String container, final Project project) {
+            this.context = context;
+            this.container = container;
+            this.project = project;
+        }
+
+        @Override
+        public @Nullable List<String> read() {
+            alone = false;
+            if (ProjectMembers.placedByNone(context, project.name())) {
+                final List<String> own = certifierOfItsOwn(context, container, project.name());
+                // Asked again last: a start may have placed it meanwhile.
+                if (ProjectMembers.placedByNone(context, project.name())) {
+                    alone = true;
+                    return own;
+                }
+            }
+            return certifiers(context, project);
+        }
+
+        @Override
+        public boolean ownProjectAlone() {
+            return alone;
+        }
+    }
+
+    /** Reads who certified a task's own key, or {@code null} while the vault holding it is shut. */
+    private static @Nullable List<String> certifierOfItsOwn(
+            final PoreloContext context, final String container, final String project) {
+        if (context.vault().exists() && context.opener().isEmpty()) {
+            // Its certifier is in the locked vault: what arrives waits, as what it sends does.
+            return null;
+        }
+        // Certified for this task, never for one of another project its container's name fits.
+        final TaskIdentity identity = TaskRecipients.identity(context, container, project);
+        if (identity == null) {
+            return List.of();
+        }
+        final List<String> principal = List.of("task:" + project + ":" + identity.task());
+        try {
+            return new TaskSecrets(context)
+                    .signing(container)
+                    .map(signing -> SshCertificate.read(signing.certificate()))
+                    .filter(certificate -> certificate.principals().equals(principal))
+                    .map(certificate -> List.of(certificate.signer()))
+                    .orElse(List.of());
+        } catch (final CardException ex) {
+            // Nobody rather than thrown: a pass that ends here leaves every arrival unsaid.
+            return List.of();
+        }
     }
 
     /**
@@ -413,7 +469,8 @@ public final class MessageSigners implements MessageDelivery.Signers {
                             + project
                             + " cannot be read while the vault is locked");
         }
-        if (!trusted.contains(certificate.signer())) {
+        if (!trusted.contains(certificate.signer())
+                || certifiers.ownProjectAlone() && !parts[1].equals(project)) {
             return Traced.refused(
                     NO_CERTIFIER.formatted(
                             fingerprint, PersonCard.fingerprint(certificate.signer()), project));

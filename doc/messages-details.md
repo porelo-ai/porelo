@@ -154,6 +154,10 @@ task, `task:<project>:<task>`, with names a project and a task can have. A task 
 person who certified its own key when that key is certified for this very task, and while the vault holding that
 is locked, what arrives for it waits; a task whose project file cannot be read accepts nobody.
 
+A task of a project that no organization placed on this machine accepts that person in the same way, but only
+for a task of the same project: one of another project is held, whoever certified it. Where an organization
+placed the project, its certifiers alone decide; when what is placed of it does not read, nobody is accepted.
+
 A task's project
 is the one its container is labelled with, else, once the container is gone, the one its start recorded, else
 its name when it fits one project alone; so a removed task keeps its own project's certifiers. A task with no certified key sends nothing signed: its messages are held and it is told, all but a run's

@@ -10,6 +10,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
@@ -463,6 +464,240 @@ class MessageSignersTest {
         } finally {
             keyring.forget();
         }
+    }
+
+    /** A task of a person's own project on a machine whose vault is open. */
+    private void inJavalibs(final OwnProject test) throws Exception {
+        Assumptions.assumeTrue(KernelKeyring.available(), "no kernel keyring here");
+        final PoreloContext context = context();
+        final CertifiedTaskKeys person = new CertifiedTaskKeys(dir);
+        final SigningKey own = person.task("javalibs", "review");
+        final char[] passphrase = "correct horse battery staple".toCharArray();
+        final KernelKeyring keyring = new KernelKeyring(context.paths().vault().vaultKeyringKey());
+        try {
+            Files.createDirectories(context.vault().path().getParent());
+            context.vault().write(Map.<String, VaultEntry>of(), passphrase);
+            keyring.store(passphrase);
+            keepSigning(context, person, own);
+            test.run(context, person);
+        } finally {
+            keyring.forget();
+        }
+    }
+
+    private interface OwnProject {
+        void run(PoreloContext context, CertifiedTaskKeys person) throws Exception;
+    }
+
+    private static final String REVIEW = "porelo-javalibs-review";
+
+    private static void keepSigning(
+            final PoreloContext context, final CertifiedTaskKeys by, final SigningKey own)
+            throws Exception {
+        LegacyTaskFixture.record(context, REVIEW, "javalibs", "a".repeat(64));
+        new TaskSecrets(context)
+                .keepSigning(
+                        REVIEW,
+                        new TaskSecrets.Signing(own.seedBase64(), by.certificate(own).line()));
+    }
+
+    /** What the review task makes of a message signed with a key kept on this machine. */
+    private MessageSigners.Traced traced(
+            final PoreloContext context, final CertifiedTaskKeys by, final SigningKey sender)
+            throws Exception {
+        new TaskCertificateRecords(context).keep("sender", "tester", by.certificate(sender));
+        return review(context).trace(sender.keyBlob(), Instant.now());
+    }
+
+    private MessageSigners review(final PoreloContext context) throws Exception {
+        final Path file = dir.resolve("javalibs.yml");
+        Files.writeString(
+                file,
+                "project:\n  name: \"javalibs\"\n  security_class: \"offline\"\n"
+                        + "image:\n  from: \"ubuntu:24.04\"\n");
+        return MessageSigners.of(
+                context,
+                REVIEW,
+                org.fuin.porelo.core.project.file.ProjectReader.plain().read(file));
+    }
+
+    // Harm: the tasks of a person's own project cannot talk, every message waits for the person.
+    @Test
+    void aTaskOfAPersonsOwnProjectBelievesItsSiblingTheSamePersonCertified() throws Exception {
+        inJavalibs(
+                (context, person) ->
+                        assertThat(traced(context, person, person.task("javalibs", "build")))
+                                .satisfies(
+                                        traced -> {
+                                            assertThat(traced.refusal()).isEmpty();
+                                            assertThat(traced.waits()).isFalse();
+                                            assertThat(traced.peer()).isEqualTo("build");
+                                        }));
+    }
+
+    // Harm: what one project's task reads steers the task of another.
+    @Test
+    void aTaskOfAnotherProjectOfThatPersonIsNotBelievedInTheirOwnProject() throws Exception {
+        inJavalibs(
+                (context, person) -> {
+                    for (final String project : List.of("other", MessageSigners.NO_PROJECT)) {
+                        assertThat(traced(context, person, person.task(project, "build")).refusal())
+                                .as("a task of " + project)
+                                .contains("no certifier of javalibs");
+                    }
+                });
+    }
+
+    @Test
+    void aTaskSomebodyElseCertifiedIsNotBelievedInAPersonsOwnProject() throws Exception {
+        final CertifiedTaskKeys other = new CertifiedTaskKeys(dir);
+        inJavalibs(
+                (context, person) ->
+                        assertThat(
+                                        traced(context, other, other.task("javalibs", "build"))
+                                                .refusal())
+                                .contains("no certifier of javalibs"));
+    }
+
+    @Test
+    void aCertificateThatEndedIsNotBelievedInAPersonsOwnProject() throws Exception {
+        inJavalibs(
+                (context, person) ->
+                        assertThat(
+                                        traced(
+                                                        context,
+                                                        person,
+                                                        person.task("javalibs", "build", "-2d:-1d"))
+                                                .refusal())
+                                .contains("whose certificate is valid from"));
+    }
+
+    // Harm: a key certified for one task lets another one in.
+    @Test
+    void aReceiverWhoseOwnCertificateIsAnotherTasksBelievesNobody() throws Exception {
+        inJavalibs(
+                (context, person) -> {
+                    keepSigning(context, person, person.task("javalibs", "elsewhere"));
+                    assertThat(traced(context, person, person.task("javalibs", "build")).refusal())
+                            .contains("no certifier of javalibs");
+                });
+    }
+
+    // Harm: whoever certified a task of an organization's project speaks for it once locked out.
+    @Test
+    void aProjectAnOrganizationPlacesIsJudgedByItsCertifiersAlone() throws Exception {
+        final CertifiedTaskKeys member = new CertifiedTaskKeys(dir);
+        inJavalibs(
+                (context, person) -> {
+                    final var projects =
+                            org.fuin.porelo.app.account.OrganizationProjects.of(context);
+                    projects.write(placed(member.certifier()));
+                    assertThat(traced(context, person, person.task("javalibs", "build")).refusal())
+                            .as("who certified the receiver is no certifier of the project")
+                            .contains("no certifier of javalibs");
+                    assertThat(traced(context, member, member.task("javalibs", "test")).peer())
+                            .as("a certifier's task")
+                            .isEqualTo("test");
+
+                    projects.write(placed(null));
+                    assertThat(traced(context, person, person.task("javalibs", "build")).refusal())
+                            .as("a project whose organization names nobody")
+                            .contains("no certifier of javalibs");
+                });
+    }
+
+    private static org.fuin.porelo.app.account.OrganizationProjects.Placed placed(
+            final @org.jspecify.annotations.Nullable String key) {
+        return new org.fuin.porelo.app.account.OrganizationProjects.Placed(
+                "javalibs",
+                "a".repeat(40),
+                "https://forge.example.org/acme/javalibs.git",
+                null,
+                key == null
+                        ? List.of()
+                        : List.of(
+                                new org.fuin.porelo.app.account.OrganizationProjects.Key(
+                                        "member",
+                                        "developer",
+                                        key,
+                                        java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+                                                .minusDays(2),
+                                        java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+                                                .plusDays(2),
+                                        null)),
+                null);
+    }
+
+    // Harm: a pass that began before the project was placed lets its former person speak for it.
+    @Test
+    void aProjectPlacedWhileAPassRunsIsJudgedByItsCertifiersAlone() throws Exception {
+        final CertifiedTaskKeys member = new CertifiedTaskKeys(dir);
+        inJavalibs(
+                (context, person) -> {
+                    final SigningKey sender = person.task("javalibs", "build");
+                    new TaskCertificateRecords(context)
+                            .keep("sender", "tester", person.certificate(sender));
+                    final MessageSigners begun = review(context);
+
+                    org.fuin.porelo.app.account.OrganizationProjects.of(context)
+                            .write(placed(member.certifier()));
+
+                    assertThat(begun.trace(sender.keyBlob(), Instant.now()).refusal())
+                            .contains("no certifier of javalibs");
+                });
+    }
+
+    // Harm: the pass ends at the first arrival, and nobody ever hears of any.
+    @Test
+    void aReceiverWhoseOwnCertificateDoesNotReadHoldsWhatArrives() throws Exception {
+        inJavalibs(
+                (context, person) -> {
+                    new TaskSecrets(context)
+                            .keepSigning(
+                                    REVIEW,
+                                    new TaskSecrets.Signing(
+                                            person.task("javalibs", "review").seedBase64(),
+                                            "no certificate"));
+
+                    final MessageSigners.Traced traced =
+                            traced(context, person, person.task("javalibs", "build"));
+
+                    assertThat(traced.refusal()).contains("no certifier of javalibs");
+                    assertThat(traced.waits()).as("held, not waiting").isFalse();
+                });
+    }
+
+    // Harm: a listing that does not read opens an organization's project to whoever started a task.
+    @Test
+    void aProjectWhoseListingDoesNotReadOrCannotBeLookedUpBelievesNobody() throws Exception {
+        inJavalibs(
+                (context, person) -> {
+                    final Path listing =
+                            org.fuin.porelo.app.account.OrganizationProjects.of(context)
+                                    .recordOf("javalibs");
+                    Files.createDirectories(listing.getParent());
+                    Files.writeString(listing, "{");
+                    assertThat(traced(context, person, person.task("javalibs", "build")).refusal())
+                            .as("a listing that does not read")
+                            .contains("no certifier of javalibs");
+
+                    Files.delete(listing);
+                    Files.createSymbolicLink(listing, dir.resolve("gone.json"));
+                    assertThat(traced(context, person, person.task("javalibs", "build")).refusal())
+                            .as("a listing that is a link to nothing")
+                            .contains("no certifier of javalibs");
+                });
+    }
+
+    @Test
+    void aTaskOfAPersonsOwnProjectLeavesWhatArrivesWhereItIsWhileTheVaultIsLocked()
+            throws Exception {
+        final PoreloContext context = context();
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault()
+                .write(Map.<String, VaultEntry>of(), "correct horse battery staple".toCharArray());
+        final CertifiedTaskKeys person = new CertifiedTaskKeys(dir);
+        assertThat(traced(context, person, person.task("javalibs", "build")).waits()).isTrue();
     }
 
     private PoreloContext context() {
