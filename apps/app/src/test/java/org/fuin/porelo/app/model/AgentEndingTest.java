@@ -569,7 +569,7 @@ class AgentEndingTest {
         for (int listing = 0; listing < 20; listing++) {
             assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
         }
-        assertThat(session.asked).hasValue(1);
+        assertThat(session.asked).as("every question to the runtime").hasValue(1);
 
         now.set(NOW.plusSeconds(5));
         assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
@@ -613,14 +613,16 @@ class AgentEndingTest {
         session.hold = new java.util.concurrent.CountDownLatch(1);
         final Thread older = Thread.ofPlatform().start(() -> ending.ofSessions(task));
         session.begun.acquire(2);
-        now.set(NOW.plusSeconds(6));
+        final java.util.concurrent.CountDownLatch held = session.hold;
+        session.hold = new java.util.concurrent.CountDownLatch(0);
+        now.set(NOW.plusSeconds(5).plus(AgentEnding.SESSIONS_ANSWER));
         session.works = true;
         assertThat(ending.ofSessions(task)).isEmpty();
         session.works = false;
-        session.hold.countDown();
+        held.countDown();
         older.join();
 
-        now.set(NOW.plusSeconds(20));
+        now.set(now.get().plusSeconds(5));
         assertThat(ending.ofSessions(task).get("task").error()).contains("started again by hand");
     }
 
@@ -641,7 +643,7 @@ class AgentEndingTest {
 
     /** Harm: an agent started again by hand counts as ended, and what waits for it acts on that. */
     @Test
-    void anAgentStartedAgainAfterItsEndWorksAtTheNextListing(@TempDir final Path dir) {
+    void anAgentStartedAgainAfterItsEndWorksOnceItsSessionIsAskedAgain(@TempDir final Path dir) {
         final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
         final SessionStandIn session = new SessionStandIn();
         final AgentEnding ending = attended(reading(now), session);
@@ -649,11 +651,13 @@ class AgentEndingTest {
         assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
 
         session.works = true;
-        now.set(NOW.plusSeconds(1));
+        now.set(NOW.plusSeconds(4));
+        assertThat(ending.ofSessions(task)).as("not asked yet").containsOnlyKeys("task");
+        now.set(NOW.plusSeconds(5));
         assertThat(ending.ofSessions(task)).as("it runs again").isEmpty();
 
         session.works = false;
-        now.set(NOW.plusSeconds(6));
+        now.set(NOW.plusSeconds(10));
         final AgentEnding.Ended again = ending.ofSessions(task).get("task");
         assertThat(again.finished()).isFalse();
         assertThat(again.error()).contains("started again by hand");
@@ -721,12 +725,13 @@ class AgentEndingTest {
         final AtomicReference<AgentEnding.Session> says =
                 new AtomicReference<>(
                         new AgentEnding.Session(false, new AgentExit(0, NOW.minusSeconds(30))));
-        final AgentEnding ending =
-                attended(Clock.fixed(NOW, ZoneOffset.UTC), container -> says.get());
+        final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
+        final AgentEnding ending = attended(reading(now), container -> says.get());
         final List<AgentEnding.Attended> task = List.of(attended("task", dir));
 
         assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
         says.set(new AgentEnding.Session(true, null));
+        now.set(NOW.plusSeconds(5));
 
         assertThat(ending.ofSessions(task)).isEmpty();
     }
@@ -788,9 +793,10 @@ class AgentEndingTest {
         public AgentEnding.Session of(final String container, final String agent) {
             asked.incrementAndGet();
             final AgentEnding.Session answer = says;
+            final java.util.concurrent.CountDownLatch held = hold;
             begun.release();
             try {
-                hold.await();
+                held.await();
             } catch (final InterruptedException ex) {
                 Thread.currentThread().interrupt();
             }
@@ -802,11 +808,6 @@ class AgentEndingTest {
                 }
             }
             return works ? new AgentEnding.Session(true, null) : answer;
-        }
-
-        @Override
-        public java.util.Optional<Boolean> works(final String container, final String agent) {
-            return java.util.Optional.of(works);
         }
     }
 

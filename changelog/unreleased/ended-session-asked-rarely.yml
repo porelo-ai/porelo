@@ -1,0 +1,2 @@
+title: An open watch no longer runs a container command at every poll for an attended task whose agent has ended; `porelod` asks such a task at most every 5 seconds
+type: fixed
