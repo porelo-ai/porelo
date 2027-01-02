@@ -127,7 +127,7 @@ class HostFollowReviewTest {
             throws Exception {
         dueForPurge();
         f.migrated();
-        f.accounts.put("porelo-matrix", f.accounts.get("alice") + 1);
+        f.accounts.put("porelo-matrix", f.accounts.get("alice") + 100);
         assertThat(f.host.isSocket(f.path("/run/user/" + f.accounts.get("porelo-matrix") + "/bus")))
                 .isFalse();
         final List<String> acts = new ArrayList<>();

@@ -67,6 +67,13 @@ final class FollowPeople {
     }
 
     Map<String, Long> accounts() throws IOException {
+        final Map<String, Long> accounts = new TreeMap<>();
+        listed().forEach((login, account) -> accounts.put(login, account.uid()));
+        return accounts;
+    }
+
+    /** Every account the system lists, by its login. */
+    private Map<String, ProjectRuntime.Account> listed() throws IOException {
         final var result =
                 c.run(
                         List.of("getent", "passwd"),
@@ -75,13 +82,17 @@ final class FollowPeople {
         if (result.exitCode() != 0) {
             throw new HostRefusal(69, "the host's accounts could not be read");
         }
-        final Map<String, Long> accounts = new TreeMap<>();
+        final Map<String, ProjectRuntime.Account> accounts = new TreeMap<>();
         for (String line : result.output().lines().toList()) {
             final String[] fields = line.split(":", -1);
             if (fields.length != 7
                     || !fields[2].matches("[0-9]{1,10}")
                     || Long.parseLong(fields[2]) >= 4294967295L
-                    || accounts.putIfAbsent(fields[0], Long.valueOf(fields[2])) != null) {
+                    || accounts.putIfAbsent(
+                                    fields[0],
+                                    new ProjectRuntime.Account(
+                                            fields[0], Long.parseLong(fields[2]), fields[5]))
+                            != null) {
                 throw new HostRefusal(69, "the host's accounts could not be read");
             }
         }
@@ -1070,7 +1081,7 @@ final class FollowPeople {
                 stopped(login, account.uid());
                 processesEnded(login, account.uid());
                 final var looked =
-                        nothingMounted(login, "the person stays locked; run the purge again");
+                        nothingBesides(login, "the person stays locked; run the purge again");
                 removeHome(looked);
                 deleteAccount(login);
                 deleted = true;
@@ -1144,7 +1155,7 @@ final class FollowPeople {
             if (c.runtime.available("porelo")) {
                 c.runtime.require("runuser", "env");
             }
-            nothingMounted(login, "nothing was changed");
+            nothingBesides(login, "nothing was changed");
             if (c.runtime.available("porelo")) {
                 homeToAnswerFrom(login);
             }
@@ -1330,13 +1341,68 @@ final class FollowPeople {
     }
 
     /**
-     * Refuses while anything is mounted at or below the person's home: it would be deleted with the
-     * home, and that need not be the person's.
+     * Refuses while the person's home holds, or may hold, what is not theirs: it would be deleted
+     * with the home.
      *
      * @return The account as it was looked at, whose home is the one to remove.
      */
-    private ProjectRuntime.Account nothingMounted(String login, String then) throws IOException {
+    private ProjectRuntime.Account nothingBesides(String login, String then) throws IOException {
         final var account = c.runtime.required(login);
+        nothingMounted(account, then);
+        final String shared = shared(account);
+        if (shared != null) {
+            throw new HostRefusal(
+                    65,
+                    "the home of "
+                            + login
+                            + " is not theirs alone: "
+                            + FollowContext.printable(shared)
+                            + "; "
+                            + then);
+        }
+        return account;
+    }
+
+    /** Why an account's home is not its alone, as the setup script asks it; null when it is. */
+    private @Nullable String shared(ProjectRuntime.Account account) throws IOException {
+        final Path home = Path.of(account.home());
+        // A home that is gone is made anew at its place, so its nearest folder is asked.
+        Path there = home;
+        while (!c.files.exists(c.path(there.toString()))) {
+            there = ProjectFiles.parent(there);
+        }
+        if (Files.isSymbolicLink(c.path(there.toString()))
+                || !c.path(there.toString())
+                        .toRealPath()
+                        .equals(
+                                c.path("/")
+                                        .toRealPath()
+                                        .resolve(Path.of("/").relativize(there).toString()))) {
+            return account.home() + " is reached through a link";
+        }
+        for (var other : listed().values()) {
+            if (other.login().equals(account.login())) {
+                continue;
+            }
+            if (other.uid() == account.uid()) {
+                return other.login() + " has the same uid";
+            }
+            final Path theirs = Path.of(other.home()).normalize();
+            if (theirs.equals(home)) {
+                return "it is the home of " + other.login() + " too";
+            }
+            if (theirs.startsWith(home)) {
+                return "the home of " + other.login() + " lies in it";
+            }
+            // System accounts share / or name no home.
+            if (!theirs.equals(Path.of("/")) && home.startsWith(theirs)) {
+                return "it lies in the home of " + other.login();
+            }
+        }
+        return null;
+    }
+
+    private void nothingMounted(ProjectRuntime.Account account, String then) throws IOException {
         final String named = account.home();
         final Path home = c.path(named);
         final Set<String> homes = new TreeSet<>(Set.of(named));
@@ -1354,13 +1420,12 @@ final class FollowPeople {
             throw new HostRefusal(
                     65,
                     "something is mounted in the home of "
-                            + login
+                            + account.login()
                             + " and would be deleted with it: "
                             + FollowContext.printable(String.join(", ", mounted))
                             + "; "
                             + then);
         }
-        return account;
     }
 
     /**

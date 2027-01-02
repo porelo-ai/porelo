@@ -568,10 +568,10 @@ class HostPeopleTest {
                                 .filter(a -> a.contains("rm"))
                                 .findFirst()
                                 .orElseThrow());
-        assertThat(f.commands.get(removing - 4))
+        assertThat(f.commands.get(removing - 5))
                 .as("manager ends synchronously before the home goes")
                 .contains("systemctl", "stop");
-        assertThat(f.commands.get(removing - 3))
+        assertThat(f.commands.get(removing - 4))
                 .as("and is seen inactive before it")
                 .contains("systemctl", "is-active");
         assertThat(f.commands.getLast())
@@ -956,12 +956,99 @@ class HostPeopleTest {
             }
         }
 
-        refused(purge(), 65, "/home/bob is not a folder of bob's own");
+        refused(
+                purge(),
+                65,
+                why.equals("link")
+                        ? "/home/bob is reached through a link"
+                        : "/home/bob is not a folder of bob's own");
 
         assertThat(Files.exists(home, LinkOption.NOFOLLOW_LINKS)).isTrue();
         assertThat(f.commands)
                 .noneMatch(a -> a.getFirst().endsWith("rm"))
                 .noneMatch(a -> a.getFirst().endsWith("userdel"));
+    }
+
+    /** An account beside the fixture's, as the whole account list names it. */
+    private HostPrograms.Result listedToo(
+            final List<String> argv, final String login, final long uid, final String home) {
+        if (argv.size() != 2 || !argv.getFirst().endsWith("getent")) {
+            return null;
+        }
+        final var all = new StringBuilder();
+        f.accounts.forEach(
+                (name, id) -> all.append(name + ":x:" + id + ":1::/home/" + name + ":/bin/bash\n"));
+        return new HostPrograms.Result(
+                0, all + login + ":x:" + uid + ":1::" + home + ":/bin/bash\n");
+    }
+
+    // Harm: another account's files are deleted with the home of a person who is purged.
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "link above | /home/bob is reached through a link",
+                "same uid | carol has the same uid",
+                "same home | it is the home of carol too",
+                "home inside | the home of carol lies in it",
+                "home around | it lies in the home of carol"
+            })
+    void aHomeThatIsNotThePersonsAloneIsNotRemoved(final String why, final String reason)
+            throws Exception {
+        due();
+        final Path home = home();
+        final long bob = f.accounts.get("bob");
+        switch (why) {
+            case "link above" -> {
+                Files.move(f.path("/home"), f.path("/people"));
+                Files.createSymbolicLink(f.path("/home"), f.path("/people"));
+            }
+            case "same uid" -> f.override = argv -> listedToo(argv, "carol", bob, "/srv/carol");
+            case "same home" -> f.override = argv -> listedToo(argv, "carol", 4000, "/home/bob");
+            case "home inside" ->
+                    f.override = argv -> listedToo(argv, "carol", 4000, "/home/bob/disk");
+            default -> f.override = argv -> listedToo(argv, "carol", 4000, "/home");
+        }
+
+        final var answer = purge();
+
+        refused(answer, 65, reason);
+        assertThat(answer.err()).contains("the home of bob", "nothing was changed");
+        assertThat(home.resolve("disk/photo")).exists();
+        noTeardown();
+    }
+
+    // Harm: as above, where the other account came while the person's tasks were stopped.
+    @Test
+    void aHomeThatIsSharedSinceTheFirstLookIsNotRemoved() throws Exception {
+        due();
+        final Path home = home();
+        f.before =
+                argv -> {
+                    if (argv.contains("vault") && argv.contains("clear")) {
+                        f.override = asked -> listedToo(asked, "carol", 4000, "/home/bob/disk");
+                    }
+                };
+
+        refused(purge(), 65, "the home of carol lies in it");
+
+        assertThat(home.resolve("disk/photo")).exists();
+        assertThat(f.commands).noneMatch(a -> a.getFirst().endsWith("userdel"));
+
+        f.before = argv -> {};
+        f.override = argv -> null;
+        purged();
+    }
+
+    // Harm: a home that shares nothing is never purged, as system accounts live in / or nowhere.
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "", "/home/bobby"})
+    void aHomeBesideThoseOfOtherAccountsIsRemoved(final String other) throws Exception {
+        due();
+        home();
+        f.override = argv -> listedToo(argv, "carol", 4000, other);
+
+        purged();
     }
 
     /** What the person's own porelo answers, which needs a home that is theirs. */
@@ -1068,13 +1155,13 @@ class HostPeopleTest {
         assertThat(f.commands)
                 .as("missing Porelo runs no person cleanup")
                 .noneMatch(a -> a.contains("runuser"));
-        assertThat(f.commands.get(f.commands.size() - 5))
+        assertThat(f.commands.get(f.commands.size() - 6))
                 .as("manager stop remains mandatory")
                 .contains("systemctl", "stop");
-        assertThat(f.commands.get(f.commands.size() - 4))
+        assertThat(f.commands.get(f.commands.size() - 5))
                 .as("and is seen inactive before userdel")
                 .contains("systemctl", "is-active");
-        assertThat(f.commands.get(f.commands.size() - 3))
+        assertThat(f.commands.get(f.commands.size() - 4))
                 .as("and nothing of the person runs")
                 .contains("-U", String.valueOf(bob));
         assertThat(f.commands.getLast())

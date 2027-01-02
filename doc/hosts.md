@@ -235,7 +235,8 @@ A purge that broke off is run again with the same command, also once the account
    person; a hold that cannot be written refuses the purge. A vault clear that keeps anything refuses it.
 3. Stop the user manager and end what else runs as the person.
 4. Remove the home, on its own file system alone. A home that is not a folder of the person's own, that has something
-   mounted in it or that cannot be removed refuses the purge, which names the folder.
+   mounted in it or that cannot be removed refuses the purge, which names the folder. So does a home that is
+   [not the person's alone](#a-home-that-is-not-the-persons-alone).
 5. Delete the OS account, only once the home is gone. A purge run again after it broke off here first gives the person
    an empty home, which their own `porelo` needs to answer.
 6. Release subordinate IDs and reserve the login in root's private purged list.
@@ -246,6 +247,20 @@ to expire it again and stop the manager even on failure. Remaining cleanup can f
 A lock, a purge and `starts hold` wait for the stop of a person's user manager as long as that manager's own stop
 timeout (`TimeoutStopUSec`) and 60 seconds more, both times the host's `machines` factor and never beyond the pass's own
 deadline; a manager with no readable timeout, or an endless one, gets the 60 seconds.
+
+### A home that is not the person's alone
+
+A purge deletes the whole home, so it refuses with exit 65 and names the reason where others may have files in it:
+
+- the home is reached through a link, at its own place or above it;
+- another account has the person's uid;
+- the home is also another account's, lies in another account's home or has one in it. A home of `/`, and an account
+  without one, do not count.
+
+It looks before it changes anything, and once more right before it removes the home. The other accounts are those
+`getent passwd` lists without a name. A directory service that does not list its accounts so, as SSSD does unless
+`enumerate` is set, keeps them out of this look: on such a host, check by hand that no account of the directory
+shares the home or the uid.
 
 ### Runtime repair
 
