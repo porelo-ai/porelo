@@ -1,0 +1,2 @@
+title: "`porelo-host` refuses a repository that lists more than 500,000 refs at the central forge and names it, and keeps the refs of a fetch in one file, so that a central forge cannot fill the host's disk with a file for each"
+type: fixed

@@ -70,6 +70,9 @@ class ContainerNameShapeTest {
                             "host/src/main/java/org/fuin/porelo/host/FollowProjects.java",
                             "the line 'porelo-host: ' a host answers with"),
                     Map.entry(
+                            "host/src/main/java/org/fuin/porelo/host/ProjectRegistration.java",
+                            "the line 'porelo-host: ' the push check answers with"),
+                    Map.entry(
                             "host/src/main/java/org/fuin/porelo/host/PoreloHost.java",
                             "the line 'porelo-host:' a host answers with"),
                     Map.entry(

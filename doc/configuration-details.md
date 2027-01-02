@@ -60,6 +60,7 @@ account file never reaches them.
 limits: services=1.0,machines=1.0,polling=1.0,retries=1.0
 certificate_days: 7
 lent_token_days: 1
+fetch_gigabytes: 10
 ```
 
 | Key | Default | What it sets |
@@ -67,9 +68,20 @@ lent_token_days: 1
 | `limits` | all four 1.0 | The host's four factors as one [limits line](limits.md#the-limits-line) |
 | `certificate_days` | 7 | The longest a task certificate may hold on this host; a person's `task.certificate_days` above it is refused at start, and a task started uncertified holds as long |
 | `lent_token_days` | 1 | How long `porelo-host` keeps a forge token it lent |
+| `fetch_gigabytes` | 10 | The most GB (1,000,000,000 bytes each) one fetch of one repository from the central forge may bring; a larger one is ended |
 
 - **Defaults**: a missing file or an omitted key uses its default.
-- **Validation and refusal**: a number of days is whole, from 1 to 3650, written as a plain decimal. Any other
+- **The size of a fetch**: it holds for every fetch and clone from the central forge, each repository for itself: a
+  landing, a follow, the look for unpushed commits before a repository is taken off or a project removed,
+  `porelo-host project check-central`, and the copy the project file is read from. Git keeps what it receives in one
+  pack; the pack and its index may each grow to the size. A fetch that meets it is ended, what it brought is deleted,
+  and the refusal (69) names the repository, the size and the key. With a larger value the next try takes the
+  repository.
+- **The refs of a fetch**: a host takes at most 500,000 refs from one repository at the central forge. A landing counts
+  branches and tags, the looks for unpushed commits count every ref. One with more is refused (69) by name before
+  anything is made of it, and no setting changes the number.
+- **Validation and refusal**: a number of days is whole, from 1 to 3650, and the GB of a fetch are whole, from 1 to
+  1000, each written as a plain decimal. Any other
   value (including YAML forms such as `010`, `0x1E`, `1_0`, or `1:30`), an unknown key, a key written twice,
   or a file that is not a YAML mapping stops `porelo-host` with exit code 69, naming the file and the key,
   before it does anything.

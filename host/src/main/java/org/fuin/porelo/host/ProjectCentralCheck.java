@@ -217,33 +217,35 @@ final class ProjectCentralCheck {
                 for (String name : targets) {
                     final Path repo = scratch.resolve(name);
                     cloneHeld(port, project, name, repo, new Lent(localUser, localToken));
-                    final List<String> localRefs = refs(name, repo, "local", "");
+                    final List<String> localRefs = refs(name, repo);
+                    // No repository's name starts with a dot.
+                    final Path central = scratch.resolve(".central-" + name);
+                    // Only what the local copy lacks travels, and git looks there for the rest.
                     git(
                             name,
                             "central refs could not be read",
                             List.of(
-                                    "-C",
-                                    repo.toString(),
-                                    "fetch",
+                                    "clone",
                                     "--quiet",
-                                    "--no-tags",
+                                    "--mirror",
+                                    "--reference",
+                                    repo.toString(),
+                                    "--",
                                     urls.get(name),
-                                    "+refs/*:refs/porelo-central/*"),
+                                    central.toString()),
                             toCentral.get(name),
                             ca);
-                    final List<String> centralRefs =
-                            refs(name, repo, "central", "refs/porelo-central/");
                     if (!localRefs.isEmpty()) {
                         final var argv =
                                 new ArrayList<>(
                                         List.of(
                                                 "-C",
-                                                repo.toString(),
+                                                central.toString(),
                                                 "rev-list",
                                                 "--max-count=1"));
                         argv.addAll(localRefs);
                         argv.add("--not");
-                        argv.addAll(centralRefs);
+                        argv.add("--all");
                         if (!git(
                                         name,
                                         "local and central commits could not be compared",
@@ -352,19 +354,17 @@ final class ProjectCentralCheck {
         return ca;
     }
 
-    private List<String> refs(String name, Path repo, String side, String prefix)
-            throws IOException {
-        final var arguments =
-                new ArrayList<>(
-                        List.of("-C", repo.toString(), "for-each-ref", "--format=%(objectname)"));
-        if (!prefix.isEmpty()) {
-            arguments.add(prefix);
-        }
+    private List<String> refs(String name, Path repo) throws IOException {
         final String text =
-                git(name, side + " refs could not be enumerated", arguments, null, null);
+                git(
+                        name,
+                        "local refs could not be enumerated",
+                        List.of("-C", repo.toString(), "for-each-ref", "--format=%(objectname)"),
+                        null,
+                        null);
         final List<String> refs = text.lines().toList();
         if (refs.stream().anyMatch(ref -> !ref.matches(ProjectRecords.COMMIT))) {
-            throw new HostRefusal(69, name + ": " + side + " refs could not be enumerated");
+            throw new HostRefusal(69, name + ": local refs could not be enumerated");
         }
         return refs;
     }
@@ -399,10 +399,13 @@ final class ProjectCentralCheck {
         argv.addAll(arguments);
         final HostPrograms.Result result;
         try {
+            // Only what comes from central is given its authority.
             result =
-                    arguments.getFirst().equals("clone")
-                            ? runtime.privateFiles(argv, new byte[0], env, Duration.ZERO)
-                            : runtime.run(argv, new byte[0], env, Duration.ZERO);
+                    ca != null
+                            ? runtime.fromCentral(name, argv, env, Duration.ZERO)
+                            : arguments.getFirst().equals("clone")
+                                    ? runtime.privateFiles(argv, new byte[0], env, Duration.ZERO)
+                                    : runtime.run(argv, new byte[0], env, Duration.ZERO);
         } catch (IOException ex) {
             throw new HostRefusal(69, name + ": " + fault);
         }

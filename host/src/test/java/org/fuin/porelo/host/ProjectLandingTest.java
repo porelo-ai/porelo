@@ -178,7 +178,9 @@ class ProjectLandingTest {
             value = {
                 "git@forge.example.org: Permission denied (publickey). | refused the project's read key",
                 "ssh: connect to host forge.example.org port 22: timed out | did not answer",
-                "fatal: fsck error in packed object | failed (git exit 128)"
+                "fatal: fsck error in packed object | failed (git exit 128)",
+                // Central can send these words itself; only the host's own git is believed.
+                "fatal: write error: File too large | failed (git exit 128)"
             })
     void aCentralThatGivesNothingCreatesNothingAndSaysWhy(String said, String why)
             throws Exception {
@@ -192,6 +194,80 @@ class ProjectLandingTest {
                 .contains(why)
                 .doesNotContain("fatal", "publickey", "port 22");
         nothingWasMade();
+    }
+
+    // Harm: a central that sends without end fills the host's disk.
+    @Test
+    void aFetchLargerThanItsBoundIsEndedAndNamed() throws Exception {
+        ProjectTestGit.large(forge.central, "refs/heads/main", 300_000);
+        host.fetchBound(100_000);
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        ProjectFixture.endedAtItsBound(answer.err(), "code", "0.0001 GB");
+        nothingWasMade();
+        host.fetchBound(1_000_000);
+        landed(land());
+    }
+
+    // Harm: a central that lists refs without end fills the host's disk with a file for each.
+    @Test
+    void theRefsOfAFetchLieInOneFile() throws Exception {
+        final List<Path> copies = new java.util.ArrayList<>();
+        final List<Path> loose = new java.util.ArrayList<>();
+        forge.onAct =
+                act -> {
+                    if (act.equals("make")) {
+                        try (var files = Files.walk(host.files.at("/tmp"))) {
+                            for (Path each : files.filter(Files::isRegularFile).toList()) {
+                                if (each.endsWith("central.git/packed-refs")) {
+                                    copies.add(each);
+                                }
+                                if (each.toString().contains("central.git/refs/")) {
+                                    loose.add(each);
+                                }
+                            }
+                        } catch (IOException ex) {
+                            throw new AssertionError(ex);
+                        }
+                    }
+                };
+        landed(land());
+        assertThat(loose).as("the bound on one file holds the refs too").isEmpty();
+        assertThat(copies).as("the copy was looked at").hasSize(1);
+    }
+
+    // Harm: the local forge and the landing's record take a file and a line for each ref.
+    @Test
+    void aCentralWithMoreRefsThanAHostTakesIsRefusedBeforeAnythingIsMade() throws Exception {
+        ProjectTestGit.branches(
+                forge.central, ProjectTestGit.git(forge.central, "rev-parse", "main"), 500_000);
+        ProjectFixture.tooManyRefs(land(), "code");
+        nothingWasMade();
+    }
+
+    // Harm: the look for unpushed commits takes a central without end for an answer.
+    @Test
+    void aMirrorWithMoreRefsThanAHostTakesKeepsTheRepository() throws Exception {
+        landed(land());
+        ProjectTestGit.branches(
+                forge.central, ProjectTestGit.git(forge.central, "rev-parse", "main"), 500_000);
+        ProjectFixture.tooManyRefs(host.off(null), "code");
+        assertThat(forge.repository).as("nothing is taken off unread").isNotNull();
+    }
+
+    // Harm: the look for unpushed commits fills the disk, or a fetch cut short passes as central.
+    @Test
+    void aMirrorLargerThanItsBoundKeepsTheRepository() throws Exception {
+        landed(land());
+        ProjectTestGit.large(forge.central, "refs/heads/main", 300_000);
+        host.fetchBound(100_000);
+        final Answer refused = host.off(null);
+        assertThat(refused.code()).as(refused.err()).isEqualTo(69);
+        ProjectFixture.endedAtItsBound(refused.err(), "code", "0.0001 GB");
+        assertThat(forge.repository).as("nothing is taken off unread").isNotNull();
+        host.fetchBound(1_000_000);
+        final Answer off = host.off(null);
+        assertThat(off.code()).as(off.err()).isZero();
     }
 
     // Harm: a repository nobody confirmed a key for, or another one, is taken into the project.

@@ -2,9 +2,12 @@ package org.fuin.porelo.host;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -13,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.SystemProgram;
 import org.jspecify.annotations.Nullable;
@@ -86,6 +90,16 @@ final class ProjectRuntime {
      * @param limits The factors this run of porelo-host read from its host configuration.
      */
     ProjectRuntime(ProjectFiles files, LimitFactors limits) {
+        this(files, HostLimits.DEFAULT.under(limits));
+    }
+
+    /**
+     * The installed programs under the host's configuration.
+     *
+     * @param files The root file tree.
+     * @param host What this run of porelo-host read from its host configuration.
+     */
+    ProjectRuntime(ProjectFiles files, HostLimits host) {
         this(
                 files,
                 ProjectRuntime::command,
@@ -94,7 +108,7 @@ final class ProjectRuntime {
                 LocalForge::new,
                 ProjectRuntime::transfer,
                 new HostFiles(),
-                HostLimits.DEFAULT.under(limits));
+                host);
     }
 
     ProjectRuntime(ProjectFiles files, Commands commands, Programs programs) {
@@ -322,7 +336,8 @@ final class ProjectRuntime {
     /**
      * Returns what this run of porelo-host read from its host configuration.
      *
-     * @return Its factors and how many days a task certificate and a lent token hold.
+     * @return Its factors, how many days a task certificate and a lent token hold, and how large a
+     *     fetch may grow.
      */
     HostLimits host() {
         return host;
@@ -383,6 +398,140 @@ final class ProjectRuntime {
                                 "porelo-project"));
         command.addAll(argv);
         return commands.run(command, input, environment, timeout);
+    }
+
+    /**
+     * What git records when a pack or its index met the bound, in the C locale every environment
+     * here sets. What central said is recorded as another message, its quotes escaped.
+     */
+    private static final Pattern FILE_TOO_LARGE =
+            Pattern.compile(
+                    ".*\"event\":\"error\".*\"msg\":\"(?:write error|sha1 file '[^\"]*' write error):"
+                            + " File too large\".*");
+
+    /** A fetch from the central forge that grew to the host's bound and was ended. */
+    static final class FetchTooLarge extends HostRefusal {
+        private FetchTooLarge(String repository, long bytes) {
+            super(
+                    69,
+                    "the fetch of "
+                            + repository
+                            + " from the central forge was ended at "
+                            + BigDecimal.valueOf(bytes)
+                                    .divide(BigDecimal.valueOf(HostLimits.GIGABYTE))
+                                    .stripTrailingZeros()
+                                    .toPlainString()
+                            + " GB; "
+                            + HostLimits.FETCH_GIGABYTES
+                            + " in "
+                            + HostLimits.FILE
+                            + " sets this size");
+        }
+    }
+
+    /**
+     * The most refs a host takes from one repository at the central forge: room for a project whose
+     * forge lists two for each of 200,000 pull requests. The local forge keeps a file for each it
+     * is sent.
+     */
+    private static final int MOST_REFS = 500_000;
+
+    /** Listing so many refs of a copy. */
+    private static final Duration LISTING = Duration.ofSeconds(30);
+
+    /**
+     * Runs a git command that brings a repository from the central forge, no file of it larger than
+     * the host allows. What git receives stays one pack, so the bound on a file holds the transfer.
+     *
+     * <p>More than a few refs are brought by a clone, which writes them into one file too; a fetch
+     * makes a file for each. A clone ends with the folder it makes.
+     *
+     * @param repository The repository's name, for the refusal.
+     * @param git The checked git and its arguments.
+     * @throws FetchTooLarge When the fetch met the bound.
+     */
+    HostPrograms.Result fromCentral(
+            String repository, List<String> git, Map<String, String> environment, Duration timeout)
+            throws IOException {
+        final long bytes = host.fetchBytes();
+        // Ignored, the signal of the bound leaves the writer an error to name; git reports a writer
+        // the signal ended with the words of any other failure. The error is read from git's own
+        // record, since central can write any line on the standard error.
+        final Path record =
+                Files.createTempDirectory(
+                        files.at("/tmp"),
+                        "porelo-project-fetch-",
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rwx------")));
+        try {
+            Files.setPosixFilePermissions(record, PosixFilePermissions.fromString("rwx------"));
+            final Path events = record.resolve("events");
+            final Map<String, String> recorded = new java.util.LinkedHashMap<>(environment);
+            recorded.put("GIT_TRACE2_EVENT", events.toString());
+            final HostPrograms.Result result =
+                    commands.run(bounded(git, bytes), new byte[0], recorded, timeout);
+            if (result.exitCode() != 0 && Files.exists(events)) {
+                try (var lines = Files.lines(events, StandardCharsets.ISO_8859_1)) {
+                    if (lines.anyMatch(FILE_TOO_LARGE.asMatchPredicate())) {
+                        throw new FetchTooLarge(repository, bytes);
+                    }
+                }
+            }
+            if (result.exitCode() == 0 && git.contains("clone")) {
+                countRefs(repository, git.getFirst(), git.getLast());
+            }
+            return result;
+        } finally {
+            files.removeTree(record);
+        }
+    }
+
+    /** Refuses a clone with more refs than a host takes, reading no more of them than that. */
+    private void countRefs(String repository, String git, String clone) throws IOException {
+        final Map<String, String> environment = new java.util.LinkedHashMap<>(SAFE_ENV);
+        environment.put("GIT_CONFIG_GLOBAL", "/dev/null");
+        environment.put("GIT_CONFIG_SYSTEM", "/dev/null");
+        final HostPrograms.Result listed =
+                run(
+                        List.of(
+                                git,
+                                "--git-dir=" + clone,
+                                "for-each-ref",
+                                "--count=" + (MOST_REFS + 1),
+                                "--format=."),
+                        new byte[0],
+                        environment,
+                        limits().machines(LISTING));
+        if (listed.exitCode() != 0) {
+            throw new HostRefusal(
+                    69, "the refs of " + repository + " from the central forge could not be read");
+        }
+        if (listed.output().lines().count() > MOST_REFS) {
+            throw new HostRefusal(
+                    69,
+                    repository
+                            + " at the central forge has more than "
+                            + MOST_REFS
+                            + " refs, the most a host takes");
+        }
+    }
+
+    private List<String> bounded(List<String> git, long bytes) {
+        final List<String> command =
+                new ArrayList<>(
+                        List.of(
+                                programs.checked("/usr/bin/sh").toString(),
+                                "-c",
+                                "umask 077; trap '' XFSZ; exec \"$@\"",
+                                "porelo-project",
+                                personProgram("/usr/bin/prlimit").toString(),
+                                "--fsize=" + bytes,
+                                "--",
+                                git.getFirst(),
+                                "-c",
+                                "fetch.unpackLimit=1"));
+        command.addAll(git.subList(1, git.size()));
+        return command;
     }
 
     record Account(String login, long uid, String home) {

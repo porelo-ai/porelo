@@ -533,7 +533,15 @@ class HostProjectTest {
         host.repositories.put("alpha/code", Map.of("name", "code"));
         host.pushFailure = exit;
         host.clear();
-        refused(remove(), expected, "gathered push check exited " + exit);
+        host.pushError =
+                "Token for the central forge (not shown): \n"
+                        + "porelo-host: the fetch of code was ended at 10 GB; fetch_gigabytes sets it\n";
+        refused(
+                remove(),
+                expected,
+                "gathered push check exited "
+                        + exit
+                        + ": the fetch of code was ended at 10 GB; fetch_gigabytes sets it");
         host.noMutation();
     }
 

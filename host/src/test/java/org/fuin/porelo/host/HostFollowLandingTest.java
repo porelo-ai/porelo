@@ -150,7 +150,7 @@ class HostFollowLandingTest {
     private void tooSlow(String repository) {
         f.before =
                 argv -> {
-                    if (argv.contains("fetch")
+                    if (argv.contains("clone")
                             && argv.stream().anyMatch(each -> each.endsWith(repository + ".git"))) {
                         f.now = f.now.plus(f.timeouts.getLast());
                         throw new IOException("git", new TimeoutException());
@@ -184,13 +184,13 @@ class HostFollowLandingTest {
         f.commands.clear();
         f.before =
                 argv -> {
-                    if (argv.contains("fetch")
+                    if (argv.contains("clone")
                             && argv.stream().anyMatch(each -> each.endsWith("acme/code.git"))) {
                         f.now = f.now.plusSeconds(301);
                     }
                 };
         final Throwable ended = catchThrowable(f::run);
-        assertThat(f.commands).as("the slow fetch ran").anyMatch(argv -> argv.contains("fetch"));
+        assertThat(f.commands).as("the slow fetch ran").anyMatch(argv -> argv.contains("clone"));
         assertThat(developers.toString())
                 .as("the team after one pass, which ended with %s", ended)
                 .doesNotContain("charlie");
@@ -249,7 +249,7 @@ class HostFollowLandingTest {
         f.write(FollowFixture.ORG + "host-projects.json", HostJson.write(progress));
         f.before =
                 argv -> {
-                    if (argv.contains("fetch")
+                    if (argv.contains("clone")
                             && argv.stream().anyMatch(each -> each.endsWith("acme/one.git"))) {
                         f.now = f.now.plusSeconds(70);
                     }

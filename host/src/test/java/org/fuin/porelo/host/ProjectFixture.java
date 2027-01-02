@@ -81,6 +81,7 @@ final class ProjectFixture implements AutoCloseable {
     String ahead = "3\n";
     int gitFailure;
     int pushFailure;
+    String pushError = "";
     String pushInput;
     long teamId = 1;
     boolean holdDeployKey;
@@ -323,6 +324,13 @@ final class ProjectFixture implements AutoCloseable {
         commands.add(List.copyOf(argv));
         environments.add(Map.copyOf(env));
         timeouts.add(timeout);
+        if (argv.contains("for-each-ref") && argv.get(1).startsWith("--git-dir=/")) {
+            final Path copy = Path.of(argv.get(1).substring("--git-dir=".length()));
+            // This fixture only pretends to make most clones.
+            return Files.exists(copy.resolve("HEAD"))
+                    ? new HostPrograms(timeout, 1024 * 1024, Path::of).run(argv, input, env)
+                    : new HostPrograms.Result(0, "");
+        }
         final HostPrograms.Result custom = program.apply(argv);
         if (custom != null) {
             return custom;
@@ -350,7 +358,7 @@ final class ProjectFixture implements AutoCloseable {
         }
         if (argv.getFirst().endsWith("/porelo-host") && argv.contains("check-central")) {
             pushInput = new String(input, StandardCharsets.UTF_8);
-            return new HostPrograms.Result(pushFailure, "");
+            return new HostPrograms.Result(pushFailure, "", pushError);
         }
         if (argv.getFirst().equals("/usr/bin/ssh-keygen")) {
             if (realKeygen) {
@@ -443,6 +451,37 @@ final class ProjectFixture implements AutoCloseable {
                             .collect(java.util.stream.Collectors.joining()));
         }
         throw new IOException("Unexpected fixture command");
+    }
+
+    /** Lets one file of a fetch from central take so many bytes, far below the smallest setting. */
+    void fetchBound(long bytes) {
+        final HostLimits limits = runtime.host();
+        runtime =
+                runtime.limited(
+                        new HostLimits(
+                                limits.factors(),
+                                limits.certificateDays(),
+                                limits.lentTokenDays(),
+                                bytes));
+    }
+
+    /** A refusal of a fetch that met its bound names the repository, the size and the key. */
+    static void endedAtItsBound(String said, String repository, String size) {
+        assertThat(said)
+                .as("the administrator sees what ended and where its size is set")
+                .contains(
+                        "the fetch of " + repository + " from the central forge",
+                        size,
+                        "fetch_gigabytes",
+                        "/etc/porelo-host/host.yml");
+    }
+
+    /** A refusal of a repository with more refs than a host takes names it and their number. */
+    static void tooManyRefs(Answer answer, String repository) {
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err())
+                .as("the administrator sees what was refused and why")
+                .contains(repository, "more than 500000 refs");
     }
 
     Answer run(String action, String... args) {

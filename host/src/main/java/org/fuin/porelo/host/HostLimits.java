@@ -17,13 +17,16 @@ import org.yaml.snakeyaml.resolver.Resolver;
 
 /**
  * The host configuration root's role writes, never a person's file: the four factors porelo-host's
- * time limits follow, and how many days a task certificate and a lent token hold.
+ * time limits follow, how many days a task certificate and a lent token hold, and how large a fetch
+ * from the central forge may grow.
  *
  * @param factors The factors every time limit of porelo-host follows.
  * @param certificateDays How many days a task certificate holds.
  * @param lentTokenDays How many days a lent token is kept.
+ * @param fetchBytes The most bytes one file of a fetch of one repository from the central forge may
+ *     take.
  */
-record HostLimits(LimitFactors factors, int certificateDays, int lentTokenDays) {
+record HostLimits(LimitFactors factors, int certificateDays, int lentTokenDays, long fetchBytes) {
     /** The host configuration the role writes. */
     static final String FILE = "/etc/porelo-host/host.yml";
 
@@ -35,6 +38,9 @@ record HostLimits(LimitFactors factors, int certificateDays, int lentTokenDays) 
 
     /** The key holding how many days a lent token is kept. */
     static final String LENT_TOKEN_DAYS = "lent_token_days";
+
+    /** The key holding how many GB a fetch of one repository from the central forge may take. */
+    static final String FETCH_GIGABYTES = "fetch_gigabytes";
 
     /** The key the installation writes, naming its kind; porelo-host takes no limit from it. */
     static final String INSTALLATION = "installation";
@@ -50,9 +56,21 @@ record HostLimits(LimitFactors factors, int certificateDays, int lentTokenDays) 
 
     private static final int MOST_DAYS = 3650;
 
+    /** One GB, as the key counts them and a refusal names them. */
+    static final long GIGABYTE = 1_000_000_000L;
+
+    /** A fetch's GB when the file names none. */
+    static final int DEFAULT_FETCH_GIGABYTES = 10;
+
+    private static final int MOST_GIGABYTES = 1000;
+
     /** What a host the role has not yet written the file on keeps. */
     static final HostLimits DEFAULT =
-            new HostLimits(LimitFactors.DEFAULT, DEFAULT_CERTIFICATE_DAYS, DEFAULT_LENT_TOKEN_DAYS);
+            new HostLimits(
+                    LimitFactors.DEFAULT,
+                    DEFAULT_CERTIFICATE_DAYS,
+                    DEFAULT_LENT_TOKEN_DAYS,
+                    DEFAULT_FETCH_GIGABYTES * GIGABYTE);
 
     /**
      * Reads the host configuration once for a run of porelo-host; a missing file, or a key left
@@ -63,8 +81,8 @@ record HostLimits(LimitFactors factors, int certificateDays, int lentTokenDays) 
      * @throws HostRefusal With exit code 69, naming the file and what is wrong, when it is there
      *     but not a plain file of root's alone, unreadable, no YAML mapping, holds another key or
      *     one key twice, its limits line is refused, a day count is no whole number from 1 to 3650
-     *     written as a plain decimal, or its installation is neither {@code local} nor {@code
-     *     host}.
+     *     or the fetch's size none from 1 to 1000, each written as a plain decimal, or its
+     *     installation is neither {@code local} nor {@code host}.
      */
     static HostLimits read(HostFiles files) {
         final Path path = files.path(FILE);
@@ -130,31 +148,38 @@ record HostLimits(LimitFactors factors, int certificateDays, int lentTokenDays) 
         return new HostLimits(
                 factors,
                 days(path, map, CERTIFICATE_DAYS, DEFAULT_CERTIFICATE_DAYS),
-                days(path, map, LENT_TOKEN_DAYS, DEFAULT_LENT_TOKEN_DAYS));
+                days(path, map, LENT_TOKEN_DAYS, DEFAULT_LENT_TOKEN_DAYS),
+                whole(path, map, FETCH_GIGABYTES, DEFAULT_FETCH_GIGABYTES, MOST_GIGABYTES)
+                        * GIGABYTE);
     }
 
     private static final java.util.List<String> KEYS =
-            java.util.List.of(LIMITS, CERTIFICATE_DAYS, LENT_TOKEN_DAYS, INSTALLATION);
+            java.util.List.of(
+                    LIMITS, CERTIFICATE_DAYS, LENT_TOKEN_DAYS, FETCH_GIGABYTES, INSTALLATION);
 
     private static int days(Path path, Map<?, ?> map, String key, int otherwise) {
+        return whole(path, map, key, otherwise, MOST_DAYS);
+    }
+
+    private static int whole(Path path, Map<?, ?> map, String key, int otherwise, int most) {
         if (!map.containsKey(key)) {
             return otherwise;
         }
         // A fraction, a quoted number, a boolean and a number past int all arrive as another type.
-        if (!(map.get(key) instanceof Integer days) || days < 1 || days > MOST_DAYS) {
-            throw refused(path, path + ": " + key + " is no whole number from 1 to " + MOST_DAYS);
+        if (!(map.get(key) instanceof Integer number) || number < 1 || number > most) {
+            throw refused(path, path + ": " + key + " is no whole number from 1 to " + most);
         }
-        return days;
+        return number;
     }
 
     /**
-     * Returns the same day counts under other time factors.
+     * Returns the same day counts and fetch size under other time factors.
      *
      * @param other The factors.
-     * @return These day counts with those factors.
+     * @return These limits with those factors.
      */
     HostLimits under(LimitFactors other) {
-        return new HostLimits(other, certificateDays, lentTokenDays);
+        return new HostLimits(other, certificateDays, lentTokenDays, fetchBytes);
     }
 
     /**

@@ -64,18 +64,29 @@ final class ProjectCopies {
         final Path secret = directory().resolve(java.util.HexFormat.of().formatHex(random));
         ProjectFiles.placing("making the copy's directory", () -> files.mkdir(secret, 0700));
         final Path path = secret.resolve("central.git");
-        keys.git(
-                List.of(
-                        "clone",
-                        "--bare",
-                        "--single-branch",
-                        "--branch",
-                        "main",
-                        "--",
-                        ProjectAddress.parse(ProjectReadKeys.address(item)).ssh(),
-                        path.toString()),
-                Map.of("GIT_SSH_COMMAND", keys.ssh(manifest.directory(), item)),
-                runtime.limits().services(CLONE));
+        try {
+            keys.fetched(
+                    wanted.repository(),
+                    List.of(
+                            "clone",
+                            "--bare",
+                            "--single-branch",
+                            "--branch",
+                            "main",
+                            "--",
+                            ProjectAddress.parse(ProjectReadKeys.address(item)).ssh(),
+                            path.toString()),
+                    Map.of("GIT_SSH_COMMAND", keys.ssh(manifest.directory(), item)),
+                    runtime.limits().services(CLONE));
+        } catch (IOException | RuntimeException ex) {
+            // What was received until then lies in memory; the next question may be hours away.
+            try {
+                files.removeTree(secret);
+            } catch (IOException left) {
+                ex.addSuppressed(left);
+            }
+            throw ex;
+        }
         final ProjectRecords records = new ProjectRecords(files);
         final String account =
                 ProjectRecords.setting(

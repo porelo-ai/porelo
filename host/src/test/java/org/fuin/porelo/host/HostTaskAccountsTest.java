@@ -470,7 +470,8 @@ class HostTaskAccountsTest {
     void theIsolatedJudgeIsBoundByTheHostsCertificateDays() throws Exception {
         final String certificate = host.certificate();
         assertThat(start(certificate).code()).isZero();
-        host.limits = new HostLimits(org.fuin.porelo.wire.LimitFactors.DEFAULT, 30, 1);
+        host.limits =
+                new HostLimits(org.fuin.porelo.wire.LimitFactors.DEFAULT, 30, 1, 10_000_000_000L);
         assertThat(start(certificate).code()).as("a retry is judged again").isZero();
         assertThat(
                         host.calls.stream()

@@ -478,7 +478,11 @@ Root's host configuration, written by the role: limits, the limits line whose fo
 porelo\-host's time limits follow, and certificate_days and lent_token_days, whole numbers
 from 1 to 3650 written as plain decimals (7 and 1 when left out), which it reads and checks:
 the longest a task certificate may hold, which task start has porelo task check\-certificate
-judge by, and how long a lent forge token is kept. A key written twice is refused. Read once per run, never
+judge by, and how long a lent forge token is kept; and fetch_gigabytes, a whole number from
+1 to 1000 (10 when left out): the most GB, of 1,000,000,000 bytes each, one fetch of one
+repository from the central forge may bring before it is ended and refused with 69. A repository
+with more than 500000 refs at the central forge is refused with 69 whatever the file says. A key written
+twice is refused. Read once per run, never
 from a person's file; a missing file keeps all four factors at 1.0, and a file porelo\-host
 cannot take stops it
 with status 69 naming the file and what is wrong, before it does anything.

@@ -1,6 +1,7 @@
 package org.fuin.porelo.host;
 
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.format.DateTimeFormatter;
@@ -27,18 +28,27 @@ final class ProjectMeasurements {
     private final Clock clock;
     private final ProjectPublication publication;
     private final org.fuin.porelo.core.process.LinuxProcesses processes;
+    private final PrintWriter err;
     private org.fuin.porelo.core.process.LinuxProcesses.@Nullable Identity takingProcess;
 
     ProjectMeasurements(ProjectFiles files, ProjectRuntime runtime, Clock clock) {
-        this(files, runtime, clock, new org.fuin.porelo.core.process.LinuxProcesses());
+        this(
+                files,
+                runtime,
+                clock,
+                new org.fuin.porelo.core.process.LinuxProcesses(),
+                // Only a follow's measurement has something to say, and it names its own writer.
+                new PrintWriter(java.io.Writer.nullWriter()));
     }
 
     ProjectMeasurements(
             ProjectFiles files,
             ProjectRuntime runtime,
             Clock clock,
-            org.fuin.porelo.core.process.LinuxProcesses processes) {
+            org.fuin.porelo.core.process.LinuxProcesses processes,
+            PrintWriter err) {
         this.processes = processes;
+        this.err = err;
         this.files = files;
         this.runtime = runtime;
         this.clock = clock;
@@ -372,6 +382,11 @@ final class ProjectMeasurements {
                                             clock.instant()
                                                     .plus(runtime.limits().services(FOLLOW))))
                             .follow(account, project, repository);
+                } catch (ProjectRuntime.FetchTooLarge ex) {
+                    // No later pass brings it either until the size is raised.
+                    err.println("porelo-host: " + project + ": " + ex.getMessage());
+                    err.flush();
+                    continue;
                 } catch (HostRefusal | IOException ex) {
                     continue;
                 }

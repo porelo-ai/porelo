@@ -134,6 +134,41 @@ class HostProjectCopiesTest {
         assertThat(Files.getAttribute(path, "unix:gid")).isEqualTo(gid());
     }
 
+    // Harm: a central that sends without end fills the memory the copies lie in.
+    @Test
+    void aCopyLargerThanItsBoundIsEndedNamedAndRemoved() throws Exception {
+        final Path central = Files.createDirectory(root.resolve("central.git"));
+        ProjectTestGit.git(central, "init", "--bare", "-q", "-b", "main");
+        HostProjectCentralCheckTest.commit(central, "refs/heads/main", null);
+        ProjectTestGit.large(central, "refs/heads/main", 300_000);
+        final var others = host.program;
+        host.program =
+                argv -> {
+                    if (!argv.contains("clone")) {
+                        return others.apply(argv);
+                    }
+                    final List<String> real = new ArrayList<>(argv);
+                    real.set(real.size() - 2, "file://" + central);
+                    try {
+                        return new HostPrograms(
+                                        java.time.Duration.ofSeconds(30), 1024 * 1024, Path::of)
+                                .run(real, new byte[0], host.environments.getLast());
+                    } catch (java.io.IOException ex) {
+                        throw new AssertionError(ex);
+                    }
+                };
+        host.fetchBound(100_000);
+        final Answer refused = copy(ADDRESS, "-");
+        assertThat(refused.code()).as(refused.err()).isEqualTo(69);
+        ProjectFixture.endedAtItsBound(refused.err(), "code", "0.0001 GB");
+        try (var left = Files.list(copies())) {
+            assertThat(left.toList()).as("nothing of the copy stays").isEmpty();
+        }
+        host.fetchBound(1_000_000);
+        final Answer taken = copy(ADDRESS, "-");
+        assertThat(taken.code()).as(taken.err()).isZero();
+    }
+
     @Test
     void aCopyCannotComeFromTheAddressTheProjectLeft() {
         assertThat(copy(ADDRESS.replace("/acme/", "/new/"), "-").code()).isEqualTo(65);

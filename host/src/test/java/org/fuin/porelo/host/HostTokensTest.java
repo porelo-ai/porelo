@@ -96,7 +96,8 @@ class HostTokensTest {
         final String three = "porelo-host-lend-20261027T120000Z-three";
         host.add("alice", two);
         host.add("alice", three);
-        host.limits = new HostLimits(org.fuin.porelo.wire.LimitFactors.DEFAULT, 7, 3);
+        host.limits =
+                new HostLimits(org.fuin.porelo.wire.LimitFactors.DEFAULT, 7, 3, 10_000_000_000L);
         assertThat(lend().code()).isZero();
         assertThat(host.names("alice"))
                 .as("under three days a lend made two days ago stays, one made three days ago goes")

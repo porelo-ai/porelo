@@ -307,7 +307,7 @@ final class LandingForge implements ProjectLanding.Arming {
             inside.addAll(argv.subList(argv.indexOf(stored) + 1, argv.size()));
             return real(inside);
         }
-        if (argv.contains("fetch")) {
+        if (argv.contains("clone") && argv.contains("--bare")) {
             act("fetch");
             return centralAnswer != null ? centralAnswer : real(argv);
         }
@@ -371,7 +371,8 @@ final class LandingForge implements ProjectLanding.Arming {
                                                         "ssh://git@forge.example.org/acme/"
                                                                 + name
                                                                 + ".git")
-                                                ? central.toString()
+                                                // A path alone would be linked, not sent.
+                                                ? "file://" + central
                                                 : each.equals(address) ? local.toString() : each)
                         .toList();
         return new HostPrograms(Duration.ofSeconds(60), 1024 * 1024, Path::of)

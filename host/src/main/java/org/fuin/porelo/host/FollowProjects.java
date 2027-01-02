@@ -89,7 +89,11 @@ final class FollowProjects {
                 central,
                 progress,
                 new ProjectMeasurements(
-                        context.files, context.runtime, context.clock, context.processes));
+                        context.files,
+                        context.runtime,
+                        context.clock,
+                        context.processes,
+                        context.err));
     }
 
     FollowProjects(

@@ -502,7 +502,9 @@ moved backwards or sideways, and the row is measured again after the move.
 
 Every project's rows are
 measured before any copy is moved, and each move has its own minute; one that does not fit in the pass or runs out
-leaves its row `moved-on` until the next pass, and Git checks every object root fetches for it.
+leaves its row `moved-on` until the next pass, and Git checks every object root fetches for it. A fetch larger than
+[`fetch_gigabytes`](configuration-details.md#the-hosts-settings) is ended, its row stays `moved-on`, and the follow
+names the repository and the size on its standard error.
 
 | Central state | Meaning |
 |---|---|
@@ -520,8 +522,10 @@ and whose confirmed read key the host carries. It asks central's API nothing and
 1. It checks the address against the organization's forge and the repository's entry, and the read key and the known
    host keys. Without one of them it refuses and central is not asked.
 2. It fetches central's branches and tags, and no other ref, with the read key into a private scratch repository, for
-   at most 10 minutes (`limits.services`). A key central refuses and a central that does not answer are told apart,
-   and nothing is made on the local forge.
+   at most 10 minutes (`limits.services`) and up to the host's
+   [`fetch_gigabytes`](configuration-details.md#the-hosts-settings). A key central refuses, a central that does not
+   answer, a repository larger than that size and one with more than 500,000 branches and tags are told apart, and
+   nothing is made on the local forge.
 3. It writes the landing record, `.landing-<repository>` beside the project's read keys, root's alone: the names and
    objects of the refs it will push.
 4. It makes the repository, turns its Actions off, and protects `main` with a rule that lets only the forge's own

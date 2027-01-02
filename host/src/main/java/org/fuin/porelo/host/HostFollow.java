@@ -329,7 +329,7 @@ final class HostFollow {
                                 people.minimumUid());
         final java.time.Instant end = c.deadline;
         final ProjectMeasurements measurements =
-                new ProjectMeasurements(c.files, c.runtime, c.clock, c.processes);
+                new ProjectMeasurements(c.files, c.runtime, c.clock, c.processes, c.err);
         final FollowProjects projects =
                 new FollowProjects(
                         c,

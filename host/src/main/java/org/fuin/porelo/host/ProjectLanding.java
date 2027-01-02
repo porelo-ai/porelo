@@ -206,16 +206,13 @@ final class ProjectLanding {
 
     /** Fetches central's branches and tags alone; git's own words stay out of a refusal. */
     private void fetch(Path copy, ProjectAddress address, String ssh) throws IOException {
-        keys.git(
-                List.of("init", "-q", "--bare", "--", copy.toString()),
-                Map.of(),
-                runtime.limits().machines(LOCAL_GIT));
         final String name = address.repository();
         final String silent = "the central forge did not answer the fetch of " + name;
         final HostPrograms.Result fetched;
         try {
             fetched =
-                    keys.run(
+                    keys.fromCentral(
+                            name,
                             List.of(
                                     "-c",
                                     "transfer.fsckObjects=true",
@@ -223,15 +220,12 @@ final class ProjectLanding {
                                     "gc.auto=0",
                                     "-c",
                                     "maintenance.auto=false",
-                                    "--git-dir=" + copy,
-                                    "fetch",
+                                    "clone",
                                     "-q",
-                                    "--no-tags",
-                                    "--no-recurse-submodules",
+                                    "--bare",
                                     "--",
                                     address.ssh(),
-                                    "+refs/heads/*:refs/heads/*",
-                                    "+refs/tags/*:refs/tags/*"),
+                                    copy.toString()),
                             Map.of("GIT_SSH_COMMAND", ssh),
                             runtime.limits().services(TRANSFER));
         } catch (IOException ex) {

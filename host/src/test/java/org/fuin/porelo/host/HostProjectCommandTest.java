@@ -48,6 +48,15 @@ class HostProjectCommandTest {
         }
     }
 
+    // Harm: an administrator's size for a fetch is read from the file and then never used.
+    @Test
+    void theProjectVerbsRunUnderTheHostsOwnSettings() {
+        final HostLimits limits =
+                new HostLimits(org.fuin.porelo.wire.LimitFactors.DEFAULT, 7, 1, 25_000_000_000L);
+        final HostProject project = HostProject.commandLine(Map.of(), limits).getCommand();
+        assertThat(project.runtime.host()).isEqualTo(limits);
+    }
+
     @Test
     void theProjectGroupRegistersItsProjectVerbs() {
         final var project = PoreloHost.commandLine().getSubcommands().get("project");

@@ -20,6 +20,7 @@ class HostProjectFollowCentralTest {
     Path central;
     Path forge;
     String told = "";
+    final StringWriter said = new StringWriter();
     String fail = "";
     String slowAt = "";
     long slowBy;
@@ -107,8 +108,11 @@ class HostProjectFollowCentralTest {
     }
 
     List<String> map(List<String> argv) {
+        // What stands before git bounds what it writes, so it runs here too.
         final int start =
-                argv.contains("exec") ? argv.indexOf("forgejo") + 1 : argv.indexOf("/usr/bin/git");
+                argv.contains("exec")
+                        ? argv.indexOf("forgejo") + 1
+                        : argv.contains("/usr/bin/prlimit") ? 0 : argv.indexOf("/usr/bin/git");
         final List<String> result = new ArrayList<>();
         for (String value : argv.subList(start, argv.size())) {
             String mapped = value.replace(FORGE, forge.getParent().toString());
@@ -180,18 +184,24 @@ class HostProjectFollowCentralTest {
 
     ProjectRuntime runtime() {
         return new ProjectRuntime(
-                host.files,
-                this::run,
-                Path::of,
-                path -> true,
-                (socket, token) -> {
-                    throw new AssertionError("the follow's move makes no HTTP request");
-                },
-                this::transfer);
+                        host.files,
+                        this::run,
+                        Path::of,
+                        path -> true,
+                        (socket, token) -> {
+                            throw new AssertionError("the follow's move makes no HTTP request");
+                        },
+                        this::transfer)
+                .limited(host.runtime.host());
     }
 
     void measure(List<String> projects, Map<String, String> owns) throws Exception {
-        new ProjectMeasurements(host.files, runtime(), clock)
+        new ProjectMeasurements(
+                        host.files,
+                        runtime(),
+                        clock,
+                        new org.fuin.porelo.core.process.LinuxProcesses(),
+                        new PrintWriter(said))
                 .measure("forge", projects, List.of(), owns);
     }
 
@@ -265,6 +275,26 @@ class HostProjectFollowCentralTest {
         assertThat(follow("code")).containsEntry("planning", "up-to-date");
         assertThat(main("planning")).isEqualTo(tip);
         assertThat(told).isEqualTo(before + " " + tip + " refs/heads/main\n");
+        clean();
+    }
+
+    // Harm: a central that sends without end fills the host's disk, or the follow ends it unsaid.
+    @Test
+    void aFollowLargerThanItsBoundIsEndedAndNamed() throws Exception {
+        final String before = main("planning");
+        final StringBuilder large = new StringBuilder();
+        new Random(7).ints(300_000, 'a', 'z').forEach(letter -> large.append((char) letter));
+        Files.writeString(central.resolve("planning/large.bin"), large);
+        final String tip = commit("planning", "small.txt", "beside it");
+        host.fetchBound(100_000);
+        assertThat(follow("code")).containsEntry("planning", "moved-on");
+        assertThat(main("planning")).isEqualTo(before);
+        ProjectFixture.endedAtItsBound(said.toString(), "planning", "0.0001 GB");
+        assertThat(said.toString()).startsWith("porelo-host: alpha: ");
+        clean();
+        host.fetchBound(1_000_000);
+        assertThat(follow("code")).containsEntry("planning", "up-to-date");
+        assertThat(main("planning")).isEqualTo(tip);
         clean();
     }
 

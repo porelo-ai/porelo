@@ -539,12 +539,22 @@ final class ProjectRegistration {
                                 + " has unpushed or unverifiable commits in "
                                 + String.join(", ", names)
                                 + "; gathered push check exited "
-                                + checked.exitCode());
+                                + checked.exitCode()
+                                + refusal(checked.error()));
             }
         } finally {
             Arrays.fill(token, '\0');
             Arrays.fill(input, (byte) 0);
         }
+    }
+
+    /** What the check's own refusal said, beside its prompt for the token; empty without one. */
+    private static String refusal(String said) {
+        return said.lines()
+                .filter(line -> line.startsWith("porelo-host: "))
+                .findFirst()
+                .map(line -> line.substring("porelo-host".length()))
+                .orElse("");
     }
 
     private static String encode(String value) {

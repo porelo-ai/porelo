@@ -111,7 +111,7 @@ class HostProjectCentralCheckTest {
         for (String arg : argv) {
             mapped.add(
                     arg.matches("https://forge\\.example\\.org/acme/(code|docs)\\.git")
-                            ? centralPath.toString()
+                            ? "file://" + centralPath
                             : arg.matches("http://127\\.0\\.0\\.1:3012/alpha/(code|docs)\\.git")
                                     ? localPath.toString()
                                     : arg);
@@ -150,6 +150,15 @@ class HostProjectCentralCheckTest {
         }
     }
 
+    /** The clone of central's repository, which looks for what is known in the host's own copy. */
+    private static boolean fromCentral(List<String> argv) {
+        return argv.contains("clone") && argv.contains("--reference");
+    }
+
+    private static boolean fromHost(List<String> argv) {
+        return argv.contains("clone") && !argv.contains("--reference");
+    }
+
     void noClone() {
         assertThat(commands)
                 .as("no git clone was started, so the forge's token went nowhere")
@@ -177,7 +186,7 @@ class HostProjectCentralCheckTest {
         }
         final var out = new StringWriter();
         final var err = new StringWriter();
-        final var runtime =
+        final var unbound =
                 new ProjectRuntime(
                         host.files,
                         this::run,
@@ -210,6 +219,7 @@ class HostProjectCentralCheckTest {
                                                         .getBytes(StandardCharsets.UTF_8));
                                     });
                         });
+        final var runtime = unbound.limited(host.runtime.host());
         int code = 0;
         try {
             new ProjectCentralCheck(
@@ -292,6 +302,75 @@ class HostProjectCentralCheckTest {
                 .allSatisfy(env -> assertThat(env.get("GIT_SSL_CAINFO")).isEqualTo(customCa));
     }
 
+    // Harm: a central that sends without end fills the host's disk.
+    @Test
+    void aFetchLargerThanItsBoundIsEndedAndNamed() throws Exception {
+        ProjectTestGit.large(centralPath, "refs/heads/main", 300_000);
+        host.fetchBound(100_000);
+        final var refused = check(Map.of(), "alpha", "code");
+        assertThat(refused.code()).as(refused.err()).isEqualTo(69);
+        ProjectFixture.endedAtItsBound(refused.err(), "code", "0.0001 GB");
+        host.fetchBound(1_000_000);
+        final var taken = check(Map.of(), "alpha", "code");
+        assertThat(taken.code()).as(taken.err()).isZero();
+    }
+
+    // Harm: a central that lists refs without end fills the host's disk with a file for each.
+    @Test
+    void theRefsOfCentralLieInOneFileAndAreBounded() throws Exception {
+        ProjectTestGit.branches(centralPath, first, 1);
+        final List<Path> loose = new ArrayList<>();
+        onCommand =
+                argv -> {
+                    if (argv.contains("rev-list")) {
+                        try (var files = Files.walk(host.files.at("/tmp"))) {
+                            files.filter(path -> path.endsWith("many/0000000")).forEach(loose::add);
+                        } catch (IOException ex) {
+                            throw new AssertionError(ex);
+                        }
+                    }
+                };
+        final var answer = check(Map.of(), "alpha", "code");
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(commands).as("the refs were looked at").anyMatch(a -> a.contains("rev-list"));
+        assertThat(loose).as("the bound on one file holds the refs too").isEmpty();
+        ProjectTestGit.branches(centralPath, first, 500_000);
+        ProjectFixture.tooManyRefs(check(Map.of(), "alpha", "code"), "code");
+    }
+
+    // Harm: a fetch of many small objects passes the bound, each in a file of its own.
+    @Test
+    void whatTheFetchBringsLiesInOnePack() throws Exception {
+        final String made = commit(centralPath, "refs/heads/more", first);
+        final String loose = "objects/" + made.substring(0, 2) + "/" + made.substring(2);
+        final List<Path> found = new ArrayList<>();
+        onCommand =
+                argv -> {
+                    if (argv.contains("rev-list")) {
+                        try (var files = Files.walk(host.files.at("/tmp"))) {
+                            files.filter(path -> path.endsWith(loose)).forEach(found::add);
+                        } catch (IOException ex) {
+                            throw new AssertionError(ex);
+                        }
+                    }
+                };
+        final var answer = check(Map.of(), "alpha", "code");
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(commands).as("the fetch was looked at").anyMatch(a -> a.contains("rev-list"));
+        assertThat(found).as("the bound on one file holds the whole transfer").isEmpty();
+    }
+
+    // Harm: the forge's own copy, which no setting speaks of, is refused by central's bound.
+    @Test
+    void theHostsOwnCopyIsNotHeldToCentralsBound() throws Exception {
+        ProjectTestGit.large(centralPath, "refs/heads/main", 300_000);
+        ProjectTestGit.git(
+                localPath, "fetch", "-q", centralPath.toString(), "+refs/heads/*:refs/heads/*");
+        host.fetchBound(100_000);
+        final var answer = check(Map.of(), "alpha", "code");
+        assertThat(answer.code()).as(answer.err()).isZero();
+    }
+
     // Harm: the central token is sent to an address no read key confirms.
     @ParameterizedTest
     @ValueSource(strings = {"key_id 0", "no entry"})
@@ -319,7 +398,7 @@ class HostProjectCentralCheckTest {
         assertThat(answer.err())
                 .contains("the project's read keys hold no confirmed central address for code");
         noClone();
-        assertThat(commands).noneMatch(argv -> argv.contains("fetch"));
+        assertThat(commands).noneMatch(argv -> fromCentral(argv));
     }
 
     // Harm: the central token is sent to another repository or to another forge.
@@ -334,7 +413,7 @@ class HostProjectCentralCheckTest {
         assertThat(answer.code()).as(answer.err()).isEqualTo(65);
         assertThat(answer.err()).contains(why);
         noClone();
-        assertThat(commands).noneMatch(argv -> argv.contains("fetch"));
+        assertThat(commands).noneMatch(argv -> fromCentral(argv));
     }
 
     @Test
@@ -342,7 +421,7 @@ class HostProjectCentralCheckTest {
         address = "git@forge.example.org:acme/code.git";
         final var answer = check(Map.of(), "alpha", "code");
         assertThat(answer.code()).as(answer.err()).isZero();
-        assertThat(commands).anySatisfy(argv -> assertThat(argv).contains("fetch", ADDRESS));
+        assertThat(commands).anySatisfy(argv -> assertThat(argv).contains("--reference", ADDRESS));
     }
 
     @ParameterizedTest
@@ -382,12 +461,12 @@ class HostProjectCentralCheckTest {
                                                 "--mirror",
                                                 "http://127.0.0.1:3012/alpha/code.git"));
         for (int i = 0; i < commands.size(); i++) {
-            if (commands.get(i).contains("clone")) {
+            if (fromHost(commands.get(i))) {
                 assertThat(environments.get(i))
                         .containsEntry("GIT_CONFIG_VALUE_1", "false")
                         .doesNotContainKey("GIT_SSL_CAINFO");
             }
-            if (commands.get(i).contains("fetch")) {
+            if (fromCentral(commands.get(i))) {
                 assertThat(environments.get(i))
                         .containsEntry("GIT_CONFIG_VALUE_1", "false")
                         .containsKey("GIT_SSL_CAINFO");
@@ -401,13 +480,15 @@ class HostProjectCentralCheckTest {
         final var answer = check(Map.of(), "alpha", "code");
 
         assertThat(answer.code()).as(answer.err()).isZero();
-        assertThat(sentBy("clone")).isEqualTo("own-user:" + ADMIN_TOKEN);
-        assertThat(sentBy("fetch")).isEqualTo("central-user:" + CENTRAL_TOKEN);
+        assertThat(sentBy(HostProjectCentralCheckTest::fromHost))
+                .isEqualTo("own-user:" + ADMIN_TOKEN);
+        assertThat(sentBy(HostProjectCentralCheckTest::fromCentral))
+                .isEqualTo("central-user:" + CENTRAL_TOKEN);
     }
 
-    private String sentBy(String verb) {
+    private String sentBy(java.util.function.Predicate<List<String>> which) {
         for (int i = 0; i < commands.size(); i++) {
-            if (commands.get(i).contains(verb)) {
+            if (which.test(commands.get(i))) {
                 return new String(
                         Base64.getDecoder()
                                 .decode(
@@ -418,7 +499,7 @@ class HostProjectCentralCheckTest {
                         StandardCharsets.UTF_8);
             }
         }
-        throw new AssertionError("no " + verb);
+        throw new AssertionError("no such clone");
     }
 
     @Test
@@ -524,7 +605,7 @@ class HostProjectCentralCheckTest {
         final var answer = check(Map.of(), "alpha", "code");
         assertThat(answer.code()).as(answer.err()).isZero();
         for (int i = 0; i < commands.size(); i++) {
-            if (commands.get(i).contains("clone") || commands.get(i).contains("fetch")) {
+            if (commands.get(i).contains("clone")) {
                 assertThat(timeouts.get(i))
                         .as("transfer has the caller's lifetime")
                         .isEqualTo(Duration.ZERO);
@@ -655,12 +736,12 @@ class HostProjectCentralCheckTest {
         final List<String> seen = new ArrayList<>();
         onCommand =
                 argv -> {
-                    if (argv.contains("clone")) {
+                    if (fromHost(argv)) {
                         seen.add("clone");
                         assertThat(features.take("forge"))
                                 .as("a removal is refused while the token is lent")
                                 .isInstanceOf(FeatureLocks.HeldBy.class);
-                    } else if (argv.contains("fetch")) {
+                    } else if (fromCentral(argv)) {
                         seen.add("fetch");
                         forgeIsFree("the central fetch holds up no removal");
                     }

@@ -306,7 +306,8 @@ final class ProjectReadKeys {
         try {
             Files.setPosixFilePermissions(scratch, PosixFilePermissions.fromString("rwx------"));
             final Path mirror = scratch.resolve("central.git");
-            git(
+            fetched(
+                    name(item),
                     List.of(
                             "clone",
                             "--mirror",
@@ -368,18 +369,47 @@ final class ProjectReadKeys {
 
     String git(List<String> arguments, Map<String, String> extra, Duration timeout)
             throws IOException {
-        final HostPrograms.Result result = run(arguments, extra, timeout);
+        return succeeded(run(arguments, extra, timeout)).output();
+    }
+
+    /** Brings a repository from central and refuses when git fails. */
+    void fetched(
+            String repository, List<String> arguments, Map<String, String> extra, Duration timeout)
+            throws IOException {
+        succeeded(fromCentral(repository, arguments, extra, timeout));
+    }
+
+    private static HostPrograms.Result succeeded(HostPrograms.Result result) {
         if (result.exitCode() != 0) {
             throw new HostRefusal(
                     69,
                     "the project read-only Git command failed (exit " + result.exitCode() + ")");
         }
-        return result.output();
+        return result;
+    }
+
+    /** Runs git as {@link #run} does, for what it brings from central: bounded in size too. */
+    HostPrograms.Result fromCentral(
+            String repository, List<String> arguments, Map<String, String> extra, Duration timeout)
+            throws IOException {
+        return runtime.fromCentral(repository, command(arguments), environment(extra), timeout);
     }
 
     /** Runs git as root, away from every configuration and hook but those given here. */
     HostPrograms.Result run(List<String> arguments, Map<String, String> extra, Duration timeout)
             throws IOException {
+        final Map<String, String> environment = environment(extra);
+        final List<String> command = command(arguments);
+        if (arguments.getFirst().equals("init")) {
+            return runtime.privateFiles(command, new byte[0], environment, timeout);
+        }
+        return arguments.contains("rev-list") && !arguments.contains("--count")
+                        || arguments.contains("for-each-ref")
+                ? runtime.collect(command, environment, timeout)
+                : runtime.run(command, new byte[0], environment, timeout);
+    }
+
+    private static Map<String, String> environment(Map<String, String> extra) {
         final Map<String, String> environment = new LinkedHashMap<>(ProjectRuntime.SAFE_ENV);
         environment.putAll(
                 Map.of(
@@ -390,6 +420,10 @@ final class ProjectReadKeys {
                         "GIT_TERMINAL_PROMPT",
                         "0"));
         environment.putAll(extra);
+        return environment;
+    }
+
+    private List<String> command(List<String> arguments) {
         final List<String> command =
                 new ArrayList<>(
                         List.of(
@@ -397,13 +431,7 @@ final class ProjectReadKeys {
                                 "-c",
                                 "core.hooksPath=/dev/null"));
         command.addAll(arguments);
-        if (arguments.getFirst().equals("clone") || arguments.getFirst().equals("init")) {
-            return runtime.privateFiles(command, new byte[0], environment, timeout);
-        }
-        return arguments.contains("rev-list") && !arguments.contains("--count")
-                        || arguments.contains("for-each-ref")
-                ? runtime.collect(command, environment, timeout)
-                : runtime.run(command, new byte[0], environment, timeout);
+        return command;
     }
 
     @Nullable String centralMain(Path directory, Map<String, @Nullable Object> item)
@@ -541,7 +569,8 @@ final class ProjectReadKeys {
                             "+refs/heads/main:refs/porelo/copy"),
                     Map.of(),
                     runtime.limits().services(BUNDLE_FETCH));
-            git(
+            fetched(
+                    name(item),
                     List.of(
                             "-c",
                             "transfer.fsckObjects=true",

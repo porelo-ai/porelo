@@ -10,7 +10,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -43,7 +42,7 @@ final class HostProject implements Callable<Integer> {
     private List<String> invalid = new ArrayList<>();
 
     private final ProjectFiles files;
-    private final ProjectRuntime runtime;
+    final ProjectRuntime runtime;
     private final ProjectMigration.Central central;
     private final Locking locking;
     private final ProjectLanding.Arming arming;
@@ -54,11 +53,11 @@ final class HostProject implements Callable<Integer> {
         AutoCloseable acquire(Path conf, @Nullable Integer descriptor) throws IOException;
     }
 
-    HostProject(LimitFactors limits) {
+    HostProject(HostLimits limits) {
         this(new ProjectFiles(), limits);
     }
 
-    static CommandLine commandLine(Map<String, String> environment, LimitFactors limits) {
+    static CommandLine commandLine(Map<String, String> environment, HostLimits limits) {
         final HostProject host = new HostProject(limits);
         host.environment = Map.copyOf(environment);
         final CommandLine command = new CommandLine(host);
@@ -74,11 +73,11 @@ final class HostProject implements Callable<Integer> {
         return command;
     }
 
-    private HostProject(ProjectFiles files, LimitFactors limits) {
+    private HostProject(ProjectFiles files, HostLimits limits) {
         this(
                 files,
                 new ProjectRuntime(files, limits),
-                new HostForgeAdapters(files, limits)::open,
+                new HostForgeAdapters(files, limits.factors())::open,
                 ProjectLock::acquire);
     }
 

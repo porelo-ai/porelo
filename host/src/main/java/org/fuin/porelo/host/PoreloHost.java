@@ -394,7 +394,7 @@ public final class PoreloHost implements Callable<Integer> {
                         .addSubcommand("issue-token", new ForgeToken(host, false))
                         .addSubcommand("lend-token", new ForgeToken(host, true)));
         command.addSubcommand(
-                "project", HostProject.commandLine(host.environment, host.runtime.limits()));
+                "project", HostProject.commandLine(host.environment, host.runtime.host()));
         command.addSubcommand(
                 "person",
                 new CommandLine(new Group())

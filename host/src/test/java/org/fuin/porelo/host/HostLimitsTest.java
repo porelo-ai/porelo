@@ -11,11 +11,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** porelo-host takes its time factors and day counts from root's host configuration alone. */
+/**
+ * porelo-host takes its time factors, day counts and fetch size from root's host configuration
+ * alone.
+ */
 class HostLimitsTest {
     private static final String LINE = "services=2.0,machines=1.5,polling=3.0,retries=0.5";
+
+    /** What a fetch may take on a host whose file names no size. */
+    private static final long TEN_GIGABYTES = 10_000_000_000L;
 
     @TempDir Path directory;
     private HostReadFixture fixture;
@@ -33,7 +40,7 @@ class HostLimitsTest {
     void aHostWithoutTheFileKeepsEveryDefault() {
         assertThat(read())
                 .as("a host installed before the role wrote host.yml keeps all four at 1.0")
-                .isEqualTo(new HostLimits(LimitFactors.DEFAULT, 7, 1));
+                .isEqualTo(new HostLimits(LimitFactors.DEFAULT, 7, 1, TEN_GIGABYTES));
     }
 
     @Test
@@ -41,15 +48,16 @@ class HostLimitsTest {
         fixture.put(
                 HostLimits.FILE,
                 "limits: " + LINE + "\ncertificate_days: 30\nlent_token_days: 2\n");
-        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.parse(LINE), 30, 2));
+        assertThat(read())
+                .isEqualTo(new HostLimits(LimitFactors.parse(LINE), 30, 2, TEN_GIGABYTES));
     }
 
     @Test
     void aKeyLeftOutKeepsItsDefault() throws IOException {
         fixture.put(HostLimits.FILE, "limits: " + LINE + "\n");
-        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.parse(LINE), 7, 1));
+        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.parse(LINE), 7, 1, TEN_GIGABYTES));
         fixture.put(HostLimits.FILE, "certificate_days: 9\n");
-        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.DEFAULT, 9, 1));
+        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.DEFAULT, 9, 1, TEN_GIGABYTES));
     }
 
     @Test
@@ -79,6 +87,40 @@ class HostLimitsTest {
                 .isInstanceOf(HostRefusal.class)
                 .hasMessageContaining(fixture.path(HostLimits.FILE).toString())
                 .hasMessageContaining("lent_token_days is no whole number from 1 to 3650");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1, 1000000000", "25, 25000000000", "1000, 1000000000000"})
+    void theFetchsGigabytesAreReadAlone(int value, long bytes) throws IOException {
+        fixture.put(HostLimits.FILE, "fetch_gigabytes: " + value + "\n");
+        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.DEFAULT, 7, 1, bytes));
+    }
+
+    // Harm: a mistyped size lets a fetch fill the disk, or ends every fetch.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "0",
+                "-1",
+                "1001",
+                "1.5",
+                "'10'",
+                "true",
+                "010",
+                "0x1E",
+                "1_0",
+                "10GB",
+                "99999999999",
+                "",
+                "[10]"
+            })
+    void aFetchSizeThatIsNoWholeNumberInRangeIsRefusedByName(String value) throws IOException {
+        fixture.put(HostLimits.FILE, "fetch_gigabytes: " + value + "\n");
+        assertThatThrownBy(this::read)
+                .isInstanceOf(HostRefusal.class)
+                .satisfies(ex -> assertThat(((HostRefusal) ex).exitCode()).isEqualTo(69))
+                .hasMessageContaining(fixture.path(HostLimits.FILE).toString())
+                .hasMessageContaining("fetch_gigabytes is no whole number from 1 to 1000");
     }
 
     @Test
@@ -172,9 +214,9 @@ class HostLimitsTest {
     @Test
     void aDayCountHoldsFromOneTo3650Days() throws IOException {
         fixture.put(HostLimits.FILE, "certificate_days: 1\nlent_token_days: 3650\n");
-        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.DEFAULT, 1, 3650));
+        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.DEFAULT, 1, 3650, TEN_GIGABYTES));
         fixture.put(HostLimits.FILE, "certificate_days: 3650\nlent_token_days: 1\n");
-        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.DEFAULT, 3650, 1));
+        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.DEFAULT, 3650, 1, TEN_GIGABYTES));
         fixture.put(HostLimits.FILE, "certificate_days: 3651\n");
         assertThatThrownBy(this::read)
                 .hasMessageContaining("certificate_days is no whole number from 1 to 3650");
@@ -194,7 +236,7 @@ class HostLimitsTest {
     void theInstallationsKindIsTakenBesideTheLimits(String kind) throws IOException {
         // The installation writes its kind into the same file; a host run must go on past it.
         fixture.put(HostLimits.FILE, "installation: " + kind + "\nlimits: " + LINE + "\n");
-        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.parse(LINE), 7, 1));
+        assertThat(read()).isEqualTo(new HostLimits(LimitFactors.parse(LINE), 7, 1, TEN_GIGABYTES));
     }
 
     @ParameterizedTest

@@ -1,0 +1,2 @@
+title: "`porelo-host` ends a fetch of a repository from the central forge that grows beyond `fetch_gigabytes` in `/etc/porelo-host/host.yml`, 10 GB unless set, and names the repository, the size and the key, so that it cannot fill the host's disk"
+type: fixed
