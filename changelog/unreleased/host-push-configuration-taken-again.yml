@@ -1,0 +1,2 @@
+title: A person taken out of a project loses its push configuration on the host with the next follow, also when the follow right after the change failed or the host's forge did not answer
+type: fixed

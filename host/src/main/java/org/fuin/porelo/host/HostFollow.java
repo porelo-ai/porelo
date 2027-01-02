@@ -348,6 +348,8 @@ final class HostFollow {
         c.host.remove(FollowContext.ORG + "refused.json");
         publish(c, applied, publications, signers, people);
         final List<String> errors = new ArrayList<>();
+        // Locking a person asks the forge too, which may use up the time of everything after it.
+        attempt(errors, () -> projects.takeLeftPushConfigs(applied, people));
         attempt(errors, () -> people.cards(applied, previous));
         attempt(errors, () -> people.memberships(applied));
         attempt(errors, () -> new FollowLoginLine(c).show(people.waiting()));
@@ -358,11 +360,11 @@ final class HostFollow {
                 new HostProjects(c.host).status(applied));
         attempt(errors, () -> projects.reconcile(applied, previous, token));
         // Rights are settled before anything is fetched: a slow fetch must not outlast them.
-        attempt(errors, () -> projects.members(applied, previous, people));
+        attempt(errors, () -> projects.members(applied, people));
         attempt(errors, () -> projects.land(applied, token));
         attempt(errors, () -> projects.repositories(applied, token));
         if (token.length > 0 || projects.takenOff || projects.took) {
-            attempt(errors, () -> projects.members(applied, previous, people));
+            attempt(errors, () -> projects.members(applied, people));
         }
         publish(c, applied, publications(c, applied, projects), signers, people);
         attempt(

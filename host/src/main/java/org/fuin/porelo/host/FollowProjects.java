@@ -50,6 +50,13 @@ final class FollowProjects {
     private final Supplier<Map<String, @Nullable Object>> progress;
     private final ProjectMeasurements measurements;
     private final UnfinishedLanding unfinished;
+
+    /** The persons who may hold a project's push configuration, in its progress. */
+    private static final String HOLDERS = "push_configured";
+
+    /** The projects off this host whose entry only waits for their push configurations to go. */
+    private final Set<String> leaving = new HashSet<>();
+
     boolean takenOff;
     boolean took;
 
@@ -691,7 +698,16 @@ final class FollowProjects {
                         if (physical.contains(name)) {
                             projectCommand("remove", List.of(name), null, c);
                         }
-                        entries.remove(name);
+                        // Without a forge nobody was given a push configuration to take.
+                        if (!forge || List.of().equals(item.get(HOLDERS))) {
+                            entries.remove(name);
+                        } else {
+                            item.keySet().retainAll(Set.of("state", "since", HOLDERS));
+                            item.put(
+                                    "why",
+                                    "off this host but for its members' push configurations");
+                            leaving.add(name);
+                        }
                     }
                 } catch (HostRefusal ex) {
                     if (project == null && ex.exitCode() == 65) {
@@ -1292,11 +1308,30 @@ final class FollowProjects {
                 owns);
     }
 
-    void members(
-            Map<String, @Nullable Object> applied,
-            @Nullable Map<String, @Nullable Object> previous,
-            FollowPeople people)
+    /**
+     * Takes the push configurations of who is gone before the forge is asked anything, so one that
+     * uses up the follow's time keeps none alive. What fails here {@link #members} tries again, and
+     * says why it cannot.
+     */
+    void takeLeftPushConfigs(Map<String, @Nullable Object> applied, FollowPeople people)
             throws IOException {
+        if (c.runtime.configuration(HostFollow.admin(applied)) == null) return;
+        final Map<String, Map<String, @Nullable Object>> projects = new TreeMap<>();
+        for (Object value : array(applied.get("projects"))) {
+            final var project = object(value);
+            projects.put(string(project.get("project")), project);
+        }
+        // The records lock who lost the card only in a later step, which asks the forge.
+        final Set<String> barred = people.barred(applied);
+        // A project without an entry yet is given one by the reconciliation.
+        for (String name : progress.get().keySet()) {
+            final Set<String> wanted = new HashSet<>(desired(projects.get(name), people).keySet());
+            wanted.removeAll(barred);
+            takePushConfigs(name, wanted, people, new ArrayList<>());
+        }
+    }
+
+    void members(Map<String, @Nullable Object> applied, FollowPeople people) throws IOException {
         if (c.runtime.configuration(HostFollow.admin(applied)) == null) {
             return;
         }
@@ -1307,15 +1342,18 @@ final class FollowProjects {
         }
         final Set<String> names = new TreeSet<>(projects.keySet());
         names.addAll(progress.get().keySet());
-        if (previous != null) {
-            for (Object value : array(previous.get("projects"))) {
-                names.add(string(object(value).get("project")));
-            }
-        }
         final List<String> errors = new ArrayList<>();
+        final Map<String, Map<String, Map<String, @Nullable Object>>> desired = new TreeMap<>();
+        // Again, for a project that left only now and for what the first pass could not take.
         for (String name : names) {
+            final var wanted = desired(projects.get(name), people);
+            desired.put(name, wanted);
+            takePushConfigs(name, wanted.keySet(), people, errors);
+        }
+        for (var entry : desired.entrySet()) {
+            final String name = entry.getKey();
             try {
-                forgeMembers(name, projects.get(name), applied, previous, people);
+                forgeMembers(name, projects.get(name), entry.getValue(), applied, people);
             } catch (LocalForge.Refusal | HostRefusal ex) {
                 errors.add(name + ": " + ex.getMessage());
             }
@@ -1325,14 +1363,10 @@ final class FollowProjects {
         }
     }
 
-    private void forgeMembers(
-            String name,
-            @Nullable Map<String, @Nullable Object> project,
-            Map<String, @Nullable Object> applied,
-            @Nullable Map<String, @Nullable Object> previous,
-            FollowPeople people)
+    /** The members of a project who may work on this host, by login; none without a project. */
+    private static Map<String, Map<String, @Nullable Object>> desired(
+            @Nullable Map<String, @Nullable Object> project, FollowPeople people)
             throws IOException {
-        final String admin = HostFollow.admin(applied);
         final Map<String, Map<String, @Nullable Object>> desired = new TreeMap<>();
         if (project != null) {
             for (String login : people.readerLogins(project)) {
@@ -1344,32 +1378,86 @@ final class FollowProjects {
                 }
             }
         }
-        final Set<String> gone = new TreeSet<>();
-        if (previous != null) {
-            for (Object value : array(previous.get("projects"))) {
-                final var old = object(value);
-                if (name.equals(old.get("project"))) {
-                    for (Object v : array(old.get("members"))) {
-                        final String login = string(object(v).get("login"));
-                        if (!desired.containsKey(login)) {
-                            gone.add(login);
-                        }
-                    }
-                }
-            }
+        return desired;
+    }
+
+    /**
+     * Takes a project's push configuration from every holder who is no longer wanted, and keeps the
+     * ones it could not be taken from for the next follow.
+     */
+    private void takePushConfigs(
+            String project, Set<String> wanted, FollowPeople people, List<String> errors)
+            throws IOException {
+        final var entries = progress.get();
+        final var item = optionalObject(entries.get(project));
+        final Set<String> holders = new TreeSet<>();
+        final boolean named = item.containsKey(HOLDERS);
+        if (named) {
+            array(item.get(HOLDERS)).forEach(login -> holders.add(string(login)));
+        } else {
+            // Progress that names no holders says nothing of who was missed before.
+            holders.addAll(people.records().keySet());
         }
+        final Map<String, Long> accounts = people.accounts();
+        final Set<String> left = new TreeSet<>(holders);
+        for (String login : holders) {
+            if (wanted.contains(login)) continue;
+            HostFollow.attempt(
+                    errors,
+                    () -> {
+                        if (accounts.containsKey(login)
+                                && c.as(
+                                                        login,
+                                                        List.of(
+                                                                "sh",
+                                                                "-c",
+                                                                "rm -f \"$HOME/.config/porelo-host/push/$1.conf\"",
+                                                                "sh",
+                                                                project),
+                                                        new byte[0])
+                                                .exitCode()
+                                        != 0) {
+                            throw new HostRefusal(
+                                    69,
+                                    project
+                                            + ": the push configuration of "
+                                            + login
+                                            + " could not be removed");
+                        }
+                        left.remove(login);
+                    });
+        }
+        if (left.isEmpty() && leaving.contains(project)) {
+            entries.remove(project);
+            save(entries);
+        } else if (!named || !left.equals(holders)) {
+            holders(entries, project, left);
+        }
+    }
+
+    private void holders(Map<String, @Nullable Object> entries, String project, Set<String> holders)
+            throws IOException {
+        final var item = optionalObject(entries.get(project));
+        item.putIfAbsent("state", "pending");
+        item.put(HOLDERS, List.copyOf(holders));
+        entries.put(project, item);
+        save(entries);
+    }
+
+    private void forgeMembers(
+            String name,
+            @Nullable Map<String, @Nullable Object> project,
+            Map<String, Map<String, @Nullable Object>> desired,
+            Map<String, @Nullable Object> applied,
+            FollowPeople people)
+            throws IOException {
+        final String admin = HostFollow.admin(applied);
         try (var session = c.runtime.session(admin, "read:organization")) {
             try {
                 session.forge().request("GET", "/orgs/" + name, null, 200);
             } catch (LocalForge.Refusal ex) {
-                if (ex.exitCode() == 65) {
-                    // The in-process removal may already have deleted the organization.
-                    if (project == null) {
-                        pushConfigs(
-                                name, admin, List.of(), gone, false, Set.of(), people.accounts());
-                    }
-                    return;
-                }
+                // The in-process removal may already have deleted the organization.
+                if (ex.exitCode() == 65) return;
                 throw ex;
             }
         }
@@ -1438,18 +1526,10 @@ final class FollowProjects {
                 }
             }
         }
-        final Set<String> landing = project == null ? Set.of() : unfinishedLandings(name);
-        if (project != null) {
-            new FollowPushes(c).arm(name, config.account(), landing);
-        }
-        pushConfigs(
-                name,
-                admin,
-                new ArrayList<>(desired.keySet()),
-                gone,
-                project != null,
-                landing,
-                people.accounts());
+        if (project == null) return;
+        final Set<String> landing = unfinishedLandings(name);
+        new FollowPushes(c).arm(name, config.account(), landing);
+        pushConfigs(name, admin, new ArrayList<>(desired.keySet()), landing, people.accounts());
     }
 
     static List<Map<String, @Nullable Object>> pages(LocalForge forge, String route, String field) {
@@ -1460,15 +1540,13 @@ final class FollowProjects {
             String project,
             String admin,
             List<String> members,
-            Set<String> gone,
-            boolean carried,
             Set<String> landing,
             Map<String, Long> accounts)
             throws IOException {
         String text = null;
         final List<String> errors = new ArrayList<>();
         final List<String> lines = new ArrayList<>();
-        if (carried && !members.isEmpty()) {
+        if (!members.isEmpty()) {
             final var file =
                     optionalObject(optionalObject(progress.get().get(project)).get("file"));
             final var declared = optionalObject(file.get("repositories"));
@@ -1537,6 +1615,14 @@ final class FollowProjects {
                             + String.join("", lines);
         }
         if (lines.isEmpty() && !errors.isEmpty()) text = null;
+        if (text != null) {
+            final var entries = progress.get();
+            final Set<String> holders = new TreeSet<>();
+            array(optionalObject(entries.get(project)).getOrDefault(HOLDERS, List.of()))
+                    .forEach(login -> holders.add(string(login)));
+            // Named before the first file is written, so no stop in between leaves one unnamed.
+            if (holders.addAll(members)) holders(entries, project, holders);
+        }
         for (String login : text == null ? List.<String>of() : members) {
             if (accounts.containsKey(login)) {
                 final String script =
@@ -1554,27 +1640,6 @@ final class FollowProjects {
                             69, "the person's push configuration could not be written");
                 }
             }
-        }
-        for (String login : gone) {
-            HostFollow.attempt(
-                    errors,
-                    () -> {
-                        if (accounts.containsKey(login)
-                                && c.as(
-                                                        login,
-                                                        List.of(
-                                                                "sh",
-                                                                "-c",
-                                                                "rm -f \"$HOME/.config/porelo-host/push/$1.conf\"",
-                                                                "sh",
-                                                                project),
-                                                        new byte[0])
-                                                .exitCode()
-                                        != 0) {
-                            throw new HostRefusal(
-                                    69, "the person's push configuration could not be removed");
-                        }
-                    });
         }
         if (!errors.isEmpty()) {
             throw new HostRefusal(69, String.join("; ", errors));

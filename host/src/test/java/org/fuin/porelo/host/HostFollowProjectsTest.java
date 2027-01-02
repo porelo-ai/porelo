@@ -811,7 +811,7 @@ class HostFollowProjectsTest {
                         new ProjectMeasurements(f.project.files, f.runtime, f.clock),
                         (project, repository) ->
                                 project.equals("alpha") && repository.equals("Extra"))
-                .members(HostJson.object(f.applied()), null, new FollowPeople(context));
+                .members(HostJson.object(f.applied()), new FollowPeople(context));
         assertThat(f.commands)
                 .filteredOn(argv -> argv.stream().anyMatch(a -> a.contains("custom_hooks_dir")))
                 .as("the arming is told to pass the unfinished repository over")
@@ -824,6 +824,142 @@ class HostFollowProjectsTest {
                                 assertThat(text)
                                         .contains("repository code ")
                                         .doesNotContain("repository extra "));
+    }
+
+    /** The accounts whose push configuration of a project was taken, and every command's answer. */
+    private List<String> removals(boolean fails) {
+        final List<String> logins = new ArrayList<>();
+        f.override =
+                argv -> {
+                    if (argv.stream()
+                            .noneMatch(a -> a.startsWith("rm -f \"$HOME/.config/porelo-host/push")))
+                        return null;
+                    logins.add(argv.get(argv.indexOf("-u") + 1));
+                    return new HostPrograms.Result(fails ? 1 : 0, "");
+                };
+        return logins;
+    }
+
+    private void withoutCharlie() {
+        ((List<?>) f.project().get("members"))
+                .removeIf(member -> "charlie".equals(row(member).get("login")));
+        f.next("b");
+    }
+
+    // Harm: somebody taken out of a project keeps its push configuration for good.
+    @Test
+    void aMemberWhoLeftLosesThePushConfigurationWithTheNextFollow() throws Exception {
+        f.migrated();
+        f.run();
+        withoutCharlie();
+        final List<String> removed = removals(false);
+        final var removal = f.override;
+        f.override =
+                argv ->
+                        argv.stream().anyMatch(a -> a.contains("custom_hooks_dir"))
+                                ? new HostPrograms.Result(1, "")
+                                : removal.apply(argv);
+        assertThatThrownBy(f::run).hasMessageContaining("could not arm");
+        f.override = removal;
+        f.run();
+        assertThat(removed).as("taken by the end of the second follow").containsExactly("charlie");
+        f.run();
+        assertThat(removed).as("a later follow starts no removal again").hasSize(1);
+    }
+
+    // Harm: a removal that failed once is never tried again.
+    @Test
+    void aRemovalThatFailedIsTriedAgainByTheNextFollow() throws Exception {
+        f.migrated();
+        f.run();
+        withoutCharlie();
+        final List<String> failed = removals(true);
+        assertThatThrownBy(f::run).hasMessageContaining("could not be removed");
+        assertThat(failed).containsOnly("charlie");
+        assertThat(f.project.teams.get(2L).get("members"))
+                .as("the rights go although the file stayed")
+                .asString()
+                .doesNotContain("charlie");
+        final List<String> removed = removals(false);
+        f.run();
+        f.run();
+        assertThat(removed).containsExactly("charlie");
+    }
+
+    // Harm: a forge that is down keeps the push configuration of somebody who left.
+    @Test
+    void aForgeThatDoesNotAnswerKeepsNobodysPushConfiguration() throws Exception {
+        f.migrated();
+        f.run();
+        withoutCharlie();
+        final List<String> removed = removals(false);
+        f.forgeBefore =
+                call -> {
+                    throw new HostRefusal(69, "the forge does not answer");
+                };
+        assertThatThrownBy(f::run).hasMessageContaining("the forge did not answer GET");
+        assertThat(removed).containsExactly("charlie");
+    }
+
+    // Harm: a forge that is slow on every follow keeps a gone member's push configuration for good.
+    @ParameterizedTest
+    @ValueSource(strings = {"left the project", "left the organization", "revoked", "expired"})
+    void aForgeThatUsesUpTheFollowKeepsNobodysPushConfiguration(String how) throws Exception {
+        f.migrated();
+        f.run();
+        switch (how) {
+            case "left the project" -> withoutCharlie();
+            case "left the organization" -> {
+                withoutCharlie();
+                ((List<?>) f.answer.get("persons"))
+                        .removeIf(person -> "charlie".equals(row(person).get("login")));
+            }
+            case "revoked" -> f.person(2).put("revoked", true);
+            default -> f.person(2).put("expires", "2026-11-03");
+        }
+        f.next("b");
+        final List<String> removed = removals(false);
+        final List<String> asked = new ArrayList<>();
+        f.forgeBefore =
+                call -> {
+                    asked.add(call.path());
+                    f.now = f.now.plusSeconds(301);
+                };
+        assertThat(catchThrowable(f::run)).as("the follow ran out of time").isNotNull();
+        assertThat(asked).as("the forge was asked").isNotEmpty();
+        assertThat(removed).containsExactly("charlie");
+        assertThat(f.item().get("push_configured")).isEqualTo(List.of("bob"));
+    }
+
+    // Harm: the members of a project that left the card keep its push configuration for good.
+    @Test
+    void aProjectThatLeftTheCardIsKeptUntilItsPushConfigurationsAreTaken() throws Exception {
+        f.migrated();
+        f.run();
+        f.answer.put("projects", List.of());
+        f.next("b");
+        final List<String> failed = removals(true);
+        assertThatThrownBy(f::run).hasMessageContaining("could not be removed");
+        assertThat(failed).containsOnly("bob", "charlie");
+        assertThat(f.project.organizations).as("the organization is gone").doesNotContain("alpha");
+        final List<String> removed = removals(false);
+        f.run();
+        assertThat(removed).containsExactly("bob", "charlie");
+        assertThat(f.progress()).doesNotContainKey("alpha");
+    }
+
+    // Harm: a host whose progress never named the holders misses the one an earlier follow missed.
+    @Test
+    void progressThatNamesNoHoldersHasEverybodyElsesPushConfigurationTakenOnce() throws Exception {
+        f.migrated();
+        withoutCharlie();
+        final List<String> removed = removals(false);
+        f.run();
+        assertThat(removed)
+                .as("everybody the host has recorded but the project's member")
+                .containsExactly("alice", "charlie");
+        f.run();
+        assertThat(removed).hasSize(2);
     }
 
     // An interrupted follow must not reopen old carrying progress after a project starts waiting.

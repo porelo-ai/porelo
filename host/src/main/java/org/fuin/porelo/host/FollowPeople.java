@@ -133,6 +133,20 @@ final class FollowPeople {
         return result;
     }
 
+    /** The persons whose card is revoked or has expired, whatever their records still say. */
+    Set<String> barred(Map<String, @Nullable Object> applied) {
+        final Set<String> barred = new HashSet<>();
+        for (Object value : array(applied.get("persons"))) {
+            final var person = object(value);
+            final Instant expiry = FollowState.expiry(person.get("expires"));
+            if (Boolean.TRUE.equals(person.get("revoked"))
+                    || expiry != null && !expiry.isAfter(c.clock.instant())) {
+                barred.add(string(person.get("login")));
+            }
+        }
+        return barred;
+    }
+
     List<String> readers(Map<String, @Nullable Object> project) throws IOException {
         final var accounts = accounts();
         final List<String> result = new ArrayList<>();

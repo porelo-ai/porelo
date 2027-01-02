@@ -213,6 +213,8 @@ class HostFollowSelectionTest {
     @Test
     void aRemovedProjectDeletesEveryPreviousMembersPushConfiguration() throws Exception {
         f.run();
+        // The first follow takes it from everybody else its progress says nothing of.
+        f.commands.clear();
         f.answer.put("projects", List.of());
         f.run();
         final var removals =

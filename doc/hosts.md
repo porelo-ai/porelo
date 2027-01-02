@@ -572,6 +572,12 @@ still to try. One that does not fit is named in the reason, and the next follow 
 A repository on the host's forge without a confirmed address of its own at central is left out of the members' push
 configuration, and the follow names it.
 
+A person who may no longer work on a project loses its push configuration before the follow asks the forge anything. The
+project's entry in `host-projects.json` names who may hold one (`push_configured`): a person enters before the file is
+written and leaves after it is removed, so a removal that failed is tried again later in the same follow and by the next
+one. A project taken off the host keeps its entry until nobody is named any more. Where an entry names nobody yet, the
+follow removes the file once from every person the host has recorded who is not wanted in the project.
+
 A repository whose taking began and could neither be finished nor undone is not armed and is in no member's push
 configuration until a later follow settles it. Once the card names repositories and this one is not among them, the
 next follow takes it off the host, its record with it, also where the project file no longer lists it. A copy with
