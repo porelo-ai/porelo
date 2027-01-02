@@ -3,20 +3,36 @@ package org.fuin.porelo.app.messaging;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.lang.reflect.RecordComponent;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+import org.fuin.porelo.app.LegacyTaskFixture;
+import org.fuin.porelo.app.account.ProjectRegistry;
+import org.fuin.porelo.app.account.VaultEntries;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
 import org.fuin.porelo.app.mailbox.Mailbox;
+import org.fuin.porelo.app.model.ProjectSummary;
 import org.fuin.porelo.app.taskstate.TaskReservations;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Mail;
+import org.fuin.porelo.runtime.recording.RecordingRuntime;
 import org.fuin.porelo.vault.SigningKey;
 import org.fuin.porelo.vault.SshSignature;
+import org.fuin.porelo.vault.VaultEntry;
+import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.wire.Sidecar;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -326,6 +342,144 @@ class MessageWatchTest {
         assertThat(podmanCallsOfAPass(dir.resolve("eight"), 8))
                 .as("podman calls of a pass over eight mailboxes, against one")
                 .isEqualTo(podmanCallsOfAPass(dir.resolve("one"), 1));
+    }
+
+    // Harm: a daemon's start reads every project again for each standing task, and the CPU it costs
+    // grows with their number.
+    @Test
+    void startConversationsReadsProjectsOnceForAllMailboxes(@TempDir final Path dir)
+            throws Exception {
+        final RecordingRuntime runtime = new RecordingRuntime();
+        final PoreloContext context = context(dir).withRuntimes(settings -> runtime);
+        final Path file = dir.resolve("project.yml");
+        Files.writeString(
+                file,
+                """
+                project:
+                  name: "p"
+                  security_class: "guarded"
+                image:
+                  from: "ubuntu:24.04"
+                mail:
+                  transports:
+                    room: {}
+                """);
+        new ProjectRegistry(context.paths().projects().projectRegistry()).remember("p", file);
+        final Set<String> asked = new TreeSet<>();
+        final MessageWatch.Parts real = MessageWatch.Parts.of(context);
+        final AtomicInteger reads = new AtomicInteger();
+        final Supplier<List<ProjectSummary>> counting =
+                () -> {
+                    reads.incrementAndGet();
+                    return real.projects().get();
+                };
+        final MessageWatch.Parts parts =
+                with(
+                        MessageWatch.Parts.class,
+                        real,
+                        Map.of(
+                                "projects",
+                                counting,
+                                "lifecycle",
+                                accountsAsked(real.lifecycle().get(), dir, asked)));
+        running(context, runtime, "porelo-p-a", "porelo-p-b", "porelo-p-c");
+
+        try (MessageWatch watch = MessageWatch.of(parts, Duration.ofSeconds(60))) {
+            watch.startConversations();
+
+            assertThat(reads).as("reads of the projects for three mailboxes").hasValue(1);
+            assertThat(asked)
+                    .as("every task takes part in the conversation")
+                    .containsExactly(
+                            "transport/room/task/porelo-p-a",
+                            "transport/room/task/porelo-p-b",
+                            "transport/room/task/porelo-p-c");
+
+            running(context, runtime, "porelo-p-d");
+            watch.startConversations();
+
+            assertThat(reads).as("a later preparation reads anew").hasValue(2);
+            assertThat(asked).contains("transport/room/task/porelo-p-d");
+        }
+    }
+
+    /** Running tasks of project p, each with its mailbox, in one conversation. */
+    private static void running(
+            final PoreloContext context, final RecordingRuntime runtime, final String... tasks)
+            throws IOException {
+        for (final String name : tasks) {
+            final RecordingRuntime.Task task =
+                    new RecordingRuntime.Task(
+                            name, String.format("%064x", runtime.state().tasks.size() + 1));
+            task.running = true;
+            task.labels.put(Sidecar.PROJECT_LABEL, "p");
+            task.labels.put(Sidecar.CLASS_LABEL, "guarded");
+            runtime.state().tasks.put(name, task);
+            LegacyTaskFixture.record(context, name, "p", task.id);
+            LegacyTaskFixture.inConversation(context, name, "plan-1");
+            new Mailbox(context.paths().messaging().mailbox(name)).create();
+        }
+    }
+
+    /**
+     * An open vault holding nothing, which notes each entry asked for: one per conversation member.
+     */
+    private static Supplier<TransportLifecycle.Parts> accountsAsked(
+            final TransportLifecycle.Parts real, final Path dir, final Set<String> asked)
+            throws Exception {
+        final Path vault = Files.writeString(dir.resolve("vault.bin"), "");
+        final Supplier<VaultFile> file = () -> new VaultFile(vault);
+        final Supplier<Optional<VaultFile.Opener>> opener =
+                () -> Optional.of(VaultFile.Opener.share(new byte[32]));
+        final VaultEntries entries =
+                new VaultEntries() {
+                    @Override
+                    public Map<String, VaultEntry> read(
+                            final VaultFile read, final VaultFile.Opener by) {
+                        return new HashMap<>() {
+                            @Override
+                            public VaultEntry get(final Object name) {
+                                asked.add((String) name);
+                                return null;
+                            }
+                        };
+                    }
+
+                    @Override
+                    public void drop() {}
+
+                    @Override
+                    public void hold() {}
+
+                    @Override
+                    public String counted() {
+                        return "";
+                    }
+                };
+        final TransportLifecycle.Parts parts =
+                with(
+                        TransportLifecycle.Parts.class,
+                        real,
+                        Map.of("vault", file, "opener", opener, "cache", entries));
+        return () -> parts;
+    }
+
+    /** A record with some of its components replaced, by their names. */
+    private static <R extends Record> R with(
+            final Class<R> type, final R parts, final Map<String, Object> replaced)
+            throws ReflectiveOperationException {
+        final RecordComponent[] components = type.getRecordComponents();
+        final Object[] values = new Object[components.length];
+        for (int i = 0; i < values.length; i++) {
+            final String name = components[i].getName();
+            values[i] =
+                    replaced.containsKey(name)
+                            ? replaced.get(name)
+                            : components[i].getAccessor().invoke(parts);
+        }
+        return type.getDeclaredConstructor(
+                        Stream.of(components).map(RecordComponent::getType).toArray(Class[]::new))
+                .newInstance(values);
     }
 
     private long podmanCallsOfAPass(final Path dir, final int mailboxes) throws IOException {

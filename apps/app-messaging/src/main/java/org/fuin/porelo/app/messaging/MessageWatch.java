@@ -1329,8 +1329,13 @@ public final class MessageWatch implements AutoCloseable {
     }
 
     void startConversations() {
-        waiting(
-                TransportDirectory.of(parts.paths().get().messaging()),
-                members(mailboxes(), new java.util.LinkedHashMap<>(), null));
+        // A daemon's start reads every project once, not again for each standing mailbox.
+        watchPeers.readOnce(
+                () -> {
+                    waiting(
+                            TransportDirectory.of(parts.paths().get().messaging()),
+                            members(mailboxes(), new java.util.LinkedHashMap<>(), null));
+                    return true;
+                });
     }
 }

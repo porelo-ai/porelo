@@ -1,0 +1,2 @@
+title: The daemon reads the list of projects once for all conversations at its start, no longer up to five times for each task's mailbox
+type: fixed
