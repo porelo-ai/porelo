@@ -100,6 +100,9 @@ class PodmanSessionsTest extends TaskSessionsContract {
         runner.answering("head -c", "137 2026-11-14T09:00:00Z");
         assertThat(runtime(name -> null).sessions().agentExit(TASK))
                 .isEqualTo(new AgentExit(137, Instant.parse("2026-11-14T09:00:00Z")));
+        runner = new FakeCommandRunner().answering("head -c", "0 2026-11-14T09:00:00.123456789Z");
+        assertThat(runtime(name -> null).sessions().agentExit(TASK))
+                .isEqualTo(new AgentExit(0, Instant.parse("2026-11-14T09:00:00.123456789Z")));
 
         // The file is the agent's to write: nothing it puts there fails a listing.
         for (final String other : List.of("", "137", "x y", "99999 2026-11-14T09:00:00Z")) {

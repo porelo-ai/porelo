@@ -15,6 +15,8 @@ import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.AppArmorProfile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Tests for {@link Podman}. */
 class PodmanTest {
@@ -851,6 +853,29 @@ class PodmanTest {
     void theWindowsShellSaysHowItsAgentEndedThoughAShellFollows(@TempDir final Path directory)
             throws Exception {
         // Harm: a session whose agent the kernel killed looks as one the person left.
+        assertThat(endedIn(directory, System.getenv("PATH")))
+                .matches("137 [0-9-]{10}T[0-9:]{8}[.][0-9]+Z");
+    }
+
+    /** Harm: an image whose small date prints no fraction leaves no readable end at all. */
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-11-14T09:00:00.%NZ", ""})
+    void anImageWhoseDateKnowsNoFractionGivesAnEndInWholeSeconds(
+            final String fraction, @TempDir final Path directory) throws Exception {
+        final Path date = Files.createDirectory(directory.resolve("bin")).resolve("date");
+        Files.writeString(
+                date,
+                "#!/bin/sh\ncase \"$*\" in\n*%N*) echo '"
+                        + fraction
+                        + "' ;;\n*) echo 2026-11-14T09:00:00Z ;;\nesac\n");
+        assertThat(date.toFile().setExecutable(true)).isTrue();
+
+        assertThat(endedIn(directory, date.getParent() + ":" + System.getenv("PATH")))
+                .isEqualTo("137 2026-11-14T09:00:00Z");
+    }
+
+    /** What a window's script writes down of an agent that was killed. */
+    private static String endedIn(final Path directory, final String path) throws Exception {
         final Path ended = directory.resolve("agent-ended");
         final String script =
                 PodmanSessions.attachScript("true", "sh -c 'kill -9 $$'", null)
@@ -858,15 +883,15 @@ class PodmanTest {
                         .replace(
                                 Containerfile.SESSION_ENDED,
                                 directory.resolve("session-ended").toString());
-
-        final Process window =
+        final ProcessBuilder builder =
                 new ProcessBuilder("/bin/bash", "-c", script)
                         .redirectErrorStream(true)
-                        .redirectOutput(directory.resolve("shown").toFile())
-                        .start();
+                        .redirectOutput(directory.resolve("shown").toFile());
+        builder.environment().put("PATH", path);
+        final Process window = builder.start();
 
         assertThat(window.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-        assertThat(ended).content().matches("137 [0-9-]{10}T[0-9:]{8}Z");
+        return Files.readString(ended);
     }
 
     @Test

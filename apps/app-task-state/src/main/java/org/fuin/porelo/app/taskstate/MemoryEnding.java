@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -357,7 +358,8 @@ public final class MemoryEnding {
             // Otherwise it goes on: what the kernel ended was something it had started.
             return;
         }
-        final Instant said = exit.at();
+        final Instant at = exit.at();
+        final Instant said = at == null ? null : at.truncatedTo(ChronoUnit.SECONDS);
         // The moment is the container's word: one that cannot be true is not repeated.
         final Instant end =
                 said == null || said.isAfter(now) || said.isBefore(began.at().minus(SECOND))

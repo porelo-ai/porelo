@@ -728,13 +728,17 @@ public final class PodmanSessions implements TaskSessions {
     /**
      * Returns what a session's script runs to say how its agent ended, for {@link #agentExit}.
      *
+     * <p>A small image's {@code date} knows no fraction of a second and prints its letters, or
+     * nothing at all: there the moment is written in whole seconds.
+     *
      * @param code What the shell reads the agent's exit code from.
      * @return The command.
      */
     public static String agentEnded(final String code) {
         return "printf '%s %s' \""
                 + code
-                + "\" \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" > "
+                + "\" \"$(at=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ); case \"$at\" in (*.[0-9]*Z) ;;"
+                + " (*) at=$(date -u +%Y-%m-%dT%H:%M:%SZ) ;; esac; printf %s \"$at\")\" > "
                 + Containerfile.AGENT_ENDED;
     }
 

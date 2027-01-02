@@ -777,6 +777,45 @@ class AgentEndingTest {
                 .isEqualTo(ended.at());
     }
 
+    /** Harm: a run started by hand that failed is shown with the success of the one before. */
+    @Test
+    void aRestartSeenWithinThePreviousEndSecondDoesNotReuseItsOutcome(@TempDir final Path dir) {
+        final AtomicReference<Instant> now = new AtomicReference<>(NOW.plusMillis(500));
+        final AtomicReference<AgentEnding.Session> says =
+                new AtomicReference<>(new AgentEnding.Session(true, null));
+        final AgentEnding ending = attended(reading(now), container -> says.get());
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+        assertThat(ending.ofSessions(task)).as("it runs again").isEmpty();
+
+        now.set(now.get().plusSeconds(5));
+        says.set(new AgentEnding.Session(false, new AgentExit(0, NOW.plusMillis(200))));
+        final AgentEnding.Ended ended = ending.ofSessions(task).get("task");
+
+        assertThat(ended.finished()).isFalse();
+        assertThat(ended.error()).contains("started again by hand").contains("not known");
+    }
+
+    /** Harm: a run that went well is shown as one whose outcome nobody knows. */
+    @Test
+    void aFirstRunSeenInTheSecondItEndedInKeepsItsOwnOutcome(@TempDir final Path dir) {
+        // NOW is the end as an image writes it whose date knows whole seconds alone.
+        for (final Instant end : List.of(NOW.plusMillis(700), NOW)) {
+            final AtomicReference<Instant> now = new AtomicReference<>(NOW.plusMillis(500));
+            final AtomicReference<AgentEnding.Session> says =
+                    new AtomicReference<>(new AgentEnding.Session(true, null));
+            final AgentEnding ending = attended(reading(now), container -> says.get());
+            final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+            ending.ofSessions(task);
+
+            now.set(now.get().plusSeconds(5));
+            says.set(new AgentEnding.Session(false, new AgentExit(0, end)));
+
+            assertThat(ending.ofSessions(task).get("task").finished())
+                    .as("a run that ended at %s", end)
+                    .isTrue();
+        }
+    }
+
     /** A session whose agent ended, until a test says otherwise. */
     private static final class SessionStandIn implements AgentEnding.SessionEnd {
 

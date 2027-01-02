@@ -716,9 +716,9 @@ public final class AgentEnding {
                             now.plus(SESSION_ASKED), known.seen(), known.gone(), known.end())
                     : new SessionKept(now.plus(SESSION_ASKED), seen, null, null);
         }
-        // The session writes down the end of the agent it started alone, in whole seconds. One
-        // seen later was started by hand, and nothing says how that one ended.
-        final boolean later = seen != null && !seen.isBefore(said.plusSeconds(1));
+        // The session writes down the end of the agent it started alone. One seen later was started
+        // by hand, and nothing says how that one ended.
+        final boolean later = seen != null && isAfterEnd(seen, said);
         final java.time.Instant missed = before == null ? null : before.gone();
         final java.time.Instant gone = later ? missed == null ? now : missed : null;
         final java.time.Instant at = gone != null ? gone : said.isAfter(now) ? now : said;
@@ -744,6 +744,14 @@ public final class AgentEnding {
             census.remove(task.container());
         }
         return new SessionKept(now.plus(SESSION_ASKED), seen, gone, new End(task.since(), ended));
+    }
+
+    /**
+     * Whether a process was seen after an end. One written in whole seconds, as by an image whose
+     * {@code date} knows no fraction, may lie anywhere in its second.
+     */
+    private static boolean isAfterEnd(final Instant seen, final Instant end) {
+        return end.getNano() == 0 ? !seen.isBefore(end.plusSeconds(1)) : seen.isAfter(end);
     }
 
     /** How often a watch asks at most how a run ended: an agent decides when its log is quiet. */
