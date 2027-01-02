@@ -11,12 +11,12 @@
 
 ## Why not lock the agent into a devcontainer?
 
-A devcontainer sets up a build environment, not a cage for an agent. Inside one, an agent can edit the devcontainer file in the repository, reach any host on the network, use your forwarded ssh and git credentials, and write straight into your host checkout.
+A devcontainer sets up a build environment, not a cage for an agent. Inside one, an agent can edit the devcontainer file in the repository, reach any host on the network, use your forwarded ssh and git credentials, and write straight into the checkout on your computer.
 
-Porelo keeps its limits on the host instead:
+Porelo keeps its limits outside the container instead:
 
 - **Blocked network:** undeclared hosts are blocked ([egress](how-it-works.md#egress-nothing-is-reachable-unless-named)).
-- **No real credentials in the container:** real keys stay on the host ([vault and broker](how-it-works.md#the-vault-and-the-broker-the-container-never-holds-the-credential)).
+- **No real credentials in the container:** real keys stay outside it ([vault and broker](how-it-works.md#the-vault-and-the-broker-the-container-never-holds-the-credential)).
 - **Reviewed changes:** the agent works on a copy cloned from the gate, and its changes leave only through [the gate](how-it-works.md#the-gate-work-leaves-only-after-review) — in a `guarded` project, only after you review and approve them.
 
 You can still keep your devcontainer file as the recipe for the task's image. Porelo skips its features ([decisions](decisions.md#a-devcontainer-files-features-are-not-fetched)) and runs the container itself.
@@ -29,7 +29,7 @@ A server over stdio inside the container, or one entered under `credentials` as 
 
 Porelo also limits what a poisoned tool can make an agent do:
 
-- **No real key in the container:** the broker on the host adds the real key, refuses requests that mint a new token, and withholds answers carrying a credential.
+- **No real key in the container:** the broker outside the container adds the real key, refuses requests that mint a new token, and withholds answers carrying a credential.
 - **Deny by default:** a task reaches only its agent, its provider, and the project's `egress`.
 - **Controlled output and settings:** work leaves a `guarded` project only through the gate after review, messages between agents pass a filter, and the agent cannot change what a project may reach.
 
@@ -49,14 +49,14 @@ How `egress` works for registries:
 
 - Run `porelo shield sets` to list the available sets, and use `domains` for any host no set covers.
 - Without `egress`, a task can reach only the hosts for its agent and its provider. Allowed hosts are reachable over HTTP on port 80 and TLS on port 443 only; another protocol on these ports, such as git over ssh, does not get out.
-- An `offline` project cannot declare external `egress` (`sets` or `domains`), only `egress.host_services` on TCP 443 on this host. Pre-fetch external dependencies during the image build instead, which runs outside the firewall.
+- An `offline` project cannot declare external `egress` (`sets` or `domains`), only `egress.host_services` on TCP 443 on your computer. Pre-fetch external dependencies during the image build instead, which runs outside the firewall.
 
 ## Can a task use a proxy or a mirror instead of the public registries?
 
 Yes. How you set it up depends on where the mirror runs:
 
 - **A mirror on the network:** add its host name to `egress.domains` and point your build configuration (`settings.xml`, `.npmrc`) at it. Leave out sets like `maven` if all traffic must go through the mirror.
-- **A mirror on this machine:** declare a name for it under `egress.host_services`, which resolves to this host's address and opens TCP 443 on it. Use that name in your build configuration, because container `localhost` is the container itself.
+- **A mirror on this machine:** declare a name for it under `egress.host_services`, which resolves to this machine's address and opens TCP 443 on it. Use that name in your build configuration, because container `localhost` is the container itself.
 - **During the image build:** any mirror works, because the image build does not run behind the firewall.
 
 ## Why does an undeclared host fail silently instead of prompting me?

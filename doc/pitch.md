@@ -17,8 +17,8 @@ run with your rights: your keys, your network, and your repositories.
 
 - **Isolated container:** Porelo puts each agent in a rootless container it cannot leave, working on its own
   copy of your repository.
-- **No credentials inside:** the agent never holds a key or token; the host attaches credentials on the way
-  out, and only for the provider they belong to.
+- **No credentials inside:** the agent never holds a key or token; Porelo attaches credentials outside the
+  container, on the way out, and only for the provider they belong to.
 - **Declared network only:** the task reaches only the hosts declared for it, and everything else is refused.
 - **Reviewed work:** in the default class, work comes back only as a branch you look at and approve.
 
@@ -47,8 +47,8 @@ You want to know what enforces the boundary. Enforcement does not live in the ag
   agent holds none.
 - **Restricted egress:** any name the project did not declare does not resolve, and a declared host is
   reachable on ports 80 and 443 only.
-- **Vault-backed credentials:** the container holds a stand-in token; a proxy on the host swaps it for the
-  real credential, which stays in an encrypted vault on the machine.
+- **Vault-backed credentials:** the container holds a stand-in token; a proxy outside the container swaps it
+  for the real credential, which stays in an encrypted vault on the machine.
 - **Explicit approval:** a reach for anything undeclared is blocked and asks a person.
 
 What Porelo does not close—above all what the model provider sees—is stated as plainly on
@@ -68,7 +68,7 @@ else.
 ### Why not just Docker?
 
 A container alone keeps the agent's files apart and little more: the agent still needs a credential inside it,
-and its network reaches whatever the host does. Porelo adds what a container lacks: no credential inside, a
+and its network reaches whatever your computer does. Porelo adds what a container lacks: no credential inside, a
 resolver and firewall of the task's own that let through only declared hosts, and a gate between the task and
 your upstream.
 
@@ -90,7 +90,7 @@ a new release of Porelo.
 
 ### Where does it run?
 
-On Linux: Debian, Ubuntu, Fedora, and RHEL 10. Porelo relies on kernel machinery that a macOS or Windows host
+On Linux: Debian, Ubuntu, Fedora, and RHEL 10. Porelo relies on kernel machinery that a macOS or Windows computer
 keeps on the far side of a virtual machine. So on Windows it runs in WSL, and on a Mac with Apple silicon in a Linux VM
 that Lima starts.
 

@@ -186,8 +186,8 @@ withdrawal.
 
 ### Host and link-local addresses
 
-**This host, as the task reaches it, is never asked about**, nor is any other IPv4 link-local address, such as a
+**The machine the task runs on is never asked about**, nor is any other IPv4 link-local address, such as a
 cloud's metadata service. The firewall opens only the ports of the task's gate, credential broker, package repository
 broker, resolver, proxy and container server and, for a declared host service, TCP 443 there;
-an Allow would open every other port the host listens on. A connection to one of them is a line in `events.jsonl`
+an Allow would open every other port that machine listens on. A connection to one of them is a line in `events.jsonl`
 and a Deny in the journal by `host`, and no answer from an interface allows it.

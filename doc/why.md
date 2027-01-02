@@ -7,8 +7,8 @@ rest of the answer.
 
 - **Written in Java:** the maintainer works in Java rather than Python, making fixes and enhancements easier
   to build and maintain.
-- **No Python runtime:** each host role ships as one signed native binary. The package contains only files, so
-  nothing has to be installed on the host before Porelo runs.
+- **No Python runtime:** Porelo's own programs ship as signed native binaries, so no Python or Java has to be installed
+  on your computer.
 - **APT/DNF packaging:** Porelo installs with `apt` or `dnf`, under whatever policy your machines already use.
 
 ## Architecture and performance
