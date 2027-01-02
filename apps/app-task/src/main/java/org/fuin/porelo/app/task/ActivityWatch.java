@@ -8,6 +8,8 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -109,14 +111,20 @@ public final class ActivityWatch implements AutoCloseable {
         /** The run of a container, or empty when it has none: asked of the runtime. */
         Optional<RunMark> run(String container);
 
-        /** What a running task's files say. */
-        TaskInventory.Looked look(ContainerSummary running);
+        /** Which attended tasks' agents ended though their sessions go on, all asked at once. */
+        Set<String> sessionsEnded(List<ContainerSummary> running);
+
+        /** What a running task's files say, its session's agent ended or not. */
+        TaskInventory.Looked look(ContainerSummary running, boolean sessionEnded);
 
         /** What a listing says of a task that stopped. */
         TaskInventory.Activity stopped(String container);
 
         /** Forgets what looks kept of a task that is gone. */
         void forget(String container);
+
+        /** Forgets every task that is gone, those no look ever saw too. */
+        void forgetGone();
     }
 
     /** The account's own tasks. */
@@ -154,8 +162,14 @@ public final class ActivityWatch implements AutoCloseable {
         }
 
         @Override
-        public TaskInventory.Looked look(final ContainerSummary running) {
-            return inventory.look(running);
+        public Set<String> sessionsEnded(final List<ContainerSummary> running) {
+            return inventory.sessionsEnded(running);
+        }
+
+        @Override
+        public TaskInventory.Looked look(
+                final ContainerSummary running, final boolean sessionEnded) {
+            return inventory.look(running, sessionEnded);
         }
 
         @Override
@@ -166,6 +180,11 @@ public final class ActivityWatch implements AutoCloseable {
         @Override
         public void forget(final String container) {
             inventory.forget(container);
+        }
+
+        @Override
+        public void forgetGone() {
+            inventory.forgetGone();
         }
     }
 
@@ -254,14 +273,27 @@ public final class ActivityWatch implements AutoCloseable {
                 each.remove();
             }
         }
+        machine.forgetGone();
         asked.keySet().retainAll(held.values());
         final Map<String, FileTime> open = open(held);
         RuntimeException failed = ask(held, open);
+        final Map<String, ContainerSummary> up = new LinkedHashMap<>();
+        tasks.forEach(
+                (container, known) -> {
+                    if (known.summary != null && !open.containsKey(container)) {
+                        up.put(container, known.summary);
+                    }
+                });
+        final Set<String> ended =
+                up.isEmpty() ? Set.of() : machine.sessionsEnded(List.copyOf(up.values()));
         for (final Map.Entry<String, Known> each : tasks.entrySet()) {
-            final ContainerSummary summary = each.getValue().summary;
-            if (summary != null && !open.containsKey(each.getKey())) {
+            final ContainerSummary summary = up.get(each.getKey());
+            if (summary != null) {
                 try {
-                    seen(each.getKey(), each.getValue(), machine.look(summary));
+                    seen(
+                            each.getKey(),
+                            each.getValue(),
+                            machine.look(summary, ended.contains(each.getKey())));
                 } catch (final RuntimeException ex) {
                     failed = ex;
                 }

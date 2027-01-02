@@ -449,7 +449,7 @@ class AgentEndingTest {
                                 }
                             }
                             return new AgentEnding.Session(
-                                    false, new AgentExit(0, NOW.minusSeconds(30)));
+                                    null, new AgentExit(0, NOW.minusSeconds(30)));
                         });
         final List<AgentEnding.Attended> both =
                 List.of(attended("silent", dir), attended("answers", dir));
@@ -467,7 +467,7 @@ class AgentEndingTest {
         final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
         final Clock clock = reading(now);
         final AtomicReference<AgentEnding.Session> says =
-                new AtomicReference<>(new AgentEnding.Session(true, null));
+                new AtomicReference<>(new AgentEnding.Session(NOW, null));
         final java.util.concurrent.atomic.AtomicBoolean late =
                 new java.util.concurrent.atomic.AtomicBoolean(true);
         final AgentEnding ending =
@@ -491,6 +491,9 @@ class AgentEndingTest {
             assertThat(ending.asksSession("task")).as("before %s s", wait).isFalse();
             now.set(now.get().plusSeconds(1));
             assertThat(ending.asksSession("task")).as("after %s s", wait).isTrue();
+            assertThat(ending.asksSession("task", AgentEnding.ASKED_AGAIN))
+                    .as("by the journal's watch after %s s", wait)
+                    .isEqualTo(wait == 60);
         }
         late.set(false);
         assertThat(ending.ofSessions(task)).as("it answers that its agent runs").isEmpty();
@@ -500,7 +503,7 @@ class AgentEndingTest {
         now.set(now.get().plusSeconds(5));
         assertThat(ending.asksSession("task")).as("an answer begins the count anew").isTrue();
         late.set(false);
-        says.set(new AgentEnding.Session(false, new AgentExit(0, NOW.minusSeconds(30))));
+        says.set(new AgentEnding.Session(null, new AgentExit(0, NOW.minusSeconds(30))));
         assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
     }
 
@@ -521,7 +524,7 @@ class AgentEndingTest {
                             } catch (final InterruptedException ex) {
                                 Thread.currentThread().interrupt();
                             }
-                            return new AgentEnding.Session(true, null);
+                            return new AgentEnding.Session(NOW, null);
                         });
         final List<AgentEnding.Attended> task = List.of(attended("task", dir));
 
@@ -552,7 +555,7 @@ class AgentEndingTest {
         assertThat(ending.ofSessions(task)).as("left alone").containsEntry("task", ended);
 
         session.late = false;
-        session.says = new AgentEnding.Session(false, null);
+        session.says = new AgentEnding.Session(null, null);
         now.set(NOW.plusSeconds(60));
         assertThat(ending.ofSessions(task)).as("nothing said").containsEntry("task", ended);
     }
@@ -616,9 +619,9 @@ class AgentEndingTest {
         final java.util.concurrent.CountDownLatch held = session.hold;
         session.hold = new java.util.concurrent.CountDownLatch(0);
         now.set(NOW.plusSeconds(5).plus(AgentEnding.SESSIONS_ANSWER));
-        session.works = true;
+        session.works = now.get();
         assertThat(ending.ofSessions(task)).isEmpty();
-        session.works = false;
+        session.works = null;
         held.countDown();
         older.join();
 
@@ -635,7 +638,7 @@ class AgentEndingTest {
         final List<AgentEnding.Attended> task = List.of(attended("task", dir));
         final AgentEnding.Ended ended = ending.ofSessions(task).get("task");
 
-        session.says = new AgentEnding.Session(false, new AgentExit(0, null));
+        session.says = new AgentEnding.Session(null, new AgentExit(0, null));
         now.set(NOW.plusSeconds(5));
 
         assertThat(ending.ofSessions(task)).containsEntry("task", ended);
@@ -650,13 +653,13 @@ class AgentEndingTest {
         final List<AgentEnding.Attended> task = List.of(attended("task", dir));
         assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
 
-        session.works = true;
+        session.works = now.get();
         now.set(NOW.plusSeconds(4));
         assertThat(ending.ofSessions(task)).as("not asked yet").containsOnlyKeys("task");
         now.set(NOW.plusSeconds(5));
         assertThat(ending.ofSessions(task)).as("it runs again").isEmpty();
 
-        session.works = false;
+        session.works = null;
         now.set(NOW.plusSeconds(10));
         final AgentEnding.Ended again = ending.ofSessions(task).get("task");
         assertThat(again.finished()).isFalse();
@@ -671,7 +674,7 @@ class AgentEndingTest {
         final AgentEnding ending = attended(reading(now), session);
         assertThat(ending.ofSessions(List.of(attended("task", dir)))).containsOnlyKeys("task");
 
-        session.says = new AgentEnding.Session(false, null);
+        session.says = new AgentEnding.Session(null, null);
         now.set(NOW.plusSeconds(1));
 
         assertThat(
@@ -696,7 +699,7 @@ class AgentEndingTest {
                     } catch (final InterruptedException ex) {
                         Thread.currentThread().interrupt();
                     }
-                    return new AgentEnding.Session(false, new AgentExit(0, NOW.minusSeconds(30)));
+                    return new AgentEnding.Session(null, new AgentExit(0, NOW.minusSeconds(30)));
                 };
         final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         final List<AgentEnding.Attended> task = List.of(attended("task", dir));
@@ -724,13 +727,13 @@ class AgentEndingTest {
     void anAgentThatWorksAgainIsNotCalledEndedByWhatWasSaidBefore(@TempDir Path dir) {
         final AtomicReference<AgentEnding.Session> says =
                 new AtomicReference<>(
-                        new AgentEnding.Session(false, new AgentExit(0, NOW.minusSeconds(30))));
+                        new AgentEnding.Session(null, new AgentExit(0, NOW.minusSeconds(30))));
         final AtomicReference<java.time.Instant> now = new AtomicReference<>(NOW);
         final AgentEnding ending = attended(reading(now), container -> says.get());
         final List<AgentEnding.Attended> task = List.of(attended("task", dir));
 
         assertThat(ending.ofSessions(task)).containsOnlyKeys("task");
-        says.set(new AgentEnding.Session(true, null));
+        says.set(new AgentEnding.Session(NOW, null));
         now.set(NOW.plusSeconds(5));
 
         assertThat(ending.ofSessions(task)).isEmpty();
@@ -741,7 +744,7 @@ class AgentEndingTest {
     void aRunStartedByHandHasNotTheOutcomeOfTheOneBefore(@TempDir Path dir) {
         final AtomicReference<Instant> now = new AtomicReference<>(NOW);
         final AtomicReference<AgentEnding.Session> says =
-                new AtomicReference<>(new AgentEnding.Session(true, null));
+                new AtomicReference<>(new AgentEnding.Session(NOW, null));
         final AgentEnding ending =
                 attended(
                         new Clock() {
@@ -764,7 +767,7 @@ class AgentEndingTest {
         final List<AgentEnding.Attended> task = List.of(attended("task", dir));
         ending.ofSessions(task);
         now.set(NOW.plusSeconds(60));
-        says.set(new AgentEnding.Session(false, new AgentExit(0, NOW.minusSeconds(30))));
+        says.set(new AgentEnding.Session(null, new AgentExit(0, NOW.minusSeconds(30))));
 
         final AgentEnding.Ended ended = ending.ofSessions(task).get("task");
 
@@ -782,17 +785,43 @@ class AgentEndingTest {
     void aRestartSeenWithinThePreviousEndSecondDoesNotReuseItsOutcome(@TempDir final Path dir) {
         final AtomicReference<Instant> now = new AtomicReference<>(NOW.plusMillis(500));
         final AtomicReference<AgentEnding.Session> says =
-                new AtomicReference<>(new AgentEnding.Session(true, null));
+                new AtomicReference<>(new AgentEnding.Session(now.get(), null));
         final AgentEnding ending = attended(reading(now), container -> says.get());
         final List<AgentEnding.Attended> task = List.of(attended("task", dir));
         assertThat(ending.ofSessions(task)).as("it runs again").isEmpty();
 
         now.set(now.get().plusSeconds(5));
-        says.set(new AgentEnding.Session(false, new AgentExit(0, NOW.plusMillis(200))));
+        says.set(new AgentEnding.Session(null, new AgentExit(0, NOW.plusMillis(200))));
         final AgentEnding.Ended ended = ending.ofSessions(task).get("task");
 
         assertThat(ended.finished()).isFalse();
         assertThat(ended.error()).contains("started again by hand").contains("not known");
+    }
+
+    /** Harm: the same, where the question took so long that the restart came while it ran. */
+    @Test
+    void aRestartSeenLateInASlowQuestionDoesNotReuseTheOutcomeBeforeIt(@TempDir final Path dir) {
+        final AtomicReference<Instant> now = new AtomicReference<>(NOW.plusMillis(100));
+        final AtomicReference<AgentExit> exit = new AtomicReference<>();
+        final AgentEnding ending =
+                attended(
+                        reading(now),
+                        container -> {
+                            if (exit.get() != null) {
+                                return new AgentEnding.Session(null, exit.get());
+                            }
+                            now.set(NOW.plusMillis(500));
+                            return new AgentEnding.Session(now.get(), null);
+                        });
+        final List<AgentEnding.Attended> task = List.of(attended("task", dir));
+        assertThat(ending.ofSessions(task)).as("it runs again").isEmpty();
+
+        exit.set(new AgentExit(0, NOW.plusMillis(200)));
+        now.set(NOW.plusSeconds(6));
+
+        final AgentEnding.Ended ended = ending.ofSessions(task).get("task");
+        assertThat(ended.finished()).isFalse();
+        assertThat(ended.error()).contains("not known");
     }
 
     /** Harm: a run that went well is shown as one whose outcome nobody knows. */
@@ -802,13 +831,13 @@ class AgentEndingTest {
         for (final Instant end : List.of(NOW.plusMillis(700), NOW)) {
             final AtomicReference<Instant> now = new AtomicReference<>(NOW.plusMillis(500));
             final AtomicReference<AgentEnding.Session> says =
-                    new AtomicReference<>(new AgentEnding.Session(true, null));
+                    new AtomicReference<>(new AgentEnding.Session(now.get(), null));
             final AgentEnding ending = attended(reading(now), container -> says.get());
             final List<AgentEnding.Attended> task = List.of(attended("task", dir));
             ending.ofSessions(task);
 
             now.set(now.get().plusSeconds(5));
-            says.set(new AgentEnding.Session(false, new AgentExit(0, end)));
+            says.set(new AgentEnding.Session(null, new AgentExit(0, end)));
 
             assertThat(ending.ofSessions(task).get("task").finished())
                     .as("a run that ended at %s", end)
@@ -849,7 +878,7 @@ class AgentEndingTest {
                             container -> {},
                             (container, agent) ->
                                     new AgentEnding.Session(
-                                            false, new AgentExit(0, NOW.minusSeconds(30)))));
+                                            null, new AgentExit(0, NOW.minusSeconds(30)))));
         }
     }
 
@@ -929,9 +958,9 @@ class AgentEndingTest {
 
         private final AtomicInteger asked = new AtomicInteger();
         private volatile AgentEnding.Session says =
-                new AgentEnding.Session(false, new AgentExit(0, NOW.minusSeconds(30)));
+                new AgentEnding.Session(null, new AgentExit(0, NOW.minusSeconds(30)));
         private volatile boolean late;
-        private volatile boolean works;
+        private volatile Instant works;
         private final java.util.concurrent.Semaphore begun = new java.util.concurrent.Semaphore(0);
         private volatile java.util.concurrent.CountDownLatch hold =
                 new java.util.concurrent.CountDownLatch(0);
@@ -954,7 +983,7 @@ class AgentEndingTest {
                     Thread.currentThread().interrupt();
                 }
             }
-            return works ? new AgentEnding.Session(true, null) : answer;
+            return works != null ? new AgentEnding.Session(works, null) : answer;
         }
     }
 

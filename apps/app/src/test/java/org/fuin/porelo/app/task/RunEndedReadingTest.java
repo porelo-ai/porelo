@@ -3,8 +3,13 @@ package org.fuin.porelo.app.task;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.app.FixtureAgent;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.AgentEnding;
@@ -103,6 +108,63 @@ class RunEndedReadingTest {
         runtime.state().during.put("agentExit", () -> task.processes.add(List.of(binary)));
 
         assertThat(session(context, started)).isNull();
+    }
+
+    /** Harm: a run started by hand that failed is shown with the success of the one before. */
+    @Test
+    void anAgentStartedWhileItsSessionIsAskedHasNotTheOutcomeOfTheRunBefore() throws Exception {
+        final RecordingRuntime runtime = new RecordingRuntime();
+        final PoreloContext context = on(runtime, runtime.state());
+        final RecordingRuntime.Task task = runtime.state().tasks.get(CONTAINER);
+        final Instant started = Instant.now().minusSeconds(60);
+        final String binary;
+        try (var agents = context.agents()) {
+            binary = agents.find(FixtureAgent.name()).orElseThrow().definition().binary();
+        }
+        task.exit = new AgentExit(0, started.plusSeconds(30));
+        runtime.state()
+                .during
+                .put(
+                        "agentExit",
+                        () -> {
+                            task.exit = new AgentExit(0, Instant.now());
+                            task.processes.add(List.of(binary));
+                        });
+        final AgentEnding.Parts real = AgentEnding.Parts.of(context);
+        final AtomicReference<Clock> clock = new AtomicReference<>(Clock.systemUTC());
+        final AgentEnding ending =
+                new AgentEnding(
+                        new AgentEnding.Parts(
+                                real.commands(),
+                                new Clock() {
+                                    @Override
+                                    public ZoneId getZone() {
+                                        return ZoneOffset.UTC;
+                                    }
+
+                                    @Override
+                                    public Clock withZone(final ZoneId zone) {
+                                        return this;
+                                    }
+
+                                    @Override
+                                    public Instant instant() {
+                                        return clock.get().instant();
+                                    }
+                                },
+                                real.reader(),
+                                real.declared(),
+                                real.sessions(),
+                                real.attended()));
+        final List<AgentEnding.Attended> asked =
+                List.of(new AgentEnding.Attended(CONTAINER, FixtureAgent.name(), started, dir));
+        assertThat(ending.ofSessions(asked)).as("it runs again").isEmpty();
+
+        runtime.state().during.clear();
+        task.processes.clear();
+        clock.set(Clock.offset(Clock.systemUTC(), Duration.ofSeconds(6)));
+
+        assertThat(ending.ofSessions(asked).get(CONTAINER).error()).contains("not known");
     }
 
     private AgentEnding.@Nullable Ended session(final PoreloContext context, final Instant since) {

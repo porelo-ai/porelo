@@ -529,7 +529,7 @@ class TaskActivityTest {
         final MovingClock clock = new MovingClock();
         final java.util.concurrent.atomic.AtomicReference<AgentEnding.Session> session =
                 new java.util.concurrent.atomic.AtomicReference<>(
-                        new AgentEnding.Session(true, null));
+                        new AgentEnding.Session(clock.instant(), null));
         final TaskInventory inventory =
                 new TaskInventory(
                         TaskInventory.Parts.of(context),
@@ -555,7 +555,7 @@ class TaskActivityTest {
 
         session.set(
                 new AgentEnding.Session(
-                        false,
+                        null,
                         new org.fuin.porelo.runtime.container.AgentExit(143, clock.instant())));
         clock.move(AgentEnding.SESSION_ASKED);
         draws(state, clock, "the answer\nready for the next turn\n$ \n");

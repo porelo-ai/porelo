@@ -219,7 +219,8 @@ class TaskInventoryWaitingTest {
         return inventory
                 .look(
                         new org.fuin.porelo.runtime.ContainerSummary(
-                                "porelo-demo-fix", "Up", "", project, "guarded", null, null))
+                                "porelo-demo-fix", "Up", "", project, "guarded", null, null),
+                        false)
                 .activity();
     }
 

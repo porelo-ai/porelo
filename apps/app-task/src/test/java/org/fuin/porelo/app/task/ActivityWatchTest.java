@@ -676,7 +676,12 @@ class ActivityWatchTest {
         }
 
         @Override
-        public Looked look(final ContainerSummary running) {
+        public Set<String> sessionsEnded(final List<ContainerSummary> running) {
+            return Set.of();
+        }
+
+        @Override
+        public Looked look(final ContainerSummary running, final boolean sessionEnded) {
             return found.getOrDefault(
                     running.name(), new Looked(Activity.WORKING, Screen.UNDECLARED, false));
         }
@@ -690,5 +695,8 @@ class ActivityWatchTest {
         public void forget(final String container) {
             forgotten.add(container);
         }
+
+        @Override
+        public void forgetGone() {}
     }
 }

@@ -86,7 +86,7 @@ final class RunSettling {
 
     /** Forgets how the runs of every task but these ended. */
     void only(final Set<String> tasks) {
-        ending.only(tasks);
+        ending.forgetGone(task -> !tasks.contains(task));
     }
 
     /**

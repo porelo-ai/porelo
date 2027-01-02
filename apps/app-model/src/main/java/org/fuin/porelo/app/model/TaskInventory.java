@@ -2236,7 +2236,8 @@ public final class TaskInventory {
                                     })
                             .toList());
         }
-        final Map<String, AgentEnding.Ended> left = leftSessions(summaries);
+        final Map<String, AgentEnding.Ended> left =
+                leftSessions(summaries, AgentEnding.SESSION_ASKED);
         return summaries.stream()
                 .map(summary -> describe(summary, waiting, left.get(summary.name())))
                 .toList();
@@ -2286,13 +2287,13 @@ public final class TaskInventory {
     /**
      * Looks at a running task for its activity and its agent's question alone. Everything comes
      * from files; a program runs only where the task's screen file has no writer, at most once a
-     * minute, once for each log that fell quiet, and for how an attended agent ended, which a
-     * listing asks the same reader, so both together at the pace of one.
+     * minute, and once for each log that fell quiet.
      *
      * @param summary The task as the runtime listed it, running.
+     * @param sessionEnded Whether {@link #sessionsEnded} named it.
      * @return What was found.
      */
-    public Looked look(final ContainerSummary summary) {
+    public Looked look(final ContainerSummary summary, final boolean sessionEnded) {
         final String container = summary.name();
         final Path state = parts.paths().get().tasks().containerState(container);
         final org.fuin.porelo.wire.TaskProfile profile =
@@ -2313,9 +2314,7 @@ public final class TaskInventory {
         final String question = org.fuin.porelo.wire.Waiting.about(state);
         final String waitingFor =
                 question != null ? question : refWaits(summary, profile) ? "gate" : null;
-        if (ending != null
-                && (ending.hasEnded(container, agent, state)
-                        || leftSessions(List.of(summary)).containsKey(container))) {
+        if (sessionEnded || ending != null && ending.hasEnded(container, agent, state)) {
             return new Looked(Activity.ENDED, seen.screen(), false);
         }
         final Activity observed = activityOf(summary, lastWrote(state), waitingFor, seen.turn());
@@ -2325,6 +2324,18 @@ public final class TaskInventory {
                 waitingFor == null
                         && (seen.restOnce()
                                 || seen.kept() && seen.screen() == AgentWaiting.Screen.UNSEEN));
+    }
+
+    /**
+     * Says which attended tasks' agents ended while their sessions go on. All are asked together,
+     * each at most every {@link AgentEnding#ASKED_AGAIN}, by the reader a listing asks: an end a
+     * listing learned is said at once, without a question. No program runs for any other task.
+     *
+     * @param running The tasks as the runtime listed them, running.
+     * @return Their containers.
+     */
+    public java.util.Set<String> sessionsEnded(final List<ContainerSummary> running) {
+        return leftSessions(running, AgentEnding.ASKED_AGAIN).keySet();
     }
 
     /**
@@ -2350,6 +2361,19 @@ public final class TaskInventory {
             ending.forget(container);
         }
         packed.keySet().removeIf(file -> !Files.isRegularFile(file));
+    }
+
+    /**
+     * Forgets how the agents of tasks that are gone ended, those only a listing ever saw too. A
+     * task is gone once its state directory certainly is: one that stopped or is just being made
+     * has it, and one that cannot be read may be there.
+     */
+    public void forgetGone() {
+        if (ending != null) {
+            ending.forgetGone(
+                    container ->
+                            Files.notExists(parts.paths().get().tasks().containerState(container)));
+        }
     }
 
     private boolean declaredDone(final String container) {
@@ -2976,14 +3000,17 @@ public final class TaskInventory {
      * Says how the agents of attended tasks ended whose sessions go on without them. What the
      * screen shows does not count: the last prompt or question of a program that ended can still
      * stand on it.
+     *
+     * @param apart How long after the last question a session is asked again.
      */
-    private Map<String, AgentEnding.Ended> leftSessions(final List<ContainerSummary> summaries) {
+    private Map<String, AgentEnding.Ended> leftSessions(
+            final List<ContainerSummary> summaries, final java.time.Duration apart) {
         if (ending == null) {
             return Map.of();
         }
         final List<AgentEnding.Attended> asked = new java.util.ArrayList<>();
         for (final ContainerSummary summary : summaries) {
-            if (!summary.running() || !ending.asksSession(summary.name())) {
+            if (!summary.running() || !ending.asksSession(summary.name(), apart)) {
                 continue;
             }
             final Path state = parts.paths().get().tasks().containerState(summary.name());
@@ -3003,7 +3030,7 @@ public final class TaskInventory {
             }
             asked.add(new AgentEnding.Attended(summary.name(), profile.agent(), since, state));
         }
-        return ending.ofSessions(asked);
+        return ending.ofSessions(asked, apart);
     }
 
     private static Map<String, String> credentialsGiven(Path directory) {

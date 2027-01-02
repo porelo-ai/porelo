@@ -164,7 +164,7 @@ class TaskInventoryEndedTest {
                                 (agent, lines) -> null,
                                 agent -> null,
                                 container -> {},
-                                (container, agent) -> new AgentEnding.Session(false, exit)));
+                                (container, agent) -> new AgentEnding.Session(null, exit)));
         return new TaskInventory(TaskInventory.Parts.of(context), null, ending)
                 .tasks()
                 .getFirst()

@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -16,6 +17,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.app.TaskProcessFixture;
@@ -125,14 +127,20 @@ class ActivityWatchMachineTest {
     }
 
     private RecordingRuntime.Task task(final TaskMode mode) throws IOException {
-        final RecordingRuntime.Task task = new RecordingRuntime.Task(TASK, "a".repeat(64));
+        return task(TASK, "a", mode);
+    }
+
+    private RecordingRuntime.Task task(
+            final String container, final String digit, final TaskMode mode) throws IOException {
+        final Path state = context.paths().tasks().containerState(container);
+        final RecordingRuntime.Task task = new RecordingRuntime.Task(container, digit.repeat(64));
         task.running = true;
         task.session = true;
         task.labels.put(Sidecar.PROJECT_LABEL, "p");
         task.labels.put(Sidecar.CLASS_LABEL, "guarded");
-        runtime.state().tasks.put(TASK, task);
-        Files.createDirectories(state());
-        Files.writeString(state().resolve(Sidecar.RECORDED_ID), task.id);
+        runtime.state().tasks.put(container, task);
+        Files.createDirectories(state);
+        Files.writeString(state.resolve(Sidecar.RECORDED_ID), task.id);
         new TaskProfile(
                         TaskProfile.VERSION,
                         "asker",
@@ -141,7 +149,7 @@ class ActivityWatchMachineTest {
                         "refs/porelo/incoming/work",
                         "2026-09-07T10:00:00Z",
                         "deny")
-                .writeTo(state());
+                .writeTo(state);
         return task;
     }
 
@@ -326,6 +334,15 @@ class ActivityWatchMachineTest {
     /** Watches with a reader of the task's own session, whose questions it counts. */
     private AtomicInteger readingTheSessionOf(final RecordingRuntime.Task task) {
         final AtomicInteger asked = new AtomicInteger();
+        reading(
+                (container, agent) -> {
+                    asked.incrementAndGet();
+                    return new AgentEnding.Session(task.exit == null ? clock.now : null, task.exit);
+                });
+        return asked;
+    }
+
+    private void reading(final AgentEnding.SessionEnd sessions) {
         inventory =
                 new TaskInventory(
                         context,
@@ -337,13 +354,47 @@ class ActivityWatchMachineTest {
                                         (agent, lines) -> null,
                                         agent -> null,
                                         container -> {},
-                                        (container, agent) -> {
-                                            asked.incrementAndGet();
-                                            return new AgentEnding.Session(
-                                                    task.exit == null, task.exit);
-                                        })));
+                                        sessions)));
         watch = new ActivityWatch(ActivityWatch.Parts.of(context, inventory));
-        return asked;
+    }
+
+    /** Harm: a few slow tasks keep what every other one does out of the journal for a minute. */
+    @Test
+    void sessionsThatDoNotAnswerHoldAPassUpOnlyAsLongAsOneDoes() throws IOException {
+        final List<String> attended = new ArrayList<>();
+        for (int i = 1; i <= 5; i++) {
+            attended.add(TASK + i);
+            task(TASK + i, String.valueOf(i), TaskMode.AGENT).since = clock.now.toString();
+        }
+        task(TASK, "a", TaskMode.UNATTENDED).since = clock.now.toString();
+        task(TASK + "6", "6", TaskMode.SHELL).since = clock.now.toString();
+        final List<String> asked = Collections.synchronizedList(new ArrayList<>());
+        reading(
+                (container, agent) -> {
+                    asked.add(container);
+                    try {
+                        new CountDownLatch(1).await();
+                    } catch (final InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return new AgentEnding.Session(null, null);
+                });
+
+        final long began = System.nanoTime();
+        look(1);
+        final Duration took = Duration.ofNanos(System.nanoTime() - began);
+
+        assertThat(took).as("one wait, not five").isLessThan(Duration.ofSeconds(5));
+        assertThat(asked)
+                .as("only what is attended runs a program")
+                .containsExactlyInAnyOrderElementsOf(attended);
+        runtime.state().asked.clear();
+        look(1);
+        assertThat(asked).as("none a second time so soon").hasSize(5);
+        assertThat(programs()).isEmpty();
+        assertThat(written())
+                .as("every task's activity, known without a screen at the second look")
+                .hasSize(7);
     }
 
     /** Harm: who reads the journal waits for good for an agent whose program has ended. */
@@ -364,10 +415,99 @@ class ActivityWatchMachineTest {
                 .containsExactly(
                         "event=agent-activity task=" + TASK + " unknown",
                         "event=agent-activity task=" + TASK + " ended");
-        assertThat(asked).as("questions in a minute").hasValueLessThanOrEqualTo(12);
+        assertThat(asked).as("questions in a minute").hasValueLessThanOrEqualTo(2);
         assertThat(inventory.tasks().getFirst().activity())
                 .as("as a listing says it")
                 .isEqualTo(TaskInventory.Activity.ENDED);
+    }
+
+    /** Harm: standing tasks nobody looks at keep the machine busy. */
+    @Test
+    void anAttendedSessionNobodyListsIsAskedOnceAMinute() throws IOException {
+        final List<RecordingRuntime.Task> tasks = new ArrayList<>();
+        for (int i = 0; i < 13; i++) {
+            final RecordingRuntime.Task task =
+                    task(TASK + i, Integer.toHexString(i), TaskMode.AGENT);
+            task.since = clock.now.toString();
+            tasks.add(task);
+        }
+        final AtomicInteger asked = readingTheSessionOf(tasks.getFirst());
+
+        look(1);
+        assertThat(asked).as("all at the first look").hasValue(13);
+        look(19);
+        assertThat(asked).as("none again within a minute").hasValue(13);
+        look(1);
+        assertThat(asked).as("each once after it").hasValue(26);
+    }
+
+    /** Harm: the journal is silent about an end a list already shows, or pays to learn it again. */
+    @Test
+    void anEndAListingLearnedIsJournaledAtTheNextLookWithoutAQuestion() throws IOException {
+        final RecordingRuntime.Task task = task(TaskMode.AGENT);
+        task.since = clock.now.toString();
+        final AtomicInteger asked = readingTheSessionOf(task);
+        look(2);
+        task.exit = new AgentExit(0, clock.now);
+        clock.now = clock.now.plusSeconds(3);
+        assertThat(inventory.tasks().getFirst().activity())
+                .as("a listing keeps its own pace")
+                .isEqualTo(TaskInventory.Activity.ENDED);
+        assertThat(asked).hasValue(2);
+
+        look(1);
+        assertThat(written())
+                .containsExactly(
+                        "event=agent-activity task=" + TASK + " unknown",
+                        "event=agent-activity task=" + TASK + " ended");
+        look(18);
+
+        assertThat(asked).as("nothing asked anew for what is known").hasValue(2);
+        assertThat(written()).as("said once").hasSize(2);
+    }
+
+    /** Harm: the daemon grows with each task that came and went between two looks. */
+    @Test
+    void aTaskOnlyAListingSawIsForgottenOnceItIsGone() throws IOException {
+        final RecordingRuntime.Task task = task(TaskMode.AGENT);
+        task.since = clock.now.toString();
+        final AtomicInteger asked = readingTheSessionOf(task);
+        inventory.tasks();
+        assertThat(asked).hasValue(1);
+
+        runtime.state().tasks.remove(TASK);
+        final Path away = Files.move(state(), dir.resolve("away"));
+        look(1);
+        Files.move(away, state());
+        runtime.state().tasks.put(TASK, task);
+        inventory.tasks();
+
+        assertThat(asked).as("asked anew, as one never seen").hasValue(2);
+    }
+
+    /** Harm: what is known of a task is lost, and a run started by hand takes an older outcome. */
+    @Test
+    void aTaskWhoseFilesAreNotAllThereOrCannotBeReadIsNotForgotten() throws IOException {
+        final RecordingRuntime.Task task = task(TaskMode.AGENT);
+        task.since = clock.now.toString();
+        final AtomicInteger asked = readingTheSessionOf(task);
+        inventory.tasks();
+
+        final Path id = state().resolve(Sidecar.RECORDED_ID);
+        Files.delete(id);
+        watch.look();
+        Files.writeString(id, task.id);
+        final Path runtimeDirectory = context.paths().xdg().runtime();
+        final var mode = Files.getPosixFilePermissions(runtimeDirectory);
+        Files.setPosixFilePermissions(runtimeDirectory, java.util.Set.of());
+        try {
+            watch.look();
+        } finally {
+            Files.setPosixFilePermissions(runtimeDirectory, mode);
+        }
+        inventory.tasks();
+
+        assertThat(asked).as("what was learned a moment ago still holds").hasValue(1);
     }
 
     /** Harm: an agent at work is journaled as ended by what an earlier run left behind. */

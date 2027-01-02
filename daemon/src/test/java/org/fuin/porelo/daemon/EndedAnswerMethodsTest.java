@@ -152,7 +152,7 @@ class EndedAnswerMethodsTest {
         final var now = new java.util.concurrent.atomic.AtomicReference<>(NOW);
         final var session =
                 new java.util.concurrent.atomic.AtomicReference<>(
-                        new AgentEnding.Session(true, null));
+                        new AgentEnding.Session(NOW, null));
         final AgentEnding ending =
                 new AgentEnding(
                         new AgentEnding.Parts(
@@ -193,7 +193,7 @@ class EndedAnswerMethodsTest {
                                 super.more(answer);
                                 session.set(
                                         new AgentEnding.Session(
-                                                false,
+                                                null,
                                                 new org.fuin.porelo.runtime.container.AgentExit(
                                                         0, NOW)));
                                 now.set(NOW.plusSeconds(6));

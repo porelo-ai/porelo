@@ -1006,11 +1006,13 @@ to read them:
   task waits for, such as a clearance prompt or a push at the gate, is in its activity `waiting`.
 - **A line comes later than the change it tells.** `porelod` looks every 3 seconds, and rest needs two looks, so
   `at rest` comes up to about 6 seconds late, and `idle` only after 60 quiet seconds. How an unattended run ended is
-  asked at most once a minute for each task, so its `ended` can come about a minute late; an attended session is asked
-  at most every 5 seconds, and its `ended` comes about that late. A question that comes and goes
-  between two looks is not written. A screen that cannot be read for one look changes nothing. Where a task does not
-  write its screen to the host, as after its writer ended, `porelod` captures it at most once a minute, and its lines
-  come that much later. When the container runtime does not answer, a task's start or end is written once it does.
+  asked at most once a minute for each task, so its `ended` can come about a minute late. An attended session is asked
+  for the journal at most once a minute too, so its `ended`, and the line after it once its agent was started again by
+  hand, come up to about a minute late, and later where the session does not answer in time. An end that `porelod`
+  learned meanwhile for a listing or an open watch is written at its next look. A question that comes and goes between
+  two looks is not written. A screen that cannot be read for one look changes nothing. Where a task does not write its
+  screen to the host, as after its writer ended, `porelod` captures it at most once a minute, and its lines come that
+  much later. When the container runtime does not answer, a task's start or end is written once it does.
 - **After a restart, `porelod` writes the activity of each task that is up once more**, and `waiting` where its agent
   asks. What changed while it did not run is not written, and its own end writes no `over`.
 - **No line holds** the question, the screen, the prompt or a last message.
@@ -1372,10 +1374,11 @@ its row says `ENDED`, with the time and the exit code its session wrote down in 
 Of an agent started again by hand in that shell, it says only that it ended, with `finished` false and the outcome unknown.
 A task that does not answer within 10 seconds counts as one whose agent still runs. `porelo task list`, with or without
 `--json`, and `porelo task status` wait for the answers of all tasks together; a listing of `porelod` waits 2 seconds, and
-a later answer shows in the next one. `porelod` asks a task at most every 5 seconds, its agent ended or not, and says
-what it knows in between. It keeps an end it has read until it finds a process of the agent there again or the container is started again. It leaves a silent task alone
-for 5 seconds, after each further silence for 10, 20 and 40, and from then on for a minute; the next listing after that
-asks it again.
+a later answer shows in the next one. `porelod` asks a task at most every 5 seconds for its listings, its agent ended or
+not, and at most once a minute for its journal alone, and says what it knows in between. It keeps an end it has read
+until it finds a process of the agent there again or the container is started again. It leaves a silent task alone for 5
+seconds, after each further silence for 10, 20 and 40, and from then on for a minute; the next listing after that asks
+it again.
 
 The `screen` line is separate, a reading of the agent's own
 screen against rules its package declares, and says when an agent declares none. `since` is when the

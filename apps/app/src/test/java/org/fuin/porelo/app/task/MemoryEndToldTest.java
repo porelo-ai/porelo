@@ -297,6 +297,49 @@ class MemoryEndToldTest {
                 .contains("\"ended\":1");
     }
 
+    /** Takes the task away for one pass and returns how often its session was asked in all. */
+    private long askedAfterAPassWithoutTheTask(final Runnable look, final Runnable pass)
+            throws IOException {
+        // Memory ended a process of it, and its agent goes on: only the pause keeps a question off.
+        mode(TaskMode.UNATTENDED);
+        MemoryEnding.of(context).begins(TASK, null);
+        counts.task(1, 1);
+        look.run();
+        final Path away = dir.resolve("away");
+        Files.move(state(), away);
+        runtime.state().tasks.remove(TASK);
+
+        pass.run();
+
+        Files.move(away, state());
+        runtime.state().tasks.put(TASK, task);
+        look.run();
+        return runtime.state().asked.stream().filter(("agentExit " + TASK)::equals).count();
+    }
+
+    /** Harm: the daemon grows with each removed task a process of which memory had ended. */
+    @Test
+    void aPassThatFindsNoTaskForgetsWhatWasAskedOfTheLastOne() throws IOException {
+        final RunLimitWatch watch = new RunLimitWatch(context, Duration.ofMinutes(1), said::append);
+
+        assertThat(askedAfterAPassWithoutTheTask(watch::passOnce, watch::passOnce))
+                .as("said: %s", said)
+                .isEqualTo(2);
+    }
+
+    /** Harm: the same, in the listing the daemon's clients and its journal share. */
+    @Test
+    void theJournalsLookForgetsWhatAListingAskedOfATaskThatIsGone() throws IOException {
+        final TaskInventory inventory =
+                new TaskInventory(
+                        TaskInventory.Parts.of(context),
+                        null,
+                        new AgentEnding(AgentEnding.Parts.of(context)));
+        final ActivityWatch watch = new ActivityWatch(ActivityWatch.Parts.of(context, inventory));
+
+        assertThat(askedAfterAPassWithoutTheTask(inventory::tasks, watch::look)).isEqualTo(2);
+    }
+
     @Test
     void anAgentThatFinishedIsNotSaidToHaveBeenEnded() throws IOException {
         mode(TaskMode.UNATTENDED);
