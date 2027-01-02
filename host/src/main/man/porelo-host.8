@@ -581,6 +581,8 @@ The organization gets its teams and an isolated package publisher.
 .B project remove <project>
 Check every repository ref against central before deleting this project's
 repositories, packages, organization, publisher, memberships and publications.
+The repositories take no push from the check to their deletion, and are opened
+again when the project stays.
 A partial removal keeps its record for retry.
 .TP
 .B project migrate <project>
@@ -603,6 +605,7 @@ refused, and a finished migration takes the mark off.
 .B project take-off <project>
 Read one JSON object containing repository and token (or null) from stdin.
 Check all work before deleting the repository and its read key.
+It takes no push from the check to its deletion, and is opened again when it stays.
 Without a token, report the central deploy key for its owner to remove and keep
 the read key, its entry marked taken_off. Until project migrate has made the
 repository again, one of that name made otherwise is not taken for central's.

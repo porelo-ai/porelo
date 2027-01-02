@@ -557,6 +557,34 @@ The record alone says that a repository belongs to an unfinished landing. The ne
 | a repository without a record, its entry marked `taken_off` | changes nothing and refuses with 69 |
 | any other repository without a record | sets merge settings and main's rule where it has none, as a migration with a token does |
 
+### Deleting a repository without losing a push
+
+`porelo-host project take-off` and `project remove`, and a follow that runs them, delete a repository only while no
+member's push can reach it unseen:
+
+1. They compare it with central while it is open. One with work of its own is refused here and is never closed.
+2. They write the record `.closed-<repository>` beside the project's read keys, root's alone, with the local forge's
+   id of the repository, and archive the repository there. From then on the forge refuses every push to its sender, over https and ssh.
+3. They wait for the pushes that began before, which the forge still takes: until two looks in a row, a second apart
+   (`limits.polling`), find no `git receive-pack` at work in it. A process that is there and cannot be looked into
+   counts as one. After 60 seconds (`limits.services`) with one still
+   running, or when the forge's processes cannot be looked at, they refuse with 69, naming the repository.
+4. They wait until the forge has dealt with those pushes (`forgejo manager flush-queues`), compare again, and delete.
+   The record goes with the repository.
+
+A removal closes every repository of the project before it compares the first again. Where the host carries no read
+keys for the project, `project check-central` compares, once, after the closing.
+
+Every other end opens what was closed, outside the follow's time limit too. Where that fails, the message names what
+stays closed. A run that was killed leaves the record, and the next take-off or removal in the project finishes or
+opens the repository. Every follow opens it before it asks central anything, so also while central does not answer, and
+goes on when that fails, naming what stays closed. A `porelo-host project migrate` opens it too, unless the landing of
+the repository it names has not ended.
+
+Only the repository with the recorded id is opened. Where another or none has its name, the record is dropped and
+nothing is opened. A record that is empty or does not read opens nothing and is named in each of these messages until
+root removes it. A repository an administrator archived has no record and stays archived.
+
 ### Daemon progress and live copying
 
 `Projects` and `WatchProjects` report this progress as `hostState` and `hostWhy` on projects and

@@ -191,7 +191,9 @@ final class ProjectReadKeys {
         final List<Path> paths = files.list(manifest.directory());
         for (Path path : paths) {
             final String name = path.getFileName().toString();
-            if (!expected.contains(name) && !name.startsWith(".repositories-")) {
+            if (!expected.contains(name)
+                    && !name.startsWith(".repositories-")
+                    && !ProjectClosing.isRecord(name)) {
                 throw new HostRefusal(
                         73, "the project's read directory holds an unknown file; keeping it");
             }

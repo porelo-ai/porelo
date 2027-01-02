@@ -26,6 +26,7 @@ final class ProjectMigration {
     private final ProjectReadKeys keys;
     private final Central central;
     private final ProjectLanding landing;
+    private final ProjectClosing closing;
 
     @FunctionalInterface
     interface Central {
@@ -42,6 +43,7 @@ final class ProjectMigration {
         this.keys = new ProjectReadKeys(files, runtime);
         this.central = central;
         this.landing = new ProjectLanding(files, runtime, arming);
+        this.closing = new ProjectClosing(files, runtime);
     }
 
     /**
@@ -63,13 +65,16 @@ final class ProjectMigration {
                     "migration requires an address and one printable token or null on standard input");
         }
         if (!(request.get("token") instanceof String secret)) {
-            landing.land(forge, project, ProjectAddress.parse(source));
+            final ProjectAddress address = ProjectAddress.parse(source);
+            openLeft(project, address);
+            landing.land(forge, project, address);
             return;
         }
         final char[] token = secret.toCharArray();
         try {
             final ProjectAddress address = ProjectAddress.parse(source);
             keys.organizationOrigin(address.origin(), "migration");
+            openLeft(project, address);
             final ProjectReadKeys.Manifest manifest = keys.manifest(project);
             files.directory(files.etc.resolve("organization/read"), true, false);
             for (Path path :
@@ -155,6 +160,16 @@ final class ProjectMigration {
             arrange(forge, route);
         } finally {
             Arrays.fill(token, '\0');
+        }
+    }
+
+    /**
+     * Opens what a killed run left closed, since the forge changes nothing in a closed repository.
+     * One whose landing did not end stays closed for that landing to finish or remove.
+     */
+    private void openLeft(String project, ProjectAddress address) throws IOException {
+        if (!ProjectLanding.unfinished(files, project, address.repository())) {
+            closing.openLeft(project);
         }
     }
 
@@ -424,6 +439,17 @@ final class ProjectMigration {
                     64,
                     "taking a repository off requires a repository's name and one printable token or null");
         }
+        try {
+            return takeOff(forge, account, project, name, request);
+        } catch (RuntimeException | IOException ex) {
+            closing.openAfter(project, ex);
+            throw ex;
+        }
+    }
+
+    private Map<String, @Nullable Object> takeOff(
+            LocalForge forge, String account, String project, String name, Map<?, ?> request)
+            throws IOException {
         final ProjectReadKeys.Manifest manifest = keys.manifest(project);
         final Map<String, @Nullable Object> item = manifest.find(name, true);
         if (item != null) {
@@ -437,10 +463,12 @@ final class ProjectMigration {
             throw new HostRefusal(
                     69, "the forge answered another repository for " + project + "/" + name);
         }
+        final Map<String, @Nullable Object> row = new java.util.LinkedHashMap<>();
         if (found instanceof Map<?, ?> local) {
-            final Map<String, @Nullable Object> row = new java.util.LinkedHashMap<>();
             local.forEach((key, value) -> row.put((String) key, value));
             row.put("name", item == null ? local.get("name") : ProjectReadKeys.name(item));
+            // Looked at while it is open too, so that one with work of its own, which every follow
+            // asks for again, never refuses its members' pushes.
             keys.check(account, project, List.of(row));
         }
         final Path arrivals =
@@ -452,6 +480,10 @@ final class ProjectMigration {
                                 + ".jsonl");
         if (files.exists(arrivals)) {
             files.trusted(arrivals, true);
+        }
+        if (found != null) {
+            closing.close(forge, account, project, name);
+            keys.check(account, project, List.of(row));
         }
         final List<Map<String, @Nullable Object>> left = new ArrayList<>();
         if (item != null && ProjectReadKeys.id(item) > 0) {
@@ -496,6 +528,7 @@ final class ProjectMigration {
         if (item != null && !left.isEmpty() && item.put(ProjectReadKeys.TAKEN_OFF, true) == null) {
             keys.writeManifest(manifest);
         }
+        ProjectClosing.forget(files, project, name);
         ProjectLanding.forget(files, project, name);
         ProjectArrivals.forget(files, runtime, project, name);
         if (item != null && left.isEmpty()) {

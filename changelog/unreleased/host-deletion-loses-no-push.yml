@@ -1,0 +1,2 @@
+title: "`porelo-host project take-off` and `project remove`, and a follow that runs them, no longer lose a member's push that arrives while they compare a repository with central: it takes no push from then on, one that began before is waited for, and a repository that stays is opened again"
+type: fixed

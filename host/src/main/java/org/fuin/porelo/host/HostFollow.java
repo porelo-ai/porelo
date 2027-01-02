@@ -99,6 +99,13 @@ final class HostFollow {
                 clearProgress();
                 try (var following = HostFollowLock.acquire(followLock)) {
                     refuseWhileDown();
+                    // Before anything asks central, which may not answer: members' pushes into
+                    // what a killed run left closed are refused until then.
+                    final List<String> closed = new ArrayList<>();
+                    attempt(
+                            closed,
+                            () -> new ProjectClosing(context.files, context.runtime).openLeft());
+                    closed.forEach(words -> context.err.println("porelo-host: " + words));
                     final FollowContext bounded =
                             context.until(
                                     context.clock
@@ -132,7 +139,7 @@ final class HostFollow {
                         token = new byte[0];
                     }
                     try {
-                        return follow(bounded, token);
+                        return follow(bounded, token, closed);
                     } finally {
                         clearProgress();
                     }
@@ -307,7 +314,8 @@ final class HostFollow {
         c.write(ADDED, ADDED_TEXT, 0600);
     }
 
-    private Map<String, @Nullable Object> follow(FollowContext c, byte[] token) throws IOException {
+    private Map<String, @Nullable Object> follow(FollowContext c, byte[] token, List<String> closed)
+            throws IOException {
         c.runtime.require("systemd-run", "porelo", "setfacl");
         final String host = hostName(c);
         if (!added()) {
@@ -347,7 +355,7 @@ final class HostFollow {
         arrivals.revoke();
         c.host.remove(FollowContext.ORG + "refused.json");
         publish(c, applied, publications, signers, people);
-        final List<String> errors = new ArrayList<>();
+        final List<String> errors = new ArrayList<>(closed);
         // Locking a person asks the forge too, which may use up the time of everything after it.
         attempt(errors, () -> projects.takeLeftPushConfigs(applied, people));
         attempt(errors, () -> people.cards(applied, previous));

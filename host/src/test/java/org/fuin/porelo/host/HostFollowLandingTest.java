@@ -504,4 +504,52 @@ class HostFollowLandingTest {
         assertThat(f.progress()).doesNotContainKey("alpha");
         assertThat(f.path("/etc/porelo-host/projects/alpha.conf")).doesNotExist();
     }
+
+    // Harm: a take-off by hand was killed, and no member can push to the repository any more.
+    @Test
+    void aFollowOpensWhatAKilledRunLeftClosedAndNotWhatAnAdministratorArchived() throws Exception {
+        twoMoreCarried();
+        f.run();
+        for (String name : List.of("one", "two")) {
+            f.landings.get(name).repository.put("archived", true);
+        }
+        final String record = FollowFixture.ORG + "read/projects/alpha/.closed-one";
+        f.write(record, f.landings.get("one").repository.get("id") + "\n");
+        f.run();
+        assertThat(f.landings.get("one").repository).containsEntry("archived", false);
+        assertThat(f.landings.get("two").repository).containsEntry("archived", true);
+        assertThat(f.path(record)).doesNotExist();
+    }
+
+    // Harm: members' pushes are refused for as long as central does not answer.
+    @Test
+    void aFollowOpensWhatAKilledRunLeftClosedWhileCentralDoesNotAnswer() throws Exception {
+        f.run();
+        final var code = f.landings.get("code").repository;
+        code.put("archived", true);
+        final String record = FollowFixture.ORG + "read/projects/alpha/.closed-code";
+        f.write(record, code.get("id") + "\n");
+        f.fetchCode = 69;
+        f.fetchErrors = "the organization cannot be reached";
+        assertThatThrownBy(f::run).hasMessageContaining("cannot be reached");
+        assertThat(code).containsEntry("archived", false);
+        assertThat(f.path(record)).doesNotExist();
+    }
+
+    // Harm: one record that does not read stops every follow, or nobody hears of it.
+    @Test
+    void aFollowGoesOnPastARecordItCannotReadAndNamesIt() throws Exception {
+        twoMoreCarried();
+        final String record = FollowFixture.ORG + "read/projects/alpha/.closed-other";
+        f.write(record, "");
+        assertThatThrownBy(f::run)
+                .hasMessageContaining("the organization is taken")
+                .hasMessageContaining(".closed-other");
+        assertThat(f.read(FollowFixture.ORG + "applied.json")).as("it was taken").contains("alpha");
+        f.fetchCode = 69;
+        f.fetchErrors = "the organization cannot be reached";
+        final int before = f.journal.toString().length();
+        assertThatThrownBy(f::run).hasMessageContaining("cannot be reached");
+        assertThat(f.journal.toString().substring(before)).contains(".closed-other");
+    }
 }

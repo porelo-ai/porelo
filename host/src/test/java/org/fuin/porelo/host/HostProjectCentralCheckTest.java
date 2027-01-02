@@ -853,6 +853,6 @@ class HostProjectCentralCheckTest {
             assertThat(answer.err()).contains("check exited 69");
         }
         noClone();
-        host.noMutation();
+        host.onlyClosedForAWhile();
     }
 }

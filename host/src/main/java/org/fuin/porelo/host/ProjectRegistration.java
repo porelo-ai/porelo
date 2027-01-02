@@ -22,6 +22,7 @@ final class ProjectRegistration {
 
     private final ProjectRuntime runtime;
     private final ProjectReadKeys keys;
+    private final ProjectClosing closing;
     private final java.util.function.Supplier<ProjectCancellation> cancellations;
 
     ProjectRegistration(ProjectFiles files, ProjectRuntime runtime) {
@@ -37,6 +38,7 @@ final class ProjectRegistration {
         this.records = new ProjectRecords(files);
         this.runtime = runtime;
         this.keys = new ProjectReadKeys(files, runtime);
+        this.closing = new ProjectClosing(files, runtime);
     }
 
     Map<String, @Nullable Object> add(
@@ -347,6 +349,24 @@ final class ProjectRegistration {
             boolean inherited,
             TokenInput tokenInput)
             throws IOException {
+        try {
+            return removeClosed(
+                    forge, account, project, publisher, affected, inherited, tokenInput);
+        } catch (RuntimeException | IOException ex) {
+            closing.openAfter(project, ex);
+            throw ex;
+        }
+    }
+
+    private Map<String, @Nullable Object> removeClosed(
+            LocalForge forge,
+            String account,
+            String project,
+            String publisher,
+            List<ProjectRecords.Affected> affected,
+            boolean inherited,
+            TokenInput tokenInput)
+            throws IOException {
         final List<Map<String, @Nullable Object>> left = keys.left(project);
         final Path record = records.record(project);
         final String content = files.text(record, true);
@@ -399,15 +419,17 @@ final class ProjectRegistration {
             }
             names.add(name);
         }
-        if (!names.isEmpty()) {
-            final Path manifest =
-                    files.etc.resolve(
-                            "organization/read/projects/" + project + "/repositories.json");
-            if (files.exists(manifest) || inherited) {
-                keys.check(account, project, repositories);
-            } else {
-                checkPush(project, names, tokenInput);
-            }
+        final boolean carried =
+                inherited
+                        || files.exists(
+                                files.etc.resolve(
+                                        "organization/read/projects/"
+                                                + project
+                                                + "/repositories.json"));
+        if (carried) {
+            // Looked at while they are open too, so that a project with work of its own, which
+            // every follow asks for again, never refuses its members' pushes.
+            keys.check(account, project, repositories);
         }
         final List<Path> publications =
                 List.of(
@@ -434,6 +456,20 @@ final class ProjectRegistration {
             }
         }
         keys.paths(project);
+        if (carried) {
+            close(forge, account, project, names);
+            keys.check(account, project, repositories);
+        } else if (!names.isEmpty()) {
+            final Path push = files.at("/usr/sbin/porelo-host");
+            files.trusted(push, false);
+            final char[] token = tokenInput.read();
+            try {
+                close(forge, account, project, names);
+                checkPush(push, project, names, token);
+            } finally {
+                Arrays.fill(token, '\0');
+            }
+        }
         final Map<Path, Path> staged = new LinkedHashMap<>();
         try {
             for (ProjectRecords.Affected person : affected) {
@@ -449,6 +485,7 @@ final class ProjectRegistration {
             }
             for (String name : names) {
                 forge.request("DELETE", "/repos/" + project + "/" + name, null, 204);
+                ProjectClosing.forget(files, project, name);
             }
             for (String path : packagePaths) {
                 forge.request("DELETE", path, null, 204);
@@ -500,11 +537,15 @@ final class ProjectRegistration {
         char[] read() throws IOException;
     }
 
-    private void checkPush(String project, List<String> names, TokenInput tokenInput)
+    private void close(LocalForge forge, String account, String project, List<String> names)
             throws IOException {
-        final Path push = files.at("/usr/sbin/porelo-host");
-        files.trusted(push, false);
-        final char[] token = tokenInput.read();
+        for (String name : names) {
+            closing.close(forge, account, project, name);
+        }
+    }
+
+    private void checkPush(Path push, String project, List<String> names, char[] token)
+            throws IOException {
         byte[] input = new byte[0];
         try {
             final java.nio.ByteBuffer encoded =
@@ -543,7 +584,6 @@ final class ProjectRegistration {
                                 + refusal(checked.error()));
             }
         } finally {
-            Arrays.fill(token, '\0');
             Arrays.fill(input, (byte) 0);
         }
     }

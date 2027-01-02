@@ -134,7 +134,8 @@ final class ProjectFixture implements AutoCloseable {
                                         .isEqualTo(
                                                 files.at("/run/user/1234/porelo-forge/http.sock"));
                                 return realSocket
-                                        // A short test socket fits the 108-byte limit; the runtime
+                                        // A short test socket fits the 108-byte limit; the
+                                        // runtime
                                         // path is checked above.
                                         ? new LocalForge(
                                                 socketOverride == null ? path : socketOverride,
@@ -156,6 +157,7 @@ final class ProjectFixture implements AutoCloseable {
                             output.write(result.output().getBytes(StandardCharsets.UTF_8));
                             return new HostPrograms.Result(result.exitCode(), "");
                         });
+        runtime = runtime.limited(org.fuin.porelo.wire.LimitFactors.parse("polling=0.1"));
     }
 
     TestForgeAdmin.Response localExchange(
@@ -425,6 +427,12 @@ final class ProjectFixture implements AutoCloseable {
         if (argv.contains("rev-list") && argv.contains("--all")) {
             return new HostPrograms.Result(0, localCommits);
         }
+        if (argv.contains("flush-queues")) {
+            return new HostPrograms.Result(0, "Flushed\n");
+        }
+        if (argv.stream().anyMatch(argument -> argument.contains("receive-pack"))) {
+            return new HostPrograms.Result(0, "none\n");
+        }
         if (argv.contains("rev-parse")) {
             return new HostPrograms.Result(
                     localMain == null ? 1 : 0, localMain == null ? "" : localMain + "\n");
@@ -630,6 +638,25 @@ final class ProjectFixture implements AutoCloseable {
                 .allMatch(call -> call.method.equals("GET"));
     }
 
+    /**
+     * A refusal after the repositories were closed: each is open again and nothing else changed.
+     */
+    void onlyClosedForAWhile() {
+        assertThat(calls)
+                .as("a refusal closes, opens and changes nothing else")
+                .allMatch(
+                        call ->
+                                call.method.equals("GET")
+                                        || call.method.equals("PATCH")
+                                                && ((Map<?, ?>) call.body)
+                                                        .keySet()
+                                                        .equals(Set.of("archived")))
+                .anyMatch(call -> call.method.equals("PATCH"));
+        assertThat(repositories.values())
+                .as("every repository takes pushes again")
+                .allMatch(repository -> Boolean.FALSE.equals(repository.get("archived")));
+    }
+
     void noCommands() {
         assertThat(commands).as("local refusal precedes any account or token command").isEmpty();
     }
@@ -639,6 +666,20 @@ final class ProjectFixture implements AutoCloseable {
         commands.clear();
         environments.clear();
         timeouts.clear();
+    }
+
+    private final Map<String, Long> repositoryIds = new ConcurrentHashMap<>();
+    private long nextRepositoryId = 1;
+
+    /** The forge's id of a repository, which no later one of that name gets again. */
+    synchronized long id(String name) {
+        return repositoryIds.computeIfAbsent(name, key -> nextRepositoryId++);
+    }
+
+    private Map<String, Object> shown(String name) {
+        final Map<String, Object> shown = copy(repositories.get(name));
+        shown.putIfAbsent("id", id(name));
+        return shown;
     }
 
     private synchronized Reply response(Call call) {
@@ -783,16 +824,30 @@ final class ProjectFixture implements AutoCloseable {
                             protectedBranches.containsKey(name) ? 200 : 404,
                             protectedBranches.get(name));
                 }
+                if (Boolean.TRUE.equals(repositories.get(name).get("archived"))) {
+                    return new Reply(423, Map.of());
+                }
                 protectedBranches.put(name, call.body);
                 return new Reply(201, call.body);
             }
             if (method.equals("GET")) {
                 return new Reply(
-                        repositories.containsKey(name) ? 200 : 404, repositories.get(name));
+                        repositories.containsKey(name) ? 200 : 404,
+                        repositories.containsKey(name) ? shown(name) : null);
             }
             if (method.equals("DELETE")) {
                 repositories.remove(name);
+                repositoryIds.remove(name);
                 return new Reply(204, null);
+            }
+            if (((Map<?, ?>) call.body).get("archived") instanceof Boolean archived) {
+                if (!repositories.containsKey(name)) {
+                    return new Reply(404, null);
+                }
+                final Map<String, Object> held = copy(repositories.get(name));
+                held.put("archived", archived);
+                repositories.put(name, held);
+                return new Reply(200, shown(name));
             }
             mergeStyle.put(name, call.body);
             return new Reply(200, call.body);

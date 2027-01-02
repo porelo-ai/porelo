@@ -898,6 +898,65 @@ final class ProjectRuntime {
         }
     }
 
+    /**
+     * Prints whether a push into the repository in folder {@code $2} runs, going through the
+     * processes in {@code $1}. It fails where it does not find itself there, since it would then
+     * find no push either, and takes a process it cannot look into for one that runs.
+     */
+    static final String RUNNING_PUSH =
+            """
+            found=
+            for process in "$1"/[0-9]*; do
+              if line=$(tr '\\0' ' ' 2>/dev/null < "$process/cmdline"); then
+                case "$line" in *receive-pack*) ;; *) continue ;; esac
+                found=yes
+              else
+                [ -d "$process" ] || continue
+                echo running
+                exit 0
+              fi
+              if folder=$(readlink "$process/cwd"); then
+                [ "$folder" = "$2" ] || continue
+              else
+                [ -d "$process" ] || continue
+              fi
+              echo running
+              exit 0
+            done
+            [ -n "$found" ] && echo none
+            """;
+
+    /**
+     * Returns whether the forge still takes a push into a repository. Archiving it ends none that
+     * began before, and {@link #settleForge} does not wait for one.
+     *
+     * @throws HostRefusal When the forge's processes cannot be looked at.
+     */
+    boolean takesPush(String account, String project, String name) {
+        final String unknown =
+                "cannot tell whether a push into " + project + "/" + name + " still runs";
+        final HostPrograms.Result looked;
+        try {
+            looked =
+                    exec(
+                            account,
+                            List.of(
+                                    "sh",
+                                    "-c",
+                                    RUNNING_PUSH,
+                                    "sh",
+                                    "/proc",
+                                    stored(project, name)));
+        } catch (IOException ex) {
+            throw new HostRefusal(69, unknown + " (" + HostPrograms.failureKind(ex) + ")");
+        }
+        final String answer = looked.output().strip();
+        if (looked.exitCode() != 0 || !Set.of("running", "none").contains(answer)) {
+            throw new HostRefusal(69, unknown + " (exit " + looked.exitCode() + ")");
+        }
+        return answer.equals("running");
+    }
+
     /** The same commands outside any caller's deadline: for cleanup that must still happen. */
     ProjectRuntime unbudgeted() {
         return unbudgeted == null ? this : unbudgeted;
@@ -1089,16 +1148,18 @@ final class ProjectRuntime {
         return exec(account, readCommand(project, name, arguments));
     }
 
+    /** The folder of a repository inside the forge's container. */
+    private static String stored(String project, String name) {
+        return "/var/lib/gitea/git/repositories/"
+                + project
+                + "/"
+                + name.toLowerCase(java.util.Locale.ROOT)
+                + ".git";
+    }
+
     private static List<String> readCommand(String project, String name, String... arguments) {
         final List<String> command =
-                new ArrayList<>(
-                        List.of(
-                                "git",
-                                "--git-dir=/var/lib/gitea/git/repositories/"
-                                        + project
-                                        + "/"
-                                        + name.toLowerCase(java.util.Locale.ROOT)
-                                        + ".git"));
+                new ArrayList<>(List.of("git", "--git-dir=" + stored(project, name)));
         command.addAll(List.of(arguments));
         return command;
     }

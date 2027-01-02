@@ -364,7 +364,11 @@ class HostProjectTest {
             }
         }
         refused(remove(), defect.equals("missing-source") ? 69 : 65, "");
-        host.noMutation();
+        if (defect.equals("missing-source")) {
+            host.onlyClosedForAWhile();
+        } else {
+            host.noMutation();
+        }
     }
 
     @Test
@@ -542,7 +546,7 @@ class HostProjectTest {
                 "gathered push check exited "
                         + exit
                         + ": the fetch of code was ended at 10 GB; fetch_gigabytes sets it");
-        host.noMutation();
+        host.onlyClosedForAWhile();
     }
 
     @Test
@@ -1558,7 +1562,7 @@ class HostProjectTest {
         assertThat(Files.exists(host.keyPath()))
                 .as("read identity survives an unconfirmed remote deletion")
                 .isTrue();
-        host.noMutation();
+        host.onlyClosedForAWhile();
     }
 
     @Test
