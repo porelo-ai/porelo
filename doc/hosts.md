@@ -528,39 +528,54 @@ is asked nothing. No workflow run starts.
    [`fetch_gigabytes`](configuration-details.md#the-hosts-settings). A key central refuses, a central that does not
    answer, a repository larger than that size and one with more than 500,000 branches and tags are told apart, and
    nothing is made on the local forge.
-3. It writes the landing record, `.landing-<repository>` beside the project's read keys, root's alone: the names and
-   objects of the refs it will push.
-4. It makes the repository, turns its Actions off, and protects `main` with a rule that lets only the forge's own
-   administrator `porelo-admin` push.
+3. It writes the landing record, `.landing-<repository>` beside the project's read keys, root's alone: the name it
+   fills the repository under, `landing-` and 16 random hexadecimal digits, and the names and objects of the refs it
+   will push. The forge's id of the repository joins them as soon as the forge has made it.
+4. It makes the repository under that name, private, in the account of the forge's own administrator, `porelo-admin`,
+   which no member of a project reaches, and turns its Actions off.
 5. It pushes every ref at once (`git push --atomic`) to the forge's git port on loopback, holding the forge's lock,
    with a token made for this push that is deleted after it. Git runs bound to porelo-host's life, as every git that gets
    a forge's token does: in a process namespace of its own (`unshare`, `setpriv`), which the kernel ends when porelo-host
    is killed. The token then stays at the forge, and no process holds its value.
-6. It closes `main` to every push, compares the forge's refs with the record, and arms the repository: from then on
-   every push is judged, and only what the record's objects reach is listed as `migrated`.
+6. It closes `main` to every push, compares the forge's refs with the fetched ones, and arms the repository: from then
+   on every push is judged, and only what the record's objects reach is listed as `migrated`. The list stands under the
+   project and the repository's final name.
 7. It sets the merge settings and waits until the forge has dealt with the push (`forgejo manager flush-queues`),
-   which would otherwise start a workflow run for every branch and tag. Then it turns Actions on, the entry loses its
-   mark `taken_off`, and the record goes.
+   which would otherwise start a workflow run for every branch and tag. Then it turns Actions on.
+8. It gives the repository its final name and transfers it to the project's organization. The forge moves it with its
+   refs, rule, settings and judge, so a member finds no repository before this step and an armed one after it.
+9. It names the project's teams in main's rule, the entry loses its mark `taken_off`, and the record goes.
 
 An entry made for a first landing carries `taken_off: true` until that landing ends, so a run that ends before leaves
 a confirmed key and no claim that the repository is here.
 
-A landing that fails deletes the repository it made, outside the follow's time limit too. It keeps a repository that
-holds a ref the record does not name, with `main` closed and Actions off, or that the forge does not delete, and
-refuses with 69 naming it. Where the forge gave no answer to the making and holds no repository, the record stays for
-the next run, since the forge may still make it.
+A landing that fails before the project has the repository deletes what it made, outside the follow's time limit too.
+Where the forge does not delete it, or the project has it already, the landing refuses with 69 naming it, and the next
+run goes on. Where the forge gave no answer to the making, the record stays with its name, since the forge may still
+make the repository.
 
-The record alone says that a repository belongs to an unfinished landing. The next run decides by it:
+The record alone says that a repository belongs to an unfinished landing, and its id which one. The next run asks the
+forge for that id, never for a name:
 
-| The local forge holds | The next run |
+| The repository with the record's id | The next run |
 |---|---|
-| no repository | lands it from the start |
-| an armed repository, whatever its refs are by now | does only the steps after the arming |
-| exactly the record's refs | does only the steps after the push |
-| a part of them | deletes the repository, after a new fetch, and makes it again |
-| any other ref | closes `main`, turns Actions off and refuses with 69, naming it |
-| a repository without a record, its entry marked `taken_off` | changes nothing and refuses with 69 |
-| any other repository without a record | sets merge settings, and main's rule where it has none |
+| stands in the administrator's account | deletes it, after a new fetch, and lands it from the start |
+| stands in the project's organization, whatever its refs are by now | does only step 9 |
+| does not exist | lands it from the start |
+| the record holds no id yet | deletes what stands under the record's name when it holds no ref, refuses with 69 when it does, and lands it from the start |
+
+Taking the repository off or removing the project deletes what stands in the administrator's account too, before the
+record goes.
+
+What stands under the repository's final name without being the record's is never deleted or changed for a landing:
+
+| Under the final name stands | The next run |
+|---|---|
+| in the organization, another repository than an unfinished landing's | changes nothing and refuses with 69 |
+| in the organization, a repository without a record, its entry marked `taken_off` | changes nothing and refuses with 69 |
+| in the organization, any other repository without a record | sets merge settings, and main's rule where it has none |
+| in the administrator's account, a repository of another project's unfinished landing | gives it its landing's name back and goes on |
+| in the administrator's account, a repository no record names | keeps it, deletes its own and refuses with 69 |
 
 ### Deleting a repository without losing a push
 

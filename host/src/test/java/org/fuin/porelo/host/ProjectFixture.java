@@ -77,6 +77,23 @@ final class ProjectFixture implements AutoCloseable {
      */
     final Map<String, LandingForge> landings = new TreeMap<>();
 
+    /** What this host's forge holds or held: every landing's repository, of every project. */
+    final List<LandingForge> forgeHolds = new ArrayList<>();
+
+    /** The addresses repositories left, each with the id of the one it redirects to. */
+    final Map<String, Long> left = new TreeMap<>();
+
+    /** The id the forge gave last; it gives none twice. */
+    long lastRepository = 100;
+
+    /** The administrator's tokens of every landing, by the id the forge gave them. */
+    final Map<Long, String> landingTokens = new TreeMap<>();
+
+    long lastToken;
+
+    /** What happens at each question to central's API. */
+    Runnable onCentral = () -> {};
+
     /** The port this host's forge answers git on, as its settings name it. */
     int gitPort = 3012;
 
@@ -227,6 +244,7 @@ final class ProjectFixture implements AutoCloseable {
 
                         @Override
                         public List<DeployKey> list(ProjectAddress address) {
+                            onCentral.run();
                             centralCalls.add(
                                     "list " + address.owner() + "/" + address.repository());
                             if (centralFailure != null) throw centralFailure;
@@ -248,6 +266,7 @@ final class ProjectFixture implements AutoCloseable {
                                 String title,
                                 String key,
                                 boolean readOnly) {
+                            onCentral.run();
                             centralCalls.add("add " + address.owner() + "/" + address.repository());
                             adding.accept(readOnly);
                             if (addFailure != null) throw addFailure;
@@ -274,6 +293,7 @@ final class ProjectFixture implements AutoCloseable {
 
                         @Override
                         public void remove(ProjectAddress address, String id) {
+                            onCentral.run();
                             centralCalls.add(
                                     "remove "
                                             + address.owner()
@@ -497,28 +517,12 @@ final class ProjectFixture implements AutoCloseable {
 
     /** The arming of a landed repository, which only a landing may ask for. */
     ProjectLanding.Arming arming =
-            new ProjectLanding.Arming() {
-                private LandingForge landing(String repository) {
-                    return landings.values().stream()
-                            .filter(each -> each.names(repository))
+            (from, place, objects) ->
+                    landings.values().stream()
+                            .filter(each -> each.lands(place))
                             .findFirst()
-                            .orElseThrow(() -> new AssertionError("nothing lands here"));
-                }
-
-                @Override
-                public boolean armed(String project, String repository) {
-                    return landing(repository).armed(project, repository);
-                }
-
-                @Override
-                public void arm(
-                        String account,
-                        String project,
-                        String repository,
-                        java.util.Collection<String> objects) {
-                    landing(repository).arm(account, project, repository, objects);
-                }
-            };
+                            .orElseThrow(() -> new AssertionError("nothing lands here"))
+                            .arm(from, place, objects);
 
     /** Gives central and this host's forge real git repositories of these names from now on. */
     void landings(String... names) throws Exception {
@@ -553,27 +557,7 @@ final class ProjectFixture implements AutoCloseable {
                 }
             }
         }
-        HostPrograms.Result answer = null;
-        for (var each : landings.entrySet()) {
-            final String file = "/" + each.getKey() + ".git";
-            final boolean names =
-                    argv.stream()
-                            .anyMatch(
-                                    argument ->
-                                            argument.toLowerCase(Locale.ROOT)
-                                                    .endsWith(file.toLowerCase(Locale.ROOT)));
-            if (names) return each.getValue().program(argv);
-        }
-        // A command that names no repository works on the scratch copy; a token is known to all,
-        // and the forge's queue is one for all.
-        for (LandingForge each : landings.values()) {
-            if (answer == null
-                    || argv.contains("generate-access-token")
-                    || argv.contains("flush-queues")) {
-                answer = each.program(argv);
-            }
-        }
-        return answer;
+        return LandingForge.programs(landings.values(), argv);
     }
 
     private Reply landingReply(Call call) {
@@ -583,12 +567,14 @@ final class ProjectFixture implements AutoCloseable {
         }
         for (var each : landings.entrySet()) {
             final String held = "alpha/" + each.getKey();
-            if (each.getValue().repository == null && repositories.containsKey(held)) continue;
+            if (!each.getValue().membersReach()
+                    && repositories.containsKey(held)
+                    && path.startsWith("/api/v1/repos/" + held)) continue;
             final Reply answer = each.getValue().reply(call);
             if (answer == null) continue;
             final var repository = each.getValue().repository;
-            if (repository == null) repositories.remove(held);
-            else repositories.put(held, repository);
+            if (each.getValue().membersReach()) repositories.put(held, repository);
+            else repositories.remove(held);
             if (!call.method().equals("GET") || !path.endsWith("/branch_protections")) {
                 return answer;
             }

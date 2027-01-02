@@ -498,6 +498,7 @@ final class ProjectMigration {
                         "the forge still holds " + project + "/" + name + "; keeping its read key");
             }
         }
+        ProjectLanding.discard(files, runtime, forge, account, project, name);
         // Marked only now that the repository is gone: a take-off that failed before is run again.
         if (item != null && !left.isEmpty() && item.put(ProjectReadKeys.TAKEN_OFF, true) == null) {
             keys.writeManifest(manifest);

@@ -469,7 +469,7 @@ class HostFollowFilesTest {
         final boolean[] once = {true};
         f.forgeBefore =
                 call -> {
-                    if (call.path().equals("/api/v1/orgs/alpha/repos") && once[0]) {
+                    if (call.path().equals("/api/v1/admin/users/porelo-admin/repos") && once[0]) {
                         once[0] = false;
                         throw new HostRefusal(69, "fixture repository refused");
                     }

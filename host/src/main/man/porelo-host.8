@@ -592,14 +592,15 @@ one the host carries; the token stays in memory and does nothing else. With a nu
 the host must carry a confirmed read key, and central's API is asked nothing.
 .IP
 Then land the repository:
-fetch central's branches and tags with that key, make the repository with
-Actions off and main closed to everybody but this push, push them, arm it so that
-every later push is judged, then set its merge settings and turn Actions on. No
+fetch central's branches and tags with that key, make the repository in the forge
+administrator's account, which no member reaches, with Actions off, push them, close main,
+arm it so that every later push is judged, set its merge settings and turn Actions on, then
+transfer it to the project's organization. No
 workflow run starts. Nothing is made before the fetch succeeded.
 A failed landing deletes the repository it made, or exits 69 naming the one it
-keeps; the next run finishes a whole one, and makes an incomplete one anew.
-One that holds a ref the landing did not bring is kept, main closed and Actions
-off, and named. The fetch may take 10 minutes. An entry marked taken_off says that
+keeps; the next run finishes one the project has, and makes any other anew.
+Another repository of that name is never changed: the landing exits 69 and names it.
+The fetch may take 10 minutes. An entry marked taken_off says that
 its repository was not brought to this host; one of that name made otherwise is
 refused, and a finished migration takes the mark off.
 .TP

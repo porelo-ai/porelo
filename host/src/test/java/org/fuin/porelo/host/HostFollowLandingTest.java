@@ -171,9 +171,7 @@ class HostFollowLandingTest {
                                 .get("members");
         assertThat(developers.toString()).contains("charlie");
         final LandingForge code = f.landings.get("code");
-        f.project.files.removeTree(code.local);
-        code.repository = null;
-        code.rule = null;
+        code.lose();
         f.project.repositories.clear();
         final Map<String, Object> item = f.item();
         item.put("migrated", false);
@@ -308,37 +306,55 @@ class HostFollowLandingTest {
                 .allSatisfy(text -> assertThat(text).doesNotContain("repository two "));
     }
 
-    /** Repository two stays unfinished on this host's forge, which then answers again. */
-    private void twoUnfinished() throws Exception {
+    /** Repository two stays unfinished in the administrator's account of a forge that answers. */
+    private LandingForge twoUnfinished() throws Exception {
+        final LandingForge two = twoBrokenOff("push", "delete", "delete");
+        assertThat(two.membersReach()).as("no member has two").isFalse();
+        return two;
+    }
+
+    /**
+     * Repository two's landing breaks off: the forge refuses one act, then from the moment of
+     * another one a second, and answers again after the run.
+     */
+    private LandingForge twoBrokenOff(String first, String from, String then) throws Exception {
         twoMoreCarried();
         final LandingForge two = f.landings.get("two");
-        two.refused = "push";
+        two.refused = first;
+        final int[] refusals = {0};
         two.onAct =
                 act -> {
-                    if (act.equals("delete")) two.refused = "delete";
+                    if (act.equals(from)) {
+                        two.refused = then;
+                    } else if (act.equals(two.refused) && refusals[0]++ > 0) {
+                        // The follow sets main's rule after the landing too.
+                        two.refused = "";
+                    }
                 };
         f.run();
         two.onAct = act -> {};
         two.refused = "";
         assertThat(two.record()).as("the landing of two broke off").exists();
-        assertThat(f.project.repositories).containsKey("alpha/two");
+        assertThat(two.repository).as("the forge holds two").isNotNull();
+        return two;
     }
 
     // Harm: a repository the card no longer names stays on the host, and no follow names it.
     @Test
     void anUnfinishedLandingTheCardDroppedIsTakenOff() throws Exception {
-        twoUnfinished();
+        final LandingForge two = twoUnfinished();
         f.project().put("repositories", List.of("one"));
         f.run();
         assertThat(f.project.repositories).containsOnlyKeys("alpha/code", "alpha/one");
-        assertThat(f.landings.get("two").record()).doesNotExist();
+        assertThat(two.record()).doesNotExist();
+        assertThat(two.repository).as("nothing of two stays on the forge").isNull();
         assertThat(f.item()).containsEntry("state", "carried").containsEntry("taken", List.of(ONE));
     }
 
     // Harm: a repository whose row lost its central address before the card dropped it stays.
     @Test
     void anUnfinishedLandingWhoseRowNamesNoCentralIsTakenOff() throws Exception {
-        twoUnfinished();
+        final LandingForge two = twoUnfinished();
         f.project().put("repositories", List.of("one"));
         f.verified.put(
                 "repositories",
@@ -352,18 +368,20 @@ class HostFollowLandingTest {
         f.write(FollowFixture.ORG + "host-projects.json", HostJson.write(Map.of("alpha", item)));
         f.run();
         assertThat(f.project.repositories).containsOnlyKeys("alpha/code", "alpha/one");
-        assertThat(f.landings.get("two").record()).doesNotExist();
+        assertThat(two.record()).doesNotExist();
+        assertThat(two.repository).as("nothing of two stays on the forge").isNull();
     }
 
     // Harm: work that is nowhere else goes with the copy of a landing that broke off.
     @Test
     void anUnfinishedLandingWithCommitsCentralLacksIsHeldAndNamed() throws Exception {
-        twoUnfinished();
+        final LandingForge two = twoBrokenOff("", "transfer", "rule false");
+        assertThat(two.membersReach()).as("the project has two already").isTrue();
         f.project().put("repositories", List.of("one"));
         f.project.localCommits = "9".repeat(40) + "\n";
         f.run();
-        assertThat(f.project.repositories).containsKey("alpha/two");
-        assertThat(f.landings.get("two").record()).exists();
+        assertThat(two.repository).isNotNull();
+        assertThat(two.record()).exists();
         assertThat(f.item().get("why"))
                 .asString()
                 .contains("two: held on this host: alpha has unpushed commits in two");
@@ -372,7 +390,7 @@ class HostFollowLandingTest {
     // Harm: a repository that left card and project file alike stays on the host for good.
     @Test
     void anUnfinishedLandingTheProjectFileDroppedTooIsTakenOff() throws Exception {
-        twoUnfinished();
+        final LandingForge two = twoUnfinished();
         f.project().put("repositories", List.of("one", "renamed"));
         f.verified.put("repositories", fields("one", fields("review", "required", "central", ONE)));
         final var item = f.item();
@@ -383,13 +401,12 @@ class HostFollowLandingTest {
                 .as("the project file read names one alone")
                 .asString()
                 .doesNotContain("two");
-        assertThat(f.project.repositories)
-                .as("the card's unknown name may mean it")
-                .containsKey("alpha/two");
+        assertThat(two.repository).as("the card's unknown name may mean it").isNotNull();
         f.project().put("repositories", List.of("one"));
         f.run();
         assertThat(f.project.repositories).containsOnlyKeys("alpha/code", "alpha/one");
-        assertThat(f.landings.get("two").record()).doesNotExist();
+        assertThat(two.record()).doesNotExist();
+        assertThat(two.repository).as("nothing of two stays on the forge").isNull();
     }
 
     /** The arming over the real repositories: the whole history, or what it is asked to list. */
@@ -402,12 +419,14 @@ class HostFollowLandingTest {
         if (script < 0) {
             return null;
         }
+        final String owner = argv.get(script + 2);
         final List<String> arguments = argv.subList(script + 3, argv.size());
         final boolean only = !arguments.isEmpty() && arguments.getFirst().startsWith("=");
         final StringBuilder text = new StringBuilder();
         f.landings.forEach(
-                (name, landing) -> {
-                    if (landing.repository == null
+                (_, landing) -> {
+                    final String name = ProjectReadKeys.lower(landing.stands);
+                    if (!landing.owner.equals(owner)
                             || (only
                                     ? !arguments.getFirst().equals("=" + name)
                                     : arguments.contains(name) || arguments.contains("!" + name))) {
@@ -434,7 +453,7 @@ class HostFollowLandingTest {
         final List<String> pushed = new ArrayList<>();
         code.onAct =
                 act -> {
-                    if (act.equals("settings")) {
+                    if (act.equals("transfer")) {
                         try {
                             pushed.add(
                                     HostProjectCentralCheckTest.commit(
@@ -465,7 +484,8 @@ class HostFollowLandingTest {
                                 ? new HostPrograms.Result(
                                         0, "repository code\n" + String.join("\n", commits) + "\n")
                                 : null;
-        new FollowPushes(f.context()).arm("forge", "alpha", "code", refs);
+        final var place = new ProjectLanding.Place("forge", "alpha", "code");
+        new FollowPushes(f.context()).arm(place, place, refs);
         assertThat(f.read("/var/lib/porelo-host/arrivals/alpha/code.jsonl").lines())
                 .as("every commit and the arming")
                 .hasSize(30_001);

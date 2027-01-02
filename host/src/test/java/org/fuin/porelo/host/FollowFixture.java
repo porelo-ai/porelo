@@ -300,6 +300,7 @@ final class FollowFixture {
                                                 return response(204, null);
                                             }
                                             if (raw.contains("branch_protections")
+                                                    && !raw.startsWith("/repos/porelo-admin/")
                                                     && !landings.containsKey(raw.split("/")[3])) {
                                                 project.calls.add(call);
                                                 if (method.equals("GET")) {

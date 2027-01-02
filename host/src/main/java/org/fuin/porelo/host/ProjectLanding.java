@@ -19,13 +19,22 @@ import org.jspecify.annotations.Nullable;
  * Takes a repository whose read key the host carries from central with that key alone: no token of
  * central's forge, no request to its API and no workflow run.
  *
- * <p>A record beside the project's read keys names the refs a run is about to push. It is written
- * before the repository is made and deleted once everything is settled, so it alone proves that a
- * repository belongs to an unfinished landing.
+ * <p>It fills the repository in the account of the forge's administrator, which no member reaches,
+ * under a name of its own, and hands it to the project once it is whole and every push to it is
+ * judged. So two landings never want one place, and what stands in the project is never half a
+ * repository.
+ *
+ * <p>A record beside the project's read keys holds that name, the forge's id of the repository once
+ * the forge has made it, and the refs the landing brings. It is written before the repository is
+ * made and deleted once everything is settled, so it alone proves that a repository belongs to an
+ * unfinished landing.
  */
 final class ProjectLanding {
     /** The record's name before its repository's: no repository, so no key, starts with a dot. */
     static final String RECORD = ".landing-";
+
+    /** The folders of the projects' read keys, below the host's settings. */
+    private static final String PROJECTS = "organization/read/projects";
 
     static final String REF_FORMAT = "--format=%(objectname) %(refname)";
 
@@ -35,7 +44,7 @@ final class ProjectLanding {
     /** A local git step on the scratch repository. */
     private static final Duration LOCAL_GIT = Duration.ofSeconds(30);
 
-    /** The forge's own account the host administers it with, the only one that may push main. */
+    /** The forge's own account the host administers it with, which no member reaches. */
     private static final String PUSHER = "porelo-admin";
 
     private final ProjectFiles files;
@@ -46,19 +55,14 @@ final class ProjectLanding {
 
     /** Puts the judge of every push before a repository and records what it held until then. */
     interface Arming {
-        /** Whether a repository's history is recorded, so that it lists no more of it. */
-        boolean armed(String project, String repository) throws IOException;
-
         /**
-         * Arms one repository.
+         * Arms one repository where it stands.
          *
+         * @param stands Where the forge holds the repository now.
+         * @param place The place whose ledger takes the record: the one it will have.
          * @param objects What the landing brought: only what they reach is recorded as migrated.
          */
-        void arm(
-                String account,
-                String project,
-                String repository,
-                java.util.Collection<String> objects)
+        void arm(Place stands, Place place, java.util.Collection<String> objects)
                 throws IOException;
     }
 
@@ -70,15 +74,88 @@ final class ProjectLanding {
         forgePort = new ProjectForgePort(files, FeatureLocks.at(files.at(Features.DIRECTORY)));
     }
 
-    /** One repository of this host's forge, and the account the forge runs as. */
-    private record Place(String account, String project, String name) {
+    /** A repository's owner and name on this host's forge, and the account the forge runs as. */
+    record Place(String account, String owner, String name) {
         String route() {
-            return "/repos/" + project + "/" + name;
+            return "/repos/" + owner + "/" + name;
+        }
+
+        /** Another place of the same forge. */
+        Place at(String otherOwner, String otherName) {
+            return new Place(account, otherOwner, otherName);
         }
 
         @Override
         public String toString() {
-            return project + "/" + name;
+            return owner + "/" + name;
+        }
+    }
+
+    /**
+     * What a landing has written down.
+     *
+     * @param filling The name of its own it fills the repository under.
+     * @param id The forge's id of the repository, or 0 while the forge has not answered with it.
+     * @param refs The refs it brings, as git lists them.
+     */
+    private record Begun(String filling, long id, String refs) {
+        private static final java.util.regex.Pattern TEXT =
+                java.util.regex.Pattern.compile(
+                        "name (landing-[0-9a-f]{16})\n(?:id ([1-9][0-9]{0,17})\n)?(.*)",
+                        java.util.regex.Pattern.DOTALL);
+
+        static Begun under(String filling, String refs) {
+            return new Begun(filling, 0, refs);
+        }
+
+        Begun made(long as) {
+            return new Begun(filling, as, refs);
+        }
+
+        String text() {
+            return "name " + filling + "\n" + (id == 0 ? "" : "id " + id + "\n") + refs;
+        }
+
+        static @Nullable Begun read(ProjectFiles files, String project, String repository)
+                throws IOException {
+            if (!unfinished(files, project, repository)) {
+                return null;
+            }
+            final Path record = record(files, project, repository);
+            // Unbounded: a repository's refs are as many as central holds.
+            final java.util.regex.Matcher text = TEXT.matcher(Files.readString(record));
+            if (!text.matches()) {
+                throw new HostRefusal(69, record + " is no record of a landing");
+            }
+            final String id = text.group(2);
+            return new Begun(text.group(1), id == null ? 0 : Long.parseLong(id), text.group(3));
+        }
+    }
+
+    /** A repository as the forge answers it. */
+    private record Standing(long id, String owner, String name) {
+        /** The repository at a route, or null where none is; an address left behind is none. */
+        static @Nullable Standing at(LocalForge forge, String route) {
+            final Object answer = forge.request("GET", route, null, 200, 301, 404);
+            return answer == null ? null : of(answer);
+        }
+
+        static @Nullable Standing byId(LocalForge forge, long id) {
+            return at(forge, "/repositories/" + id);
+        }
+
+        static Standing of(@Nullable Object answer) {
+            if (answer instanceof Map<?, ?> repository
+                    && repository.get("id") instanceof Number id
+                    && id.longValue() > 0
+                    && repository.get("name") instanceof String name
+                    && name.matches(ProjectRecords.REPOSITORY)
+                    && repository.get("owner") instanceof Map<?, ?> account
+                    && account.get("login") instanceof String owner
+                    && owner.matches(ProjectRecords.REPOSITORY)) {
+                return new Standing(id.longValue(), owner, name);
+            }
+            throw new HostRefusal(69, "the forge answered a repository without an id or a place");
         }
     }
 
@@ -103,11 +180,7 @@ final class ProjectLanding {
 
     private static Path record(ProjectFiles files, String project, String repository) {
         return files.etc.resolve(
-                "organization/read/projects/"
-                        + project
-                        + "/"
-                        + RECORD
-                        + ProjectReadKeys.lower(repository));
+                PROJECTS + "/" + project + "/" + RECORD + ProjectReadKeys.lower(repository));
     }
 
     void land(LocalForge forge, String project, ProjectAddress address) throws IOException {
@@ -124,35 +197,30 @@ final class ProjectLanding {
                         project,
                         address.repository());
         final boolean held = forge.request("GET", place.route(), null, 200, 404) != null;
-        final boolean unfinished = unfinished(files, project, place.name());
-        if (held && !unfinished) {
-            if (item.containsKey(ProjectReadKeys.TAKEN_OFF)) {
-                throw new HostRefusal(
-                        69, "the local forge has no migration from the project's central address");
-            }
-            ProjectMigration.arrange(forge, place.route());
-            return;
-        }
-        if (held) {
-            final Map<String, String> recorded = recorded(place);
-            final Map<String, String> present = refs(runtime, place);
-            // An armed one was whole, and what members did since stood before the judge.
-            if (!present.equals(recorded) && !arming.armed(project, place.name())) {
-                ownRefs(forge, place, present, recorded);
-            } else {
-                try {
-                    settle(forge, place, recorded);
-                } catch (RuntimeException | IOException ex) {
-                    throw left(place, ex, null);
+        final Begun begun = Begun.read(files, project, place.name());
+        if (begun == null) {
+            if (held) {
+                if (item.containsKey(ProjectReadKeys.TAKEN_OFF)) {
+                    throw new HostRefusal(
+                            69,
+                            "the local forge has no migration from the project's central address");
                 }
-                settled(place);
+                ProjectMigration.arrange(forge, place.route());
                 return;
             }
         } else {
-            // A run that ended between the deletion and its ledger's left one that would hide the
-            // new repository's history.
-            ProjectArrivals.forget(files, runtime, project, place.name());
-            forget(files, project, place.name());
+            final Standing own = begun.id() == 0 ? null : Standing.byId(forge, begun.id());
+            if (own != null && own.owner().equals(project)) {
+                finish(forge, place, own);
+                return;
+            }
+            if (held) {
+                throw new HostRefusal(
+                        69,
+                        place
+                                + " is not the repository its unfinished migration made; keeping"
+                                + " it");
+            }
         }
         final String port = ProjectForgePort.port(records, values);
         final Path scratch =
@@ -173,11 +241,19 @@ final class ProjectLanding {
             final Map<String, String> refs = parse(listed, "the fetched copy");
             try (ProjectRuntime.Session own =
                     runtime.unbudgeted().projectSession(values, records.conf())) {
-                if (held) {
-                    discard(forge, runtime, place, recorded(place));
+                if (begun != null) {
+                    discard(files, runtime, forge, place, begun);
                 }
-                files.publish(record(files, project, place.name()), ".repositories-", listed);
-                make(forge, own, place, port, copy, refs);
+                // A run that ended between the deletion and its ledger's left one that would hide
+                // the new repository's history.
+                ProjectArrivals.forget(files, runtime, project, place.name());
+                // A making without an answer may still end, so its name stays the landing's.
+                final Begun next =
+                        Begun.under(
+                                begun != null && begun.id() == 0 ? begun.filling() : ownName(),
+                                listed);
+                write(place, next);
+                make(forge, own, place, next, port, copy, refs);
             }
         } finally {
             files.removeTree(scratch);
@@ -250,52 +326,126 @@ final class ProjectLanding {
                                 + ")");
     }
 
-    /** Makes the repository and fills it, or removes what it made. */
+    private static String ownName() {
+        final byte[] random = new byte[8];
+        new java.security.SecureRandom().nextBytes(random);
+        return "landing-" + java.util.HexFormat.of().formatHex(random);
+    }
+
+    private void write(Place place, Begun begun) throws IOException {
+        files.publish(record(files, place.owner(), place.name()), ".repositories-", begun.text());
+    }
+
+    /** Makes the repository, fills it and hands it to the project, or removes what it made. */
     private void make(
             LocalForge forge,
             ProjectRuntime.Session own,
             Place place,
+            Begun begun,
             String port,
             Path copy,
             Map<String, String> refs)
             throws IOException {
+        final Object answer;
         try {
-            forge.request(
-                    "POST",
-                    "/orgs/" + place.project() + "/repos",
-                    ProjectRecords.object(
-                            "name",
-                            place.name(),
-                            "private",
-                            true,
-                            "auto_init",
-                            false,
-                            "default_branch",
-                            "main"),
-                    201);
+            answer =
+                    forge.request(
+                            "POST",
+                            "/admin/users/" + PUSHER + "/repos",
+                            ProjectRecords.object(
+                                    "name",
+                                    begun.filling(),
+                                    "private",
+                                    true,
+                                    "auto_init",
+                                    false,
+                                    "default_branch",
+                                    "main"),
+                            201);
         } catch (LocalForge.Refusal ex) {
-            if (ex.refusedByForge()) {
-                // Nothing was made, so whatever stands under that name is not this landing's.
-                forget(files, place.project(), place.name());
-            } else {
-                undo(own, place, refs, ex, false);
-            }
+            undo(own, place, begun, ex, false);
             throw ex;
         }
+        Begun made = begun;
+        final Standing handed;
         try {
-            actions(forge, place, false);
-            final Map<String, @Nullable Object> open = ProjectMigration.rule();
-            open.put("enable_push", true);
-            open.put("enable_push_whitelist", true);
-            open.put("push_whitelist_usernames", List.of(PUSHER));
-            forge.request("POST", place.route() + "/branch_protections", open, 201);
+            made = begun.made(Standing.of(answer).id());
+            write(place, made);
+            final Place filling = place.at(PUSHER, begun.filling());
+            actions(forge, filling, false);
             if (!refs.isEmpty()) {
-                push(own, place, port, copy);
+                push(own, place, filling, port, copy);
             }
-            settle(forge, place, refs);
+            close(forge, filling, false);
+            if (!refs(runtime, filling).equals(refs)) {
+                throw new HostRefusal(
+                        69, "the refs of " + place + " are not the ones fetched from central");
+            }
+            arming.arm(filling, place, refs.values());
+            ProjectMigration.settings(forge, filling.route());
+            runtime.settleForge(place.account());
+            actions(forge, filling, true);
+            handed = handOver(forge, place, filling, made);
         } catch (RuntimeException | IOException ex) {
-            undo(own, place, refs, ex, true);
+            undo(own, place, made, ex, true);
             throw ex;
+        }
+        finish(forge, place, handed);
+    }
+
+    /**
+     * Gives the filled repository its name and the project: the forge moves it whole, so a member
+     * sees it with the judge before it or not at all.
+     */
+    private Standing handOver(LocalForge forge, Place place, Place filling, Begun made)
+            throws IOException {
+        final Place named = place.at(PUSHER, place.name());
+        vacate(forge, named);
+        forge.request("PATCH", filling.route(), ProjectRecords.object("name", place.name()), 200);
+        forge.request(
+                "POST",
+                named.route() + "/transfer",
+                ProjectRecords.object("new_owner", place.owner()),
+                202);
+        final Standing handed = Standing.byId(forge, made.id());
+        if (handed == null || !handed.owner().equals(place.owner())) {
+            throw new HostRefusal(69, "the forge did not hand " + place + " to its project");
+        }
+        return handed;
+    }
+
+    /**
+     * Frees a repository's name in the administrator's account: a landing of another project that
+     * ended between the naming and the hand-over left its repository there, and gets the name of
+     * its own back, under which it stood before.
+     */
+    private void vacate(LocalForge forge, Place named) throws IOException {
+        final Standing there = Standing.at(forge, named.route());
+        if (there == null) {
+            return;
+        }
+        for (Path project : files.list(files.etc.resolve(PROJECTS))) {
+            final Begun other = Begun.read(files, project.getFileName().toString(), named.name());
+            if (other != null && other.id() == there.id()) {
+                forge.request(
+                        "PATCH",
+                        named.route(),
+                        ProjectRecords.object("name", other.filling()),
+                        200);
+                return;
+            }
+        }
+        throw new HostRefusal(
+                69, "the forge holds " + named + ", which no migration made; keeping it");
+    }
+
+    /** Ends the landing of a repository the project has: whole, and every push to it judged. */
+    private void finish(LocalForge forge, Place place, Standing handed) throws IOException {
+        try {
+            // The administrator's account has no teams, so only here the rule can name them.
+            close(forge, place.at(handed.owner(), handed.name()), true);
+        } catch (RuntimeException ex) {
+            throw left(place, ex, null);
         }
         settled(place);
     }
@@ -303,19 +453,20 @@ final class ProjectLanding {
     /** Ends a landing whose repository is whole: nothing but this says so. */
     private void settled(Place place) {
         try {
-            final ProjectReadKeys.Manifest manifest = keys.manifest(place.project());
+            final ProjectReadKeys.Manifest manifest = keys.manifest(place.owner());
             final Map<String, @Nullable Object> item = manifest.find(place.name(), false);
             if (item != null && item.remove(ProjectReadKeys.TAKEN_OFF) != null) {
                 keys.writeManifest(manifest);
             }
-            forget(files, place.project(), place.name());
+            forget(files, place.owner(), place.name());
         } catch (RuntimeException | IOException ex) {
             throw left(place, ex, null);
         }
     }
 
     /** Pushes every branch and tag at once, with a token that ends with the push. */
-    private void push(ProjectRuntime.Session own, Place place, String port, Path copy)
+    private void push(
+            ProjectRuntime.Session own, Place place, Place filling, String port, Path copy)
             throws IOException {
         final String tokenName = ProjectRuntime.tokenName("porelo-host-landing-push-");
         final HostPrograms.Result pushed;
@@ -325,8 +476,8 @@ final class ProjectLanding {
             try {
                 pushed =
                         forgePort.held(
-                                place.project(),
-                                place.name(),
+                                filling.owner(),
+                                filling.name(),
                                 port,
                                 "the migration",
                                 address ->
@@ -361,36 +512,22 @@ final class ProjectLanding {
     }
 
     /**
-     * Everything after the push: main closes before the refs are judged, and the repository is
-     * armed before the rest opens.
+     * Closes main to every push, whatever rule stands.
      *
-     * @param landed What the landing brought, and all the repository holds until it is armed.
+     * @param project Whether a project has the repository, whose teams approve and merge. Without
+     *     one nobody does.
      */
-    private void settle(LocalForge forge, Place place, Map<String, String> landed)
-            throws IOException {
-        close(forge, place);
-        if (!arming.armed(place.project(), place.name())) {
-            if (!refs(runtime, place).equals(landed)) {
-                throw new HostRefusal(
-                        69, "the refs of " + place + " are not the ones fetched from central");
-            }
-            arming.arm(place.account(), place.project(), place.name(), landed.values());
-        }
-        ProjectMigration.settings(forge, place.route());
-        runtime.settleForge(place.account());
-        actions(forge, place, true);
-    }
-
-    /** Leaves main's rule as a migration with a token makes it, whatever rule stands. */
-    private static void close(LocalForge forge, Place place) {
+    private static void close(LocalForge forge, Place stands, boolean project) {
         final Map<String, @Nullable Object> closed = ProjectMigration.rule();
-        final String rules = place.route() + "/branch_protections";
+        if (!project) {
+            closed.remove("approvals_whitelist_teams");
+            closed.remove("merge_whitelist_teams");
+        }
+        final String rules = stands.route() + "/branch_protections";
         if (forge.request("GET", rules + "/main", null, 200, 404) == null) {
             forge.request("POST", rules, closed, 201);
         } else {
             closed.remove("rule_name");
-            closed.put("enable_push_whitelist", false);
-            closed.put("push_whitelist_usernames", List.of());
             forge.request("PATCH", rules + "/main", closed, 200);
         }
     }
@@ -406,17 +543,14 @@ final class ProjectLanding {
      *     it after this look, so the record stays for the next run.
      */
     private void undo(
-            ProjectRuntime.Session own,
-            Place place,
-            Map<String, String> refs,
-            Exception cause,
-            boolean made)
+            ProjectRuntime.Session own, Place place, Begun begun, Exception cause, boolean made)
             throws IOException {
         uninterrupted(
                 () -> {
                     try {
-                        if (discard(own.forge(), runtime.unbudgeted(), place, refs) || made) {
-                            forget(files, place.project(), place.name());
+                        discard(files, runtime.unbudgeted(), own.forge(), place, begun);
+                        if (made) {
+                            forget(files, place.owner(), place.name());
                         }
                     } catch (RuntimeException | IOException failed) {
                         throw left(place, cause, failed);
@@ -425,63 +559,62 @@ final class ProjectLanding {
     }
 
     /**
-     * Deletes an unfinished repository, which must hold nothing but what its record names.
-     *
-     * @return Whether there was one.
+     * Deletes what an unfinished landing of a repository left outside its project, for a caller
+     * that takes the repository off. The record stays, and is to go last.
      */
-    private boolean discard(
-            LocalForge forge, ProjectRuntime reading, Place place, Map<String, String> recorded)
+    static void discard(
+            ProjectFiles files,
+            ProjectRuntime runtime,
+            LocalForge forge,
+            String account,
+            String project,
+            String repository)
             throws IOException {
-        if (forge.request("GET", place.route(), null, 200, 404) == null) {
-            return false;
+        final Begun begun = Begun.read(files, project, repository);
+        if (begun != null) {
+            discard(files, runtime, forge, new Place(account, project, repository), begun);
         }
-        ownRefs(forge, place, refs(reading, place), recorded);
-        forge.request("DELETE", place.route(), null, 204);
-        if (forge.request("GET", place.route(), null, 200, 404) != null) {
-            throw new HostRefusal(69, "the forge still holds " + place);
-        }
-        // A ledger armed for the deleted repository would hide the next one's history.
-        ProjectArrivals.forget(files, reading, place.project(), place.name());
-        return true;
     }
 
-    /** Refuses a repository with somebody's work in it, once main and its Actions are closed. */
-    private static void ownRefs(
-            LocalForge forge,
-            Place place,
-            Map<String, String> present,
-            Map<String, String> recorded) {
-        if (recorded.entrySet().containsAll(present.entrySet())) {
+    /**
+     * Deletes the repository of an unfinished landing. Nobody but the landing could write to it
+     * while it stood in the administrator's account; anywhere else it is kept.
+     */
+    private static void discard(
+            ProjectFiles files, ProjectRuntime runtime, LocalForge forge, Place place, Begun begun)
+            throws IOException {
+        final Standing own =
+                begun.id() == 0
+                        ? Standing.at(forge, place.at(PUSHER, begun.filling()).route())
+                        : Standing.byId(forge, begun.id());
+        if (own == null) {
             return;
         }
-        final HostRefusal kept =
-                new HostRefusal(
-                        69,
-                        place + " holds refs its unfinished migration did not bring; keeping it");
-        try {
-            actions(forge, place, false);
-            close(forge, place);
-        } catch (LocalForge.Refusal ex) {
-            kept.addSuppressed(ex);
+        final Place stands = place.at(own.owner(), own.name());
+        if (!own.owner().equals(PUSHER)) {
+            throw new HostRefusal(
+                    69, "the repository of its migration stands as " + stands + "; keeping it");
         }
-        throw kept;
+        if (begun.id() == 0 && !refs(runtime, stands).isEmpty()) {
+            throw new HostRefusal(
+                    69, stands + " holds refs, which no migration brought; keeping it");
+        }
+        forge.request("DELETE", stands.route(), null, 204);
+        if (Standing.byId(forge, own.id()) != null) {
+            throw new HostRefusal(69, "the forge still holds " + stands);
+        }
+        // A ledger armed for the deleted repository would hide the next one's history.
+        ProjectArrivals.forget(files, runtime, place.owner(), place.name());
     }
 
-    private static Map<String, String> refs(ProjectRuntime reading, Place place)
+    private static Map<String, String> refs(ProjectRuntime reading, Place stands)
             throws IOException {
         final HostPrograms.Result listed =
-                reading.refs(place.account(), place.project(), place.name());
+                reading.refs(stands.account(), stands.owner(), stands.name());
         if (listed.exitCode() != 0) {
-            throw new HostRefusal(69, "the local forge could not list the refs of " + place);
+            throw new HostRefusal(69, "the local forge could not list the refs of " + stands);
         }
-        return parse(listed.output(), place.toString());
-    }
-
-    private Map<String, String> recorded(Place place) throws IOException {
-        final Path record = record(files, place.project(), place.name());
-        files.trusted(record, true);
-        // Unbounded: a repository's refs are as many as central holds.
-        return parse(Files.readString(record), record.toString());
+        return parse(listed.output(), stands.toString());
     }
 
     private static Map<String, String> parse(String listed, String source) {

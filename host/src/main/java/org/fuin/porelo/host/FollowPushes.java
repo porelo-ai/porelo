@@ -110,18 +110,16 @@ final class FollowPushes implements ProjectLanding.Arming {
         }
         final List<String> arguments = new ArrayList<>(recorded);
         unfinished.forEach(name -> arguments.add("!" + name));
-        arm(
-                project,
-                account,
-                arguments,
-                "",
-                name -> !recorded.contains(name) && !unfinished.contains(name));
-    }
-
-    @Override
-    public boolean armed(String project, String repository) throws IOException {
-        final Path path = directory(project).resolve(ProjectReadKeys.lower(repository) + ".jsonl");
-        return c.files.exists(path) && armed(path);
+        for (var entry :
+                histories(
+                                project,
+                                account,
+                                arguments,
+                                "",
+                                name -> !recorded.contains(name) && !unfinished.contains(name))
+                        .entrySet()) {
+            record(project, entry.getKey(), entry.getValue());
+        }
     }
 
     private boolean armed(Path ledger) throws IOException {
@@ -132,9 +130,13 @@ final class FollowPushes implements ProjectLanding.Arming {
 
     @Override
     public void arm(
-            String account, String project, String repository, java.util.Collection<String> objects)
+            ProjectLanding.Place stands,
+            ProjectLanding.Place place,
+            java.util.Collection<String> objects)
             throws IOException {
-        final String name = ProjectReadKeys.lower(repository);
+        // Before the forge links the judge: a ledger that could not be written stops the arming.
+        directory(place.owner());
+        final String name = ProjectReadKeys.lower(stands.name());
         final List<String> arguments = new ArrayList<>(List.of("=" + name));
         if (!objects.isEmpty()) {
             arguments.add("-");
@@ -145,9 +147,13 @@ final class FollowPushes implements ProjectLanding.Arming {
                         .stream()
                                 .map(object -> object + "\n")
                                 .collect(java.util.stream.Collectors.joining());
-        if (!arm(project, account, arguments, listed, name::equals).contains(name)) {
-            throw new HostRefusal(69, "the forge could not arm " + project + "/" + name);
+        final List<String> history =
+                histories(stands.owner(), stands.account(), arguments, listed, name::equals)
+                        .get(name);
+        if (history == null) {
+            throw new HostRefusal(69, "the forge could not arm " + place);
         }
+        record(place.owner(), ProjectReadKeys.lower(place.name()), history);
     }
 
     private Path directory(String project) {
@@ -157,16 +163,18 @@ final class FollowPushes implements ProjectLanding.Arming {
         return directory;
     }
 
-    /** Runs the script and records each history it lists, which must be one that was asked for. */
-    private Set<String> arm(
-            String project,
+    /**
+     * Runs the script over the repositories of one owner and returns the history of each it lists,
+     * which must be one that was asked for.
+     */
+    private Map<String, List<String>> histories(
+            String owner,
             String account,
             List<String> asked,
             String objects,
             java.util.function.Predicate<String> expected)
             throws IOException {
-        final Path directory = directory(project);
-        final List<String> arguments = new ArrayList<>(List.of("sh", "-c", SCRIPT, "sh", project));
+        final List<String> arguments = new ArrayList<>(List.of("sh", "-c", SCRIPT, "sh", owner));
         arguments.addAll(asked);
         final var result =
                 c.runtime.collect(
@@ -177,7 +185,7 @@ final class FollowPushes implements ProjectLanding.Arming {
             throw new HostRefusal(
                     69,
                     "Forgejo's shared pre-receive hook would not run the judge for a repository of "
-                            + project);
+                            + owner);
         }
         if (result.exitCode() != 0) {
             throw new HostRefusal(69, "the forge could not arm the project's repositories");
@@ -202,56 +210,56 @@ final class FollowPushes implements ProjectLanding.Arming {
                 throw new HostRefusal(69, "the forge lists an invalid repository history");
             }
         }
+        return histories;
+    }
+
+    /** Records a repository's history, and that it is armed, in the ledger of its place. */
+    private void record(String project, String repository, List<String> history)
+            throws IOException {
         final String stamp =
                 DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss'Z'")
                         .withZone(java.time.ZoneOffset.UTC)
                         .format(c.clock.instant());
-        for (var entry : histories.entrySet()) {
-            c.directories(directory, 0700);
-            c.host.check(directory, 73, true, true, 0700);
-            final Path path = directory.resolve(entry.getKey() + ".jsonl");
-            final Set<String> pending = new java.util.LinkedHashSet<>(entry.getValue());
-            if (c.files.exists(path)) {
-                read(
-                        path,
-                        row -> {
-                            if (row.get("commit") instanceof String commit) pending.remove(commit);
-                        });
-            }
-            final StringBuilder text = new StringBuilder();
-            for (String commit : pending) {
-                text.append(
-                                ProjectRecords.pythonJson(
-                                        fields(
-                                                "commit",
-                                                commit,
-                                                "verdict",
-                                                "migrated",
-                                                "arrived",
-                                                stamp),
-                                        true))
-                        .append('\n');
-            }
+        final Path directory = directory(project);
+        c.directories(directory, 0700);
+        c.host.check(directory, 73, true, true, 0700);
+        final Path path = directory.resolve(repository + ".jsonl");
+        final Set<String> pending = new java.util.LinkedHashSet<>(history);
+        if (c.files.exists(path)) {
+            read(
+                    path,
+                    row -> {
+                        if (row.get("commit") instanceof String commit) pending.remove(commit);
+                    });
+        }
+        final StringBuilder text = new StringBuilder();
+        for (String commit : pending) {
             text.append(
                             ProjectRecords.pythonJson(
-                                    fields("verdict", "armed", "arrived", stamp), true))
+                                    fields(
+                                            "commit",
+                                            commit,
+                                            "verdict",
+                                            "migrated",
+                                            "arrived",
+                                            stamp),
+                                    true))
                     .append('\n');
-            new HostPush(c.host, c.runtime, c.clock)
-                    .recordArming(
-                            project,
-                            entry.getKey(),
-                            text.toString()
-                                    .lines()
-                                    .map(
-                                            line ->
-                                                    object(
-                                                            ProjectRecords.json(
-                                                                    line,
-                                                                    "invalid arming record",
-                                                                    73)))
-                                    .toList());
         }
-        return histories.keySet();
+        text.append(ProjectRecords.pythonJson(fields("verdict", "armed", "arrived", stamp), true))
+                .append('\n');
+        new HostPush(c.host, c.runtime, c.clock)
+                .recordArming(
+                        project,
+                        repository,
+                        text.toString()
+                                .lines()
+                                .map(
+                                        line ->
+                                                object(
+                                                        ProjectRecords.json(
+                                                                line, "invalid arming record", 73)))
+                                .toList());
     }
 
     private void read(

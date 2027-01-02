@@ -244,6 +244,7 @@ public final class LocalForge implements AutoCloseable {
             if (person
                     ? answer.status() == 204
                     : answer.status() == 404
+                            || answer.status() == 301
                             || answer.body().length == 0 && !method.equals("GET")) {
                 return null;
             }

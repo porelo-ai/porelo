@@ -487,6 +487,11 @@ final class ProjectRegistration {
                 forge.request("DELETE", "/repos/" + project + "/" + name, null, 204);
                 ProjectClosing.forget(files, project, name);
             }
+            // After the project's own, which a landing may have handed over and not yet settled.
+            for (var item : keys.manifest(project).entries()) {
+                ProjectLanding.discard(
+                        files, runtime, forge, account, project, ProjectReadKeys.name(item));
+            }
             for (String path : packagePaths) {
                 forge.request("DELETE", path, null, 204);
             }

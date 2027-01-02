@@ -1500,7 +1500,7 @@ class HostProjectTest {
         registeredKeys();
         assertThat(host.off(null).code()).isZero();
         assertThat(onlyEntry().get("taken_off")).isEqualTo(true);
-        host.replies.put("POST /orgs/alpha/repos", new Reply(503, Map.of()));
+        host.replies.put("POST /admin/users/porelo-admin/repos", new Reply(503, Map.of()));
         refused(migrate(ADDRESS), 69, "HTTP 503");
         assertThat(onlyEntry().get("taken_off")).as("the repository is not there").isEqualTo(true);
         host.replies.clear();
