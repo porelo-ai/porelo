@@ -1005,8 +1005,9 @@ to read them:
   that somebody answered. An unattended run, a shell and an agent that declares no questions write none; what else a
   task waits for, such as a clearance prompt or a push at the gate, is in its activity `waiting`.
 - **A line comes later than the change it tells.** `porelod` looks every 3 seconds, and rest needs two looks, so
-  `at rest` comes up to about 6 seconds late, and `idle` only after 60 quiet seconds. How a run ended is asked at
-  most once a minute for each task, so `ended` can come about a minute late. A question that comes and goes
+  `at rest` comes up to about 6 seconds late, and `idle` only after 60 quiet seconds. How an unattended run ended is
+  asked at most once a minute for each task, so its `ended` can come about a minute late; an attended session is asked
+  at most every 5 seconds, and its `ended` comes about that late. A question that comes and goes
   between two looks is not written. A screen that cannot be read for one look changes nothing. Where a task does not
   write its screen to the host, as after its writer ended, `porelod` captures it at most once a minute, and its lines
   come that much later. When the container runtime does not answer, a task's start or end is written once it does.

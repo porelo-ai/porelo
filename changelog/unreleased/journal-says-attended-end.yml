@@ -1,0 +1,2 @@
+title: The `agent-activity` lines `porelod` writes to the journal say `ended` once the agent of an attended task has ended, as `porelo task list --watch` does, whether or not anybody watches
+type: fixed

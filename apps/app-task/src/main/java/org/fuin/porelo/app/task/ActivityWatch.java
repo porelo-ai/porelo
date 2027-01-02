@@ -29,8 +29,9 @@ import org.jspecify.annotations.Nullable;
  * ends to ask the person.
  *
  * <p>A look reads files and the host's process table. The runtime is asked only where a task is
- * new, its run ended or a stopped one may have been started, so a machine whose tasks stay as they
- * are starts no program for it.
+ * new, its run ended or a stopped one may have been started, and every few seconds whether an
+ * attended agent ended, which no file on the host says. Any other task that stays as it is starts
+ * no program for it.
  */
 public final class ActivityWatch implements AutoCloseable {
 

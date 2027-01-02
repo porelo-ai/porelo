@@ -2286,7 +2286,8 @@ public final class TaskInventory {
     /**
      * Looks at a running task for its activity and its agent's question alone. Everything comes
      * from files; a program runs only where the task's screen file has no writer, at most once a
-     * minute, and once for each log that fell quiet.
+     * minute, once for each log that fell quiet, and for how an attended agent ended, which a
+     * listing asks the same reader, so both together at the pace of one.
      *
      * @param summary The task as the runtime listed it, running.
      * @return What was found.
@@ -2312,7 +2313,9 @@ public final class TaskInventory {
         final String question = org.fuin.porelo.wire.Waiting.about(state);
         final String waitingFor =
                 question != null ? question : refWaits(summary, profile) ? "gate" : null;
-        if (ending != null && ending.hasEnded(container, agent, state)) {
+        if (ending != null
+                && (ending.hasEnded(container, agent, state)
+                        || leftSessions(List.of(summary)).containsKey(container))) {
             return new Looked(Activity.ENDED, seen.screen(), false);
         }
         final Activity observed = activityOf(summary, lastWrote(state), waitingFor, seen.turn());

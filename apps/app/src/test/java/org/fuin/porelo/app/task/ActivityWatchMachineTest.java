@@ -16,10 +16,12 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.app.TaskProcessFixture;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.kernel.PoreloPaths;
+import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.AgentWaiting;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.TaskInventory;
@@ -27,6 +29,7 @@ import org.fuin.porelo.app.taskstate.ScreenFile;
 import org.fuin.porelo.app.taskstate.TaskDone;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.StepLog;
+import org.fuin.porelo.runtime.container.AgentExit;
 import org.fuin.porelo.runtime.recording.BareRuntime;
 import org.fuin.porelo.runtime.recording.RecordingRuntime;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -38,6 +41,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests {@link ActivityWatch} on the account's own files and a runtime that records what it is
@@ -316,6 +321,66 @@ class ActivityWatchMachineTest {
         assertThat(written())
                 .extracting(line -> line.substring(line.lastIndexOf(' ') + 1))
                 .containsExactly("unknown", "done");
+    }
+
+    /** Watches with a reader of the task's own session, whose questions it counts. */
+    private AtomicInteger readingTheSessionOf(final RecordingRuntime.Task task) {
+        final AtomicInteger asked = new AtomicInteger();
+        inventory =
+                new TaskInventory(
+                        context,
+                        null,
+                        new AgentEnding(
+                                new AgentEnding.Parts(
+                                        context::commands,
+                                        clock,
+                                        (agent, lines) -> null,
+                                        agent -> null,
+                                        container -> {},
+                                        (container, agent) -> {
+                                            asked.incrementAndGet();
+                                            return new AgentEnding.Session(
+                                                    task.exit == null, task.exit);
+                                        })));
+        watch = new ActivityWatch(ActivityWatch.Parts.of(context, inventory));
+        return asked;
+    }
+
+    /** Harm: who reads the journal waits for good for an agent whose program has ended. */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 143})
+    void anAttendedAgentEndingIsJournaledOnceWithoutAnOpenWatch(final int code) throws IOException {
+        final RecordingRuntime.Task task = task(TaskMode.AGENT);
+        task.since = clock.now.toString();
+        final AtomicInteger asked = readingTheSessionOf(task);
+        look(3);
+        assertThat(written()).containsExactly("event=agent-activity task=" + TASK + " unknown");
+
+        task.exit = new AgentExit(code, clock.now.plusSeconds(1));
+        asked.set(0);
+        look(20);
+
+        assertThat(written())
+                .containsExactly(
+                        "event=agent-activity task=" + TASK + " unknown",
+                        "event=agent-activity task=" + TASK + " ended");
+        assertThat(asked).as("questions in a minute").hasValueLessThanOrEqualTo(12);
+        assertThat(inventory.tasks().getFirst().activity())
+                .as("as a listing says it")
+                .isEqualTo(TaskInventory.Activity.ENDED);
+    }
+
+    /** Harm: an agent at work is journaled as ended by what an earlier run left behind. */
+    @Test
+    void anExitFromAnEarlierRunOfTheContainerIsNotJournaledAsTheEndOfThisOne() throws IOException {
+        final RecordingRuntime.Task task = task(TaskMode.AGENT);
+        task.since = clock.now.toString();
+        task.exit = new AgentExit(0, clock.now.minusSeconds(60));
+        readingTheSessionOf(task);
+
+        look(20);
+
+        assertThat(written()).containsExactly("event=agent-activity task=" + TASK + " unknown");
     }
 
     /** A clock a test moves. */
