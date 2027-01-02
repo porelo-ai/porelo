@@ -320,11 +320,15 @@ public final class MemoryEnding {
             throws IOException {
         final Boolean any = endedForMemory(container);
         // It was up at the last look, and ended at some time after it.
-        final Bound bound = ofStopped(state, began, any, seen(state, began).looked());
+        final Seen seen = seen(state, began);
+        final Bound bound = ofStopped(state, began, any, seen.looked());
         if (bound != null) {
             keep(state, began, bound, parts.clock().instant());
-        } else if (Boolean.FALSE.equals(any) || explained(began, seen(state, began))) {
-            // Stopped by something else: nothing more is learned of this session.
+        } else if (Boolean.FALSE.equals(any)
+                || explained(began, seen, seen.looked())
+                || any != null && last(began, seen).ended() > 0) {
+            // Stopped by something else, or by a bound that cannot be told: nothing more is learned
+            // of this session.
             Files.deleteIfExists(state.resolve(BEGAN));
         }
     }
@@ -466,7 +470,7 @@ public final class MemoryEnding {
             final Path state, final Began began, final @Nullable Boolean any, final Instant end) {
         final Seen seen = seen(state, began);
         final Counts outlived =
-                Boolean.TRUE.equals(any) && !explained(began, seen)
+                Boolean.TRUE.equals(any) && !explained(began, seen, end)
                         ? outlived(began, seen, end)
                         : null;
         final Boolean person =
@@ -474,11 +478,22 @@ public final class MemoryEnding {
         return person == null ? null : person ? Bound.PERSON : Bound.TASK;
     }
 
-    /** Whether a process was known to be ended for memory while the container was up. */
-    private static boolean explained(final Began began, final Seen seen) {
-        final Counts last =
-                seen.rises().isEmpty() ? began.counts() : seen.rises().getLast().counts();
-        return last.ended() > 0;
+    /**
+     * Whether a process was known to be ended for memory while the container was up. A slice of the
+     * task's own is still there for a moment once memory ended the whole task, so a look may have
+     * found that end before the container was gone: a rise close to the end is the end itself.
+     */
+    private static boolean explained(final Began began, final Seen seen, final Instant end) {
+        final Counts known =
+                new MemoryGroup(began.group()).ownSlice()
+                        ? outlived(began, seen, end)
+                        : last(began, seen);
+        return known == null || known.ended() > 0;
+    }
+
+    /** The counts as they were last found while the container was up. */
+    private static Counts last(final Began began, final Seen seen) {
+        return seen.rises().isEmpty() ? began.counts() : seen.rises().getLast().counts();
     }
 
     /** The counts the agent went on with, or {@code null} when they are no longer known. */

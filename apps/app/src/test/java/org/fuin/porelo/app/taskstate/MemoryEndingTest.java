@@ -191,6 +191,58 @@ class MemoryEndingTest {
         assertThat(word()).isNull();
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aWholeTaskEndedForMemoryIsNamedThoughALookSawTheKillBeforeItWasGone(final boolean attended)
+            throws IOException {
+        counts.bySlice("ab".repeat(32));
+        memory.begins(TASK, attended ? null : "aaaa");
+        now = START.plusSeconds(60);
+        counts.task(2, 1);
+        memory.look(TASK);
+        now = START.plusSeconds(63);
+        stopped(true);
+
+        if (attended) {
+            memory.look(TASK);
+        } else {
+            memory.taskGone(TASK, "aaaa", null);
+        }
+
+        assertThat(word()).isEqualTo(TaskEndedBy.MEMORY_LIMIT);
+    }
+
+    @Test
+    void aStoppedSessionWhoseBoundCannotBeToldIsNotAskedForAgain() throws IOException {
+        counts.bySlice("ab".repeat(32));
+        counts.unreadablePerson();
+        memory.begins(TASK, null);
+        now = START.plusSeconds(60);
+        counts.task(2, 1);
+        memory.look(TASK);
+        now = START.plusSeconds(63);
+        stopped(true);
+
+        memory.look(TASK);
+
+        assertThat(word()).isNull();
+        assertThat(state.resolve("memory-began.json")).doesNotExist();
+    }
+
+    @Test
+    void aWholeTaskStoppedLongAfterAKillWasSeenNamesNoMemory() throws IOException {
+        counts.bySlice("ab".repeat(32));
+        memory.begins(TASK, "aaaa");
+        counts.task(2, 1);
+        memory.look(TASK);
+        now = START.plusSeconds(60);
+        stopped(true);
+
+        memory.taskGone(TASK, "aaaa", null);
+
+        assertThat(word()).isNull();
+    }
+
     @Test
     void whatCannotBeReadNamesNothing() throws IOException {
         memory.begins(TASK, "aaaa");
