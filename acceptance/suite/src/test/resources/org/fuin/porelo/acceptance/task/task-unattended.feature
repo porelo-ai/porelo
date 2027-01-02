@@ -194,7 +194,7 @@ Feature: An unattended run, started at the terminal and through the daemon
             c=porelo-unattended_limited; state="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo/$c"
             programs_of "$c" | grep -q 'sleep 600' && echo "the agent outlived the daemon"
             # The deadline is a minute after the start, and the daemon looks once a minute.
-            for i in $(seq 240); do podman ps --filter "name=^$c\$" --format '{{.Status}}' | grep -q '^Up' || break; sleep 1; done
+            for i in $(seq 240); do podman ps -a --filter "name=^$c\$" --format '{{.Status}}' | grep -q '^Exited' && break; sleep 1; done
             podman ps -a --filter "name=^$c\$" --format '{{.Status}}' | sed 's/^/container: /'
             test -s "$state/ended-by-limit.json" && echo "ended by its limit"
             porelo task status "$c" 2>/dev/null | grep -o 'its time limit of 1 minutes passed'
