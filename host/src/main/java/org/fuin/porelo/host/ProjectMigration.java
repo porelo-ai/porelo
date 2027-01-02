@@ -47,8 +47,8 @@ final class ProjectMigration {
     }
 
     /**
-     * Migrates a repository with central's token, or lands one whose read key the host carries when
-     * the request's token is null.
+     * Lands a repository with its read key. Central's token first makes and confirms that key; when
+     * the request's token is null, the host must carry a confirmed one.
      */
     void migrate(LocalForge forge, String project, String supplied) throws IOException {
         final Object parsed =
@@ -82,8 +82,14 @@ final class ProjectMigration {
                 files.mkdir(path, 0700);
             }
             Map<String, @Nullable Object> item = manifest.find(address.repository(), false);
-            final String route = "/repos/" + project + "/" + address.repository();
-            final boolean held = forge.request("GET", route, null, 200, 404) != null;
+            final boolean held =
+                    forge.request(
+                                    "GET",
+                                    "/repos/" + project + "/" + address.repository(),
+                                    null,
+                                    200,
+                                    404)
+                            != null;
             // Only an entry confirmed by an earlier migration says that a repository held here
             // came from central; the one this call writes would say it of any, and a marked one
             // speaks of a repository that was not brought here.
@@ -100,6 +106,8 @@ final class ProjectMigration {
                 item =
                         ProjectRecords.object(
                                 "name", address.repository(), "address", source, "key_id", 0L);
+                // The landing takes the mark off once the repository is here.
+                item.put(ProjectReadKeys.TAKEN_OFF, true);
                 manifest.entries().add(item);
                 keys.writeManifest(manifest);
             } else if (!ProjectAddress.parse(ProjectReadKeys.address(item))
@@ -110,10 +118,7 @@ final class ProjectMigration {
                         "the project's recorded central address differs; keeping the existing repository");
             }
             final String publicKey = publicKey(manifest.directory(), address.repository());
-            final String user;
             try (CentralForge api = central.open(address.origin(), token)) {
-                // Before a key is written: an adapter that names no user ends the act unbegun.
-                user = api.tokenUser();
                 if (ProjectReadKeys.id(item) > 0
                         && !carriedKeyStands(api, address, publicKey, item)) {
                     item.put("key_id", 0L);
@@ -124,40 +129,9 @@ final class ProjectMigration {
             } catch (ForgeAdminRefused | BuildReaderException | FunctionNotSupported ex) {
                 throw CentralForge.refusal(ex);
             }
-            if (held && ProjectLanding.unfinished(files, project, address.repository())) {
-                // The key is confirmed now; what the landing left is its own to finish or remove.
-                landing.land(forge, project, address);
-                return;
-            }
-            if (!held) {
-                ProjectArrivals.forget(files, runtime, project, address.repository());
-                ProjectLanding.forget(files, project, address.repository());
-                forge.request(
-                        "POST",
-                        "/repos/migrate",
-                        ProjectRecords.object(
-                                "clone_addr",
-                                address.https(),
-                                "repo_name",
-                                address.repository(),
-                                "repo_owner",
-                                project,
-                                "service",
-                                "git",
-                                "mirror",
-                                false,
-                                "private",
-                                true,
-                                "auth_username",
-                                user,
-                                "auth_password",
-                                secret),
-                        201);
-                if (item.remove(ProjectReadKeys.TAKEN_OFF) != null) {
-                    keys.writeManifest(manifest);
-                }
-            }
-            arrange(forge, route);
+            // The key is confirmed now; the landing takes the repository as it does without a
+            // token.
+            landing.land(forge, project, address);
         } finally {
             Arrays.fill(token, '\0');
         }

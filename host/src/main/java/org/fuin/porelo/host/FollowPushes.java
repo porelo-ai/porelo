@@ -26,8 +26,8 @@ final class FollowPushes implements ProjectLanding.Arming {
      * The arming as the forge's account runs it: it links the judge into each repository of the
      * project and lists the history of each it was not armed for yet. An argument after the project
      * names a repository armed already, and one with a {@code !} before it a repository to pass
-     * over. A first argument of {@code =} and a name arms that repository alone, and lists what the
-     * objects after it reach.
+     * over. A first argument of {@code =} and a name arms that repository alone; a {@code -} after
+     * it lists what the objects on the standard input reach, one a line.
      *
      * <p>It never passes over a link: a linked {@code git} directory, organization or repository
      * stops it, and so does a forge hooks directory, forge hook, repository configuration or judge
@@ -75,7 +75,7 @@ final class FollowPushes implements ProjectLanding.Arming {
                   if [ -n "$only" ]; then
                     found=yes
                     printf "repository %s\\n" "$name"
-                    [ "$#" -eq 0 ] || git --git-dir="$repository" rev-list "$@" -- || stop 3
+                    [ "$#" -eq 0 ] || git --git-dir="$repository" rev-list --stdin || stop 3
                     continue
                   fi
                   for known in "$@"; do [ "$known" = "$name" ] && continue 2; done
@@ -114,6 +114,7 @@ final class FollowPushes implements ProjectLanding.Arming {
                 project,
                 account,
                 arguments,
+                "",
                 name -> !recorded.contains(name) && !unfinished.contains(name));
     }
 
@@ -135,8 +136,16 @@ final class FollowPushes implements ProjectLanding.Arming {
             throws IOException {
         final String name = ProjectReadKeys.lower(repository);
         final List<String> arguments = new ArrayList<>(List.of("=" + name));
-        arguments.addAll(new java.util.LinkedHashSet<>(objects));
-        if (!arm(project, account, arguments, name::equals).contains(name)) {
+        if (!objects.isEmpty()) {
+            arguments.add("-");
+        }
+        // More than a command line holds.
+        final String listed =
+                new java.util.LinkedHashSet<>(objects)
+                        .stream()
+                                .map(object -> object + "\n")
+                                .collect(java.util.stream.Collectors.joining());
+        if (!arm(project, account, arguments, listed, name::equals).contains(name)) {
             throw new HostRefusal(69, "the forge could not arm " + project + "/" + name);
         }
     }
@@ -153,12 +162,17 @@ final class FollowPushes implements ProjectLanding.Arming {
             String project,
             String account,
             List<String> asked,
+            String objects,
             java.util.function.Predicate<String> expected)
             throws IOException {
         final Path directory = directory(project);
         final List<String> arguments = new ArrayList<>(List.of("sh", "-c", SCRIPT, "sh", project));
         arguments.addAll(asked);
-        final var result = c.runtime.exec(account, arguments);
+        final var result =
+                c.runtime.collect(
+                        account,
+                        arguments,
+                        objects.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
         if (result.exitCode() == 4) {
             throw new HostRefusal(
                     69,

@@ -392,9 +392,10 @@ class HostFollowSelectionTest {
         Files.delete(f.path("/etc/porelo-host/projects/alpha.conf"));
         f.project.organizations.clear();
         f.project.repositories.clear();
+        for (LandingForge each : f.landings.values()) each.lose();
         f.project.teams.clear();
         f.project.users.remove("porelo-publisher-alpha");
-        f.passThenRefresh(ProjectFixture.CENTRAL_TOKEN);
+        f.run();
         assertThat(f.project.repositories).containsKeys("alpha/code", "alpha/one", "alpha/two");
     }
 

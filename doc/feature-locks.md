@@ -91,7 +91,7 @@ files given to the task included, and a feature that is not installed changes no
 that lends a token of the host's forge holds `forge` the same way while it has the token, and is refused while
 the forge is being taken out; a `porelo gate` command that ends on that refusal exits with 75. `porelo-host project
 check-central` holds it for each of its clones from the host's forge alone and refuses with 69, and `porelo-host
-project migrate` without a token for its push into that forge. A start into a
+project migrate` for its push into that forge. A start into a
 conversation whose `settings` name a feature holds that feature from the conversation's `setup` through the task's
 `enroll`, and is refused with 75 while it is being taken out and with 69 while it is not installed.
 

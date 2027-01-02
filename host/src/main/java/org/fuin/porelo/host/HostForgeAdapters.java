@@ -364,11 +364,6 @@ final class HostForgeAdapters {
                 }
 
                 @Override
-                public String tokenUser() {
-                    return HostForgeAdapters.tokenUser(adapter);
-                }
-
-                @Override
                 public void remove(ProjectAddress address, String id) {
                     writer.removeDeployKey(access, repository(address), id);
                 }

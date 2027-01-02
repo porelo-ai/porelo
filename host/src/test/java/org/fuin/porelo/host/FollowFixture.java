@@ -63,7 +63,7 @@ final class FollowFixture {
     Function<List<String>, HostPrograms.Result> override = argv -> null;
 
     /** The repositories that land for real, by the name central gives them. */
-    final Map<String, LandingForge> landings = new TreeMap<>();
+    final Map<String, LandingForge> landings;
 
     /** Each account's hold of the host's: its reasons, as the account's porelo keeps them. */
     final Map<String, List<String>> holds = new TreeMap<>();
@@ -103,6 +103,8 @@ final class FollowFixture {
 
     FollowFixture(Path root) throws Exception {
         project = new ProjectFixture(root);
+        project.gitPort = 3000;
+        landings = project.landings;
         final Map<Path, Integer> owners = new HashMap<>();
         // A file keeps its owner where it is moved.
         final Map<Object, Integer> moved = new HashMap<>();
@@ -226,7 +228,13 @@ final class FollowFixture {
         runtime =
                 new ProjectRuntime(
                         project.files,
-                        this::command,
+                        (argv, input, env, timeout) -> {
+                            final var result = command(argv, input, env, timeout);
+                            if (arming(argv) && result.output().length() > 1024 * 1024) {
+                                throw new IOException("Host program exceeded its output limit");
+                            }
+                            return result;
+                        },
                         name -> {
                             if (missing.contains(Path.of(name).getFileName().toString())) {
                                 throw new UncheckedIOException(
@@ -328,7 +336,9 @@ final class FollowFixture {
                                             return project.localExchange(method, route, auth, body);
                                         }),
                         (argv, input, output, env, timeout) -> {
-                            if (argv.contains("rev-list") || landing(argv)) {
+                            if (argv.contains("rev-list")
+                                    || arming(argv)
+                                    || ProjectFixture.landing(argv)) {
                                 final var result =
                                         command(argv, input.readAllBytes(), env, timeout);
                                 output.write(result.output().getBytes(StandardCharsets.UTF_8));
@@ -582,16 +592,7 @@ final class FollowFixture {
         write(manifest, read(manifest).replace("\"key_id\":1", "\"key_id\":1,\"taken_off\":true"));
         assertThat(read(manifest)).contains("taken_off");
         project.repositories.clear();
-        landings("code");
-    }
-
-    /** Central and this host's forge hold real git repositories of these names from now on. */
-    void landings(String... names) throws Exception {
-        for (String name : names) {
-            landings.put(name, new LandingForge(project, name, 3000));
-        }
-        project.forge = this::landingReply;
-        project.program = this::landingProgram;
+        project.landings("code");
     }
 
     /** Central refuses the read key of a repository. */
@@ -606,60 +607,10 @@ final class FollowFixture {
         landings.get(name).centralAnswer = null;
     }
 
-    private static boolean landing(List<String> argv) {
-        return argv.contains("for-each-ref")
-                || argv.contains("flush-queues")
-                || argv.stream()
-                        .anyMatch(
-                                argument ->
-                                        argument.contains("porelo-project-landing-")
-                                                || argument.startsWith(
-                                                        "porelo-host-landing-push-"));
-    }
-
-    private HostPrograms.Result landingProgram(List<String> argv) {
-        if (!landing(argv)) return null;
-        HostPrograms.Result answer = null;
-        for (var each : landings.entrySet()) {
-            final String file = "/" + each.getKey() + ".git";
-            final boolean names =
-                    argv.stream()
-                            .anyMatch(
-                                    argument ->
-                                            argument.toLowerCase(Locale.ROOT)
-                                                    .endsWith(file.toLowerCase(Locale.ROOT)));
-            if (names) return each.getValue().program(argv);
-        }
-        // A command that names no repository works on the scratch copy; a token is known to all,
-        // and the forge's queue is one for all.
-        for (LandingForge each : landings.values()) {
-            if (answer == null
-                    || argv.contains("generate-access-token")
-                    || argv.contains("flush-queues")) {
-                answer = each.program(argv);
-            }
-        }
-        return answer;
-    }
-
-    private ProjectFixture.Reply landingReply(ProjectFixture.Call call) {
-        for (var each : landings.entrySet()) {
-            final ProjectFixture.Reply answer = each.getValue().reply(call);
-            if (answer == null) continue;
-            final var held = each.getValue().repository;
-            if (held == null) project.repositories.remove("alpha/" + each.getKey());
-            else project.repositories.put("alpha/" + each.getKey(), held);
-            final String path = call.path();
-            if (!call.method().equals("GET")
-                    || !path.split("\\?", 2)[0].endsWith("/branch_protections")) {
-                return answer;
-            }
-            // The landing asks for main's rule alone, the follow for every rule.
-            final boolean shown =
-                    answer.status() == 200 && (!path.contains("page=") || path.endsWith("page=1"));
-            return new ProjectFixture.Reply(200, shown ? List.of(answer.body()) : List.of());
-        }
-        return null;
+    private static boolean arming(List<String> argv) {
+        return argv.contains("sh")
+                && argv.contains("-c")
+                && argv.stream().anyMatch(argument -> argument.contains("custom_hooks_dir"));
     }
 
     /** The push configurations the follow handed to the members, in their order. */
@@ -787,7 +738,7 @@ final class FollowFixture {
         if (custom != null) {
             return custom;
         }
-        if (landing(argv)) {
+        if (ProjectFixture.landing(argv)) {
             return project.runtime.run(argv, input, env, timeout);
         }
         if (argv.contains("hold-starts") || argv.contains("release-starts")) {
@@ -989,9 +940,7 @@ final class FollowFixture {
         if (argv.contains("cat") && argv.getLast().endsWith("admin-token")) {
             return new HostPrograms.Result(0, "matrix-private-token\n");
         }
-        if (argv.contains("sh")
-                && argv.contains("-c")
-                && argv.stream().anyMatch(a -> a.contains("custom_hooks_dir"))) {
+        if (arming(argv)) {
             return new HostPrograms.Result(
                     0,
                     argv.stream()

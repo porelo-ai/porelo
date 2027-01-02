@@ -28,7 +28,7 @@ class HostFollowLandingTest {
 
     /** The project file names two more repositories, and the host carries a read key for each. */
     private void twoMoreCarried() throws Exception {
-        f.landings("one", "two");
+        f.project.landings("one", "two");
         f.centralEntry("one", ONE, 2);
         f.centralEntry("two", TWO, 3);
         f.verified.put(
@@ -414,7 +414,7 @@ class HostFollowLandingTest {
                         return;
                     }
                     final List<String> list = new ArrayList<>(List.of("rev-list"));
-                    list.addAll(only ? arguments.subList(1, arguments.size()) : List.of("--all"));
+                    list.addAll(only ? f.inputs.getLast().lines().toList() : List.of("--all"));
                     try {
                         text.append("repository ").append(name).append("\n");
                         text.append(ProjectTestGit.git(landing.local, list.toArray(String[]::new)))
@@ -451,6 +451,28 @@ class HostFollowLandingTest {
                 .contains(ProjectTestGit.git(code.central, "rev-parse", "refs/heads/main"))
                 .contains(ProjectTestGit.git(code.central, "rev-parse", "refs/heads/task/one"))
                 .doesNotContain(pushed);
+    }
+
+    // Harm: a repository with a long history or many branches can never be armed, so never lands.
+    @Test
+    void aRepositoryOfManyCommitsAndRefsIsArmed() throws Exception {
+        final List<String> refs =
+                java.util.stream.IntStream.range(0, 60_000).mapToObj("%040x"::formatted).toList();
+        final List<String> commits = refs.subList(0, 30_000);
+        f.override =
+                argv ->
+                        argv.stream().anyMatch(argument -> argument.contains("custom_hooks_dir"))
+                                ? new HostPrograms.Result(
+                                        0, "repository code\n" + String.join("\n", commits) + "\n")
+                                : null;
+        new FollowPushes(f.context()).arm("forge", "alpha", "code", refs);
+        assertThat(f.read("/var/lib/porelo-host/arrivals/alpha/code.jsonl").lines())
+                .as("every commit and the arming")
+                .hasSize(30_001);
+        assertThat(f.commands.getLast().stream().mapToInt(String::length).sum())
+                .as("a command line holds 2 MiB at most, these objects are more")
+                .isLessThan(100_000);
+        assertThat(f.inputs.getLast().lines().toList()).containsExactlyElementsOf(refs);
     }
 
     // Harm: a follow killed after a take-off never lands that repository again.

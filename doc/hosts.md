@@ -372,7 +372,7 @@ and the host key a person's machine pinned stay the same.
   `/etc/porelo-host/organization/read/` as export reads it: the organization key, each repository's key pair and
   its entry in the project's `repositories.json`, files 0600 in directories 0700. An entry it adds
   carries `taken_off: true`: its repository was not brought to this host yet, and one of that name made here
-  otherwise is not taken for central's. Landing or migrating the repository takes the mark off.
+  otherwise is not taken for central's. Landing the repository takes the mark off.
 
   With at least one repository in the identity it also writes the marker `organization.added` there, after every
   manifest, so the host follows its organization without a token. An identity without repositories leaves no marker,
@@ -514,10 +514,12 @@ names the repository and the size on its standard error.
 | `diverged` | Both hold commits the other lacks. Use `porelo host pull`, merge `central/main` in a task, then make a person's gathered push. |
 | `cannot-say` | The measurement is unavailable; a reason is supplied. `not-on-host`: the repository was not brought to this host yet, or its landing is unfinished; the follow neither measures nor moves what stands under its name. |
 
-### Landing a carried repository without a token
+### Landing a repository
 
-`porelo-host project migrate` with `{"address": ..., "token": null}` takes a repository the local forge does not hold
-and whose confirmed read key the host carries. It asks central's API nothing and starts no workflow run.
+`porelo-host project migrate` takes a repository the local forge does not hold, always with its read key. With a token
+of the central forge in `{"address": ..., "token": ...}` it first makes that key, or confirms the one the host
+carries, and the token does nothing else. With `"token": null` the host must carry a confirmed key, and central's API
+is asked nothing. No workflow run starts.
 
 1. It checks the address against the organization's forge and the repository's entry, and the read key and the known
    host keys. Without one of them it refuses and central is not asked.
@@ -536,9 +538,12 @@ and whose confirmed read key the host carries. It asks central's API nothing and
    is killed. The token then stays at the forge, and no process holds its value.
 6. It closes `main` to every push, compares the forge's refs with the record, and arms the repository: from then on
    every push is judged, and only what the record's objects reach is listed as `migrated`.
-7. It sets the merge settings as a migration with a token leaves them, and waits until the forge has dealt with the
-   push (`forgejo manager flush-queues`), which would otherwise start a workflow run for every branch and tag. Then it
-   turns Actions on, and the record goes.
+7. It sets the merge settings and waits until the forge has dealt with the push (`forgejo manager flush-queues`),
+   which would otherwise start a workflow run for every branch and tag. Then it turns Actions on, the entry loses its
+   mark `taken_off`, and the record goes.
+
+An entry made for a first landing carries `taken_off: true` until that landing ends, so a run that ends before leaves
+a confirmed key and no claim that the repository is here.
 
 A landing that fails deletes the repository it made, outside the follow's time limit too. It keeps a repository that
 holds a ref the record does not name, with `main` closed and Actions off, or that the forge does not delete, and
@@ -550,12 +555,12 @@ The record alone says that a repository belongs to an unfinished landing. The ne
 | The local forge holds | The next run |
 |---|---|
 | no repository | lands it from the start |
+| an armed repository, whatever its refs are by now | does only the steps after the arming |
 | exactly the record's refs | does only the steps after the push |
 | a part of them | deletes the repository, after a new fetch, and makes it again |
-| every ref of the record in an armed repository, and others beside them | does only the steps after the arming |
 | any other ref | closes `main`, turns Actions off and refuses with 69, naming it |
 | a repository without a record, its entry marked `taken_off` | changes nothing and refuses with 69 |
-| any other repository without a record | sets merge settings and main's rule where it has none, as a migration with a token does |
+| any other repository without a record | sets merge settings, and main's rule where it has none |
 
 ### Deleting a repository without losing a push
 

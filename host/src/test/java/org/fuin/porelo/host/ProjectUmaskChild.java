@@ -26,6 +26,12 @@ public final class ProjectUmaskChild {
                         .as("record directories have explicit private modes")
                         .isEqualTo(0700);
             }
+            // Ended by central, since a repository made here would take the umask under test.
+            host.program =
+                    argv ->
+                            argv.contains("clone")
+                                    ? new HostPrograms.Result(128, "", "fatal: no answer")
+                                    : null;
             final var migrated =
                     host.runInput(
                             "migrate",
@@ -36,7 +42,7 @@ public final class ProjectUmaskChild {
                                             "token",
                                             ProjectFixture.CENTRAL_TOKEN)),
                             "alpha");
-            assertThat(migrated.code()).as(migrated.err()).isZero();
+            assertThat(migrated.code()).as(migrated.err()).isEqualTo(69);
             for (Path path :
                     java.util.List.of(
                             host.keyPath(), Path.of(host.keyPath() + ".pub"), host.manifest())) {
@@ -44,6 +50,8 @@ public final class ProjectUmaskChild {
                         .as("generated keys and records have explicit private modes")
                         .isEqualTo(0600);
             }
+            host.program = argv -> null;
+            host.readKeys();
             final var removed = host.run("remove", "alpha");
             assertThat(removed.code()).as(removed.err()).isZero();
         } catch (Throwable ex) {

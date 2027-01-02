@@ -136,16 +136,12 @@ final class ProjectLanding {
         if (held) {
             final Map<String, String> recorded = recorded(place);
             final Map<String, String> present = refs(runtime, place);
-            // An armed one was whole, and what came since stands before the judge.
-            final boolean whole =
-                    present.equals(recorded)
-                            || present.keySet().containsAll(recorded.keySet())
-                                    && arming.armed(project, place.name());
-            if (!whole) {
+            // An armed one was whole, and what members did since stood before the judge.
+            if (!present.equals(recorded) && !arming.armed(project, place.name())) {
                 ownRefs(forge, place, present, recorded);
             } else {
                 try {
-                    settle(forge, place, present, recorded);
+                    settle(forge, place, recorded);
                 } catch (RuntimeException | IOException ex) {
                     throw left(place, ex, null);
                 }
@@ -296,7 +292,7 @@ final class ProjectLanding {
             if (!refs.isEmpty()) {
                 push(own, place, port, copy);
             }
-            settle(forge, place, refs, refs);
+            settle(forge, place, refs);
         } catch (RuntimeException | IOException ex) {
             undo(own, place, refs, ex, true);
             throw ex;
@@ -368,18 +364,16 @@ final class ProjectLanding {
      * Everything after the push: main closes before the refs are judged, and the repository is
      * armed before the rest opens.
      *
-     * @param refs What the repository must hold.
-     * @param landed What the landing brought.
+     * @param landed What the landing brought, and all the repository holds until it is armed.
      */
-    private void settle(
-            LocalForge forge, Place place, Map<String, String> refs, Map<String, String> landed)
+    private void settle(LocalForge forge, Place place, Map<String, String> landed)
             throws IOException {
         close(forge, place);
-        if (!refs(runtime, place).equals(refs)) {
-            throw new HostRefusal(
-                    69, "the refs of " + place + " are not the ones fetched from central");
-        }
         if (!arming.armed(place.project(), place.name())) {
+            if (!refs(runtime, place).equals(landed)) {
+                throw new HostRefusal(
+                        69, "the refs of " + place + " are not the ones fetched from central");
+            }
             arming.arm(place.account(), place.project(), place.name(), landed.values());
         }
         ProjectMigration.settings(forge, place.route());

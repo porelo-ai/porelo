@@ -54,11 +54,6 @@ class CentralForgeTest {
                         () ->
                                 new CentralForge.Admin() {
                                     @Override
-                                    public String tokenUser() {
-                                        return "central-user";
-                                    }
-
-                                    @Override
                                     public List<DeployKey> list(ProjectAddress address) {
                                         return List.of(new DeployKey(id, "host", "key", true));
                                     }
@@ -113,11 +108,6 @@ class CentralForgeTest {
                 new CentralForge(
                         () ->
                                 new CentralForge.Admin() {
-                                    @Override
-                                    public String tokenUser() {
-                                        return "central-user";
-                                    }
-
                                     @Override
                                     public List<DeployKey> list(ProjectAddress address) {
                                         lists.incrementAndGet();
@@ -206,11 +196,6 @@ class CentralForgeTest {
                 new CentralForge(
                         () ->
                                 new CentralForge.Admin() {
-                                    @Override
-                                    public String tokenUser() {
-                                        return "central-user";
-                                    }
-
                                     @Override
                                     public List<DeployKey> list(ProjectAddress address) {
                                         return List.of();

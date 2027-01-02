@@ -67,9 +67,19 @@ final class ProjectFixture implements AutoCloseable {
     Consumer<Call> beforeCall = call -> {};
 
     /** Answers a request in place of the fixture's own forge, or null to leave it to that one. */
-    Function<Call, Reply> forge = call -> null;
+    Function<Call, Reply> forge = this::landingReply;
 
-    Function<List<String>, HostPrograms.Result> program = argv -> null;
+    Function<List<String>, HostPrograms.Result> program = this::landingProgram;
+
+    /**
+     * Central and this host's forge as real git repositories, by name. The first landing of a name
+     * makes them.
+     */
+    final Map<String, LandingForge> landings = new TreeMap<>();
+
+    /** The port this host's forge answers git on, as its settings name it. */
+    int gitPort = 3012;
+
     String home = "/home/forge";
     String uid = "1234";
     String localCommits = "a".repeat(40) + "\n";
@@ -104,7 +114,7 @@ final class ProjectFixture implements AutoCloseable {
                 "/run/user/1234/porelo-forge",
                 "/tmp",
                 "/usr/sbin");
-        write("/etc/porelo-host/forge.conf", "account=forge\nhost=build-host\n");
+        write("/etc/porelo-host/forge.conf", "account=forge\nhost=build-host\ngit_port=3012\n");
         write("/etc/porelo-host/people/alice.conf", person("member=host-admin\n", false, false));
         write("/etc/porelo-host/people/bob.conf", person("member=host-admin\n", false, false));
         write(
@@ -188,12 +198,6 @@ final class ProjectFixture implements AutoCloseable {
         return responseBytes(response(call));
     }
 
-    /** The user name the forge was last told to read central with. */
-    @org.jspecify.annotations.Nullable Object migratedAs;
-
-    /** The user name the central forge's adapter declares. */
-    String centralUser = "central-user";
-
     CentralForge central(char[] token) {
         final String supplied = new String(token);
         return new CentralForge(
@@ -205,11 +209,6 @@ final class ProjectFixture implements AutoCloseable {
                         throw new ForgeAdminRefused(ForgeAdminRefused.Reason.CREDENTIAL_REFUSED);
                     }
                     return new CentralForge.Admin() {
-                        @Override
-                        public String tokenUser() {
-                            return centralUser;
-                        }
-
                         private List<Map<String, Object>> mine(ProjectAddress address) {
                             return centralKeys.stream()
                                     .filter(
@@ -499,9 +498,16 @@ final class ProjectFixture implements AutoCloseable {
     /** The arming of a landed repository, which only a landing may ask for. */
     ProjectLanding.Arming arming =
             new ProjectLanding.Arming() {
+                private LandingForge landing(String repository) {
+                    return landings.values().stream()
+                            .filter(each -> each.names(repository))
+                            .findFirst()
+                            .orElseThrow(() -> new AssertionError("nothing lands here"));
+                }
+
                 @Override
                 public boolean armed(String project, String repository) {
-                    throw new AssertionError("nothing lands here");
+                    return landing(repository).armed(project, repository);
                 }
 
                 @Override
@@ -510,9 +516,90 @@ final class ProjectFixture implements AutoCloseable {
                         String project,
                         String repository,
                         java.util.Collection<String> objects) {
-                    throw new AssertionError("nothing lands here");
+                    landing(repository).arm(account, project, repository, objects);
                 }
             };
+
+    /** Gives central and this host's forge real git repositories of these names from now on. */
+    void landings(String... names) throws Exception {
+        for (String name : names) {
+            landings.put(name, new LandingForge(this, name, gitPort));
+        }
+    }
+
+    /** Whether a command belongs to a landing, or works on what one has made. */
+    static boolean landing(List<String> argv) {
+        return argv.contains("for-each-ref")
+                || argv.contains("flush-queues")
+                || argv.stream()
+                        .anyMatch(
+                                argument ->
+                                        argument.contains("porelo-project-landing-")
+                                                || argument.startsWith(
+                                                        "porelo-host-landing-push-"));
+    }
+
+    private HostPrograms.Result landingProgram(List<String> argv) {
+        if (!landing(argv)) return null;
+        if (argv.contains("clone")) {
+            final String address = argv.get(argv.size() - 2);
+            final String name =
+                    address.substring(address.lastIndexOf('/') + 1, address.length() - 4);
+            if (!landings.containsKey(name)) {
+                try {
+                    landings(name);
+                } catch (Exception ex) {
+                    throw new AssertionError(ex);
+                }
+            }
+        }
+        HostPrograms.Result answer = null;
+        for (var each : landings.entrySet()) {
+            final String file = "/" + each.getKey() + ".git";
+            final boolean names =
+                    argv.stream()
+                            .anyMatch(
+                                    argument ->
+                                            argument.toLowerCase(Locale.ROOT)
+                                                    .endsWith(file.toLowerCase(Locale.ROOT)));
+            if (names) return each.getValue().program(argv);
+        }
+        // A command that names no repository works on the scratch copy; a token is known to all,
+        // and the forge's queue is one for all.
+        for (LandingForge each : landings.values()) {
+            if (answer == null
+                    || argv.contains("generate-access-token")
+                    || argv.contains("flush-queues")) {
+                answer = each.program(argv);
+            }
+        }
+        return answer;
+    }
+
+    private Reply landingReply(Call call) {
+        final String path = call.path().split("\\?", 2)[0];
+        if (replies.containsKey(call.method() + " " + path.substring("/api/v1".length()))) {
+            return null;
+        }
+        for (var each : landings.entrySet()) {
+            final String held = "alpha/" + each.getKey();
+            if (each.getValue().repository == null && repositories.containsKey(held)) continue;
+            final Reply answer = each.getValue().reply(call);
+            if (answer == null) continue;
+            final var repository = each.getValue().repository;
+            if (repository == null) repositories.remove(held);
+            else repositories.put(held, repository);
+            if (!call.method().equals("GET") || !path.endsWith("/branch_protections")) {
+                return answer;
+            }
+            // The landing asks for main's rule alone, the follow for every rule.
+            final boolean shown =
+                    answer.status() == 200
+                            && (!call.path().contains("page=") || call.path().endsWith("page=1"));
+            return new Reply(200, shown ? List.of(answer.body()) : List.of());
+        }
+        return null;
+    }
 
     HostProject project() {
         return new HostProject(
@@ -802,19 +889,6 @@ final class ProjectFixture implements AutoCloseable {
             }
             packages.put(parts[1], new ArrayList<>());
             return new Reply(204, null);
-        }
-        if (path.equals("/repos/migrate")) {
-            final Map<?, ?> body = (Map<?, ?>) call.body;
-            migratedAs = body.get("auth_username");
-            repositories.put(
-                    body.get("repo_owner") + "/" + body.get("repo_name"),
-                    new LinkedHashMap<>(
-                            Map.of(
-                                    "name",
-                                    body.get("repo_name"),
-                                    "original_url",
-                                    body.get("clone_addr"))));
-            return new Reply(201, Map.of());
         }
         if (parts[0].equals("repos")) {
             final String name = parts[1] + "/" + parts[2];

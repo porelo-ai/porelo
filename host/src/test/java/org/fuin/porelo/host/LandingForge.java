@@ -57,6 +57,46 @@ final class LandingForge implements ProjectLanding.Arming {
 
     private long nextToken = 1;
 
+    /** The act after which the run is ended as by a signal, or none. */
+    String endsAfter = "";
+
+    private boolean ended;
+
+    /** The end of a run by a signal: whatever it still does reaches neither forge nor central. */
+    static final class Ended extends Error {}
+
+    /** Lets another run begin, which finds only what the ended one left. */
+    void nextRun() {
+        ended = false;
+        endsAfter = "";
+        acts.clear();
+        // An ended run cannot take its tokens back; what the next one leaves is its own.
+        tokens.clear();
+    }
+
+    /** An exchange with a repository, which a file can fail. */
+    private interface Exchange<T> {
+        T run() throws IOException;
+    }
+
+    private <T> T alive(Exchange<T> exchange) {
+        if (ended) {
+            throw new Ended();
+        }
+        final int before = acts.size();
+        final T answer;
+        try {
+            answer = exchange.run();
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+        if (acts.subList(before, acts.size()).contains(endsAfter)) {
+            ended = true;
+            throw new Ended();
+        }
+        return answer;
+    }
+
     LandingForge(ProjectFixture host) throws Exception {
         this(host, "code", 3012);
         host.write(
@@ -134,9 +174,23 @@ final class LandingForge implements ProjectLanding.Arming {
                 new LinkedHashMap<>(Map.of("name", name, "original_url", "", "has_actions", true));
     }
 
+    /** Takes the repository from the forge with everything that stands at it. */
+    void lose() throws IOException {
+        if (repository != null) {
+            host.files.removeTree(local);
+        }
+        repository = null;
+        rule = null;
+        armed = null;
+    }
+
+    boolean names(String repository) {
+        return name.equalsIgnoreCase(repository);
+    }
+
     @Override
     public boolean armed(String project, String repository) {
-        return armed != null;
+        return alive(() -> armed != null);
     }
 
     @Override
@@ -145,11 +199,15 @@ final class LandingForge implements ProjectLanding.Arming {
             String project,
             String repository,
             java.util.Collection<String> objects) {
-        act("arm");
-        if (refused.equals("arm")) {
-            throw new HostRefusal(69, "the forge could not arm alpha/code");
-        }
-        armed = List.copyOf(objects);
+        alive(
+                () -> {
+                    act("arm");
+                    if (refused.equals("arm")) {
+                        throw new HostRefusal(69, "the forge could not arm alpha/code");
+                    }
+                    armed = List.copyOf(objects);
+                    return armed;
+                });
     }
 
     private void act(String act) {
@@ -158,11 +216,7 @@ final class LandingForge implements ProjectLanding.Arming {
     }
 
     Reply reply(Call call) {
-        try {
-            return exchange(call);
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
-        }
+        return alive(() -> exchange(call));
     }
 
     private Reply exchange(Call call) throws IOException {
@@ -190,9 +244,8 @@ final class LandingForge implements ProjectLanding.Arming {
                 call.body() == null ? Map.of() : ProjectFixture.copy((Map<?, ?>) call.body());
         final boolean making =
                 call.method().equals("POST")
-                        && (path.equals("/api/v1/orgs/alpha/repos") && name.equals(body.get("name"))
-                                || path.equals("/api/v1/repos/migrate")
-                                        && name.equals(body.get("repo_name")));
+                        && path.equals("/api/v1/orgs/alpha/repos")
+                        && name.equals(body.get("name"));
         if (!making && !path.equals(route) && !path.startsWith(route + "/")) {
             return null;
         }
@@ -211,15 +264,6 @@ final class LandingForge implements ProjectLanding.Arming {
                 return new Reply(409, Map.of());
             }
             make();
-            if (path.endsWith("/migrate")) {
-                ProjectTestGit.git(
-                        local,
-                        "fetch",
-                        "-q",
-                        central.toString(),
-                        "+refs/heads/*:refs/heads/*",
-                        "+refs/tags/*:refs/tags/*");
-            }
             return new Reply(201, repository);
         }
         if (repository == null) {
@@ -243,10 +287,7 @@ final class LandingForge implements ProjectLanding.Arming {
 
     private Reply repository(Call call, Map<String, Object> body) throws IOException {
         if (call.method().equals("DELETE")) {
-            host.files.removeTree(local);
-            repository = null;
-            rule = null;
-            armed = null;
+            lose();
             return new Reply(204, null);
         }
         repository.putAll(body);
@@ -271,11 +312,7 @@ final class LandingForge implements ProjectLanding.Arming {
     }
 
     HostPrograms.Result program(List<String> argv) {
-        try {
-            return execute(argv);
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
-        }
+        return alive(() -> execute(argv));
     }
 
     private HostPrograms.Result execute(List<String> argv) throws IOException {

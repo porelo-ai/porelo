@@ -42,8 +42,9 @@ final class ProjectReadKeys {
     private static final Duration BUNDLE = Duration.ofSeconds(60);
 
     /**
-     * True in an entry whose repository was not brought to this host: its key came with an import,
-     * or stayed at central when the repository was taken off. Absent in every other.
+     * True in an entry whose repository was not brought to this host: its first landing has not
+     * ended, its key came with an import, or stayed at central when the repository was taken off.
+     * Absent in every other.
      */
     static final String TAKEN_OFF = "taken_off";
 

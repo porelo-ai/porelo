@@ -972,6 +972,21 @@ final class ProjectRuntime {
                 limits().machines(COMMAND));
     }
 
+    /** Runs a command in the forge whose output is as long as a repository's history. */
+    HostPrograms.Result collect(String account, List<String> arguments, byte[] input)
+            throws IOException {
+        final var output = new java.io.ByteArrayOutputStream();
+        final var result =
+                transfers.run(
+                        execCommand(account, arguments, true),
+                        new java.io.ByteArrayInputStream(input),
+                        output,
+                        SAFE_ENV,
+                        limits().machines(COMMAND));
+        return new HostPrograms.Result(
+                result.exitCode(), output.toString(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     void bundle(String account, Path copy, java.io.OutputStream output) throws IOException {
         final var argv =
                 List.of(

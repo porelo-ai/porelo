@@ -2605,7 +2605,7 @@ compares from the host's own forge with the forge administrator's token. It hold
 alone, since the prompt for the central token and the fetch from the central forge can take minutes in which a removal
 of the forge is not to be refused, and reads the port again while it holds it. While the forge is being taken out, when
 its lock file is missing or cannot be checked, or when the port has changed, no clone starts and the check ends with 69.
-`porelo-host project migrate` without a token keeps the same rule for its one push into the host's own forge. Its token
+`porelo-host project migrate` keeps the same rule for its one push into the host's own forge. Its token
 is made for that push, may only write repositories, and is deleted after it.
 
 ## A closed resolver is shown by the firewall's count, not by silence

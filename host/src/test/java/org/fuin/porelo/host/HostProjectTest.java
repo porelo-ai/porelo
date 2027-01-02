@@ -1037,10 +1037,13 @@ class HostProjectTest {
         assertThat(host.commands.stream().anyMatch(argv -> argv.contains("-y")))
                 .as("a missing public half is recovered with ssh-keygen -y")
                 .isEqualTo(missingPublic);
-        assertThat(host.mergeStyle).as("main is fast-forward-only").containsKey("alpha/code");
-        assertThat(host.protectedBranches)
+        final LandingForge landed = host.landings.get("code");
+        assertThat(landed.repository)
+                .as("main is fast-forward-only")
+                .containsEntry("default_merge_style", "fast-forward-only");
+        assertThat(landed.rule)
                 .as("main protection was installed")
-                .containsKey("alpha/code");
+                .containsEntry("enable_push", false);
     }
 
     // Harm: a landed repository cannot be registered again, so its rules are never repaired.
@@ -1497,7 +1500,7 @@ class HostProjectTest {
         registeredKeys();
         assertThat(host.off(null).code()).isZero();
         assertThat(onlyEntry().get("taken_off")).isEqualTo(true);
-        host.replies.put("POST /repos/migrate", new Reply(503, Map.of()));
+        host.replies.put("POST /orgs/alpha/repos", new Reply(503, Map.of()));
         refused(migrate(ADDRESS), 69, "HTTP 503");
         assertThat(onlyEntry().get("taken_off")).as("the repository is not there").isEqualTo(true);
         host.replies.clear();

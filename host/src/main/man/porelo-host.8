@@ -587,13 +587,14 @@ A partial removal keeps its record for retry.
 .TP
 .B project migrate <project>
 Read one JSON object containing address and token (or null) from standard input.
-Migrate the repository, install a read-only deploy key and protect main.
-The token stays in memory and the private forge request.
+With a token, first install a read-only deploy key at the central forge, or confirm the
+one the host carries; the token stays in memory and does nothing else. With a null token
+the host must carry a confirmed read key, and central's API is asked nothing.
 .IP
-With a null token, land a repository whose confirmed read key the host carries:
+Then land the repository:
 fetch central's branches and tags with that key, make the repository with
 Actions off and main closed to everybody but this push, push them, arm it so that
-every later push is judged, then arrange it as a migration with a token does. Central's API is asked nothing and no
+every later push is judged, then set its merge settings and turn Actions on. No
 workflow run starts. Nothing is made before the fetch succeeded.
 A failed landing deletes the repository it made, or exits 69 naming the one it
 keeps; the next run finishes a whole one, and makes an incomplete one anew.

@@ -133,7 +133,8 @@ class HostFollowProjectsTest {
         final Instant takingSince = f.now;
         f.project.beforeCall =
                 call -> {
-                    if (!call.path().startsWith("/api/v1/repos/migrate")) return;
+                    if (!call.method().equals("POST")
+                            || !call.path().equals("/api/v1/orgs/alpha/repos")) return;
                     snapshots.add(f.item());
                     f.now = f.now.plusSeconds(1);
                     publications.add(f.json(FollowFixture.ORG + "central/alpha.json"));
@@ -245,7 +246,7 @@ class HostFollowProjectsTest {
                                 "required",
                                 "central",
                                 "https://forge.example.org/acme/extra.git")));
-        f.project.replies.put("POST /repos/migrate", new ProjectFixture.Reply(503, null));
+        f.project.replies.put("POST /orgs/alpha/repos", new ProjectFixture.Reply(503, null));
         f.passThenRefresh(ProjectFixture.CENTRAL_TOKEN);
         assertThat(f.item())
                 .containsEntry("state", "waiting-for-token")
@@ -440,7 +441,7 @@ class HostFollowProjectsTest {
         final var publications = new ArrayList<Map<String, Object>>();
         f.project.beforeCall =
                 call -> {
-                    if (call.path().equals("/api/v1/repos/migrate")) {
+                    if (call.path().equals("/api/v1/orgs/alpha/repos")) {
                         snapshots.add(f.item());
                         publications.add(f.json(FollowFixture.ORG + "central/alpha.json"));
                     }
@@ -496,11 +497,11 @@ class HostFollowProjectsTest {
                 fields("review", "required", "central", "https://forge.example.org/acme/extra.git");
         f.verified.put("repositories", fields("one", repository, "two", repository));
         f.run();
-        f.project.replies.put("POST /repos/migrate", new ProjectFixture.Reply(503, null));
+        f.project.replies.put("POST /orgs/alpha/repos", new ProjectFixture.Reply(503, null));
         final var attempts = new java.util.concurrent.atomic.AtomicInteger();
         f.project.beforeCall =
                 call -> {
-                    if (call.path().equals("/api/v1/repos/migrate")) attempts.incrementAndGet();
+                    if (call.path().equals("/api/v1/orgs/alpha/repos")) attempts.incrementAndGet();
                 };
         f.refresh(ProjectFixture.CENTRAL_TOKEN);
         assertThat(attempts.get())
@@ -744,7 +745,7 @@ class HostFollowProjectsTest {
         f.verified.put(
                 "repositories",
                 fields("one", central("one"), "two", central("two"), "three", central("three")));
-        f.landings("one");
+        f.project.landings("one");
         f.centralRefuses("one");
         assertThat(takings())
                 .isNotEmpty()
@@ -772,7 +773,7 @@ class HostFollowProjectsTest {
         f.migrated();
         f.centralEntry(entry, "https://forge.example.org/acme/" + entry + ".git", 2);
         f.verified.put("repositories", fields("component", central("Engine")));
-        f.landings("Engine");
+        f.project.landings("Engine");
         f.centralRefuses("Engine");
         assertThat(takings().isEmpty())
                 .as("the entry %s is no key for acme/Engine", entry)
@@ -1108,7 +1109,8 @@ class HostFollowProjectsTest {
         // Nothing waits once the migration is done, so the token is refused before any call.
         assertThatThrownBy(() -> f.refresh(ProjectFixture.CENTRAL_TOKEN))
                 .hasMessageContaining("nothing on this host waits for a token");
-        assertThat(f.project.calls).noneMatch(call -> call.path().equals("/api/v1/repos/migrate"));
+        assertThat(f.project.calls)
+                .noneMatch(call -> call.path().equals("/api/v1/orgs/alpha/repos"));
         assertThat(f.commands.toString() + f.journal).doesNotContain(ProjectFixture.CENTRAL_TOKEN);
     }
 
@@ -1132,7 +1134,7 @@ class HostFollowProjectsTest {
     @Test
     void anOldMigrationRefusalIsCombinedWithCurrentOrganizationReasons() throws Exception {
         f.forge();
-        f.project.replies.put("POST /repos/migrate", new ProjectFixture.Reply(503, null));
+        f.project.replies.put("POST /orgs/alpha/repos", new ProjectFixture.Reply(503, null));
         f.refresh(ProjectFixture.CENTRAL_TOKEN);
         f.project().put("address", "bad-address");
         f.run();
@@ -1293,7 +1295,7 @@ class HostFollowProjectsTest {
     @Test
     void inProcessProjectRefusalsKeepTheirSafeDiagnosticAndOriginalExit() throws Exception {
         f.forge();
-        f.project.replies.put("POST /repos/migrate", new ProjectFixture.Reply(403, null));
+        f.project.replies.put("POST /orgs/alpha/repos", new ProjectFixture.Reply(403, null));
         f.refresh(ProjectFixture.CENTRAL_TOKEN);
         assertThat(f.item().get("migrate_refused")).asString().contains("exit 65");
         assertThat(f.journal.toString()).contains("(exit 65)");

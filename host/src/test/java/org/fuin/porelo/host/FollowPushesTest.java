@@ -64,6 +64,9 @@ class FollowPushesTest {
 
     private String listed = "";
 
+    /** What the script reads on its standard input. */
+    private String objects = "";
+
     /** Runs the script for the project 'shop' and returns its exit code. */
     private int arm(final String... repositories) throws Exception {
         final List<String> command =
@@ -78,6 +81,7 @@ class FollowPushesTest {
         final Process process =
                 new ProcessBuilder(command)
                         .redirectErrorStream(true)
+                        .redirectInput(Files.writeString(dir.resolve("objects"), objects).toFile())
                         .directory(dir.toFile())
                         .start();
         listed = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -111,10 +115,12 @@ class FollowPushesTest {
         final String landed = HostProjectCentralCheckTest.commit(app, "refs/heads/main", null);
         HostProjectCentralCheckTest.commit(app, "refs/heads/pushed", landed);
 
-        assertThat(arm("=app", landed)).isZero();
+        objects = landed + "\n";
+        assertThat(arm("=app", "-")).isZero();
         assertThat(listed).isEqualTo("repository app\n" + landed + "\n");
         assertThat(Files.readSymbolicLink(hook("app"))).isEqualTo(judge);
         assertThat(hook("other")).doesNotExist();
+        objects = "";
         assertThat(arm("=app")).isZero();
         assertThat(listed).as("a repository without commits").isEqualTo("repository app\n");
         assertThat(arm("=gone")).as("a repository that is not there").isEqualTo(5);

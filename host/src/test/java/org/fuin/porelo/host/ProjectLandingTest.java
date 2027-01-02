@@ -1,6 +1,7 @@
 package org.fuin.porelo.host;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -84,6 +85,10 @@ class ProjectLandingTest {
         return answer;
     }
 
+    private Answer migrateWithToken() {
+        return migrate(ProjectFixture.ADDRESS, ProjectFixture.CENTRAL_TOKEN);
+    }
+
     private Answer land() {
         final Answer answer = migrate(ProjectFixture.ADDRESS, null);
         assertThat(host.centralCalls).as("central's API is asked nothing").isEmpty();
@@ -159,17 +164,53 @@ class ProjectLandingTest {
                 .doesNotContain("refs/pull", "refs/notes");
     }
 
-    // Harm: a landed repository ends with a weaker protection than a migrated one.
+    // Harm: a member's push before the next follow is never judged.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aTokenMigrationArmsBeforeItOpensTheRepository(boolean firstOne) throws Exception {
+        if (firstOne) {
+            Files.writeString(host.manifest(), "[]");
+        }
+        landed(migrateWithToken());
+        assertThat(forge.acts).containsExactlyElementsOf(WHOLE);
+        assertThat(takenOff()).isFalse();
+    }
+
+    // Harm: a migration broken off can be neither repeated nor undone.
+    @ParameterizedTest
+    @CsvSource({"token", "no token", "take off"})
+    void aTokenMigrationThatDiedAfterTheMakingIsFinishedByTheNext(String next) throws Exception {
+        markTakenOff();
+        forge.endsAfter = "make";
+        assertThatThrownBy(this::migrateWithToken).isInstanceOf(LandingForge.Ended.class);
+        forge.nextRun();
+        assertThat(forge.repository).as("the forge made it").isNotNull();
+        if (next.equals("take off")) {
+            final Answer off = host.off(null);
+            assertThat(off.code()).as(off.err()).isZero();
+            assertThat(forge.repository).isNull();
+            assertThat(unfinished()).isFalse();
+            return;
+        }
+        host.centralCalls.clear();
+        landed(next.equals("token") ? migrateWithToken() : land());
+        assertThat(takenOff()).isFalse();
+    }
+
+    // Harm: the entry says that a repository is here which no run ever made.
     @Test
-    void theRuleThatStaysIsTheTokenMigrationsFieldForField() throws Exception {
-        landed(land());
-        final var landed = forge.rule;
-        forge.rule = null;
-        forge.repository = null;
-        host.files.removeTree(forge.local);
-        final Answer migrated = migrate(ProjectFixture.ADDRESS, ProjectFixture.CENTRAL_TOKEN);
-        assertThat(migrated.code()).as(migrated.err()).isZero();
-        assertThat(landed).isEqualTo(forge.rule);
+    void aFirstTokenMigrationThatCentralRefusesLeavesAnEntryThatClaimsNothing() throws Exception {
+        Files.writeString(host.manifest(), "[]");
+        forge.centralAnswer =
+                new HostPrograms.Result(128, "", "git@x: Permission denied (publickey).\n");
+        final Answer answer = migrateWithToken();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("refused the project's read key");
+        nothingWasMade();
+        assertThat(takenOff()).as("the key stands, the repository is not here").isTrue();
+        forge.centralAnswer = null;
+        landed(migrateWithToken());
+        assertThat(takenOff()).isFalse();
     }
 
     @ParameterizedTest
@@ -477,6 +518,21 @@ class ProjectLandingTest {
                 .as("no second arming, which would list the work")
                 .containsExactly("rule false", "settings", "actions true");
         assertThat(LandingForge.refs(forge.local)).contains("refs/heads/foreign");
+        assertThat(unfinished()).isFalse();
+    }
+
+    // Harm: a member's deletion of a branch has the next run delete the armed repository.
+    @Test
+    void anArmedLandingIsFinishedWhateverAMemberDeletedSince() throws Exception {
+        forge.unfinished(forge.wanted(), "refs/heads/*:refs/heads/*");
+        forge.armed = List.of();
+        foreign();
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(forge.acts).containsExactly("rule false", "settings", "actions true");
+        assertThat(LandingForge.refs(forge.local))
+                .contains("refs/heads/foreign")
+                .doesNotContain("refs/tags/v1");
         assertThat(unfinished()).isFalse();
     }
 

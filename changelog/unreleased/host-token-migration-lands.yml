@@ -1,0 +1,2 @@
+title: "`porelo-host project migrate` with a token brings a repository as it does without one: it is armed before it opens, so every push is judged from the start, and a migration that broke off is finished by the next one or taken off"
+type: fixed

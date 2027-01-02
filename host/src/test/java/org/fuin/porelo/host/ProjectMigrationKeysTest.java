@@ -26,7 +26,10 @@ class ProjectMigrationKeysTest {
 
     @BeforeEach
     void setup() throws Exception {
-        host = new ProjectFixture(Files.createTempDirectory(Path.of("target"), "migration-keys-"));
+        host =
+                new ProjectFixture(
+                        Files.createTempDirectory(
+                                Path.of("target").toAbsolutePath(), "migration-keys-"));
         host.add();
     }
 
@@ -62,15 +65,6 @@ class ProjectMigrationKeysTest {
                                 assertThat(key.get("read_only"))
                                         .as("central has read access only")
                                         .isEqualTo(true));
-    }
-
-    // Harm: the forge reads central with a user name of another forge, and no migration works.
-    @Test
-    void the_forge_reads_central_with_the_user_name_of_centrals_adapter() {
-        host.centralUser = "another-user";
-        final var answer = migrate();
-        assertThat(answer.code()).as(answer.err()).isZero();
-        assertThat(host.migratedAs).isEqualTo("another-user");
     }
 
     @Test
