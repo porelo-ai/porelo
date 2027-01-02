@@ -537,7 +537,9 @@ is asked nothing. No workflow run starts.
 5. It pushes every ref at once (`git push --atomic`) to the forge's git port on loopback, holding the forge's lock,
    with a token made for this push that is deleted after it. Git runs bound to porelo-host's life, as every git that gets
    a forge's token does: in a process namespace of its own (`unshare`, `setpriv`), which the kernel ends when porelo-host
-   is killed. The token then stays at the forge, and no process holds its value.
+   is killed. The token then stays at the forge, and no process holds its value. The forge may take 10 minutes
+   (`limits.services`) to check what came, which the host's gate before the forge grants every push, a person's too. A
+   refused push is reported with git's own words.
 6. It closes `main` to every push, compares the forge's refs with the fetched ones, and arms the repository: from then
    on every push is judged, and only what the record's objects reach is listed as `migrated`. The list stands under the
    project and the repository's final name.

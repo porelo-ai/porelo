@@ -402,7 +402,11 @@ class ProjectLandingTest {
         final Answer answer = land();
         assertThat(answer.code()).isEqualTo(69);
         assertThat(answer.err())
-                .contains("did not take the push", "alpha/code stays unfinished", "HTTP 500");
+                .contains(
+                        "did not take the push",
+                        "(git exit 1): ! [remote rejected] main -> main (pre-receive hook declined)",
+                        "alpha/code stays unfinished",
+                        "HTTP 500");
         assertThat(unfinished()).isTrue();
         forge.refused = "";
         forge.onAct = act -> {};

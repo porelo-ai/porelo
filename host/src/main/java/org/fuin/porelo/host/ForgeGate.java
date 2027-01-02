@@ -7,11 +7,13 @@ import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /** One accepted forge connection; each request is checked before any upstream bytes are sent. */
@@ -31,18 +33,32 @@ final class ForgeGate {
         Set<String> read();
     }
 
+    /** What git sends a push to, and nothing below another path. */
+    private static final Pattern PUSH = Pattern.compile("/[^/]+/[^/]+/git-receive-pack");
+
     private final String mode;
     private final Login login;
     private final Hosts hosts;
     private final Upstream upstream;
+    private final Duration push;
 
     ForgeGate(String mode, Login login, Hosts hosts, Upstream upstream) {
+        this(mode, login, hosts, upstream, ProjectLanding.TRANSFER);
+    }
+
+    /**
+     * A gate before the forge.
+     *
+     * @param push how long the forge may take to answer a push
+     */
+    ForgeGate(String mode, Login login, Hosts hosts, Upstream upstream, Duration push) {
         if (!Set.of("web", "git", "runner").contains(mode))
             throw new IllegalArgumentException("Unknown gate mode");
         this.mode = mode;
         this.login = login;
         this.hosts = hosts;
         this.upstream = upstream;
+        this.push = push;
     }
 
     static ForgeGate installed(
@@ -69,10 +85,12 @@ final class ForgeGate {
                                         .user()
                                         .getName()),
                 upstream,
-                files);
+                files,
+                runtime.limits().services(ProjectLanding.TRANSFER));
     }
 
-    static ForgeGate installed(String mode, Login login, Path upstream, ProjectFiles files) {
+    static ForgeGate installed(
+            String mode, Login login, Path upstream, ProjectFiles files, Duration push) {
         return new ForgeGate(
                 mode,
                 login,
@@ -93,7 +111,8 @@ final class ForgeGate {
                         channel.close();
                         throw ex;
                     }
-                });
+                },
+                push);
     }
 
     void serve(InputStream in, OutputStream out) throws IOException {
@@ -208,6 +227,12 @@ final class ForgeGate {
                 if (chunked) GateHttp.chunks(in, connection.output, true, false);
                 else GateHttp.fixed(in, connection.output, Long.parseLong(length));
                 connection.output.flush();
+                // The forge says nothing while it checks what a push brought, and a large one takes
+                // it minutes: given up here, it would take the push and the pusher hear it failed.
+                if (request.method().equals("POST")
+                        && PUSH.matcher(ForgeRoutes.route(request.target())).matches()) {
+                    connection.readDeadline(push);
+                }
                 response = GateHttp.response(connection.input);
             } catch (IOException ex) {
                 GateHttp.reply(out, request.method(), 502, false, new byte[0]);

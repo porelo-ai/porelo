@@ -43,7 +43,12 @@ class ForgeGateInstalledTest {
             assertThat(ForgeRoutes.hosts(files.text(files.etc.resolve("forge.conf"), false)))
                     .contains("host.localhost:3000");
         final var gate =
-                ForgeGate.installed("web", () -> "person", root.resolve("absent.sock"), files);
+                ForgeGate.installed(
+                        "web",
+                        () -> "person",
+                        root.resolve("absent.sock"),
+                        files,
+                        ProjectLanding.TRANSFER);
         final var out = new ByteArrayOutputStream();
         gate.serve(new ByteArrayInputStream(REQUEST.getBytes(StandardCharsets.US_ASCII)), out);
         assertThat(out.toString(StandardCharsets.US_ASCII))

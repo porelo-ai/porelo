@@ -14,6 +14,7 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.FutureTask;
@@ -22,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class ForgeGateSocketTest {
@@ -29,6 +31,28 @@ class ForgeGateSocketTest {
     private final AtomicInteger logins = new AtomicInteger();
 
     record Answer(String response, GateHttp.Request forwarded, byte[] body) {}
+
+    /** How long the forge thinks before it answers, and the silence the gate takes from it. */
+    private Duration thinks = Duration.ZERO;
+
+    private int silence = 60;
+
+    // Harm: a large push the forge took is told to the one who pushed as failed, since the forge
+    // says nothing while it checks it.
+    @ParameterizedTest
+    @CsvSource({
+        "POST, /alpha/code.git/git-receive-pack, 200",
+        "POST, /alpha/code.git/git-upload-pack, 502",
+        "GET, /alpha/code.git/git-receive-pack, 502",
+        "POST, /api/v1/repos/alpha/code/contents/git-receive-pack, 502"
+    })
+    void onlyAPushIsGivenTheTimeOfALanding(String method, String target, int status)
+            throws Exception {
+        thinks = Duration.ofMillis(1500);
+        silence = 1;
+        final var answer = request("git", method, target, "", "Authorization", "Basic eDp5");
+        assertThat(answer.response()).startsWith("HTTP/1.1 " + status + " ");
+    }
 
     private Answer request(
             String mode, String method, String target, String body, String... headers)
@@ -85,6 +109,7 @@ class ForgeGateSocketTest {
                                                             received.headers()
                                                                     .first("Content-Length")));
                                         body.set(bytes.toByteArray());
+                                        Thread.sleep(thinks);
                                         GateHttp.write(accepted.output, response);
                                     } catch (IOException ex) {
                                         // A deliberately incomplete request closes the upstream
@@ -106,7 +131,7 @@ class ForgeGateSocketTest {
                                     final var upstream =
                                             SocketChannel.open(StandardProtocolFamily.UNIX);
                                     upstream.connect(UnixDomainSocketAddress.of(path));
-                                    return new GateConnection(upstream);
+                                    return new GateConnection(upstream, true, silence);
                                 });
                 final var answer = new ByteArrayOutputStream();
                 gate.serve(

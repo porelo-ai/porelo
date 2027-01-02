@@ -540,7 +540,8 @@ final class ProjectLanding {
                             + place
                             + " (git exit "
                             + pushed.exitCode()
-                            + ")");
+                            + ")"
+                            + pushed.words());
         }
     }
 
