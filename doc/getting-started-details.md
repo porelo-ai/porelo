@@ -96,8 +96,8 @@ it as `MISSING`, names the package and says the machine is not ready.
 Two packages: `porelo` is the tool, `porelo-agent-<name>` is one agent. Porelo finds agents at
 runtime, so a new agent needs no new release of Porelo.
 
-`releases` holds released versions. To follow every build of
-`main` as well, see [snapshots](#snapshots).
+The commands name two sources: `releases` holds released versions, `snapshots` every build of
+`main`. See [snapshots](#snapshots) for which version is installed.
 
 ### Debian and Ubuntu
 
@@ -108,7 +108,8 @@ runtime, so a new agent needs no new release of Porelo.
   is written here, on a page served from elsewhere than the key, so one compromised server cannot change both.
 
 - **Dearmor the key.** `apt` wants the binary form at `/usr/share/keyrings/porelo.gpg`. The armored `.asc` fails
-  with a verification error that never mentions the format.
+  with a verification error that never mentions the format. `--yes` replaces a key file that is already there;
+  without it `gpg` asks, and takes the next pasted line as the answer.
 
 - **What Porelo recommends comes along**: the message filter, the ecosystem adapters
   `porelo-ecosystem-maven`, `porelo-ecosystem-gradle`, `porelo-ecosystem-npm`, `porelo-ecosystem-pip` and
@@ -142,8 +143,12 @@ The runtime stays when Porelo's package is removed; run the script's `remove` ac
 
       sudo dnf install --setopt=install_weak_deps=False porelo porelo-message-filter porelo-ecosystem-gradle
 
-- **`gpgcheck=0` disables RPM signature checks.** The repository metadata is signed; the RPMs
-  are not, so `dnf` would refuse them with `gpgcheck=1`. Enabling checks also needs a `gpgkey=` line.
+- **Check the fingerprint before you trust the key**, as with `apt`. Only a key that passes is written to
+  `/etc/pki/rpm-gpg/RPM-GPG-KEY-porelo`, and `dnf` asks once more, showing it, before it takes it for each source.
+
+- **`repo_gpgcheck=1` checks the repository's signed metadata** against that key, and the metadata names the
+  SHA-256 of every RPM. The RPMs themselves carry no signature, so `gpgcheck=1` would refuse them; `dnf` therefore
+  warns that it skipped their check.
 
 ### The window
 
@@ -443,8 +448,8 @@ No package can remove what lies in your home, so run it before you remove the pa
 `snapshots` holds every build of `main`, published as it passes. With both sources, the package
 manager installs whichever is newer: the latest build, and a release on the day it comes out.
 
-- **The source files replace the release-only files**, adding the snapshot source.
-  See [1. Install](getting-started.md#1-install) for the release-only configuration.
+- **One file holds both sources**: `porelo.list` for `apt`, `porelo.repo` for `dnf`. The commands in
+  [1. Install](getting-started.md#1-install) write it whole, so running them again ends in the same file.
 
 - **A snapshot sorts below its release and above the release before it**
   (`0.4.1` < `0.4.2~snapshot.267` < `0.4.2`), so `apt upgrade` or `dnf upgrade` moves from one

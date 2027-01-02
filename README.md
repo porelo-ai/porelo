@@ -77,17 +77,21 @@ Only on your yes does its commit arrive in your checkout, as a branch of its own
 ## Getting started
 
 The packages come for x86-64 and arm64 (aarch64); the same lines install either.
+They name two sources, `releases` and `snapshots` (builds of `main`), and the newer version is installed: see
+[snapshots](doc/getting-started.md#snapshots).
 
 **Debian and Ubuntu**
 
 ```sh
 sudo apt install -y ca-certificates curl gnupg
-curl -fsSL https://fuinorg.jfrog.io/artifactory/api/security/keypair/porelo-packages/public -o /tmp/porelo.asc
-gpg --show-keys --with-colons /tmp/porelo.asc \
-  | grep -q '^fpr:::::::::BF27A2FA637F505CAFBE431768D19D175D904415:' \
-  && sudo gpg --dearmor -o /usr/share/keyrings/porelo.gpg < /tmp/porelo.asc
-echo "deb [signed-by=/usr/share/keyrings/porelo.gpg] https://fuinorg.jfrog.io/artifactory/porelo-dist-deb releases main" \
-  | sudo tee /etc/apt/sources.list.d/porelo.list
+curl -fsSL https://fuinorg.jfrog.io/artifactory/api/security/keypair/porelo-packages/public -o /tmp/porelo.asc \
+  && [ "$(gpg --show-keys --with-colons /tmp/porelo.asc | grep '^fpr:')" = 'fpr:::::::::BF27A2FA637F505CAFBE431768D19D175D904415:' ] \
+  && sudo gpg --yes --dearmor -o /usr/share/keyrings/porelo.gpg < /tmp/porelo.asc \
+  || echo "The key was not fetched or is not Porelo's, so none was stored." >&2
+sudo tee /etc/apt/sources.list.d/porelo.list <<'EOF'
+deb [signed-by=/usr/share/keyrings/porelo.gpg] https://fuinorg.jfrog.io/artifactory/porelo-dist-deb releases main
+deb [signed-by=/usr/share/keyrings/porelo.gpg] https://fuinorg.jfrog.io/artifactory/porelo-dist-deb snapshots main
+EOF
 sudo apt update
 sudo apt install -y porelo porelo-agent-claude
 ```
@@ -95,14 +99,30 @@ sudo apt install -y porelo porelo-agent-claude
 **Fedora and RHEL 10**
 
 ```sh
-sudo tee /etc/yum.repos.d/porelo.repo >/dev/null <<'EOF'
+sudo dnf install -y curl gnupg2
+curl -fsSL https://fuinorg.jfrog.io/artifactory/api/security/keypair/porelo-packages/public -o /tmp/porelo.asc \
+  && [ "$(gpg --show-keys --with-colons /tmp/porelo.asc | grep '^fpr:')" = 'fpr:::::::::BF27A2FA637F505CAFBE431768D19D175D904415:' ] \
+  && [ "$(grep -o 'BEGIN PGP' /tmp/porelo.asc | wc -l)" = 1 ] \
+  && sudo install -m 644 /tmp/porelo.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-porelo \
+  || echo "The key was not fetched or is not Porelo's, so none was stored." >&2
+sudo tee /etc/yum.repos.d/porelo.repo <<'EOF'
 [porelo]
 name=Porelo
 baseurl=https://fuinorg.jfrog.io/artifactory/porelo-dist-rpm/releases
 enabled=1
 gpgcheck=0
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-porelo
+
+[porelo-snapshots]
+name=Porelo snapshots
+baseurl=https://fuinorg.jfrog.io/artifactory/porelo-dist-rpm/snapshots
+enabled=1
+gpgcheck=0
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-porelo
 EOF
-sudo dnf install -y porelo porelo-agent-claude
+sudo dnf install -y porelo porelo-agent-claude checkpolicy policycoreutils
 sudo /usr/share/porelo/selinux/install-selinux-policy.sh
 ```
 

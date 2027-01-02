@@ -11,11 +11,15 @@ You want to prepare a machine you can reach over SSH, with an account that can b
 Use `porelo-setup.sh`, published beside the packages as
 `porelo-dist-deb/setup/porelo-setup-<version>.sh` and `porelo-setup-latest.sh`.
 
-For Debian or Ubuntu, you can use the copy in the checked package:
+You can use the copy in the checked package, here on Debian or Ubuntu:
 
 1. Add the repository key and source as [Getting started](getting-started.md#debian-and-ubuntu) shows.
 2. Run `sudo apt install porelo`.
 3. Run `sudo /usr/share/porelo/setup/porelo-setup.sh --user agents`.
+4. Repeat step 1. The script leaves only one source in the file, and this names both again.
+
+On Fedora and RHEL 10 do the same with `dnf` and
+[its commands](getting-started.md#fedora-and-rhel-10); there step 4 also turns the check of the repository's signed metadata on again.
 
 The script reports what it changed or what was already in place, and writes down what it added in
 `/var/lib/porelo/added.jsonl`.

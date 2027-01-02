@@ -18,13 +18,15 @@ Run `podman info` as your own user, without `sudo`; it must succeed.
 Use Linux with podman 5 or newer, **OpenSSH 8.9 or newer** and systemd 254 or newer.
 Supported distributions are Ubuntu 26.04, Debian 13, Fedora 43 and 44, and RHEL 10.
 On Windows, install Ubuntu 26.04 or Debian 13 in WSL with `wsl --install -d <distribution>` and follow these steps there.
-On a Mac with Apple silicon, start Ubuntu 26.04 in a VM with [Lima](https://lima-vm.io) and follow them in that VM.
+On a Mac with Apple silicon, get [the window](https://porelo-ai.github.io/frontend/macos/): with [Lima](https://lima-vm.io) installed, it sets up a Linux VM with Porelo itself.
+The other way is by hand: start Ubuntu 26.04 in a VM with Lima and follow these steps in that VM.
 In detail: [macOS and Lima](getting-started-details.md#macos-and-lima).
 
 ## 1. Install
 
 You want the Porelo tool and an agent. Install the `porelo` and `porelo-agent-<name>` packages using your distribution's steps below.
-The commands follow released versions; [snapshots](#snapshots) also follow builds of `main`.
+The commands name two sources, `releases` and `snapshots`, the builds of `main`; the newer version is installed.
+You can run them again at any time. For releases only, see [snapshots](#snapshots).
 
 ### Debian and Ubuntu
 
@@ -33,12 +35,14 @@ Run these commands; the key check accepts fingerprint `BF27A2FA637F505CAFBE43176
 
 ```
 sudo apt install -y ca-certificates curl gnupg
-curl -fsSL https://fuinorg.jfrog.io/artifactory/api/security/keypair/porelo-packages/public -o /tmp/porelo.asc
-gpg --show-keys --with-colons /tmp/porelo.asc \
-  | grep -q '^fpr:::::::::BF27A2FA637F505CAFBE431768D19D175D904415:' \
-  && sudo gpg --dearmor -o /usr/share/keyrings/porelo.gpg < /tmp/porelo.asc
-echo "deb [signed-by=/usr/share/keyrings/porelo.gpg] https://fuinorg.jfrog.io/artifactory/porelo-dist-deb releases main" \
-  | sudo tee /etc/apt/sources.list.d/porelo.list
+curl -fsSL https://fuinorg.jfrog.io/artifactory/api/security/keypair/porelo-packages/public -o /tmp/porelo.asc \
+  && [ "$(gpg --show-keys --with-colons /tmp/porelo.asc | grep '^fpr:')" = 'fpr:::::::::BF27A2FA637F505CAFBE431768D19D175D904415:' ] \
+  && sudo gpg --yes --dearmor -o /usr/share/keyrings/porelo.gpg < /tmp/porelo.asc \
+  || echo "The key was not fetched or is not Porelo's, so none was stored." >&2
+sudo tee /etc/apt/sources.list.d/porelo.list <<'EOF'
+deb [signed-by=/usr/share/keyrings/porelo.gpg] https://fuinorg.jfrog.io/artifactory/porelo-dist-deb releases main
+deb [signed-by=/usr/share/keyrings/porelo.gpg] https://fuinorg.jfrog.io/artifactory/porelo-dist-deb snapshots main
+EOF
 sudo apt update
 sudo apt install porelo porelo-agent-<name>
 ```
@@ -50,18 +54,36 @@ The packages install Porelo and the agent.
 You want to install through `dnf`. Run:
 
 ```
+sudo dnf install -y curl gnupg2
+curl -fsSL https://fuinorg.jfrog.io/artifactory/api/security/keypair/porelo-packages/public -o /tmp/porelo.asc \
+  && [ "$(gpg --show-keys --with-colons /tmp/porelo.asc | grep '^fpr:')" = 'fpr:::::::::BF27A2FA637F505CAFBE431768D19D175D904415:' ] \
+  && [ "$(grep -o 'BEGIN PGP' /tmp/porelo.asc | wc -l)" = 1 ] \
+  && sudo install -m 644 /tmp/porelo.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-porelo \
+  || echo "The key was not fetched or is not Porelo's, so none was stored." >&2
 sudo tee /etc/yum.repos.d/porelo.repo <<'EOF'
 [porelo]
 name=Porelo
 baseurl=https://fuinorg.jfrog.io/artifactory/porelo-dist-rpm/releases
 enabled=1
 gpgcheck=0
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-porelo
+
+[porelo-snapshots]
+name=Porelo snapshots
+baseurl=https://fuinorg.jfrog.io/artifactory/porelo-dist-rpm/snapshots
+enabled=1
+gpgcheck=0
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-porelo
 EOF
 sudo dnf install porelo porelo-agent-<name>
 ```
 
 The packages install Porelo and the agent.
-Read the [repository signature settings](getting-started-details.md#fedora-and-rhel-10) before using this source.
+`dnf` shows the key and asks before it uses it, once for each source: answer yes only for the fingerprint
+`BF27A2FA637F505CAFBE431768D19D175D904415`.
+In detail: [repository signature settings](getting-started-details.md#fedora-and-rhel-10).
 
 ### The window
 
@@ -136,7 +158,7 @@ selinux policy      MISSING - a task cannot reach the vault proxy
                     -> sudo /usr/share/porelo/selinux/install-selinux-policy.sh
 ```
 
-Run the command it prints, then check again with `porelo doctor`.
+Run `sudo dnf install checkpolicy policycoreutils` and the command it prints, then check again with `porelo doctor`.
 
 ## 4. Put a credential in the vault
 
@@ -212,7 +234,7 @@ porelo approve                                # bring it into this checkout as p
 2. Run review to read the full diff.
 3. Run reject to discard it, or `porelo approve` to bring it back.
 
-Approve shows the commits and patch and asks you to confirm.
+`porelo approve` shows the waiting commit, its commits and the start of its diff, and asks you to confirm.
 The work arrives as `porelo/myproject`; merge or cherry-pick it when ready.
 For a project that sends work to an upstream, use the full ID and approval command printed by `gate review`.
 See [approval behavior](getting-started-details.md#review-and-approval).
@@ -334,50 +356,14 @@ Nothing is removed while a task runs or work waits. See
 
 ## Snapshots
 
-You want packages from builds of `main` as well as releases.
-Use the source file below for your distribution, replacing the file from [1. Install](#1-install).
-The package manager selects the newer available version.
+You want to know which builds you get, or to follow releases only.
 
-### Debian and Ubuntu
+- **Both sources:** the commands in [1. Install](#1-install) name `releases`, the released versions, and `snapshots`,
+  the builds of `main`. The package manager selects the newer available version.
+- **Only one source in your file?** Run the commands in [1. Install](#1-install) again. They write the same file with both.
+- **Releases only, on Debian and Ubuntu:** delete the line with `snapshots main` from
+  `/etc/apt/sources.list.d/porelo.list`, then run `sudo apt update`.
+- **Releases only, on Fedora and RHEL 10:** delete the section `[porelo-snapshots]` from `/etc/yum.repos.d/porelo.repo`.
 
-You want both sources in `apt`. Run:
-
-```
-sudo apt install -y ca-certificates curl gnupg
-curl -fsSL https://fuinorg.jfrog.io/artifactory/api/security/keypair/porelo-packages/public -o /tmp/porelo.asc
-gpg --show-keys --with-colons /tmp/porelo.asc \
-  | grep -q '^fpr:::::::::BF27A2FA637F505CAFBE431768D19D175D904415:' \
-  && sudo gpg --dearmor -o /usr/share/keyrings/porelo.gpg < /tmp/porelo.asc
-sudo tee /etc/apt/sources.list.d/porelo.list <<'EOF'
-deb [signed-by=/usr/share/keyrings/porelo.gpg] https://fuinorg.jfrog.io/artifactory/porelo-dist-deb releases main
-deb [signed-by=/usr/share/keyrings/porelo.gpg] https://fuinorg.jfrog.io/artifactory/porelo-dist-deb snapshots main
-EOF
-sudo apt update
-sudo apt install porelo porelo-agent-<name>
-```
-
-The source file now lists releases and snapshots.
-
-### Fedora and RHEL 10
-
-You want both sources in `dnf`. Run:
-
-```
-sudo tee /etc/yum.repos.d/porelo.repo <<'EOF'
-[porelo]
-name=Porelo
-baseurl=https://fuinorg.jfrog.io/artifactory/porelo-dist-rpm/releases
-enabled=1
-gpgcheck=0
-
-[porelo-snapshots]
-name=Porelo snapshots
-baseurl=https://fuinorg.jfrog.io/artifactory/porelo-dist-rpm/snapshots
-enabled=1
-gpgcheck=0
-EOF
-sudo dnf install porelo porelo-agent-<name>
-```
-
-The repository file now lists releases and snapshots.
-See [snapshot version ordering and downgrades](getting-started-details.md#snapshots) to return to releases.
+An installed snapshot stays until a newer release comes.
+See [snapshot version ordering and downgrades](getting-started-details.md#snapshots) to return to a release at once.

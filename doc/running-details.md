@@ -16,9 +16,13 @@ package instead, which apt checks against the repository's key:
 
 See [Preparing a machine](running.md#preparing-a-machine) and
 [Getting started](getting-started.md#debian-and-ubuntu) for the commands.
-The script finds the key, source line, and Porelo in place, reports them as already configured, and completes the remaining steps.
+The script finds the key and Porelo in place, reports them as already configured, and completes the remaining steps.
+It writes the source file with one source, the one the installed Porelo came from, in place of a file that names
+both, and on Fedora and RHEL 10 without the two lines that let `dnf` check the metadata. The commands in Getting started,
+run again, write both sources and those lines.
 
-On Fedora the packages are not signed, so `dnf` checks the script no better than the download.
+On Fedora and RHEL 10 `dnf` checks the package the same way, by the repository's signed metadata, when the source is set
+up [as Getting started shows](getting-started.md#fedora-and-rhel-10).
 
 A program that prepares a server brings the script along instead of downloading it there: one copy, pinned by version
 and SHA-256. Where Porelo is installed already, it runs the packaged script.
