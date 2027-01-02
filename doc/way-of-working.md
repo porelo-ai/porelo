@@ -86,15 +86,23 @@ registry, runner, credentials, and what is lost with the host are described in p
    The gate passes each push on to `porelo/<task>` on the forge at once.
 3. Review the task's branch and its build in the pull request Porelo opens at the task's first push (as the task's
    own forge account, never yours, so the forge accepts your approval), then merge it into the forge's `main`.
-4. Send the merged work to the central forge with `porelo host push` or the window's gathered push.
+4. Send the merged work to the central forge with `porelo host push` or the window's
+   [gathered push](hosts.md#a-persons-gathered-push-and-pull).
 
 - **The person decides** twice: merging on the host's forge, and sending the gathered push to the central forge.
 - **The first independent build** runs on the host's forge runner before any approval, if the repository's workflow
   builds task-branch pushes or pull requests.
 - **What it needs:** porelo-host's forge and runner, an agent, a model provider credential, and the `forgejo` build
   reader. A cloud model provider still sees the prompts; a local Git destination does not change that.
-- **Not built yet:** `main` branch protection set by the forge role (set it in Forgejo yourself), the reviewer
-  start, comments reaching the task and waking it, ending the task after merge, the gathered-push tool, and the
+- **`main` is protected by the host:** each time the host follows the project, it sets the rule on every repository's
+  `main`: no direct push, and a merge only by the project's people. With `review: "required"` in the
+  [project file](project-file.md) the merge also needs another person's approval.
+- **A reviewer is a task you start** at the pull request's address, with `--place` and the rights it needs
+  ([the parts and place of a task's run](running.md#the-parts-and-place-of-a-tasks-run)).
+- **Comments reach a task when its run starts** at the pull request, `--place own` for its own
+  ([reading a pull request's conversation](messages.md#reading-a-pull-requests-conversation)).
+- **Not built yet:** comments reaching a task during its run or waking it, ending the task after merge
+  (`--end-when-settled` [does not look at the merge](commands-details.md#when-a-task-ends-by-itself)), and the
   automatic merge task.
 
 ## Against a private company forge
@@ -116,7 +124,9 @@ enforce team review.
   request.
 - **What it needs:** The project, an agent, a model provider credential, the host's credential for the forge, and
   (for build reading) a reader and its API credential.
-- **Not built yet:** Comments reaching the task and waking it.
+- **Comments reach a task when its run starts** at the pull request, `--place own` for its own
+  ([reading a pull request's conversation](messages.md#reading-a-pull-requests-conversation)).
+- **Not built yet:** Comments reaching a task during its run or waking it.
 
 ## Without any forge
 
