@@ -1,13 +1,13 @@
 package org.fuin.porelo.host;
 
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,6 +37,9 @@ final class ProjectRuntime {
     private final ForgeFactory forgeFactory;
     private final HostLimits host;
     private @Nullable ProjectRuntime unbudgeted;
+
+    /** Where a run says what does not stop it; until a command names its own, nowhere. */
+    private PrintWriter errors = new PrintWriter(java.io.Writer.nullWriter());
 
     /** Cuts a command's bound to what the caller's deadlines leave. */
     private Budget budget = timeout -> timeout;
@@ -252,6 +255,32 @@ final class ProjectRuntime {
         this.forgeFactory = forgeFactory;
     }
 
+    /**
+     * What a git gets that receives, indexes, sends or bundles a whole repository. By git's own
+     * defaults each of its threads holds a file of up to 512 MB in memory, and a few large files at
+     * once are more than the service of a follow may take, which the kernel then kills.
+     */
+    static final List<String> SMALL_MEMORY =
+            List.of(
+                    "-c",
+                    "pack.threads=1",
+                    "-c",
+                    "core.bigFileThreshold=1m",
+                    "-c",
+                    "core.deltaBaseCacheLimit=16m",
+                    "-c",
+                    "pack.windowMemory=32m");
+
+    /** Names the error output of the command that runs, for this runtime and those made of it. */
+    void errors(PrintWriter writer) {
+        errors = writer;
+    }
+
+    /** A folder on disk for what holds a repository's content, which goes when it is closed. */
+    ProjectScratch scratch(ProjectFiles held, String prefix) throws IOException {
+        return ProjectScratch.make(held, errors, prefix);
+    }
+
     /** All nested project operations share the caller's remaining wall-clock budget. */
     ProjectRuntime until(java.time.Clock clock, java.time.Instant deadline) {
         final ForgeFactory bounded =
@@ -287,6 +316,7 @@ final class ProjectRuntime {
                                         remaining(clock, deadline, timeout)),
                         personFiles,
                         host);
+        result.errors = errors;
         result.unbudgeted = unbudgeted();
         result.budget = timeout -> remaining(clock, deadline, budget.left(timeout));
         return result;
@@ -319,6 +349,7 @@ final class ProjectRuntime {
                         transfers,
                         personFiles,
                         limits);
+        result.errors = errors;
         result.unbudgeted = unbudgeted == null ? null : unbudgeted.limited(limits);
         result.budget = budget;
         return result;
@@ -457,17 +488,11 @@ final class ProjectRuntime {
         // Ignored, the signal of the bound leaves the writer an error to name; git reports a writer
         // the signal ended with the words of any other failure. The error is read from git's own
         // record, since central can write any line on the standard error.
-        final Path record =
-                Files.createTempDirectory(
-                        files.at("/tmp"),
-                        "porelo-project-fetch-",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rwx------")));
-        try {
-            Files.setPosixFilePermissions(record, PosixFilePermissions.fromString("rwx------"));
-            final Path events = record.resolve("events");
+        try (var record = scratch(files, ProjectScratch.FETCH)) {
+            final Path events = record.folder().resolve("events");
             final Map<String, String> recorded = new java.util.LinkedHashMap<>(environment);
             recorded.put("GIT_TRACE2_EVENT", events.toString());
+            recorded.putAll(record.environment());
             final HostPrograms.Result result =
                     commands.run(bounded(git, bytes), new byte[0], recorded, timeout);
             if (result.exitCode() != 0 && Files.exists(events)) {
@@ -478,17 +503,17 @@ final class ProjectRuntime {
                 }
             }
             if (result.exitCode() == 0 && git.contains("clone")) {
-                countRefs(repository, git.getFirst(), git.getLast());
+                countRefs(repository, git.getFirst(), git.getLast(), record);
             }
             return result;
-        } finally {
-            files.removeTree(record);
         }
     }
 
     /** Refuses a clone with more refs than a host takes, reading no more of them than that. */
-    private void countRefs(String repository, String git, String clone) throws IOException {
+    private void countRefs(String repository, String git, String clone, ProjectScratch scratch)
+            throws IOException {
         final Map<String, String> environment = new java.util.LinkedHashMap<>(SAFE_ENV);
+        environment.putAll(scratch.environment());
         environment.put("GIT_CONFIG_GLOBAL", "/dev/null");
         environment.put("GIT_CONFIG_SYSTEM", "/dev/null");
         final HostPrograms.Result listed =
@@ -989,20 +1014,18 @@ final class ProjectRuntime {
 
     void bundle(String account, Path copy, java.io.OutputStream output) throws IOException {
         final var argv =
-                List.of(
-                        programs.checked("/usr/sbin/runuser").toString(),
-                        "-u",
-                        account,
-                        "--",
-                        programs.checked("/usr/bin/env").toString(),
-                        "-C",
-                        "/",
-                        programs.checked("/usr/bin/git").toString(),
-                        "--git-dir=" + copy,
-                        "bundle",
-                        "create",
-                        "-",
-                        "refs/heads/main");
+                new ArrayList<>(
+                        List.of(
+                                programs.checked("/usr/sbin/runuser").toString(),
+                                "-u",
+                                account,
+                                "--",
+                                programs.checked("/usr/bin/env").toString(),
+                                "-C",
+                                "/",
+                                programs.checked("/usr/bin/git").toString()));
+        argv.addAll(SMALL_MEMORY);
+        argv.addAll(List.of("--git-dir=" + copy, "bundle", "create", "-", "refs/heads/main"));
         if (transfers
                         .run(
                                 argv,
@@ -1173,8 +1196,9 @@ final class ProjectRuntime {
     }
 
     private static List<String> readCommand(String project, String name, String... arguments) {
-        final List<String> command =
-                new ArrayList<>(List.of("git", "--git-dir=" + stored(project, name)));
+        final List<String> command = new ArrayList<>(List.of("git"));
+        command.addAll(SMALL_MEMORY);
+        command.add("--git-dir=" + stored(project, name));
         command.addAll(List.of(arguments));
         return command;
     }

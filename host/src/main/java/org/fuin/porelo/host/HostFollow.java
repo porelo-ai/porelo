@@ -99,6 +99,7 @@ final class HostFollow {
                 clearProgress();
                 try (var following = HostFollowLock.acquire(followLock)) {
                     refuseWhileDown();
+                    clearLeft();
                     // Before anything asks central, which may not answer: members' pushes into
                     // what a killed run left closed are refused until then.
                     final List<String> closed = new ArrayList<>();
@@ -177,6 +178,18 @@ final class HostFollow {
     private void refuseWhileDown() {
         if (new HostStarts(context.host, context.runtime, context.clock).down()) {
             throw new HostRefusal(75, DOWN);
+        }
+    }
+
+    /** What a killed run left on disk stays no longer than until the next follow. */
+    private void clearLeft() {
+        ProjectScratch.clear(context.files, context.err);
+        try {
+            new ProjectCopies(context.files, context.runtime).clear();
+        } catch (IOException | HostRefusal ex) {
+            context.err.println(
+                    "porelo-host: the copies earlier runs left stay: " + ex.getMessage());
+            context.err.flush();
         }
     }
 

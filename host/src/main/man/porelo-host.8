@@ -547,6 +547,15 @@ line sshd shows a person who waits for a place.
 Written by org follow while people wait for a place, naming exactly their logins, checked
 with sshd \-t before ssh.service is reloaded, and removed with the last of them.
 .TP
+.B /var/lib/porelo-host/scratch
+Root's private folders, mode 0700, for what a run fetches from the central forge, on
+disk. Each goes with its run; one a killed run left goes with the next run that
+fetches and with the next follow. One that cannot be removed is named on standard
+error and stops no run.
+.TP
+.B /var/cache/porelo-host-project-copy
+The copies project project-copy makes. The next one and each follow remove them.
+.TP
 .B /var/lib/porelo-host/tasks/<login>/<project>/<task>.json
 Root's private, durable task certificate records, one per project's task; the
 person's and the project's directories mode 0700, the record 0600. Records of

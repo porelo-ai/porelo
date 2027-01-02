@@ -25,8 +25,9 @@ final class ProjectCopies {
         keys = new ProjectReadKeys(files, runtime);
     }
 
+    /** On disk, and passable for the forge's account, which is given each copy. */
     Path directory() {
-        return files.at("/run/porelo-host-project-copy");
+        return files.at("/var/cache/porelo-host-project-copy");
     }
 
     Map<String, @Nullable Object> copy(String project, String address, String known)
@@ -40,16 +41,10 @@ final class ProjectCopies {
         ProjectFiles.placing(
                 "making the copies' directory",
                 () -> {
-                    files.mkdir(directory(), 0711);
+                    ProjectScratch.directories(files, directory(), 0711);
                     Files.setAttribute(directory(), "unix:mode", 0711, LinkOption.NOFOLLOW_LINKS);
                 });
-        for (Path left : files.list(directory())) {
-            try {
-                files.removeTree(left);
-            } catch (IOException ex) {
-                // Like rmtree(ignore_errors=True), an old owner's racing tree cannot block a copy.
-            }
-        }
+        clear();
         final String commit = keys.centralMain(manifest.directory(), item);
         if (commit == null) {
             throw new HostRefusal(69, "the central forge holds no main of " + wanted.repository());
@@ -79,7 +74,7 @@ final class ProjectCopies {
                     Map.of("GIT_SSH_COMMAND", keys.ssh(manifest.directory(), item)),
                     runtime.limits().services(CLONE));
         } catch (IOException | RuntimeException ex) {
-            // What was received until then lies in memory; the next question may be hours away.
+            // The next question, whose start would remove it, may be hours away.
             try {
                 files.removeTree(secret);
             } catch (IOException left) {
@@ -116,6 +111,21 @@ final class ProjectCopies {
                         files.giveTree(
                                 secret, Integer.parseInt(fields[2]), Integer.parseInt(fields[3])));
         return ProjectRecords.object("commit", commit, "copy", path.toString());
+    }
+
+    /** Removes the copies earlier runs left; the caller holds the configuration's lock. */
+    void clear() throws IOException {
+        if (!files.exists(directory())) {
+            return;
+        }
+        files.directory(directory(), false, false);
+        for (Path left : files.list(directory())) {
+            try {
+                files.removeTree(left);
+            } catch (IOException ex) {
+                // Like rmtree(ignore_errors=True), an old owner's racing tree cannot block a copy.
+            }
+        }
     }
 
     static Map<String, @Nullable Object> requireKey(

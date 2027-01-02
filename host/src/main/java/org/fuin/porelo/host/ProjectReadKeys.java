@@ -305,14 +305,8 @@ final class ProjectReadKeys {
     Set<String> centralCommits(Path directory, Map<String, @Nullable Object> item)
             throws IOException {
         final String ssh = ssh(directory, item);
-        final Path scratch =
-                Files.createTempDirectory(
-                        files.at("/tmp"),
-                        "porelo-project-read-",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rwx------")));
-        try {
-            Files.setPosixFilePermissions(scratch, PosixFilePermissions.fromString("rwx------"));
+        try (var held = runtime.scratch(files, ProjectScratch.READ)) {
+            final Path scratch = held.folder();
             final Path mirror = scratch.resolve("central.git");
             fetched(
                     name(item),
@@ -327,10 +321,8 @@ final class ProjectReadKeys {
             return commits(
                     git(
                             List.of("--git-dir=" + mirror, "rev-list", "--all"),
-                            Map.of(),
+                            held.environment(),
                             runtime.limits().machines(INVENTORY)));
-        } finally {
-            files.removeTree(scratch);
         }
     }
 
@@ -438,6 +430,7 @@ final class ProjectReadKeys {
                                 runtime.checked("/usr/bin/git").toString(),
                                 "-c",
                                 "core.hooksPath=/dev/null"));
+        command.addAll(ProjectRuntime.SMALL_MEMORY);
         command.addAll(arguments);
         return command;
     }
@@ -535,20 +528,14 @@ final class ProjectReadKeys {
             throw notBrought(name(item));
         }
         final String ssh = ssh(directory, item);
-        final Path scratch =
-                Files.createTempDirectory(
-                        files.at("/tmp"),
-                        "porelo-project-follow-",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rwx------")));
-        try {
-            Files.setPosixFilePermissions(scratch, PosixFilePermissions.fromString("rwx------"));
+        try (var held = runtime.scratch(files, ProjectScratch.FOLLOW)) {
+            final Path scratch = held.folder();
             final Path mirror = scratch.resolve("central.git");
             final Path seed = scratch.resolve("copy.bundle");
             final Path out = scratch.resolve("central.bundle");
             git(
                     List.of("init", "-q", "--bare", "--", mirror.toString()),
-                    Map.of(),
+                    held.environment(),
                     runtime.limits().machines(LOCAL_GIT));
             final String at = "--git-dir=" + mirror;
             Files.createFile(
@@ -575,7 +562,7 @@ final class ProjectReadKeys {
                             "--",
                             seed.toString(),
                             "+refs/heads/main:refs/porelo/copy"),
-                    Map.of(),
+                    held.environment(),
                     runtime.limits().services(BUNDLE_FETCH));
             fetched(
                     name(item),
@@ -600,7 +587,7 @@ final class ProjectReadKeys {
                                             "--verify",
                                             "--quiet",
                                             "refs/heads/main^{commit}"),
-                                    Map.of(),
+                                    held.environment(),
                                     runtime.limits().machines(LOCAL_GIT))
                             .strip();
             if (!target.matches(ProjectRecords.COMMIT)) {
@@ -616,11 +603,9 @@ final class ProjectReadKeys {
                             out.toString(),
                             "refs/heads/main",
                             "^refs/porelo/copy"),
-                    Map.of(),
+                    held.environment(),
                     runtime.limits().machines(BUNDLE));
             new ProjectAdvance(files, runtime, account, project, name(item)).follow(target, out);
-        } finally {
-            files.removeTree(scratch);
         }
     }
 

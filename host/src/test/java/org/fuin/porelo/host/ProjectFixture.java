@@ -342,6 +342,7 @@ final class ProjectFixture implements AutoCloseable {
     private HostPrograms.Result command(
             List<String> argv, byte[] input, Map<String, String> env, Duration timeout)
             throws IOException {
+        onDisk(files, argv, env);
         commands.add(List.copyOf(argv));
         environments.add(Map.copyOf(env));
         timeouts.add(timeout);
@@ -415,7 +416,7 @@ final class ProjectFixture implements AutoCloseable {
                                 "the mirror scratch directory is usable and private under the caller's umask")
                         .isEqualTo(0700);
                 final HostPrograms programs = new HostPrograms(timeout, 65536, Path::of);
-                final Path source = files.at("/tmp/source.git");
+                final Path source = root.resolve("source.git");
                 final var initialized =
                         programs.run(
                                 List.of(
@@ -676,6 +677,42 @@ final class ProjectFixture implements AutoCloseable {
     void write(String absolute, String text) throws IOException {
         Files.writeString(files.at(absolute), text);
         mode(files.at(absolute), 0600);
+    }
+
+    /** No copy of central's repository stays, on disk or in memory. */
+    static void nothingFetchedStays(ProjectFiles files) {
+        for (String place : List.of("/tmp", ProjectScratch.PARENT)) {
+            if (Files.exists(files.at(place))) {
+                assertThat(files.at(place)).isEmptyDirectory();
+            }
+        }
+    }
+
+    /** What makes a git that handles a repository's objects fit the follow's bound of memory. */
+    private static final String SMALL =
+            "-c, pack.threads=1, -c, core.bigFileThreshold=1m, -c, core.deltaBaseCacheLimit=16m,"
+                    + " -c, pack.windowMemory=32m";
+
+    /** Each of these brings, indexes, sends or bundles a whole repository. */
+    private static final List<String> WHOLE = List.of("clone", "fetch", "push", "bundle");
+
+    /** No command gets a path in {@code /tmp}, which lies in memory on a host. */
+    static void onDisk(ProjectFiles files, List<String> argv, Map<String, String> environment) {
+        assertThat(argv + " " + environment)
+                .as("what is fetched from central lies on disk")
+                .doesNotContain(files.at("/tmp") + "/porelo-", files.at("/run") + "/porelo-host-");
+        if (argv.contains("prlimit") || argv.toString().contains("/prlimit")) {
+            assertThat(environment.get("TMPDIR"))
+                    .as("git's own temporary files too")
+                    .startsWith(files.at(ProjectScratch.PARENT).toString());
+        }
+        if (argv.stream().anyMatch(each -> each.matches("(/usr/bin/)?git"))
+                && argv.stream().anyMatch(WHOLE::contains)) {
+            assertThat(argv.toString()).as("git keeps to little memory").contains(SMALL);
+        }
+        if (Files.exists(files.at("/tmp"))) {
+            assertThat(files.at("/tmp")).as("nor is it passed on from there").isEmptyDirectory();
+        }
     }
 
     void directories(String... paths) throws IOException {

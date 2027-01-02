@@ -6,7 +6,6 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -205,19 +204,12 @@ final class ProjectCentralCheck {
                 keys.organizationOrigin(origin, project + "/" + name);
                 toCentral.put(name, new Lent(centralUser.apply(origin), centralToken));
             }
-            final Path scratch =
-                    Files.createTempDirectory(
-                            files.at("/tmp"),
-                            "porelo-check-central-",
-                            PosixFilePermissions.asFileAttribute(
-                                    PosixFilePermissions.fromString("rwx------")));
-            try {
-                Files.setAttribute(
-                        scratch, "unix:mode", 0700, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            try (var disk = runtime.scratch(files, ProjectScratch.CHECK)) {
+                final Path scratch = disk.folder();
                 for (String name : targets) {
                     final Path repo = scratch.resolve(name);
-                    cloneHeld(port, project, name, repo, new Lent(localUser, localToken));
-                    final List<String> localRefs = refs(name, repo);
+                    cloneHeld(port, project, name, repo, new Lent(localUser, localToken), disk);
+                    final List<String> localRefs = refs(name, repo, disk);
                     // No repository's name starts with a dot.
                     final Path central = scratch.resolve(".central-" + name);
                     // Only what the local copy lacks travels, and git looks there for the rest.
@@ -234,7 +226,8 @@ final class ProjectCentralCheck {
                                     urls.get(name),
                                     central.toString()),
                             toCentral.get(name),
-                            ca);
+                            ca,
+                            disk);
                     if (!localRefs.isEmpty()) {
                         final var argv =
                                 new ArrayList<>(
@@ -251,15 +244,14 @@ final class ProjectCentralCheck {
                                         "local and central commits could not be compared",
                                         argv,
                                         null,
-                                        null)
+                                        null,
+                                        disk)
                                 .isBlank()) {
                             throw new HostRefusal(
                                     65, name + ": unpushed commits remain on the local forge");
                         }
                     }
                 }
-            } finally {
-                files.removeTree(scratch);
             }
         } finally {
             Arrays.fill(centralToken, '\0');
@@ -268,7 +260,13 @@ final class ProjectCentralCheck {
     }
 
     /** Clones one repository from this host's forge with its token, the forge held meanwhile. */
-    private void cloneHeld(String port, String project, String name, Path repo, Lent localToken)
+    private void cloneHeld(
+            String port,
+            String project,
+            String name,
+            Path repo,
+            Lent localToken,
+            ProjectScratch scratch)
             throws IOException {
         new ProjectForgePort(files, features)
                 .held(
@@ -288,7 +286,8 @@ final class ProjectCentralCheck {
                                                 address,
                                                 repo.toString()),
                                         localToken,
-                                        null));
+                                        null,
+                                        scratch));
     }
 
     private static char[] centralToken(InputStream input) throws IOException {
@@ -354,14 +353,15 @@ final class ProjectCentralCheck {
         return ca;
     }
 
-    private List<String> refs(String name, Path repo) throws IOException {
+    private List<String> refs(String name, Path repo, ProjectScratch scratch) throws IOException {
         final String text =
                 git(
                         name,
                         "local refs could not be enumerated",
                         List.of("-C", repo.toString(), "for-each-ref", "--format=%(objectname)"),
                         null,
-                        null);
+                        null,
+                        scratch);
         final List<String> refs = text.lines().toList();
         if (refs.stream().anyMatch(ref -> !ref.matches(ProjectRecords.COMMIT))) {
             throw new HostRefusal(69, name + ": local refs could not be enumerated");
@@ -374,7 +374,8 @@ final class ProjectCentralCheck {
             String fault,
             List<String> arguments,
             @org.jspecify.annotations.Nullable Lent token,
-            @org.jspecify.annotations.Nullable Path ca)
+            @org.jspecify.annotations.Nullable Path ca,
+            ProjectScratch scratch)
             throws IOException {
         final var env = new LinkedHashMap<>(ProjectRuntime.SAFE_ENV);
         env.putAll(
@@ -385,6 +386,7 @@ final class ProjectCentralCheck {
                         "1",
                         "GIT_TERMINAL_PROMPT",
                         "0"));
+        env.putAll(scratch.environment());
         if (token != null) {
             env.putAll(ProjectForgePort.credential(token.user(), token.token()));
         }
@@ -396,6 +398,7 @@ final class ProjectCentralCheck {
         // after a fetch
         // would still be writing into it while it is removed.
         argv.addAll(List.of("-c", "maintenance.auto=false", "-c", "gc.auto=0"));
+        argv.addAll(ProjectRuntime.SMALL_MEMORY);
         argv.addAll(arguments);
         final HostPrograms.Result result;
         try {

@@ -302,6 +302,7 @@ public final class PoreloHost implements Callable<Integer> {
             java.io.InputStream input,
             java.time.Clock clock,
             PushService pushService) {
+        runtime.errors(err);
         try {
             final boolean status = readsTheStatus(args, environment);
             if (!status) {

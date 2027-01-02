@@ -491,8 +491,8 @@ Each follow pass, every five minutes and whenever a person asks one, brings a ca
 central's `main` by itself where the copy's `main` is an ancestor of it.
 
 For a repository other than the project's
-own, root reads central's `main` with the host's read key for that repository into a private scratch repository
-seeded with the copy's `main`, so only what the copy lacks travels, and fast-forwards the copy's `main` unless a file
+own, root reads central's `main` with the host's read key for that repository into a private scratch repository on disk
+(`/var/lib/porelo-host/scratch`) seeded with the copy's `main`, so only what the copy lacks travels, and fast-forwards the copy's `main` unless a file
 under any forge's workflow directory (`.<forge>/workflows`) changed on the way; such a change waits for a
 person's pull request from `central/main`.
 
@@ -523,8 +523,9 @@ is asked nothing. No workflow run starts.
 
 1. It checks the address against the organization's forge and the repository's entry, and the read key and the known
    host keys. Without one of them it refuses and central is not asked.
-2. It fetches central's branches and tags, and no other ref, with the read key into a private scratch repository, for
-   at most 10 minutes (`limits.services`) and up to the host's
+2. It fetches central's branches and tags, and no other ref, with the read key into a private scratch repository under
+   `/var/lib/porelo-host/scratch`, which is root's alone and on disk. What a killed run leaves there goes with the next
+   run that fetches and with the next follow. The fetch takes at most 10 minutes (`limits.services`) and up to the host's
    [`fetch_gigabytes`](configuration-details.md#the-hosts-settings). A key central refuses, a central that does not
    answer, a repository larger than that size and one with more than 500,000 branches and tags are told apart, and
    nothing is made on the local forge.

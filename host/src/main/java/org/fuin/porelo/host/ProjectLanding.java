@@ -4,7 +4,6 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
@@ -233,20 +232,13 @@ final class ProjectLanding {
             }
         }
         final String port = ProjectForgePort.port(records, values);
-        final Path scratch =
-                Files.createTempDirectory(
-                        files.at("/tmp"),
-                        "porelo-project-landing-",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rwx------")));
-        try {
-            Files.setPosixFilePermissions(scratch, PosixFilePermissions.fromString("rwx------"));
-            final Path copy = scratch.resolve("central.git");
+        try (var scratch = runtime.scratch(files, ProjectScratch.LANDING)) {
+            final Path copy = scratch.folder().resolve("central.git");
             fetch(copy, ProjectAddress.parse(ProjectReadKeys.address(item)), ssh);
             final String listed =
                     keys.git(
                             List.of("--git-dir=" + copy, "for-each-ref", REF_FORMAT),
-                            Map.of(),
+                            scratch.environment(),
                             runtime.limits().machines(LOCAL_GIT));
             final Map<String, String> refs = parse(listed, "the fetched copy");
             try (ProjectRuntime.Session own =
@@ -265,8 +257,6 @@ final class ProjectLanding {
                 write(place, next);
                 make(forge, own, place, next, port, copy, refs);
             }
-        } finally {
-            files.removeTree(scratch);
         }
     }
 
@@ -490,19 +480,24 @@ final class ProjectLanding {
                                 filling.name(),
                                 port,
                                 "the migration",
-                                address ->
-                                        keys.run(
-                                                List.of(
-                                                        "--git-dir=" + copy,
-                                                        "push",
-                                                        "--quiet",
-                                                        "--atomic",
-                                                        "--",
-                                                        address,
-                                                        "refs/heads/*:refs/heads/*",
-                                                        "refs/tags/*:refs/tags/*"),
-                                                ProjectForgePort.credential(PUSHER, token),
-                                                runtime.limits().services(TRANSFER)));
+                                address -> {
+                                    final var lent =
+                                            new java.util.LinkedHashMap<>(
+                                                    ProjectForgePort.credential(PUSHER, token));
+                                    lent.putAll(ProjectScratch.environment(copy));
+                                    return keys.run(
+                                            List.of(
+                                                    "--git-dir=" + copy,
+                                                    "push",
+                                                    "--quiet",
+                                                    "--atomic",
+                                                    "--",
+                                                    address,
+                                                    "refs/heads/*:refs/heads/*",
+                                                    "refs/tags/*:refs/tags/*"),
+                                            lent,
+                                            runtime.limits().services(TRANSFER));
+                                });
             } catch (IOException ex) {
                 throw new HostRefusal(
                         69, "the push into the local forge's " + place + " did not complete");

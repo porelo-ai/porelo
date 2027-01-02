@@ -1,0 +1,2 @@
+title: "What a host fetches from the central forge lies on disk instead of in memory, so a large repository no longer ends the follow that lands it, and what a killed run left behind is removed by the next follow"
+type: fixed

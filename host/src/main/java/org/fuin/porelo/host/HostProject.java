@@ -133,6 +133,7 @@ final class HostProject implements Callable<Integer> {
             if (!parent.invalid.isEmpty()) {
                 return parent.call();
             }
+            parent.runtime.errors(spec.commandLine().getErr());
             return parent.run(
                     spec.name(),
                     arguments,

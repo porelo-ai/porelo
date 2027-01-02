@@ -44,14 +44,12 @@ final class ProjectAdvance {
     Map<String, @Nullable Object> advance(String named, String commit, Path copy, String reach)
             throws IOException {
         ProjectCopies.requireKey(new ProjectReadKeys(files, runtime).manifest(project), named);
-        final Path bundle =
-                Files.createTempFile(
-                        files.at("/tmp"),
-                        "porelo-project-bundle-",
-                        "",
-                        PosixFilePermissions.asFileAttribute(
-                                PosixFilePermissions.fromString("rw-------")));
-        try {
+        try (var scratch = runtime.scratch(files, ProjectScratch.BUNDLE)) {
+            final Path bundle =
+                    Files.createFile(
+                            scratch.folder().resolve("main.bundle"),
+                            PosixFilePermissions.asFileAttribute(
+                                    PosixFilePermissions.fromString("rw-------")));
             Files.setAttribute(bundle, "unix:mode", 0600, LinkOption.NOFOLLOW_LINKS);
             try (var output = Files.newOutputStream(bundle, LinkOption.NOFOLLOW_LINKS)) {
                 runtime.bundle(account, copy, output);
@@ -61,8 +59,6 @@ final class ProjectAdvance {
             throw ex;
         } catch (IOException ex) {
             throw failure();
-        } finally {
-            files.delete(bundle);
         }
     }
 
@@ -312,8 +308,9 @@ final class ProjectAdvance {
                                 "porelo-project",
                                 "git",
                                 "-c",
-                                "core.sharedRepository=0600",
-                                "--git-dir=" + directory));
+                                "core.sharedRepository=0600"));
+        argv.addAll(ProjectRuntime.SMALL_MEMORY);
+        argv.add("--git-dir=" + directory);
         argv.addAll(List.of(arguments));
         return through.exec(account, argv, timeout);
     }

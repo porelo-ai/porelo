@@ -133,6 +133,7 @@ class HostProjectFollowCentralTest {
     HostPrograms.Result run(
             List<String> argv, byte[] input, Map<String, String> env, Duration timeout)
             throws IOException {
+        ProjectFixture.onDisk(host.files, argv, env);
         commands.add(List.copyOf(argv));
         if (argv.getFirst().equals("/usr/bin/id")) {
             return new HostPrograms.Result(0, "1234\n");
@@ -162,6 +163,7 @@ class HostProjectFollowCentralTest {
             Map<String, String> env,
             Duration timeout)
             throws IOException {
+        ProjectFixture.onDisk(host.files, argv, env);
         commands.add(List.copyOf(argv));
         if (argv.contains("post-receive")) {
             told = new String(input.readAllBytes(), StandardCharsets.US_ASCII);
@@ -263,9 +265,7 @@ class HostProjectFollowCentralTest {
                     .isEqualTo("refs/heads/main");
             assertThat(copy.resolve("porelo-advance.bundle")).doesNotExist();
         }
-        try (var files = Files.list(host.files.at("/tmp"))) {
-            assertThat(files.toList()).isEmpty();
-        }
+        ProjectFixture.nothingFetchedStays(host.files);
     }
 
     @Test

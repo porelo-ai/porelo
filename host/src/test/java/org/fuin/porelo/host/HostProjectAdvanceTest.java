@@ -47,6 +47,7 @@ class HostProjectAdvanceTest {
                 new ProjectCopies(host.files, host.runtime)
                         .directory()
                         .resolve("d".repeat(32) + "/central.git");
+        host.directories("/var/cache");
         Files.createDirectories(copy.getParent());
     }
 
@@ -110,6 +111,7 @@ class HostProjectAdvanceTest {
     HostPrograms.Result run(
             List<String> argv, byte[] input, Map<String, String> env, Duration timeout)
             throws IOException {
+        ProjectFixture.onDisk(host.files, argv, env);
         commands.add(List.copyOf(argv));
         if (argv.getFirst().equals("/usr/bin/id")) {
             return new HostPrograms.Result(0, "1234\n");
@@ -131,6 +133,7 @@ class HostProjectAdvanceTest {
             Map<String, String> env,
             Duration timeout)
             throws IOException {
+        ProjectFixture.onDisk(host.files, argv, env);
         transfers.add(List.copyOf(argv));
         assertThat(env).isEqualTo(ProjectRuntime.SAFE_ENV);
         if (argv.contains("post-receive")) {
@@ -184,9 +187,7 @@ class HostProjectAdvanceTest {
         assertThat(ProjectTestGit.git(localPath, "for-each-ref", "--format=%(refname)"))
                 .isEqualTo("refs/heads/main");
         assertThat(localPath.resolve("porelo-advance.bundle")).doesNotExist();
-        try (var files = Files.list(host.files.at("/tmp"))) {
-            assertThat(files.toList()).isEmpty();
-        }
+        ProjectFixture.nothingFetchedStays(host.files);
     }
 
     @Test

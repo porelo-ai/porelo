@@ -134,7 +134,7 @@ class HostProjectCopiesTest {
         assertThat(Files.getAttribute(path, "unix:gid")).isEqualTo(gid());
     }
 
-    // Harm: a central that sends without end fills the memory the copies lie in.
+    // Harm: a central that sends without end fills the disk the copies lie on.
     @Test
     void aCopyLargerThanItsBoundIsEndedNamedAndRemoved() throws Exception {
         final Path central = Files.createDirectory(root.resolve("central.git"));
@@ -177,6 +177,7 @@ class HostProjectCopiesTest {
 
     @Test
     void anAlreadyKnownMainRemovesInterruptedCopiesWithoutCloning() throws Exception {
+        host.directories("/var/cache");
         Files.createDirectories(copies().resolve("left/central.git"));
         ProjectFixture.mode(copies(), 0711);
         final Answer answer = copy(ADDRESS, host.centralMain);
@@ -189,6 +190,7 @@ class HostProjectCopiesTest {
 
     @Test
     void cleanupNeverFollowsACopyOwnersLinkOutOfTheCopy() throws Exception {
+        host.directories("/var/cache");
         Files.createDirectories(copies().resolve("left"));
         ProjectFixture.mode(copies(), 0711);
         final Path outside = Files.writeString(root.resolve("keep"), "other work");
@@ -277,6 +279,7 @@ class HostProjectCopiesTest {
     @Test
     void anOldCopyThatCannotBeCleanedDoesNotStopTheNextQuestion() throws Exception {
         final Path left = copies().resolve("left");
+        host.directories("/var/cache");
         Files.createDirectories(left);
         ProjectFixture.mode(copies(), 0711);
         Files.writeString(left.resolve("held"), "old work");

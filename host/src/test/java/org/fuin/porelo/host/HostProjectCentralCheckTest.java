@@ -77,6 +77,7 @@ class HostProjectCentralCheckTest {
             List<String> argv, byte[] input, Map<String, String> environment, Duration timeout)
             throws IOException {
         onCommand.accept(argv);
+        ProjectFixture.onDisk(host.files, argv, environment);
         commands.add(List.copyOf(argv));
         environments.add(Map.copyOf(environment));
         inputs.add(input.clone());
@@ -261,11 +262,7 @@ class HostProjectCentralCheckTest {
             assertThat(commands.toString()).doesNotContain(secret);
         }
         assertThat(inputs).allSatisfy(bytes -> assertThat(bytes).isEmpty());
-        try (var paths = Files.list(host.files.at("/tmp"))) {
-            assertThat(paths.toList()).isEmpty();
-        } catch (IOException ex) {
-            throw new AssertionError(ex);
-        }
+        ProjectFixture.nothingFetchedStays(host.files);
         return new Answer(code, out.toString(), err.toString());
     }
 
@@ -323,7 +320,7 @@ class HostProjectCentralCheckTest {
         onCommand =
                 argv -> {
                     if (argv.contains("rev-list")) {
-                        try (var files = Files.walk(host.files.at("/tmp"))) {
+                        try (var files = Files.walk(host.files.at(ProjectScratch.PARENT))) {
                             files.filter(path -> path.endsWith("many/0000000")).forEach(loose::add);
                         } catch (IOException ex) {
                             throw new AssertionError(ex);
@@ -347,7 +344,7 @@ class HostProjectCentralCheckTest {
         onCommand =
                 argv -> {
                     if (argv.contains("rev-list")) {
-                        try (var files = Files.walk(host.files.at("/tmp"))) {
+                        try (var files = Files.walk(host.files.at(ProjectScratch.PARENT))) {
                             files.filter(path -> path.endsWith(loose)).forEach(found::add);
                         } catch (IOException ex) {
                             throw new AssertionError(ex);

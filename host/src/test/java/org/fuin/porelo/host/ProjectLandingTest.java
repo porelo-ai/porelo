@@ -70,9 +70,7 @@ class ProjectLandingTest {
                                 .encodeToString(
                                         ("porelo-admin:" + LandingForge.PUSH_TOKEN)
                                                 .getBytes(StandardCharsets.UTF_8)));
-        try (var left = Files.list(host.files.at("/tmp"))) {
-            assertThat(left.toList()).as("no copy of central's repository stays").isEmpty();
-        }
+        ProjectFixture.nothingFetchedStays(host.files);
         assertThat(forge.runs).as("no workflow run started").isZero();
         host.close();
     }
@@ -271,7 +269,7 @@ class ProjectLandingTest {
         forge.onAct =
                 act -> {
                     if (act.equals("make")) {
-                        try (var files = Files.walk(host.files.at("/tmp"))) {
+                        try (var files = Files.walk(host.files.at(ProjectScratch.PARENT))) {
                             for (Path each : files.filter(Files::isRegularFile).toList()) {
                                 if (each.endsWith("central.git/packed-refs")) {
                                     copies.add(each);

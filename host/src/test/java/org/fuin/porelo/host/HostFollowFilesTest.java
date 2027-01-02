@@ -92,11 +92,35 @@ class HostFollowFilesTest {
                         "NoNewPrivileges=yes",
                         "ProtectSystem=strict");
         assertThat(command.get(command.indexOf("--repository") + 1))
-                .startsWith(f.path("/run/porelo-host-project-copy").toString());
+                .startsWith(f.path("/var/cache/porelo-host-project-copy").toString());
         assertThat(command).noneMatch(a -> a.startsWith("LoadCredential=organization"));
-        try (var copies = Files.list(f.path("/run/porelo-host-project-copy"))) {
+        try (var copies = Files.list(f.path("/var/cache/porelo-host-project-copy"))) {
             assertThat(copies).isEmpty();
         }
+    }
+
+    // Harm: a repository a killed run brought fills the disk until somebody lands the next one.
+    @Test
+    void everyFollowClearsWhatKilledRunsLeft() throws Exception {
+        f.run();
+        final var left =
+                java.util.List.of(
+                        f.path("/var/lib/porelo-host/scratch/porelo-project-landing-left"),
+                        f.path("/var/cache/porelo-host-project-copy/" + "a".repeat(32)));
+        for (var each : left) {
+            Files.createDirectories(each);
+            Files.writeString(each.resolve("pack"), "content");
+            Files.setAttribute(each, "unix:mode", 0700);
+            Files.setAttribute(each.getParent(), "unix:mode", 0700);
+        }
+
+        // This one reads no project file, and making a copy for that would clear them as well.
+        f.project().put("signing_keys", List.of());
+        final int copied = f.copyCount;
+        f.run();
+        assertThat(f.copyCount).isEqualTo(copied);
+
+        assertThat(left).allSatisfy(each -> assertThat(each).doesNotExist());
     }
 
     @Test
