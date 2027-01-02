@@ -120,14 +120,18 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             done
             [ "$now" != "$held" ] && kill -0 "$now" 2>/dev/null && echo "the ports have a holder again"
             porelo task stop {task} >/dev/null 2>&1
-            porelo task start {task} --detach --json >/dev/null 2>&1; echo "resumed: $?"
+            told=$(porelo task start {task} --detach --json 2>&1); rc=$?
+            [ "$rc" = 0 ] || printf '%s\n' "$told"
+            echo "resumed: $rc"
             podman exec --user agent {task} curl -sk -o /dev/null --max-time 20 -w '%{time_appconnect}' https://fuinorg.jfrog.io/ | grep -q '[1-9]' && echo "resumed: open"
             podman exec --user agent --workdir /workspace {task} git ls-remote origin >/dev/null 2>&1 && echo "resumed: its gate answers"
             asked resumed
             before=$(sha256sum < {state}/vault.token)
             porelo task stop {task} >/dev/null 2>&1
             : > {state}/vault.token
-            porelo task start {task} --detach --json >/dev/null 2>&1; echo "resumed without its token file: $?"
+            told=$(porelo task start {task} --detach --json 2>&1); rc=$?
+            [ "$rc" = 0 ] || printf '%s\n' "$told"
+            echo "resumed without its token file: $rc"
             [ "$(sha256sum < {state}/vault.token)" = "$before" ] && echo "its token was put back"
             asked "with its token put back"
             rm -f "$HOME/take.py"

@@ -193,7 +193,9 @@ Feature: A package repository's credential is a record at its address and path
             grep -q '^d /run/porelo/' "$seen/files" && echo "Porelo's directories in the task were read"
             grep '^s ' "$seen/files" | sed 's/^s /socket in the task: /'
             porelo task stop {task} > /dev/null 2>&1
-            porelo task start {task} --detach > /dev/null 2>&1; echo "resume exit $?"
+            told=$(porelo task start {task} --detach 2>&1); rc=$?
+            [ "$rc" = 0 ] || printf '%s\n' "$told"
+            echo "resume exit $rc"
             [ -n "$url" ] && [ "$(address)" = "$url" ] && echo "the address is the same after a stop and a start"
             podman exec --user agent {task} sh -c 'curl -s -o /dev/null -w "after the resume status %{http_code}\n" "$PORELO_REPOSITORY_FIRST_URL"lib/e.jar'
             """

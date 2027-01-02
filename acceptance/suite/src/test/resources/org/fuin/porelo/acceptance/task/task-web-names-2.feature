@@ -121,7 +121,9 @@ Feature: A task reaches the web by the names it declared, through a resolver and
             said="ended, at the proxy"; reach --resolve fuinorg.jfrog.io:443:127.0.0.2
             said="ended, at its real address"; reach --resolve "fuinorg.jfrog.io:443:$real"
             porelo task stop {task} >/dev/null 2>&1
-            porelo task start {task} --detach --json >/dev/null 2>&1; echo "resumed: $?"
+            told=$(porelo task start {task} --detach --json 2>&1); rc=$?
+            [ "$rc" = 0 ] || printf '%s\n' "$told"
+            echo "resumed: $rc"
             said=resumed; reach
             """
         Then its output contains "before: open"

@@ -111,7 +111,9 @@ Feature: What leaves a task's network interface is stopped, whatever program run
             dir="${XDG_STATE_HOME:-$HOME/.local/state}/porelo-acceptance-open-interface"
             trap 'rm -f "$hooks/zz-acceptance-open-interface.json"; rm -rf "$dir"' EXIT
             porelo task stop {task} > /dev/null 2>&1
-            porelo task start {task} --detach > /dev/null 2>&1; echo "resumed as prepared: $?"
+            told=$(porelo task start {task} --detach 2>&1); rc=$?
+            [ "$rc" = 0 ] || printf '%s\n' "$told"
+            echo "resumed as prepared: $rc"
             porelo task stop {task} > /dev/null 2>&1
             mkdir -p "$hooks" "$dir"
             cat > "$dir/open-interface" <<'HOOK'
@@ -173,7 +175,9 @@ Feature: What leaves a task's network interface is stopped, whatever program run
             podman unshare nsenter --target "$pid" --net nft list set netdev porelo asked_udp | tr -d '\n' \
                 | grep -oE 'counter packets [0-9]+' | awk '{ if ($3 < 1 || $3 > 20) bad = 1; n++ } END { print (n && !bad) ? "a refused query is a packet, not thousands" : "counted otherwise" }'
             porelo task stop {task} > /dev/null 2>&1
-            porelo task start {task} --detach > /dev/null 2>&1; echo "resumed as prepared: $?"
+            told=$(porelo task start {task} --detach 2>&1); rc=$?
+            [ "$rc" = 0 ] || printf '%s\n' "$told"
+            echo "resumed as prepared: $rc"
             porelo task stop {task} > /dev/null 2>&1
             mkdir -p "$hooks" "$dir"
             cat > "$dir/lost-query" <<'HOOK'

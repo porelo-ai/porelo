@@ -46,7 +46,9 @@ Feature: A directory of the host in a task
             tail -1 by-person
             cat by-task && echo "changed by the person" >> by-task && echo "person changed: $?"
             porelo task stop {task} > /dev/null; echo "stop exit $?"
-            porelo task start {task} --detach --json > /dev/null; echo "start exit $?"
+            told=$(porelo task start {task} --detach --json 2>&1); rc=$?
+            [ "$rc" = 0 ] || printf '%s\n' "$told"
+            echo "start exit $rc"
             """
         Then its output contains "changed by the task"
         And its output contains "from the task"
