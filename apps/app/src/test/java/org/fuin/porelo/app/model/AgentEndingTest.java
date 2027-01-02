@@ -816,6 +816,114 @@ class AgentEndingTest {
         }
     }
 
+    /** What the readers of an ending answer, which a test changes, and what they do meanwhile. */
+    private static final class Answers {
+
+        private volatile String error = "first";
+        private volatile String census = "1 0";
+        private volatile Runnable reading = () -> {};
+        private volatile Runnable counting = () -> {};
+        private final List<String> read = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        private AgentEnding ending(final Clock clock) {
+            return new AgentEnding(
+                    new AgentEnding.Parts(
+                            () -> {
+                                final var commands =
+                                        new org.fuin.porelo.runtime.Podman(
+                                                        new FakeCommandRunner()
+                                                                .answering("git status", census))
+                                                .commands();
+                                counting.run();
+                                return commands;
+                            },
+                            clock,
+                            (agent, lines) -> {
+                                read.add(agent);
+                                final AgentEnd answer =
+                                        new AgentEnd(false, error, AgentEnd.AGENT, null);
+                                reading.run();
+                                return answer;
+                            },
+                            agent -> null,
+                            container -> {},
+                            (container, agent) ->
+                                    new AgentEnding.Session(
+                                            false, new AgentExit(0, NOW.minusSeconds(30)))));
+        }
+    }
+
+    private static Path quietLog(final Path state) throws IOException {
+        final Path log =
+                Files.writeString(
+                        Files.createDirectories(state).resolve("task.log"), "its last line\n");
+        Files.setLastModifiedTime(log, FileTime.from(NOW.minusSeconds(120)));
+        return state;
+    }
+
+    /** Harm: a daemon grows with each task removed, and a new task shows the end of an old one. */
+    @Test
+    void forgettingATaskDropsItsLogAndWorkspaceResults(@TempDir final Path dir) throws IOException {
+        final AtomicReference<Instant> now = new AtomicReference<>(NOW);
+        final Answers answers = new Answers();
+        final AgentEnding ending = answers.ending(reading(now));
+        final Path gone = quietLog(dir.resolve("gone"));
+        final Path stays = quietLog(dir.resolve("stays"));
+        final List<AgentEnding.Attended> sessions =
+                List.of(attended("gone-session", gone), attended("stays-session", stays));
+        assertThat(ending.about("gone", true, "gone", gone).error()).isEqualTo("first");
+        assertThat(ending.about("stays", true, "stays", stays).error()).isEqualTo("first");
+        assertThat(ending.ofSessions(sessions).values())
+                .extracting(AgentEnding.Ended::unpushed)
+                .containsExactly(1, 1);
+
+        ending.forget("gone");
+        ending.forget("gone-session");
+        answers.error = "second";
+        answers.census = "3 0";
+        now.set(NOW.plusSeconds(5));
+
+        assertThat(ending.about("gone", true, "gone", gone))
+                .satisfies(
+                        again -> {
+                            assertThat(again.error()).isEqualTo("second");
+                            assertThat(again.unpushed()).isEqualTo(3);
+                        });
+        assertThat(ending.about("stays", true, "stays", stays).error())
+                .as("a task that is there is not read again")
+                .isEqualTo("first");
+        final java.util.Map<String, AgentEnding.Ended> again = ending.ofSessions(sessions);
+        assertThat(again.get("gone-session").unpushed()).isEqualTo(3);
+        assertThat(again.get("stays-session").unpushed()).as("counted once per end").isEqualTo(1);
+    }
+
+    /** Harm: the same, by a read that was under way as the task went. */
+    @Test
+    void aReadThatEndsWhileItsTaskIsForgottenBringsNothingBack(@TempDir final Path dir)
+            throws IOException {
+        final AtomicReference<Instant> now = new AtomicReference<>(NOW);
+        final Answers answers = new Answers();
+        final AgentEnding ending = answers.ending(reading(now));
+        final Path state = quietLog(dir);
+        final List<AgentEnding.Attended> session = List.of(attended("session", dir));
+
+        answers.reading = () -> ending.forget("about");
+        ending.about("about", true, "about", state);
+        answers.reading = () -> ending.forget("watched");
+        assertThat(ending.hasEnded("watched", "watched", state)).isTrue();
+        answers.reading = () -> {};
+        answers.counting = () -> ending.forget("session");
+        ending.ofSessions(session);
+        answers.counting = () -> {};
+        answers.error = "second";
+        answers.census = "3 0";
+
+        assertThat(ending.about("about", true, "about", state).error()).isEqualTo("second");
+        ending.hasEnded("watched", "watched", state);
+        assertThat(answers.read).filteredOn("watched"::equals).as("read anew").hasSize(2);
+        assertThat(ending.ofSessions(session).get("session").unpushed()).isEqualTo(3);
+    }
+
     /** A session whose agent ended, until a test says otherwise. */
     private static final class SessionStandIn implements AgentEnding.SessionEnd {
 

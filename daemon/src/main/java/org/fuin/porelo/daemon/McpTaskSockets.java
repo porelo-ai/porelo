@@ -163,6 +163,23 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
     }
 
     /**
+     * Constructor over what the daemon holds once, its listing of the tasks too: a task that is
+     * gone is forgotten there.
+     *
+     * @param context The machine.
+     * @param signIns The daemon's one sign-in registry.
+     * @param reviews The daemon's one set of the review's parts.
+     * @param inventory The daemon's one listing of the tasks.
+     */
+    McpTaskSockets(
+            PoreloContext context,
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
+            ReviewParts reviews,
+            TaskInventory inventory) {
+        this(context, signIns, reviews, EndpointPolicy.FILE, OfferedFunctions.ALL, inventory);
+    }
+
+    /**
      * Constructor over the daemon's one set of the review's parts and what a file lets a socket
      * carry.
      *
@@ -194,12 +211,22 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             ReviewParts reviews,
             EndpointPolicy policy,
             OfferedFunctions functions) {
+        this(context, signIns, reviews, policy, functions, TaskInventory.deriving(context));
+    }
+
+    private McpTaskSockets(
+            PoreloContext context,
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
+            ReviewParts reviews,
+            EndpointPolicy policy,
+            OfferedFunctions functions,
+            TaskInventory inventory) {
         this.functions = functions;
         this.policy = policy;
         this.reviews = reviews;
         this.signIns = signIns;
         this.context = context;
-        this.inventory = TaskInventory.deriving(context);
+        this.inventory = inventory;
         final ChildStartRecords records = new ChildStartRecords(context, inventory);
         this.rules = new TaskCallRules(records);
         final GatePlaceRule place = new GatePlaceRule(context);

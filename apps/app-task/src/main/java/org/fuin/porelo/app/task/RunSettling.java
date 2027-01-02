@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -81,6 +82,11 @@ final class RunSettling {
                 RunLimit.Waiter::alive,
                 MachineBoot::current,
                 AgentEnding.of(context));
+    }
+
+    /** Forgets how the runs of every task but these ended. */
+    void only(final Set<String> tasks) {
+        ending.only(tasks);
     }
 
     /**

@@ -297,6 +297,41 @@ class RunSettlingTest {
         assertThat(open()).as("the later run").isTrue();
     }
 
+    /** Harm: the daemon grows with each run it settled, whose task is long removed. */
+    @Test
+    void aPassKeepsNothingOfTheEndOfATaskThatIsNoLongerThere() throws IOException {
+        final List<String> read = new ArrayList<>();
+        final AgentEnding ending =
+                new AgentEnding(
+                        new org.fuin.porelo.runtime.Podman(runner),
+                        Clock.systemUTC(),
+                        (agent, lines) -> {
+                            read.add(agent);
+                            return new AgentEnd(true, "", "agent", null);
+                        });
+        task(new RunLimit.Run("aaaa", EARLIER, true), false);
+        final RunLimitWatch watch =
+                new RunLimitWatch(
+                        context().recognizingTasks(),
+                        Duration.ofMinutes(1),
+                        said::add,
+                        () -> now,
+                        alive::contains,
+                        (container, minutes) -> true,
+                        () -> boot,
+                        ending);
+        watch.passOnce();
+        watch.passOnce();
+        ending.about(TASK, false, "an-agent", state());
+        assertThat(read).as("kept while the task is there").hasSize(1);
+
+        runner.answering("ps", "");
+        watch.passOnce();
+
+        ending.about(TASK, false, "an-agent", state());
+        assertThat(read).as("read anew").hasSize(2);
+    }
+
     @Test
     void aStopOfATaskWhoseRunEndedByItselfKeepsHowItEnded() throws IOException {
         // The stop settles as the machine is, so the run belongs to this boot.

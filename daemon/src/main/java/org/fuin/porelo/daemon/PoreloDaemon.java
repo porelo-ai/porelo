@@ -1104,7 +1104,8 @@ public final class PoreloDaemon {
                                 known,
                                 OfferedFunctions.ALL,
                                 inventory);
-                McpTaskSockets taskSockets = new McpTaskSockets(owned, signIns, watches.reviews());
+                McpTaskSockets taskSockets =
+                        new McpTaskSockets(owned, signIns, watches.reviews(), inventory);
                 // Closed first, so it has written its last line before another daemon may begin.
                 org.fuin.porelo.app.task.ActivityWatch activity =
                         new org.fuin.porelo.app.task.ActivityWatch(

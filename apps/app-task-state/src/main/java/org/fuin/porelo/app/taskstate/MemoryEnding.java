@@ -185,6 +185,7 @@ public final class MemoryEnding {
 
     private final Parts parts;
 
+    /** When a task's session was asked, for the tasks whose state directory is there. */
     private final Map<String, Instant> asked = new ConcurrentHashMap<>();
 
     /**
@@ -294,6 +295,7 @@ public final class MemoryEnding {
      * @throws IOException If it cannot be kept.
      */
     public void look(final String container) throws IOException {
+        asked.keySet().removeIf(task -> !Files.isDirectory(parts.state().apply(task)));
         final Path state = parts.state().apply(container);
         final Began began = began(state);
         if (began == null || endedBy(state) != null) {

@@ -9,11 +9,14 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.fuin.porelo.agent.api.AgentCallFailed;
@@ -313,6 +316,12 @@ public final class AgentEnding {
     private final Map<String, Census> census = new ConcurrentHashMap<>();
 
     /**
+     * How often a task was forgotten. A read that began before the last time keeps nothing new: it
+     * may be of the task that is gone, and one of another task is only read once more.
+     */
+    private final AtomicLong forgotten = new AtomicLong();
+
+    /**
      * Creates it.
      *
      * @param podman The container runtime the workspace's census is asked through.
@@ -518,6 +527,7 @@ public final class AgentEnding {
      */
     public @Nullable Ended about(
             String container, boolean running, @Nullable String agent, Path state) {
+        final long begun = forgotten.get();
         sessions.accept(container);
         // Before the time limit, whose record a later session never clears.
         final MemoryEnding.Ended byMemory = MemoryEnding.endedBy(state);
@@ -527,7 +537,7 @@ public final class AgentEnding {
             final Ended own =
                     agent == null || byMemory.attended()
                             ? null
-                            : fromLog(container, running, agent, state, false);
+                            : fromLog(container, running, agent, state, false, begun);
             return own != null && own.finished()
                     ? own
                     : new Ended(
@@ -536,7 +546,7 @@ public final class AgentEnding {
                             byMemory.error(),
                             "porelo",
                             null,
-                            unpushedAt(byMemory.at(), container, running, state),
+                            unpushedAt(byMemory.at(), container, running, state, begun),
                             "",
                             false,
                             false,
@@ -550,7 +560,9 @@ public final class AgentEnding {
             // stopped: while the limit's stop is still going, the agent may write a line that
             // reads as an end.
             final Ended own =
-                    agent == null ? null : fromLog(container, running, agent, state, running);
+                    agent == null
+                            ? null
+                            : fromLog(container, running, agent, state, running, begun);
             if (own != null) {
                 return own;
             }
@@ -567,7 +579,7 @@ public final class AgentEnding {
         }
         return agent == null
                 ? null
-                : fromLog(container, running, agent, state, !container.equals(over));
+                : fromLog(container, running, agent, state, !container.equals(over), begun);
     }
 
     /**
@@ -599,12 +611,13 @@ public final class AgentEnding {
      * @return How each ended whose end is known, by its container.
      */
     public Map<String, Ended> ofSessions(final List<Attended> tasks) {
+        final long begun = forgotten.get();
         final List<Attended> due = tasks.stream().filter(task -> due(task.container())).toList();
         if (!due.isEmpty()) {
             final Thread asker =
                     org.fuin.porelo.core.process.RunningTelemetry.carrying(
                                     Thread.ofPlatform().daemon().name("porelo-sessions").factory())
-                            .newThread(() -> askSessions(due));
+                            .newThread(() -> askSessions(due, begun));
             asker.start();
             try {
                 asker.join(shown);
@@ -626,7 +639,7 @@ public final class AgentEnding {
     /**
      * Asks the sessions and keeps what each says, for the listing that waits and for later ones.
      */
-    private void askSessions(final List<Attended> due) {
+    private void askSessions(final List<Attended> due, final long begun) {
         final java.time.Instant from = clock.instant();
         final java.util.Set<String> asking = ConcurrentHashMap.newKeySet();
         // Platform threads: each waits on a process, which a virtual thread is not to do in the
@@ -642,7 +655,7 @@ public final class AgentEnding {
                             .map(
                                     task ->
                                             java.util.concurrent.Executors.callable(
-                                                    () -> look(task, from, asking)))
+                                                    () -> look(task, from, asking, begun)))
                             .toList(),
                     answer.toMillis(),
                     java.util.concurrent.TimeUnit.MILLISECONDS);
@@ -662,22 +675,31 @@ public final class AgentEnding {
      * Looks at a session, where no other listing does so now, and keeps what it found.
      *
      * @param asking Holds the sessions that were asked and have not answered yet.
+     * @param begun What {@link #forgotten} was as the listing began.
      */
     private void look(
-            final Attended task, final java.time.Instant from, final java.util.Set<String> asking) {
+            final Attended task,
+            final java.time.Instant from,
+            final java.util.Set<String> asking,
+            final long begun) {
         final String container = task.container();
-        final SessionKept known =
+        final @Nullable SessionKept known =
                 sessionsKept.compute(
                         container,
                         (name, before) -> {
                             if (before != null && from.isBefore(before.next())) {
                                 return before;
                             }
+                            if (before == null && forgotten.get() != begun) {
+                                // Forgotten before its turn came: the next listing asks it, if it
+                                // is there.
+                                return null;
+                            }
                             asking.add(name);
                             return SessionKept.asking(from.plus(answer), before);
                         });
-        if (asking.contains(container)) {
-            final SessionKept found = asked(task, from, known);
+        if (known != null && asking.contains(container)) {
+            final SessionKept found = asked(task, from, known, begun);
             // One that is late was called off, and its silence is counted.
             if (!Thread.currentThread().isInterrupted() && asking.remove(container)) {
                 keep(container, from, found);
@@ -698,7 +720,10 @@ public final class AgentEnding {
     }
 
     private SessionKept asked(
-            final Attended task, final java.time.Instant from, final SessionKept known) {
+            final Attended task,
+            final java.time.Instant from,
+            final SessionKept known,
+            final long begun) {
         final Ended end = known.endOf(task);
         final Session session = attended.of(task.container(), task.agent());
         final java.time.Instant now = clock.instant();
@@ -736,7 +761,11 @@ public final class AgentEnding {
                         AgentEnd.AGENT,
                         null,
                         unpushedAt(
-                                gone != null ? gone : said, task.container(), true, task.state()),
+                                gone != null ? gone : said,
+                                task.container(),
+                                true,
+                                task.state(),
+                                begun),
                         "",
                         false);
         if (Thread.currentThread().isInterrupted()) {
@@ -768,6 +797,7 @@ public final class AgentEnding {
      * per quiet log and {@link #ASKED_AGAIN}. A log that changed meanwhile has not ended yet.
      */
     boolean hasEnded(final String container, final @Nullable String agent, final Path state) {
+        final long begun = forgotten.get();
         if (MemoryEnding.endedBy(state) != null || RunLimit.endedBy(state) != null) {
             return true;
         }
@@ -795,23 +825,53 @@ public final class AgentEnding {
             return false;
         }
         final boolean ended = reader.ended(agent, fromEnd(wholeLines(log, size))) != null;
-        asked.put(container, new Asked(now, size, written, ended));
+        keepUnlessForgotten(asked, container, new Asked(now, size, written, ended), begun);
         return ended;
     }
 
-    /** Forgets a task that is gone. */
+    /** Forgets a task that is gone, also what a read of it that is still under way would keep. */
     void forget(final String container) {
+        // First, so that what is kept before it is removed below, and nothing is kept after it.
+        forgotten.incrementAndGet();
         asked.remove(container);
         sessionsKept.remove(container);
+        seen.remove(container);
+        census.remove(container);
+    }
+
+    /**
+     * Forgets every task but those that are there, for a pass that lists them all.
+     *
+     * @param tasks The containers that are there.
+     */
+    public void only(final Set<String> tasks) {
+        final Set<String> gone = new HashSet<>(asked.keySet());
+        gone.addAll(sessionsKept.keySet());
+        gone.addAll(seen.keySet());
+        gone.addAll(census.keySet());
+        gone.removeAll(tasks);
+        gone.forEach(this::forget);
+    }
+
+    /** Keeps what a read found, unless a task was forgotten since the read began. */
+    private <V> void keepUnlessForgotten(
+            final Map<String, V> kept, final String container, final V found, final long begun) {
+        kept.compute(container, (name, before) -> forgotten.get() == begun ? found : before);
     }
 
     /**
      * Reads how the agent ended from its log.
      *
      * @param quiet Whether a log written to lately is taken as a run still going.
+     * @param begun What {@link #forgotten} was as the read began.
      */
     private @Nullable Ended fromLog(
-            String container, boolean running, String agent, Path state, boolean quiet) {
+            String container,
+            boolean running,
+            String agent,
+            Path state,
+            boolean quiet,
+            long begun) {
         final Path log = state.resolve("task.log");
         if (!Files.isRegularFile(log)) {
             return null;
@@ -846,17 +906,18 @@ public final class AgentEnding {
                                 unpushed(container, running, state),
                                 answer.text(),
                                 answer.cut());
-        seen.put(container, new Seen(size, written, ended));
+        keepUnlessForgotten(seen, container, new Seen(size, written, ended), begun);
         return ended;
     }
 
-    private int unpushedAt(java.time.Instant at, String container, boolean running, Path state) {
+    private int unpushedAt(
+            java.time.Instant at, String container, boolean running, Path state, long begun) {
         final Census known = census.get(container);
         if (known != null && known.at().equals(at) && known.running() == running) {
             return known.unpushed();
         }
         final int held = unpushed(container, running, state);
-        census.put(container, new Census(at, running, held));
+        keepUnlessForgotten(census, container, new Census(at, running, held), begun);
         return held;
     }
 

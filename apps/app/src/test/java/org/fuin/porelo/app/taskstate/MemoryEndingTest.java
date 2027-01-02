@@ -427,6 +427,25 @@ class MemoryEndingTest {
         assertThat(MemoryEnding.endedBy(state).at()).isEqualTo(now);
     }
 
+    /** Harm: the daemon grows with each removed task a process of which memory had ended. */
+    @Test
+    void whenATasksSessionWasAskedIsKeptNoLongerThanTheTask() throws IOException {
+        memory.begins(TASK, null);
+        counts.task(1, 1);
+        memory.look(TASK);
+        final Path away = state.resolveSibling("away");
+        Files.move(state, away);
+        memory.look("porelo-p-another");
+
+        Files.move(away, state);
+        memory.look(TASK);
+
+        assertThat(runtime.state().asked)
+                .as("asked anew within the pause between two questions")
+                .filteredOn(("agentExit " + TASK)::equals)
+                .hasSize(2);
+    }
+
     /** Ends the agent by signal 9 now and has it noticed as it would be. */
     private void killedNow(final boolean attended) throws IOException {
         if (attended) {

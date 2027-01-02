@@ -168,6 +168,10 @@ public final class RunLimitWatch implements AutoCloseable {
         if (tasks == null) {
             return ended;
         }
+        settling.only(
+                tasks.stream()
+                        .map(ContainerSummary::name)
+                        .collect(java.util.stream.Collectors.toSet()));
         final List<String> up =
                 tasks.stream()
                         .filter(ContainerSummary::running)

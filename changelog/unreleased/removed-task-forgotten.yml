@@ -1,0 +1,2 @@
+title: "`porelod` no longer keeps in memory how the agent of a removed task ended until it restarts"
+type: fixed
