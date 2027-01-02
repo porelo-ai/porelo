@@ -467,6 +467,7 @@ final class ProjectReadKeys {
             answers.add(row);
             known.add(lower(name(item)));
         }
+        known.addAll(ProjectLanding.fillings(files, manifest));
         final String folder = "/var/lib/gitea/git/repositories/" + project;
         if (runtime.exec(account, List.of("test", "-d", folder)).exitCode() == 0) {
             final HostPrograms.Result listed = runtime.exec(account, List.of("ls", folder));

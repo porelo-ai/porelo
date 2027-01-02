@@ -121,10 +121,19 @@ final class ProjectLanding {
                 return null;
             }
             final Path record = record(files, project, repository);
+            final Begun begun = parsed(record);
+            if (begun == null) {
+                throw new HostRefusal(69, record + " is no record of a landing");
+            }
+            return begun;
+        }
+
+        /** What a record says, or null where it is none a landing wrote. */
+        private static @Nullable Begun parsed(Path record) throws IOException {
             // Unbounded: a repository's refs are as many as central holds.
             final java.util.regex.Matcher text = TEXT.matcher(Files.readString(record));
             if (!text.matches()) {
-                throw new HostRefusal(69, record + " is no record of a landing");
+                return null;
             }
             final String id = text.group(2);
             return new Begun(text.group(1), id == null ? 0 : Long.parseLong(id), text.group(3));
@@ -182,6 +191,29 @@ final class ProjectLanding {
                 && number.longValue() == begun.id();
     }
 
+    /**
+     * The names, in lower case, under which a project's unfinished landings fill their
+     * repositories. One that stands in the project under such a name is on its way to being
+     * deleted, and nothing but that is done to it or said of it.
+     */
+    static Set<String> fillings(ProjectFiles files, ProjectReadKeys.Manifest manifest)
+            throws IOException {
+        final String project = manifest.directory().getFileName().toString();
+        final Set<String> names = new java.util.TreeSet<>();
+        for (var entry : manifest.entries()) {
+            final String repository = ProjectReadKeys.name(entry);
+            // One that does not read stops its own landing, not its whole project.
+            final Begun begun =
+                    unfinished(files, project, repository)
+                            ? Begun.parsed(record(files, project, repository))
+                            : null;
+            if (begun != null) {
+                names.add(ProjectReadKeys.lower(begun.filling()));
+            }
+        }
+        return names;
+    }
+
     /** Drops the record of a repository the local forge no longer holds. */
     static void forget(ProjectFiles files, String project, String repository) throws IOException {
         files.delete(record(files, project, repository));
@@ -219,7 +251,7 @@ final class ProjectLanding {
             }
         } else {
             final Standing own = begun.id() == 0 ? null : Standing.byId(forge, begun.id());
-            if (own != null && own.owner().equals(project)) {
+            if (own != null && own.owner().equals(project) && !own.name().equals(begun.filling())) {
                 finish(forge, place, own);
                 return;
             }
@@ -402,11 +434,7 @@ final class ProjectLanding {
         final Place named = place.at(PUSHER, place.name());
         vacate(forge, named);
         forge.request("PATCH", filling.route(), ProjectRecords.object("name", place.name()), 200);
-        forge.request(
-                "POST",
-                named.route() + "/transfer",
-                ProjectRecords.object("new_owner", place.owner()),
-                202);
+        transfer(forge, named, place.owner());
         final Standing handed = Standing.byId(forge, made.id());
         if (handed == null || !handed.owner().equals(place.owner())) {
             throw new HostRefusal(69, "the forge did not hand " + place + " to its project");
@@ -584,19 +612,23 @@ final class ProjectLanding {
     /**
      * Deletes the repository of an unfinished landing. Nobody but the landing could write to it
      * while it stood in the administrator's account; anywhere else it is kept.
+     *
+     * <p>The forge deletes what stands in an account only by a right over the whole account, which
+     * the host's token has not. So it is moved into its project first, under the landing's own name
+     * and archived: one that stands there under it is no landed repository but one to delete, and
+     * takes no push.
      */
     private static void discard(
             ProjectFiles files, ProjectRuntime runtime, LocalForge forge, Place place, Begun begun)
             throws IOException {
         final Standing own =
-                begun.id() == 0
-                        ? Standing.at(forge, place.at(PUSHER, begun.filling()).route())
-                        : Standing.byId(forge, begun.id());
+                begun.id() == 0 ? unnamed(forge, place, begun) : Standing.byId(forge, begun.id());
         if (own == null) {
             return;
         }
         final Place stands = place.at(own.owner(), own.name());
-        if (!own.owner().equals(PUSHER)) {
+        final Place leaving = place.at(place.owner(), begun.filling());
+        if (!own.owner().equals(PUSHER) && !stands.equals(leaving)) {
             throw new HostRefusal(
                     69, "the repository of its migration stands as " + stands + "; keeping it");
         }
@@ -604,12 +636,39 @@ final class ProjectLanding {
             throw new HostRefusal(
                     69, stands + " holds refs, which no migration brought; keeping it");
         }
-        forge.request("DELETE", stands.route(), null, 204);
+        if (!stands.equals(leaving)) {
+            final Place filling = place.at(PUSHER, begun.filling());
+            if (!stands.equals(filling)) {
+                // Under its final name it would seem handed over, were this run to end now.
+                forge.request(
+                        "PATCH",
+                        stands.route(),
+                        ProjectRecords.object("name", begun.filling()),
+                        200);
+            }
+            // The project's members reach it there, and a push of theirs would go with it.
+            forge.request("PATCH", filling.route(), ProjectRecords.object("archived", true), 200);
+            transfer(forge, filling, place.owner());
+        }
+        forge.request("DELETE", leaving.route(), null, 204);
         if (Standing.byId(forge, own.id()) != null) {
             throw new HostRefusal(69, "the forge still holds " + stands);
         }
         // A ledger armed for the deleted repository would hide the next one's history.
         ProjectArrivals.forget(files, runtime, place.owner(), place.name());
+    }
+
+    /** What a making without an answer made, or null: it stands under the landing's own name. */
+    private static @Nullable Standing unnamed(LocalForge forge, Place place, Begun begun) {
+        final Standing made = Standing.at(forge, place.at(PUSHER, begun.filling()).route());
+        return made != null
+                ? made
+                : Standing.at(forge, place.at(place.owner(), begun.filling()).route());
+    }
+
+    private static void transfer(LocalForge forge, Place from, String owner) {
+        forge.request(
+                "POST", from.route() + "/transfer", ProjectRecords.object("new_owner", owner), 202);
     }
 
     private static Map<String, String> refs(ProjectRuntime reading, Place stands)

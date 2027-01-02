@@ -555,18 +555,22 @@ Where the forge does not delete it, or the project has it already, the landing r
 run goes on. Where the forge gave no answer to the making, the record stays with its name, since the forge may still
 make the repository.
 
+To delete it, the landing first moves it into the project under the landing's own name, `landing-` and the record's
+digits: the forge deletes a repository in an account only with a right over that whole account, which porelo-host's
+token does not have. Under that name it never passes for a landed one. It is archived before it moves, so it takes no
+push, and while it stands there the follow neither arms it nor sets its rules nor names it to a member.
+
 The record alone says that a repository belongs to an unfinished landing, and its id which one. The next run asks the
 forge for that id, never for a name:
 
 | The repository with the record's id | The next run |
 |---|---|
-| stands in the administrator's account | deletes it, after a new fetch, and lands it from the start |
-| stands in the project's organization, whatever its refs are by now | does only step 9 |
+| stands in the administrator's account, or in the project's organization under the landing's own name | deletes it, after a new fetch, and lands it from the start |
+| stands in the project's organization under any other name, whatever its refs are by now | does only step 9 |
 | does not exist | lands it from the start |
 | the record holds no id yet | deletes what stands under the record's name when it holds no ref, refuses with 69 when it does, and lands it from the start |
 
-Taking the repository off or removing the project deletes what stands in the administrator's account too, before the
-record goes. Where another repository stands under the final name and the entry is marked `taken_off`, both refuse with
+Taking the repository off or removing the project deletes what the record names too, before the record goes. Where another repository stands under the final name and the entry is marked `taken_off`, both refuse with
 69 and delete nothing, and the record stays.
 
 What stands under the repository's final name without being the record's is never deleted or changed for a landing:

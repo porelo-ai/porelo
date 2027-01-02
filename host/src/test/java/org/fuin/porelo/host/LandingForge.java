@@ -476,6 +476,9 @@ final class LandingForge implements ProjectLanding.Arming {
         if (call.method().equals("DELETE")) {
             return "delete";
         }
+        if (body.containsKey("archived")) {
+            return "archive";
+        }
         return body.containsKey("name")
                 ? "name"
                 : body.containsKey("has_actions")
@@ -485,6 +488,11 @@ final class LandingForge implements ProjectLanding.Arming {
 
     private Reply repository(Call call, Map<String, Object> body) throws IOException {
         if (call.method().equals("DELETE")) {
+            // As Forgejo does: what stands in an account goes only by a right the host's token has
+            // not.
+            if (owner.equals(ADMIN)) {
+                return new Reply(403, Map.of("message", "token does not have required scope"));
+            }
             lose();
             return new Reply(204, null);
         }

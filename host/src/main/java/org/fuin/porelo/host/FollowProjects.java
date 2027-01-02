@@ -135,6 +135,11 @@ final class FollowProjects {
         return names;
     }
 
+    private Set<String> fillings(String project) throws IOException {
+        return ProjectLanding.fillings(
+                c.files, addresses(new ProjectReadKeys(c.files, c.runtime), project));
+    }
+
     /** The manifest the members' step reads, which names every repository's central address. */
     private static ProjectReadKeys.Manifest addresses(ProjectReadKeys keys, String project)
             throws IOException {
@@ -1532,6 +1537,7 @@ final class FollowProjects {
         }
         if (project == null) return;
         final Set<String> landing = unfinishedLandings(name);
+        landing.addAll(fillings(name));
         new FollowPushes(c).arm(name, config.account(), landing);
         pushConfigs(name, admin, new ArrayList<>(desired.keySet()), landing, people.accounts());
     }
@@ -1699,9 +1705,8 @@ final class FollowProjects {
     }
 
     private void protect(
-            Map<String, @Nullable Object> project,
-            Map<String, @Nullable Object> item,
-            String admin) {
+            Map<String, @Nullable Object> project, Map<String, @Nullable Object> item, String admin)
+            throws IOException {
         final String name = string(project.get("project")),
                 own = repository(string(project.get("address"))).toLowerCase(Locale.ROOT);
         final var file = optionalObject(item.get("file"));
@@ -1726,6 +1731,9 @@ final class FollowProjects {
         try (var session = c.runtime.session(admin, "write:repository,read:organization")) {
             final var forge = session.forge();
             final var repositories = pages(forge, "/orgs/" + name + "/repos", "name");
+            final Set<String> fillings = fillings(name);
+            repositories.removeIf(
+                    row -> fillings.contains(ProjectReadKeys.lower(string(row.get("name")))));
             repositories.sort(java.util.Comparator.comparing(row -> string(row.get("name"))));
             for (var repository : repositories) {
                 final String repo = string(repository.get("name")),

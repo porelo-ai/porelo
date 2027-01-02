@@ -363,8 +363,7 @@ class ProjectLandingTest {
                 "arm",
                 "settings",
                 "actions true",
-                "name",
-                "transfer"
+                "name"
             })
     void aFailedLandingDeletesWhatItMade(String refused) throws Exception {
         forge.refused = refused;
@@ -373,6 +372,20 @@ class ProjectLandingTest {
         assertThat(forge.acts).endsWith("delete");
         assertThat(forge.repository).isNull();
         assertThat(unfinished()).isFalse();
+        forge.refused = "";
+        landed(land());
+    }
+
+    // Harm: what the forge will not move to where it may be deleted is forgotten there.
+    @Test
+    void aRepositoryThatCannotBeMovedIsNamedAndTakenByTheNextRun() throws Exception {
+        forge.refused = "transfer";
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("alpha/code stays unfinished", "HTTP 500");
+        assertThat(forge.membersReach()).isFalse();
+        assertThat(forge.stands).as("its final name is free again").startsWith("landing-");
+        assertThat(unfinished()).isTrue();
         forge.refused = "";
         landed(land());
     }
@@ -409,7 +422,7 @@ class ProjectLandingTest {
         final LandingForge other = another("alpha", "elsewhere");
         forge.onAct =
                 act -> {
-                    if (act.equals("transfer")) {
+                    if (act.equals("transfer") && other.repository == null) {
                         try {
                             other.make();
                         } catch (IOException ex) {
@@ -458,7 +471,9 @@ class ProjectLandingTest {
         final Answer answer = land();
         assertThat(answer.code()).as(answer.err()).isEqualTo(69);
         assertThat(answer.err()).contains("the refs of alpha/code are not the ones fetched");
-        assertThat(forge.acts).doesNotContain("arm", "transfer").endsWith("delete");
+        assertThat(forge.acts)
+                .doesNotContain("arm", "name")
+                .endsWith("archive", "transfer", "delete");
         assertThat(unfinished()).isFalse();
     }
 
@@ -653,6 +668,74 @@ class ProjectLandingTest {
         assertThat(states).as("states an end left").isGreaterThan(10);
     }
 
+    // Harm: a clearing that ends halfway leaves a half filled repository that passes for a landed
+    // one.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aClearingEndedAtAnyCallIsEndedByTheNextRun(boolean named) throws Exception {
+        left(named);
+        landed(land());
+        final int calls = forge.exchanges;
+        int halfway = 0;
+        for (int call = 1; call <= calls; call++) {
+            for (boolean happens : List.of(false, true)) {
+                forge.lose();
+                forge.nextRun();
+                left(named);
+                forge.endsAt = call;
+                forge.endHappens = happens;
+                assertThatThrownBy(this::land)
+                        .as("call %s of %s", call, calls)
+                        .isInstanceOf(LandingForge.Ended.class);
+                if (forge.owner.equals("alpha") && !forge.stands.equals("code")) {
+                    halfway++;
+                    assertThat(forge.repository)
+                            .as("a member's push would be deleted with it")
+                            .containsEntry("archived", true);
+                }
+                final String ended = forge.acts.toString();
+                forge.nextRun();
+                final Answer next = land();
+                assertThat(next.code()).as("after %s: %s", ended, next.err()).isZero();
+                landed(next);
+            }
+        }
+        assertThat(halfway).as("ends between the moving and the deletion").isPositive();
+    }
+
+    /** What a landing left that died in its push, or between the naming and the hand-over. */
+    private void left(boolean named) throws IOException {
+        forge.unfinished("refs/heads/main");
+        if (named) {
+            forge.stand(LandingForge.ADMIN, "code");
+        }
+    }
+
+    // Harm: a person's repository goes because its name looks like one a landing gives.
+    @Test
+    void aRepositoryNamedLikeALandingsOwnStaysWithoutARecordOfIt() throws Exception {
+        final LandingForge page = new LandingForge(host, "landing-page", 3012);
+        final LandingForge random = new LandingForge(host, "landing-0123456789abcdef", 3012);
+        LandingForge.share(host, forge, page, random);
+        for (LandingForge own : List.of(page, random)) {
+            own.make();
+            HostProjectCentralCheckTest.commit(own.local, "refs/heads/main", null);
+        }
+        final List<String> before =
+                List.of(LandingForge.refs(page.local), LandingForge.refs(random.local));
+        left(false);
+        forge.refused = "push";
+        assertThat(land().code()).as("a landing that clears up twice").isEqualTo(69);
+        forge.refused = "";
+        landed(land());
+        for (LandingForge own : List.of(page, random)) {
+            assertThat(own.repository).isNotNull();
+            assertThat(own.acts).as("nothing was done to it").isEmpty();
+        }
+        assertThat(List.of(LandingForge.refs(page.local), LandingForge.refs(random.local)))
+                .isEqualTo(before);
+    }
+
     private Answer migrateWith(boolean token) {
         return migrate(ProjectFixture.ADDRESS, token ? ProjectFixture.CENTRAL_TOKEN : null);
     }
@@ -717,12 +800,12 @@ class ProjectLandingTest {
 
     // Harm: the ended run's transfer still goes through, and the next run deletes what it moved.
     @Test
-    void aTransferThatEndsRightBeforeTheDeletionKeepsTheRepository() throws Exception {
+    void aTransferThatEndsRightBeforeTheClearingKeepsTheRepository() throws Exception {
         forge.unfinished("refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*");
         final var asked = host.forge;
         host.forge =
                 call -> {
-                    if (call.method().equals("DELETE") && call.path().contains("/repos/")) {
+                    if (call.path().endsWith("/transfer")) {
                         forge.armed = List.of();
                         forge.stand("alpha", "code");
                     }
@@ -833,7 +916,7 @@ class ProjectLandingTest {
         forge.unfinished(withMain ? new String[] {"refs/heads/main"} : new String[0]);
         final Path ledger = ledger();
         landed(land());
-        assertThat(forge.acts).startsWith("fetch", "delete", "make");
+        assertThat(forge.acts).startsWith("fetch", "archive", "transfer", "delete", "make");
         assertThat(Files.exists(ledger))
                 .as("the deleted repository's ledger would hide the new one's history")
                 .isFalse();
@@ -927,7 +1010,7 @@ class ProjectLandingTest {
                 };
         final Answer answer = land();
         assertThat(answer.code()).as(answer.err()).isEqualTo(69);
-        assertThat(forge.acts).endsWith("pushed", "delete");
+        assertThat(forge.acts).endsWith("pushed", "archive", "transfer", "delete");
         assertThat(forge.repository).isNull();
         assertThat(unfinished()).isFalse();
     }
@@ -962,9 +1045,19 @@ class ProjectLandingTest {
 
     // Harm: a later repository of that name passes as unfinished, or the project cannot go.
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void takingOffAndRemovingEndAnUnfinishedLanding(boolean whole) throws Exception {
+    @CsvSource({"false, false", "true, false", "false, true", "true, true"})
+    void takingOffAndRemovingEndAnUnfinishedLanding(boolean whole, boolean leaving)
+            throws Exception {
         forge.unfinished("refs/heads/main");
+        if (leaving) {
+            // A run that cleared it up ended before the deletion.
+            forge.stand("alpha", forge.stands);
+            host.repositories.put("alpha/" + forge.stands, forge.repository);
+            assertThat(host.run("central-state", "alpha").out())
+                    .as("a member is told of it")
+                    .contains("\"code\"")
+                    .doesNotContain("landing-");
+        }
         assertThat(new ProjectReadKeys(host.files, host.runtime).paths("alpha"))
                 .as("a known file there")
                 .contains(forge.record());
@@ -975,8 +1068,9 @@ class ProjectLandingTest {
                         ? host.runInput("remove", ProjectFixture.CENTRAL_TOKEN + "\n", "alpha")
                         : host.off(null);
         assertThat(answer.code()).as(answer.err()).isZero();
-        assertThat(forge.acts).containsExactly("delete");
-        assertThat(forge.repository).as("nothing stays at the administrator's").isNull();
+        assertThat(forge.acts)
+                .isEqualTo(leaving ? List.of("delete") : List.of("archive", "transfer", "delete"));
+        assertThat(forge.repository).as("nothing stays").isNull();
         assertThat(unfinished()).isFalse();
     }
 

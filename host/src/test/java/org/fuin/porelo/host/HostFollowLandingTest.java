@@ -295,6 +295,8 @@ class HostFollowLandingTest {
         assertThat(f.item().get("why"))
                 .asString()
                 .contains("two: ", "alpha/two stays unfinished on the local forge");
+        assertThat(two.stands).startsWith("landing-");
+        assertThat(two.acts).as("no member may merge into it").noneMatch(a -> a.startsWith("rule"));
         f.run();
         assertThat(f.item())
                 .containsEntry("state", "waiting-for-token")
@@ -306,10 +308,10 @@ class HostFollowLandingTest {
                 .allSatisfy(text -> assertThat(text).doesNotContain("repository two "));
     }
 
-    /** Repository two stays unfinished in the administrator's account of a forge that answers. */
+    /** Repository two stays unfinished, moved to where it is deleted, of a forge that answers. */
     private LandingForge twoUnfinished() throws Exception {
         final LandingForge two = twoBrokenOff("push", "delete", "delete");
-        assertThat(two.membersReach()).as("no member has two").isFalse();
+        assertThat(two.stands).as("no member has one named two").startsWith("landing-");
         return two;
     }
 

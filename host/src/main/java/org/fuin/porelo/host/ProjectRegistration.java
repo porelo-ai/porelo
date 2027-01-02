@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /** Project registration, rollback and resumable removal of just its own forge identities. */
@@ -383,7 +384,14 @@ final class ProjectRegistration {
                     65, "the forge has no publisher for registered project " + project);
         }
         final List<Map<?, ?>> repositories =
-                organization ? forge.listing("/orgs/" + project + "/repos") : List.of();
+                new ArrayList<>(
+                        organization ? forge.listing("/orgs/" + project + "/repos") : List.of());
+        // What a landing left is deleted below by its own record, and no key names it.
+        final Set<String> fillings = ProjectLanding.fillings(files, keys.manifest(project));
+        repositories.removeIf(
+                repository ->
+                        repository.get("name") instanceof String name
+                                && fillings.contains(ProjectReadKeys.lower(name)));
         final List<Map<?, ?>> packages =
                 organization ? forge.listing("/packages/" + project) : List.of();
         final List<String> packagePaths = new ArrayList<>();
