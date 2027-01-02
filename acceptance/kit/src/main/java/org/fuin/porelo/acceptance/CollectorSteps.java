@@ -68,6 +68,17 @@ public final class CollectorSteps {
     }
 
     /**
+     * Starts a collector on a port of the account's own, for a scenario that names it as a
+     * destination: where Porelo looks by itself, another account's collector may answer.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("a stand-in telemetry collector on a port of this account's own")
+    public void aCollectorOfItsOwn() throws IOException {
+        collector.startOnItsOwnPort();
+    }
+
+    /**
      * Ends the collector and keeps what it received.
      *
      * @throws IOException If the machine cannot be reached.

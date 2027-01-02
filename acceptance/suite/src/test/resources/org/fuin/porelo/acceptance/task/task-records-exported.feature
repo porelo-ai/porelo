@@ -14,7 +14,7 @@ Feature: A task's records reach a collector the person named
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "exported" of class "guarded" with a file in it
         And a project called "kept" of class "guarded" with a file in it
-        And a stand-in telemetry collector
+        And a stand-in telemetry collector on a port of this account's own
         And a daemon of this scenario's own
 
     Scenario: the records of the named project arrive once each, also after the collector and porelod were away

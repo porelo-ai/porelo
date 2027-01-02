@@ -15,12 +15,17 @@ import org.fuin.porelo.machines.Ssh;
  * A stand-in telemetry collector on the machine: a process on loopback that keeps what it is sent.
  *
  * <p>It listens where Porelo looks when nothing is configured, so a scenario sets nothing. Another
- * account's Porelo on the machine sends there too; a scenario therefore asks for one trace.
+ * account's Porelo on the machine sends there too; a scenario therefore asks for one trace. One
+ * that names the collector as a destination and stops it takes a port of its account's own instead,
+ * or another scenario's collector answers in its place.
  */
 final class StubCollector {
 
     /** Where Porelo looks for a collector when nothing is configured. */
     static final int PORT = 4318;
+
+    /** The first of the ports an account's own collector takes, one for each account's id. */
+    private static final int OWN_PORTS = 20_000;
 
     private static final String WORK = "\"$HOME/porelo-stub-collector\"";
 
@@ -50,7 +55,7 @@ final class StubCollector {
 
     private final ForgeStub.Script script;
 
-    private final int wanted;
+    private int wanted;
 
     private boolean running;
 
@@ -88,6 +93,18 @@ final class StubCollector {
         // From here on there is something to stop, also when a later step fails.
         running = true;
         listen();
+    }
+
+    /**
+     * Starts it on a port no other account's collector takes, below those the system hands out.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    void startOnItsOwnPort() throws IOException {
+        final Ssh.Output uid = script.run("id -u");
+        must(uid, "the account's id read");
+        wanted = OWN_PORTS + Integer.parseInt(uid.out().strip()) % 10_000;
+        start();
     }
 
     /**

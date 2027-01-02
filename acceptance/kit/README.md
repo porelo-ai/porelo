@@ -266,6 +266,7 @@ and reads what arrived. It is the script `stub-collector.py` and needs `python3`
 | step | what it does |
 |---|---|
 | `Given a stand-in telemetry collector` | Starts it. A daemon started after it sends from its start; one that runs already, within a minute. |
+| `Given a stand-in telemetry collector on a port of this account's own` | Starts it where no other account's collector answers, for a scenario that names it as a destination and stops it. Porelo sends nothing there by itself. |
 | `Then within 30 seconds the collector has the span "task list" of "porelo" in the trace "<id>"` | A span by its name and its program. |
 | `Then within 30 seconds the collector has the line "<text>" of "porelod" under "task list" of "porelo" in the trace "<id>"` | A `span` or a `line`, at any depth below a span. |
 | `Then nothing the collector received holds "marker"` | Searches every request, of measures too, and fails when none arrived. |

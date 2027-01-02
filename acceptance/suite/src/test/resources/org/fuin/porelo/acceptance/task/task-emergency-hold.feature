@@ -28,7 +28,8 @@ Feature: An emergency stop holds every unattended start until the person lifts i
             ask_daemon 120 TaskControl/Start '{"project":"held","repository":"held","task":"second","agent":"stub","clearance":"deny","prompt":"echo marker","mode":"SHELL"}' 2>/dev/null \
                 | grep -oE '"error":"[A-Za-z0-9.]+"' | sed 's/^/socket: /'
             systemctl --user restart porelo-acceptance-porelod.service 2>/dev/null || true
-            sleep 2
+            # Until the restarted daemon answers: on a loaded machine it listens only after some seconds.
+            for i in $(seq 120); do ask_daemon 5 TaskControl/List >/dev/null 2>&1 && break; sleep 0.5; done
             holds "after restart"
             podman ps -a --format '{{.Names}}' | grep -c 'porelo-held_' | sed 's/^/containers: /'
             porelo lift emergency; echo "lift exit $?"
