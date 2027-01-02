@@ -215,7 +215,7 @@ class LegTest {
     }
 
     @Test
-    void underGvisorBothPassesLeaveOutTheStandardRuntimesScenariosAndHaveTheKitsProperty() {
+    void underGvisorBothPassesLeaveOutTheStandardRuntimesScenariosAndGoOnAfterAFailure() {
         assertThat(Leg.gvisorPasses(List.of("build", "accept2")))
                 .containsExactly(
                         List.of(
@@ -225,14 +225,12 @@ class LegTest {
                                 "-Dcucumber.filter.tags=not @standard-runtime"
                                         + " and not @restart and not @upgrade and not"
                                         + " @machine-package",
-                                "-Dporelo.acceptance.runtime=gvisor",
-                                Leg.FAIL_FAST),
+                                "-Dporelo.acceptance.runtime=gvisor"),
                         List.of(
                                 "-Dcucumber.filter.tags=not @standard-runtime"
                                         + " and @restart and not @machine-package",
                                 "-Dporelo.acceptance.report=" + Leg.RESTART_REPORT,
-                                "-Dporelo.acceptance.runtime=gvisor",
-                                Leg.FAIL_FAST));
+                                "-Dporelo.acceptance.runtime=gvisor"));
     }
 
     @Test

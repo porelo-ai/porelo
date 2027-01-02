@@ -480,9 +480,9 @@ jobs:
         runs-on: ubuntu-24.04
         # About 4 minutes to rent and prepare the machines and 20 to 30 for the features. A machine that finds no room among
         # those rented at once waits for it and says so every half minute, so one leg can run after another. The leg ends
-        # itself 100 minutes after its machine is there (acceptance/legs); the step's 170 add the hour a wait may take, and
+        # itself 130 minutes after its machine is there (acceptance/legs); the step's 200 add the hour a wait may take, and
         # the clean-up below still runs inside this limit and deletes what the run created.
-        timeout-minutes: 200
+        timeout-minutes: 230
         needs: [proven, leg-build]
         # Not when a run already proved this tree: 'proven' is skipped on a tag and a dispatch, which always run.
         if: >-
@@ -518,7 +518,7 @@ jobs:
             # Eight accounts run a machine's features beside each other. On a machine with eight processors, eight took a
             # quarter less time than six and kept those processors busy.
             - name: Install and run the acceptance suite on ${{ matrix.os }}
-              timeout-minutes: 170
+              timeout-minutes: 200
               env:
                   HETZNER_API: ${{ secrets.HETZNER_API }}
                   HETZNER_SSH: ${{ secrets.HETZNER_SSH }}
@@ -552,7 +552,7 @@ jobs:
         name: gVisor leg - ${{ matrix.os }}
         runs-on: ubuntu-24.04
         # As the legs: the leg ends itself, the step's limit adds the wait for a machine, and the clean-up runs after it.
-        timeout-minutes: 185
+        timeout-minutes: 215
         if: >-
             github.server_url == 'https://github.com' && github.event_name == 'push'
             && startsWith(github.ref, 'refs/tags/v')
@@ -574,7 +574,7 @@ jobs:
               uses: ./.github/actions/pinned-jdk
 
             - name: Build, install and run the acceptance suite under gVisor on ${{ matrix.os }}
-              timeout-minutes: 170
+              timeout-minutes: 200
               env:
                   HETZNER_API: ${{ secrets.HETZNER_API }}
                   HETZNER_SSH: ${{ secrets.HETZNER_SSH }}

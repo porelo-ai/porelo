@@ -762,7 +762,8 @@ public final class Leg {
 
     /**
      * The passes under gVisor: the same two, without the scenarios of the standard runtime alone,
-     * and with the kit's property that puts the tasks under gVisor.
+     * and with the kit's property that puts the tasks under gVisor. A pass goes on after a failed
+     * scenario: it takes over an hour, and one run is to name each scenario that fails.
      */
     static List<List<String>> gvisorPasses(List<String> users) {
         return List.of(
@@ -774,8 +775,7 @@ public final class Leg {
                                 + UNDER_GVISOR_TAGS
                                 + " and "
                                 + MACHINE_WIDE_EXCLUDED,
-                        UNDER_GVISOR,
-                        FAIL_FAST),
+                        UNDER_GVISOR),
                 List.of(
                         "-Dcucumber.filter.tags="
                                 + UNDER_GVISOR_TAGS
@@ -784,8 +784,7 @@ public final class Leg {
                                 + " and not "
                                 + PACKAGE_ONLY,
                         "-Dporelo.acceptance.report=" + RESTART_REPORT,
-                        UNDER_GVISOR,
-                        FAIL_FAST));
+                        UNDER_GVISOR));
     }
 
     private static final String UNDER_GVISOR = "-Dporelo.acceptance.runtime=gvisor";

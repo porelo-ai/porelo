@@ -19,9 +19,9 @@ jobs:
     gvisor:
         name: gVisor leg - ubuntu
         runs-on: ubuntu-24.04
-        # The leg ends itself 100 minutes after its machine is there; the step adds the wait for one, and the clean-up
+        # The leg ends itself 130 minutes after its machine is there; the step adds the wait for one, and the clean-up
         # runs after it.
-        timeout-minutes: 185
+        timeout-minutes: 215
         if: github.server_url == 'https://github.com'
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,7 +38,7 @@ jobs:
               uses: ./.github/actions/pinned-jdk
 
             - name: Build, install and run the acceptance suite under gVisor on ubuntu
-              timeout-minutes: 170
+              timeout-minutes: 200
               env:
                   HETZNER_API: ${{ secrets.HETZNER_API }}
                   HETZNER_SSH: ${{ secrets.HETZNER_SSH }}

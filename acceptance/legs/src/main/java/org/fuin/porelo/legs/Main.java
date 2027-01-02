@@ -33,7 +33,7 @@ public final class Main {
      * machine's expiry label rests on it too, so the hourly sweep of everyone's servers does not
      * delete a machine whose suite still runs. The workflow's step is longer by the wait for one.
      */
-    static final Duration TIME_LIMIT = Duration.ofMinutes(100);
+    static final Duration TIME_LIMIT = Duration.ofMinutes(130);
 
     private Main() {
         throw new UnsupportedOperationException("Utility class");
