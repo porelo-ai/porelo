@@ -90,6 +90,11 @@ final class ProjectForgePort {
         }
     }
 
+    /** Whether an environment hands git a token, as {@link #credential} does. */
+    static boolean carriesToken(Map<String, String> environment) {
+        return "http.extraHeader".equals(environment.get("GIT_CONFIG_KEY_0"));
+    }
+
     private AutoCloseable hold(String name) {
         final FeatureLocks.RequestOutcome outcome;
         try {

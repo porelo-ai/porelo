@@ -104,7 +104,8 @@ final class ProjectRuntime {
     private static HostPrograms.Result command(
             List<String> argv, byte[] input, Map<String, String> environment, Duration timeout)
             throws IOException {
-        return new HostPrograms(timeout, 1024 * 1024).run(argv, input, environment);
+        return new HostPrograms(timeout, 1024 * 1024)
+                .run(CallerBound.ROOT.command(argv, environment), input, environment);
     }
 
     private static Path program(String path) {

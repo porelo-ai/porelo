@@ -527,7 +527,9 @@ and whose confirmed read key the host carries. It asks central's API nothing and
 4. It makes the repository, turns its Actions off, and protects `main` with a rule that lets only the forge's own
    administrator `porelo-admin` push.
 5. It pushes every ref at once (`git push --atomic`) to the forge's git port on loopback, holding the forge's lock,
-   with a token made for this push that is deleted after it.
+   with a token made for this push that is deleted after it. Git runs bound to porelo-host's life, as every git that gets
+   a forge's token does: in a process namespace of its own (`unshare`, `setpriv`), which the kernel ends when porelo-host
+   is killed. The token then stays at the forge, and no process holds its value.
 6. It closes `main` to every push, compares the forge's refs with the record, and arms the repository: from then on
    every push is judged, and only what the record's objects reach is listed as `migrated`.
 7. It sets the merge settings as a migration with a token leaves them, and waits until the forge has dealt with the
