@@ -74,7 +74,7 @@ final class LandingForge implements ProjectLanding.Arming {
     int endsAt;
 
     /** Whether that exchange still happened, so only its answer never came. */
-    boolean endsAnswered;
+    boolean endHappens;
 
     /** The exchanges of this run. */
     int exchanges;
@@ -108,7 +108,7 @@ final class LandingForge implements ProjectLanding.Arming {
             throw new Ended();
         }
         exchanges++;
-        if (exchanges == endsAt && !endsAnswered) {
+        if (exchanges == endsAt && !endHappens) {
             ended = true;
             throw new Ended();
         }
@@ -286,7 +286,8 @@ final class LandingForge implements ProjectLanding.Arming {
         stand(owner, as);
     }
 
-    private void stand(String owner, String as) {
+    /** Gives the repository another place, as a renaming or a transfer does. */
+    void stand(String owner, String as) {
         if (!stands.isEmpty()) {
             host.left.put(place(this.owner, stands), id);
         }

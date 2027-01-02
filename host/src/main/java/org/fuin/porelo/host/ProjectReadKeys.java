@@ -238,6 +238,11 @@ final class ProjectReadKeys {
             final Map<String, @Nullable Object> item;
             try {
                 item = confirmed(manifest, name);
+                // The record speaks for the landing's own repository, not for another of its name.
+                if (item.containsKey(TAKEN_OFF)
+                        && !ProjectLanding.made(files, project, name, repository.get("id"))) {
+                    throw notBrought(name);
+                }
             } catch (HostRefusal ex) {
                 throw new HostRefusal(
                         69,

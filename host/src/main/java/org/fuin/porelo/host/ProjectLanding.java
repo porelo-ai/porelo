@@ -173,6 +173,16 @@ final class ProjectLanding {
         return true;
     }
 
+    /** Returns whether the repository with this id is the one an unfinished landing made. */
+    static boolean made(ProjectFiles files, String project, String repository, @Nullable Object id)
+            throws IOException {
+        final Begun begun = Begun.read(files, project, repository);
+        return begun != null
+                && begun.id() != 0
+                && id instanceof Number number
+                && number.longValue() == begun.id();
+    }
+
     /** Drops the record of a repository the local forge no longer holds. */
     static void forget(ProjectFiles files, String project, String repository) throws IOException {
         files.delete(record(files, project, repository));

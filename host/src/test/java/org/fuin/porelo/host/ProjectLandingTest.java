@@ -427,6 +427,27 @@ class ProjectLandingTest {
         assertThat(unfinished()).isFalse();
     }
 
+    // Harm: another repository under the landing's name is settled, or deleted with its work.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anotherRepositoryUnderTheNameIsNeitherFinishedNorDeleted(boolean own) throws Exception {
+        final LandingForge other = another("alpha", "elsewhere");
+        if (own) {
+            forge.unfinished("refs/heads/main");
+        } else {
+            forge.recorded(FILLING, 99, forge.wanted());
+        }
+        other.make();
+        HostProjectCentralCheckTest.commit(other.local, "refs/heads/main", null);
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("alpha/code is not the repository");
+        assertThat(other.acts).isEmpty();
+        assertThat(other.repository).isNotNull();
+        assertThat(forge.acts).isEmpty();
+        assertThat(unfinished()).isTrue();
+    }
+
     // Harm: the project gets a repository that holds something central never had.
     @Test
     void aRepositoryWithOtherRefsThanTheFetchedOnesIsNotHandedOver() throws Exception {
@@ -454,6 +475,19 @@ class ProjectLandingTest {
                                 .isFalse();
         landed(withToken ? migrateWithToken() : land());
         assertThat(forge.exchanges).as("the member tried").isGreaterThan(20);
+    }
+
+    /** Every file of a project and of the forge that a landing leaves, for a comparison. */
+    private String left(LandingForge of) throws Exception {
+        final Map<String, Object> repository = new java.util.TreeMap<>(of.repository);
+        repository.remove("id");
+        return LandingForge.refs(of.local)
+                + repository
+                + new java.util.TreeMap<>(of.rule)
+                + of.armed
+                + of.owner
+                + "/"
+                + of.stands;
     }
 
     private LandingForge beta() throws Exception {
@@ -525,6 +559,185 @@ class ProjectLandingTest {
         assertThat(other.acts).isEmpty();
         assertThat(other.repository).isNotNull();
         assertThat(forge.repository).isNull();
+    }
+
+    // Harm: a landing ended between two calls leaves something that no later command clears up.
+    @ParameterizedTest
+    @CsvSource({
+        "false, next run",
+        "true, next run",
+        "false, another project",
+        "true, another project",
+        "false, take off",
+        "true, take off",
+        "false, remove",
+        "true, remove"
+    })
+    void aLandingEndedAtAnyCallIsFinishedOrCleared(boolean withToken, String then)
+            throws Exception {
+        final LandingForge beta = then.equals("another project") ? beta() : null;
+        if (withToken) {
+            Files.writeString(host.manifest(), "[]");
+        }
+        final Path keys = host.manifest().getParent();
+        if (withToken) {
+            // A first migration makes the key itself, after it wrote the entry.
+            Files.delete(keys.resolve("code"));
+            Files.delete(keys.resolve("code.pub"));
+        }
+        final Path kept = Files.createDirectory(root.resolve("kept"));
+        copy(keys, kept);
+        host.onCentral = forge::central;
+        landed(migrateWith(withToken));
+        final int calls = forge.exchanges;
+        final String entry = entry();
+        final String whole = left(forge);
+        assertThat(calls).isGreaterThan(20);
+        String state = "";
+        int states = 0;
+        for (int call = 1; call <= calls; call++) {
+            for (boolean happens : List.of(false, true)) {
+                forge.lose();
+                forge.nextRun();
+                host.centralKeys.clear();
+                copy(kept, keys);
+                forge.endsAt = call;
+                forge.endHappens = happens;
+                assertThatThrownBy(() -> migrateWith(withToken))
+                        .as("call %s of %s", call, calls)
+                        .isInstanceOf(LandingForge.Ended.class);
+                final String ended =
+                        forge.acts
+                                + entry()
+                                + (unfinished()
+                                        ? Files.readString(forge.record())
+                                                .lines()
+                                                .limit(2)
+                                                .map(line -> line.split(" ")[0])
+                                                .toList()
+                                        : "");
+                // Every end is tried with the next run, the others once for each state it can
+                // leave.
+                if (!then.equals("next run") && ended.equals(state)) {
+                    forge.nextRun();
+                    continue;
+                }
+                state = ended;
+                states++;
+                forge.nextRun();
+                switch (then) {
+                    case "take off" -> cleared(host.off(null), ended);
+                    case "remove" -> {
+                        host.repositories.clear();
+                        if (forge.membersReach()) {
+                            host.repositories.put("alpha/code", forge.repository);
+                        }
+                        cleared(
+                                host.runInput(
+                                        "remove", ProjectFixture.CENTRAL_TOKEN + "\n", "alpha"),
+                                ended);
+                        registeredAgain();
+                    }
+                    default -> {
+                        if (beta != null) {
+                            betaLands(beta);
+                            beta.lose();
+                        }
+                        final Answer next = migrateWith(withToken);
+                        assertThat(next.code()).as("after %s: %s", ended, next.err()).isZero();
+                        landed(next);
+                        assertThat(left(forge)).as("after %s", ended).isEqualTo(whole);
+                        assertThat(entry()).as("after %s", ended).isEqualTo(entry);
+                    }
+                }
+            }
+        }
+        assertThat(states).as("states an end left").isGreaterThan(10);
+    }
+
+    private Answer migrateWith(boolean token) {
+        return migrate(ProjectFixture.ADDRESS, token ? ProjectFixture.CENTRAL_TOKEN : null);
+    }
+
+    private String entry() throws Exception {
+        return Files.readString(host.manifest()).replaceAll("\"key_id\": ?[1-9][0-9]*", "");
+    }
+
+    private void cleared(Answer answer, String ended) throws Exception {
+        assertThat(answer.code()).as("after %s: %s", ended, answer.err()).isZero();
+        assertThat(forge.repository).as("on the forge after %s", ended).isNull();
+        assertThat(unfinished()).as("the record after %s", ended).isFalse();
+    }
+
+    /** Makes one folder hold what the other holds and nothing else. */
+    private static void copy(Path from, Path to) throws IOException {
+        try (var files = Files.list(to)) {
+            for (Path file : files.toList()) {
+                if (!Files.exists(from.resolve(file.getFileName()))) {
+                    Files.delete(file);
+                }
+            }
+        }
+        try (var files = Files.list(from)) {
+            for (Path file : files.toList()) {
+                Files.copy(
+                        file,
+                        to.resolve(file.getFileName()),
+                        java.nio.file.StandardCopyOption.COPY_ATTRIBUTES,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+    }
+
+    /** Registers the project again, which the fixture's own forge answers. */
+    private void registeredAgain() throws Exception {
+        final var asked = host.forge;
+        final var run = host.program;
+        host.forge = call -> null;
+        host.program = argv -> null;
+        host.add();
+        host.readKeys();
+        host.repositories.clear();
+        host.forge = asked;
+        host.program = run;
+    }
+
+    // Harm: a repository the landing's record names is deleted where members can push to it.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aRecordedRepositoryOutsideTheAdministratorsAccountIsKept(boolean takeOff)
+            throws Exception {
+        forge.unfinished("refs/heads/main");
+        forge.stand("gamma", "code");
+        final Answer answer = takeOff ? host.off(null) : land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("stands as gamma/code; keeping it");
+        assertThat(forge.acts).doesNotContain("delete");
+        assertThat(forge.repository).isNotNull();
+        assertThat(unfinished()).isTrue();
+    }
+
+    // Harm: the ended run's transfer still goes through, and the next run deletes what it moved.
+    @Test
+    void aTransferThatEndsRightBeforeTheDeletionKeepsTheRepository() throws Exception {
+        forge.unfinished("refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*");
+        final var asked = host.forge;
+        host.forge =
+                call -> {
+                    if (call.method().equals("DELETE") && call.path().contains("/repos/")) {
+                        forge.armed = List.of();
+                        forge.stand("alpha", "code");
+                    }
+                    return asked.apply(call);
+                };
+        final Answer answer = land();
+        assertThat(answer.code()).as(answer.err()).isEqualTo(65);
+        assertThat(forge.repository).isNotNull();
+        assertThat(unfinished()).isTrue();
+        host.forge = asked;
+        final Answer next = land();
+        assertThat(next.code()).as(next.err()).isZero();
+        assertThat(forge.acts).doesNotContain("delete").endsWith("rule false");
     }
 
     @ParameterizedTest
@@ -767,6 +980,44 @@ class ProjectLandingTest {
         assertThat(forge.acts).containsExactly("delete");
         assertThat(forge.repository).as("nothing stays at the administrator's").isNull();
         assertThat(unfinished()).isFalse();
+    }
+
+    // Harm: a landing's record excuses another repository under its name, which is then deleted.
+    @ParameterizedTest
+    @CsvSource({
+        "empty, false",
+        "empty, true",
+        "central's commit, false",
+        "central's commit, true",
+        "its own commit, false",
+        "its own commit, true"
+    })
+    void takingOffAndRemovingKeepAnotherRepositoryUnderTheName(String holds, boolean whole)
+            throws Exception {
+        final LandingForge other = another("alpha", "elsewhere");
+        forge.unfinished("refs/heads/main");
+        markTakenOff();
+        other.make();
+        switch (holds) {
+            case "empty" -> {}
+            case "its own commit" ->
+                    HostProjectCentralCheckTest.commit(other.local, "refs/heads/main", null);
+            default ->
+                    ProjectTestGit.git(
+                            forge.central, "push", "-q", other.local.toString(), "refs/heads/main");
+        }
+        host.repositories.put("alpha/code", other.repository);
+        final Answer answer =
+                whole
+                        ? host.runInput("remove", ProjectFixture.CENTRAL_TOKEN + "\n", "alpha")
+                        : host.off(null);
+        assertThat(answer.code()).as(answer.err()).isEqualTo(69);
+        assertThat(answer.err()).contains("alpha/code has no confirmed read key");
+        assertThat(other.repository).as("somebody's repository").isNotNull();
+        assertThat(other.acts).isEmpty();
+        assertThat(forge.repository).as("the landing's own").isNotNull();
+        assertThat(forge.acts).isEmpty();
+        assertThat(unfinished()).as("its record still tells where it stands").isTrue();
     }
 
     // Harm: a repository taken off this host never comes back, or its follow refuses it for good.

@@ -565,7 +565,8 @@ forge for that id, never for a name:
 | the record holds no id yet | deletes what stands under the record's name when it holds no ref, refuses with 69 when it does, and lands it from the start |
 
 Taking the repository off or removing the project deletes what stands in the administrator's account too, before the
-record goes.
+record goes. Where another repository stands under the final name and the entry is marked `taken_off`, both refuse with
+69 and delete nothing, and the record stays.
 
 What stands under the repository's final name without being the record's is never deleted or changed for a landing:
 
