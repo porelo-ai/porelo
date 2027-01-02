@@ -13,6 +13,7 @@ Feature: What leaves a task's network interface is stopped, whatever program run
             egress:
               domains: [fuinorg.jfrog.io]
             """
+        And the image of a task without an agent in "netheld-<program>" is built
         And podman runs this account's containers with <program>
         When a task called "held" is started in "netheld-<program>" without an agent and left running
         And a script runs about the task:
@@ -98,6 +99,7 @@ Feature: What leaves a task's network interface is stopped, whatever program run
 
     Scenario Outline: rules that let everything through start and resume nothing with <program>, and doctor names them
         Given a project called "netopen-<program>" of class "guarded" with a file in it
+        And the image of a task without an agent in "netopen-<program>" is built
         And podman runs this account's containers with <program>
         When a task called "open" is started in "netopen-<program>" without an agent and left running
         # A hook of the test's own, sorted after Porelo's firewall hook, accepts every frame. A start,
@@ -153,6 +155,7 @@ Feature: What leaves a task's network interface is stopped, whatever program run
 
     Scenario Outline: a resolver nothing answered from is not taken for closed with <program>, unless Porelo's own rules refused the query
         Given a project called "netcount-<program>" of class "guarded" with a file in it
+        And the image of a task without an agent in "netcount-<program>" is built
         And podman runs this account's containers with <program>
         When a task called "counted" is started in "netcount-<program>" without an agent and left running
         # A hook of the test's own loads a table beside Porelo's that drops every query over UDP before

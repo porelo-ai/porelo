@@ -123,6 +123,31 @@ public final class ContainerRuntimeSteps {
     }
 
     /**
+     * Builds the image of a project's task without an agent, by the start of a task that is removed
+     * again. {@code podman build} runs its steps with the account's own program too, and gVisor's
+     * takes none of them: an image not built before the setting changes cannot be built after it.
+     *
+     * @param project The project, which is also its repository.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("the image of a task without an agent in {string} is built")
+    public void imageWithoutAnAgentIsBuilt(String project) throws IOException {
+        final Ssh.Output output = world.run(startCommand("image", project));
+        final Optional<World.Task> started = started(output);
+        assertThat(started)
+                .as("the image of %s was not built:%n%s", project, world.redact(output.all()))
+                .isPresent();
+        final Ssh.Output removed =
+                world.run(
+                        "porelo task remove "
+                                + Shell.quote(started.orElseThrow().container())
+                                + " --force");
+        assertThat(removed.status())
+                .as("the task that built it was not removed:%n%s", world.redact(removed.all()))
+                .isZero();
+    }
+
+    /**
      * Reads the task out of what its start answered.
      *
      * @param output What the start printed.
