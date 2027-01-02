@@ -1102,24 +1102,22 @@ final class FollowProjects {
             final Object central = row.get("central");
             try {
                 if (named != null && !named.contains(name)) {
-                    if (central != null
-                            && !kept.contains(takenAs(name, row).toLowerCase(Locale.ROOT))
-                            && taken.contains(central)) {
-                        try {
-                            projectCommand(
-                                    "take-off",
-                                    List.of(string(project.get("project"))),
-                                    fields("repository", takenAs(name, row), "token", text(token)),
-                                    c);
-                            taken.remove(central);
-                            takenOff = true;
+                    final String repository = takenAs(name, row);
+                    try {
+                        // A row may have lost its central address since its landing began.
+                        if (!kept.contains(repository.toLowerCase(Locale.ROOT))
+                                && (central != null && taken.contains(central)
+                                        || unfinished.of(
+                                                string(project.get("project")), repository))) {
+                            takeOff(string(project.get("project")), repository, token);
+                            if (central != null) taken.remove(central);
                             item.put("taken", new ArrayList<>(taken));
                             publishProgress(entries, string(project.get("project")), item);
-                        } catch (HostRefusal ex) {
-                            waiting.put(name, "held on this host: " + ex.getMessage());
-                        } catch (ProjectRefusal ex) {
-                            waiting.put(name, "held on this host: " + ex.shown());
                         }
+                    } catch (HostRefusal ex) {
+                        waiting.put(name, "held on this host: " + ex.getMessage());
+                    } catch (ProjectRefusal ex) {
+                        waiting.put(name, "held on this host: " + ex.shown());
                     }
                     continue;
                 }
@@ -1155,9 +1153,47 @@ final class FollowProjects {
                 failures.put(string(central), ex.shown());
             }
         }
+        // A card naming what the file does not list may mean one of these, so nothing goes then.
+        if (named != null && unknown.isEmpty()) {
+            rows.forEach(
+                    (name, row) -> kept.add(takenAs(name, object(row)).toLowerCase(Locale.ROOT)));
+            takeOffUnlisted(string(project.get("project")), kept, token, waiting);
+        }
         item.put("taken", new ArrayList<>(taken));
         item.put("repositories_why", waiting);
         item.put("state", HostProjects.waiting(item) ? "waiting-for-token" : "carried");
+    }
+
+    /** Takes off each unfinished landing of a repository that neither card nor file names. */
+    private void takeOffUnlisted(
+            String project, Set<String> listed, byte[] token, Map<String, @Nullable Object> waiting)
+            throws IOException {
+        final Set<String> landings;
+        try {
+            landings = unfinishedLandings(project);
+        } catch (HostRefusal ex) {
+            // The members' step reads the same manifest and says why it does not read.
+            return;
+        }
+        for (String repository : landings) {
+            if (listed.contains(repository)) continue;
+            try {
+                takeOff(project, repository, token);
+            } catch (HostRefusal ex) {
+                waiting.put(repository, "held on this host: " + ex.getMessage());
+            } catch (ProjectRefusal ex) {
+                waiting.put(repository, "held on this host: " + ex.shown());
+            }
+        }
+    }
+
+    private void takeOff(String project, String repository, byte[] token) throws IOException {
+        projectCommand(
+                "take-off",
+                List.of(project),
+                fields("repository", repository, "token", text(token)),
+                c);
+        takenOff = true;
     }
 
     void repositories(Map<String, @Nullable Object> applied, byte[] token) throws IOException {

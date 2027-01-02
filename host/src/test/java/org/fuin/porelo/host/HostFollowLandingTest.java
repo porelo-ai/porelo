@@ -308,6 +308,90 @@ class HostFollowLandingTest {
                 .allSatisfy(text -> assertThat(text).doesNotContain("repository two "));
     }
 
+    /** Repository two stays unfinished on this host's forge, which then answers again. */
+    private void twoUnfinished() throws Exception {
+        twoMoreCarried();
+        final LandingForge two = f.landings.get("two");
+        two.refused = "push";
+        two.onAct =
+                act -> {
+                    if (act.equals("delete")) two.refused = "delete";
+                };
+        f.run();
+        two.onAct = act -> {};
+        two.refused = "";
+        assertThat(two.record()).as("the landing of two broke off").exists();
+        assertThat(f.project.repositories).containsKey("alpha/two");
+    }
+
+    // Harm: a repository the card no longer names stays on the host, and no follow names it.
+    @Test
+    void anUnfinishedLandingTheCardDroppedIsTakenOff() throws Exception {
+        twoUnfinished();
+        f.project().put("repositories", List.of("one"));
+        f.run();
+        assertThat(f.project.repositories).containsOnlyKeys("alpha/code", "alpha/one");
+        assertThat(f.landings.get("two").record()).doesNotExist();
+        assertThat(f.item()).containsEntry("state", "carried").containsEntry("taken", List.of(ONE));
+    }
+
+    // Harm: a repository whose row lost its central address before the card dropped it stays.
+    @Test
+    void anUnfinishedLandingWhoseRowNamesNoCentralIsTakenOff() throws Exception {
+        twoUnfinished();
+        f.project().put("repositories", List.of("one"));
+        f.verified.put(
+                "repositories",
+                fields(
+                        "one",
+                        fields("review", "required", "central", ONE),
+                        "two",
+                        fields("review", "required", "central", null)));
+        final var item = f.item();
+        item.remove("file");
+        f.write(FollowFixture.ORG + "host-projects.json", HostJson.write(Map.of("alpha", item)));
+        f.run();
+        assertThat(f.project.repositories).containsOnlyKeys("alpha/code", "alpha/one");
+        assertThat(f.landings.get("two").record()).doesNotExist();
+    }
+
+    // Harm: work that is nowhere else goes with the copy of a landing that broke off.
+    @Test
+    void anUnfinishedLandingWithCommitsCentralLacksIsHeldAndNamed() throws Exception {
+        twoUnfinished();
+        f.project().put("repositories", List.of("one"));
+        f.project.localCommits = "9".repeat(40) + "\n";
+        f.run();
+        assertThat(f.project.repositories).containsKey("alpha/two");
+        assertThat(f.landings.get("two").record()).exists();
+        assertThat(f.item().get("why"))
+                .asString()
+                .contains("two: held on this host: alpha has unpushed commits in two");
+    }
+
+    // Harm: a repository that left card and project file alike stays on the host for good.
+    @Test
+    void anUnfinishedLandingTheProjectFileDroppedTooIsTakenOff() throws Exception {
+        twoUnfinished();
+        f.project().put("repositories", List.of("one", "renamed"));
+        f.verified.put("repositories", fields("one", fields("review", "required", "central", ONE)));
+        final var item = f.item();
+        item.remove("file");
+        f.write(FollowFixture.ORG + "host-projects.json", HostJson.write(Map.of("alpha", item)));
+        f.run();
+        assertThat(HostJson.object(f.item().get("file")).get("repositories"))
+                .as("the project file read names one alone")
+                .asString()
+                .doesNotContain("two");
+        assertThat(f.project.repositories)
+                .as("the card's unknown name may mean it")
+                .containsKey("alpha/two");
+        f.project().put("repositories", List.of("one"));
+        f.run();
+        assertThat(f.project.repositories).containsOnlyKeys("alpha/code", "alpha/one");
+        assertThat(f.landings.get("two").record()).doesNotExist();
+    }
+
     /** The arming over the real repositories: the whole history, or what it is asked to list. */
     private HostPrograms.Result listing(List<String> argv) {
         final int script =

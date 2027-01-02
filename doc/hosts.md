@@ -573,7 +573,12 @@ A repository on the host's forge without a confirmed address of its own at centr
 configuration, and the follow names it.
 
 A repository whose taking began and could neither be finished nor undone is not armed and is in no member's push
-configuration until a later follow settles it. Unavailable or malformed publications withhold carrying with `cannot-say` and an explanation naming the refused
+configuration until a later follow settles it. Once the card names repositories and this one is not among them, the
+next follow takes it off the host, its record with it, also where the project file no longer lists it. A copy with
+commits central lacks stays and is named as held. Where the card names a repository the project file does not list, no
+landing that left the file is taken off, since the name may mean it.
+
+Unavailable or malformed publications withhold carrying with `cannot-say` and an explanation naming the refused
 field or value. Repository progress distinguishes a taken copy from one still waiting or not
 carried, independently of its last central distance.
 
